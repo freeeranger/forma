@@ -1,0 +1,41 @@
+{
+  "name": "@design/server",
+  "version": "0.0.1",
+  "description": "Local-first, HTML-based design canvas with an MCP server for AI agents.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "design": "./bin/design.js"
+  },
+  "files": [
+    "bin",
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "tsx watch --clear-screen=false src/cli.ts --dev",
+    "start": "tsx src/cli.ts",
+    "build": "tsx scripts/build.ts",
+    "prepack": "npm run build",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "chokidar": "^6.0.1",
+    "domhandler": "^6.0.1",
+    "htmlparser2": "^12.0.0",
+    "playwright": "^1.65.2",
+    "ws": "^8.23.2",
+    "yjs": "^13.6.33",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@design/core": "*",
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15"
+  }
+}

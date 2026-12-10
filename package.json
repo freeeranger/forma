@@ -1,0 +1,21 @@
+{
+  "name": "design-monorepo",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n server,editor -c blue,magenta \"npm run dev -w @design/server -- ../../examples/demo.design\" \"npm run dev -w @design/editor\"",
+    "build": "npm run build -w @design/server",
+    "start": "npm run build && node packages/server/bin/design.js",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm test --workspaces --if-present"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "license": "MIT"
+}

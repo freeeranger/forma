@@ -1,0 +1,26 @@
+{
+  "name": "@design/editor",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@design/core": "*",
+    "lucide-react": "^1.89.0",
+    "react": "^19.3.1",
+    "react-colorful": "^5.9.0",
+    "react-dom": "^19.3.1",
+    "yjs": "^13.6.33",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.2"
+  }
+}

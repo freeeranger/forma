@@ -1,0 +1,508 @@
+/**
+ * Every change to a design goes through these operations: from the editor,
+ * from AI agents over MCP, and from files changed on disk. Each runs in one
+ * Yjs transaction tagged with an origin, which is what makes undo per-author
+ * and live sync work.
+ */
+import * as Y from "yjs";
+import { parseHTML, serialize, type ParsedElement, type ParsedNode } from "./html";
+import { isValidId, newId } from "./ids";
+import { longhandsOf } from "./styles";
+import {
+  attrsOf, childrenOf, frameOf, framesOf, frameInfo, getNode, isFrame, isInside,
+  nodesOf, parentOf, reader, requireNode, styleOf, type YNode,
+} from "./doc";
+
+export type OpResult = { ids: string[]; warnings: string[] };
+
+function insertParsed(doc: Y.Doc, p: ParsedNode, parent: string | null): string {
+  const nodes = nodesOf(doc);
+  const n = new Y.Map<unknown>();
+  if (p.type === "text") {
+    const id = newId("t");
+    n.set("id", id);
+    n.set("type", "text");
+    n.set("text", p.text);
+    n.set("parent", parent);
+    nodes.set(id, n);
+    return id;
+  }
+  const id = p.id && isValidId(p.id) && !nodes.has(p.id) ? p.id : newId(p.frame && parent === null ? "f" : "n");
+  n.set("id", id);
+  n.set("type", "element");
+  n.set("tag", p.tag);
+  n.set("parent", parent);
+  const attrs = new Y.Map<string>();
+  for (const [k, v] of p.attrs) attrs.set(k, v);
+  const style = new Y.Map<string>();
+  for (const [k, v] of p.style) style.set(k, v);
+  n.set("attrs", attrs);
+  n.set("style", style);
+  const children = new Y.Array<string>();
+  n.set("children", children);
+  nodes.set(id, n);
+  const kids = p.children.map((c) => insertParsed(doc, c, id));
+  children.push(kids);
+  return id;
+}
+
+function deleteSubtree(doc: Y.Doc, id: string) {
+  const nodes = nodesOf(doc);
+  const n = nodes.get(id);
+  if (!n) return;
+  for (const c of childrenOf(n)?.toArray() ?? []) deleteSubtree(doc, c);
+  nodes.delete(id);
+}
+
+/** Remove a node from its parent's child list (or the frame list). */
+function detach(doc: Y.Doc, id: string): { parent: string | null; index: number } {
+  const n = requireNode(doc, id);
+  const parent = parentOf(n);
+  const list = parent ? childrenOf(requireNode(doc, parent))! : framesOf(doc);
+  const index = list.toArray().indexOf(id);
+  if (index >= 0) list.delete(index, 1);
+  return { parent, index };
+}
+
+function appendCss(doc: Y.Doc, frameId: string | undefined, css: string) {
+  if (!css || !frameId) return;
+  const f = getNode(doc, frameId)!;
+  const prev = String(f.get("css") ?? "");
+  if (!prev.includes(css)) f.set("css", prev ? `${prev}\n${css}` : css);
+}
+
+function requireElement(doc: Y.Doc, id: string): YNode {
+  const n = requireNode(doc, id);
+  if (n.get("type") === "text") throw new Error(`"${id}" is a text node; edit its parent element instead.`);
+  return n;
+}
+
+function onlyElement(nodes: ParsedNode[], what: string): ParsedElement {
+  const els = nodes.filter((n): n is ParsedElement => n.type === "element");
+  if (els.length !== 1 || nodes.length !== 1) {
+    throw new Error(`${what} must be exactly one root element, got ${nodes.length} top-level nodes.`);
+  }
+  return els[0];
+}
+
+export type CreateFrameInput = {
+  name: string;
+  html: string;
+  width?: number;
+  height?: number;
+  x?: number;
+  y?: number;
+  background?: string;
+};
+
+/** Insert a parsed element as a top-level frame. Call inside a transaction. */
+function addFrame(doc: Y.Doc, root: ParsedElement, pos: { x: number; y: number }, css: string, index?: number): string {
+  root.frame = true;
+  if (!root.attrs.some(([k]) => k === "data-name")) root.attrs.push(["data-name", "Frame"]);
+  const id = insertParsed(doc, root, null);
+  const f = getNode(doc, id)!;
+  f.set("frame", true);
+  f.set("x", Math.round(pos.x));
+  f.set("y", Math.round(pos.y));
+  f.set("css", css);
+  const frames = framesOf(doc);
+  frames.insert(Math.min(index ?? frames.length, frames.length), [id]);
+  return id;
+}
+
+/** Default spot for a new frame: to the right of everything else. */
+export function nextFramePosition(doc: Y.Doc, gap = 120): { x: number; y: number } {
+  let right = -gap;
+  for (const id of framesOf(doc).toArray()) {
+    const f = frameInfo(doc, id);
+    right = Math.max(right, f.x + (f.width ?? 1440));
+  }
+  return { x: right + gap, y: 0 };
+}
+
+export function createFrame(doc: Y.Doc, input: CreateFrameInput, origin: unknown): OpResult {
+  const parsed = parseHTML(input.html);
+  let id = "";
+  doc.transact(() => {
+    const pos = input.x === undefined || input.y === undefined ? nextFramePosition(doc) : { x: input.x, y: input.y };
+    const style: [string, string][] = [
+      ["position", "relative"],
+      ["overflow", "hidden"],
+      ["width", `${input.width ?? 1440}px`],
+    ];
+    if (input.height) style.push(["height", `${input.height}px`]);
+    style.push(["background", input.background ?? "#ffffff"]);
+    id = addFrame(
+      doc,
+      { type: "element", tag: "div", frame: true, attrs: [["data-name", input.name]], style, children: parsed.nodes },
+      pos,
+      parsed.css,
+    );
+  }, origin);
+  return { ids: [id], warnings: parsed.warnings };
+}
+
+/** Load a frame from its on-disk HTML (root element carries data-frame). Replaces `replaceId` if given. */
+export function loadFrame(
+  doc: Y.Doc,
+  html: string,
+  pos: { x: number; y: number },
+  origin: unknown,
+  index?: number,
+): OpResult {
+  const parsed = parseHTML(html);
+  const root = parsed.nodes.find((n): n is ParsedElement => n.type === "element");
+  if (!root) throw new Error("Frame file has no root element");
+  root.frame = true;
+  let id = "";
+  doc.transact(() => {
+    if (root.id && getNode(doc, root.id)) deleteFrame(doc, root.id);
+    id = addFrame(doc, root, pos, parsed.css, index);
+  }, origin);
+  return { ids: [id], warnings: parsed.warnings };
+}
+
+function deleteFrame(doc: Y.Doc, id: string) {
+  const frames = framesOf(doc);
+  const i = frames.toArray().indexOf(id);
+  if (i >= 0) frames.delete(i, 1);
+  deleteSubtree(doc, id);
+}
+
+export function insertHTML(doc: Y.Doc, parentId: string, html: string, index: number | undefined, origin: unknown): OpResult {
+  const parent = requireElement(doc, parentId);
+  const parsed = parseHTML(html);
+  const ids: string[] = [];
+  doc.transact(() => {
+    const children = childrenOf(parent)!;
+    const at = index === undefined ? children.length : Math.max(0, Math.min(index, children.length));
+    for (const p of parsed.nodes) ids.push(insertParsed(doc, p, parentId));
+    children.insert(at, ids);
+    appendCss(doc, frameOf(doc, parentId), parsed.css);
+  }, origin);
+  return { ids, warnings: parsed.warnings };
+}
+
+/** Replace a layer (and everything inside it) with new HTML. The new root keeps the old id. */
+export function replaceNode(doc: Y.Doc, id: string, html: string, origin: unknown): OpResult {
+  const old = requireElement(doc, id);
+  const parsed = parseHTML(html);
+  const root = onlyElement(parsed.nodes, "replace_node html");
+  let newId = id;
+  doc.transact(() => {
+    if (isFrame(old)) {
+      // Keep canvas position and frame-ness; take everything else from the new HTML.
+      const style = styleOf(old)!;
+      const keep = { x: old.get("x"), y: old.get("y"), css: String(old.get("css") ?? "") };
+      const hasW = root.style.some(([p]) => p === "width");
+      if (!hasW && style.get("width")) root.style.push(["width", style.get("width")!]);
+      const frames = framesOf(doc);
+      const index = frames.toArray().indexOf(id);
+      deleteFrame(doc, id);
+      root.id = id;
+      root.frame = true;
+      if (!root.attrs.some(([k]) => k === "data-name")) root.attrs.push(["data-name", "Frame"]);
+      newId = insertParsed(doc, root, null);
+      const f = getNode(doc, newId)!;
+      f.set("frame", true);
+      f.set("x", keep.x);
+      f.set("y", keep.y);
+      f.set("css", [keep.css, parsed.css].filter(Boolean).join("\n"));
+      frames.insert(index, [newId]);
+      return;
+    }
+    const { parent, index } = detach(doc, id);
+    deleteSubtree(doc, id);
+    root.id = id;
+    newId = insertParsed(doc, root, parent);
+    childrenOf(requireNode(doc, parent!))!.insert(index, [newId]);
+    appendCss(doc, frameOf(doc, newId), parsed.css);
+  }, origin);
+  return { ids: [newId], warnings: parsed.warnings };
+}
+
+/** Set (string) or remove (null) inline style properties on one or more layers. */
+export function setStyles(doc: Y.Doc, ids: string[], styles: Record<string, string | null>, origin: unknown): OpResult {
+  const targets = ids.map((id) => requireElement(doc, id));
+  doc.transact(() => {
+    for (const n of targets) {
+      const style = styleOf(n)!;
+      for (const [rawProp, value] of Object.entries(styles)) {
+        const prop = rawProp.startsWith("--") ? rawProp : rawProp.trim().toLowerCase();
+        if (value === null || value === "") {
+          style.delete(prop);
+          continue;
+        }
+        // Setting a shorthand resets its longhands, as it would in a stylesheet.
+        for (const lh of longhandsOf(prop, style.keys())) style.delete(lh);
+        style.set(prop, String(value).trim().replace(/;+$/, ""));
+      }
+    }
+  }, origin);
+  return { ids, warnings: [] };
+}
+
+export function setAttributes(doc: Y.Doc, id: string, attrs: Record<string, string | null>, origin: unknown): OpResult {
+  const n = requireElement(doc, id);
+  const warnings: string[] = [];
+  doc.transact(() => {
+    const map = attrsOf(n)!;
+    for (const [rawKey, value] of Object.entries(attrs)) {
+      const key = rawKey.trim();
+      const lower = key.toLowerCase();
+      if (lower === "style" || lower === "data-id" || lower === "data-frame") {
+        warnings.push(`Ignored ${key}: use set_styles for styles; ids can't be changed`);
+        continue;
+      }
+      if (lower.startsWith("on") || (/^(href|src)$/.test(lower) && /^\s*javascript:/i.test(value ?? ""))) {
+        warnings.push(`Ignored ${key}: designs can't contain JavaScript`);
+        continue;
+      }
+      if (value === null) map.delete(key);
+      else map.set(key, value);
+    }
+  }, origin);
+  return { ids: [id], warnings };
+}
+
+/** Replace a layer's content with plain text. */
+export function setText(doc: Y.Doc, id: string, text: string, origin: unknown): OpResult {
+  const n = requireElement(doc, id);
+  doc.transact(() => {
+    const children = childrenOf(n)!;
+    for (const c of children.toArray()) deleteSubtree(doc, c);
+    children.delete(0, children.length);
+    if (text !== "") children.push([insertParsed(doc, { type: "text", text }, id)]);
+  }, origin);
+  return { ids: [id], warnings: [] };
+}
+
+/**
+ * Move a layer to `index` in a new (or the same) parent.
+ * By default `index` is the final position. With `insertionPoint`, it's a gap
+ * between the parent's current children (what drag and drop produces).
+ */
+export function moveNode(
+  doc: Y.Doc,
+  id: string,
+  parentId: string,
+  index: number | undefined,
+  origin: unknown,
+  opts: { insertionPoint?: boolean } = {},
+): OpResult {
+  return moveNodes(doc, [id], parentId, index, origin, opts);
+}
+
+/** Move several layers, keeping their order, starting at `index`. */
+export function moveNodes(
+  doc: Y.Doc,
+  ids: string[],
+  parentId: string,
+  index: number | undefined,
+  origin: unknown,
+  opts: { insertionPoint?: boolean } = {},
+): OpResult {
+  const target = requireElement(doc, parentId);
+  for (const id of ids) {
+    const n = requireElement(doc, id);
+    if (isFrame(n)) throw new Error("Frames can't be moved into other layers; use update_frame to reposition.");
+    if (isInside(doc, parentId, id)) throw new Error("Can't move a layer into itself.");
+  }
+  doc.transact(() => {
+    const children = childrenOf(target)!;
+    let at = index ?? children.length;
+    if (opts.insertionPoint) {
+      // Convert a gap in the current list into a final index once the moved layers are gone.
+      const before = children.toArray().slice(0, at);
+      at -= before.filter((c) => ids.includes(c)).length;
+    }
+    for (const id of ids) detach(doc, id);
+    at = Math.max(0, Math.min(at, children.length));
+    children.insert(at, ids);
+    for (const id of ids) requireNode(doc, id).set("parent", parentId);
+  }, origin);
+  return { ids, warnings: [] };
+}
+
+/** Reorder a frame in the frame list (layers panel order). */
+export function moveFrame(doc: Y.Doc, id: string, index: number, origin: unknown): OpResult {
+  if (!isFrame(getNode(doc, id))) throw new Error(`"${id}" is not a frame.`);
+  doc.transact(() => {
+    const frames = framesOf(doc);
+    const from = frames.toArray().indexOf(id);
+    frames.delete(from, 1);
+    frames.insert(Math.max(0, Math.min(index, frames.length)), [id]);
+  }, origin);
+  return { ids: [id], warnings: [] };
+}
+
+/** Change an element's tag (e.g. div → section). */
+export function setTag(doc: Y.Doc, id: string, tag: string, origin: unknown): OpResult {
+  const n = requireElement(doc, id);
+  const clean = tag.trim().toLowerCase();
+  if (!/^[a-z][a-z0-9-]*$/.test(clean) || ["script", "iframe", "object", "embed", "style"].includes(clean)) {
+    throw new Error(`"${tag}" is not an allowed tag.`);
+  }
+  doc.transact(() => n.set("tag", clean), origin);
+  return { ids: [id], warnings: [] };
+}
+
+/** HTML for copying layers to the clipboard. Frames carry their CSS along. */
+export function serializeForClipboard(doc: Y.Doc, ids: string[]): string {
+  const read = reader(doc);
+  return ids
+    .filter((id) => getNode(doc, id))
+    .map((id) => {
+      const html = serialize(read, id);
+      const css = isFrame(getNode(doc, id)) ? frameInfo(doc, id).css : "";
+      return css ? `<style>\n${css}\n</style>\n${html}` : html;
+    })
+    .join("\n");
+}
+
+/**
+ * Paste HTML. Frames in the HTML become new frames; everything else goes into
+ * `target` (or into a new frame when there is no target). Ids already in use
+ * get fresh ones, so pasting a copy never collides.
+ */
+export function pasteHTML(
+  doc: Y.Doc,
+  html: string,
+  target: { parentId: string; index?: number } | null,
+  origin: unknown,
+  opts: { frameName?: string; framePosition?: { x: number; y: number } } = {},
+): OpResult {
+  const parsed = parseHTML(html);
+  const ids: string[] = [];
+  doc.transact(() => {
+    const loose: ParsedNode[] = [];
+    for (const p of parsed.nodes) {
+      if (p.type === "element" && p.frame) {
+        ids.push(addFrame(doc, p, opts.framePosition ?? nextFramePosition(doc), parsed.css));
+      } else loose.push(p);
+    }
+    if (!loose.length) return;
+    if (target) {
+      const parent = requireElement(doc, target.parentId);
+      const children = childrenOf(parent)!;
+      const at = Math.max(0, Math.min(target.index ?? children.length, children.length));
+      const newIds = loose.map((p) => insertParsed(doc, p, target.parentId));
+      children.insert(at, newIds);
+      ids.push(...newIds);
+      appendCss(doc, frameOf(doc, target.parentId), parsed.css);
+    } else {
+      ids.push(addFrame(
+        doc,
+        {
+          type: "element", tag: "div", frame: true, attrs: [["data-name", opts.frameName ?? "Pasted"]],
+          style: [["position", "relative"], ["overflow", "hidden"], ["width", "800px"], ["background", "#ffffff"]],
+          children: loose,
+        },
+        opts.framePosition ?? nextFramePosition(doc),
+        parsed.css,
+      ));
+    }
+  }, origin);
+  return { ids, warnings: parsed.warnings };
+}
+
+/**
+ * Wrap sibling layers in a new container. The caller supplies the wrapper's
+ * styles and any style changes for the children (e.g. offsets for absolute
+ * layers), since those depend on rendered geometry.
+ */
+export function groupNodes(
+  doc: Y.Doc,
+  ids: string[],
+  wrapper: { name: string; style: Record<string, string> },
+  childStyles: Record<string, Record<string, string | null>>,
+  origin: unknown,
+): OpResult {
+  if (!ids.length) throw new Error("Nothing to group.");
+  const parents = new Set(ids.map((id) => parentOf(requireElement(doc, id))));
+  if (parents.size !== 1 || parents.has(null)) throw new Error("Group layers that share the same parent.");
+  const parentId = [...parents][0]!;
+  const children = childrenOf(requireNode(doc, parentId))!;
+  const order = children.toArray();
+  const sorted = [...ids].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  let wrapperId = "";
+  doc.transact(() => {
+    const at = order.indexOf(sorted[0]);
+    wrapperId = insertParsed(
+      doc,
+      { type: "element", tag: "div", attrs: [["data-name", wrapper.name]], style: Object.entries(wrapper.style), children: [] },
+      parentId,
+    );
+    for (const id of sorted) detach(doc, id);
+    children.insert(Math.min(at, children.length), [wrapperId]);
+    childrenOf(requireNode(doc, wrapperId))!.push(sorted);
+    for (const id of sorted) requireNode(doc, id).set("parent", wrapperId);
+  }, origin);
+  for (const [id, styles] of Object.entries(childStyles)) setStyles(doc, [id], styles, origin);
+  return { ids: [wrapperId], warnings: [] };
+}
+
+/** Replace a container with its children. */
+export function ungroupNode(
+  doc: Y.Doc,
+  id: string,
+  childStyles: Record<string, Record<string, string | null>>,
+  origin: unknown,
+): OpResult {
+  const n = requireElement(doc, id);
+  if (isFrame(n)) throw new Error("Frames can't be ungrouped.");
+  const kids = childrenOf(n)!.toArray();
+  doc.transact(() => {
+    const { parent, index } = detach(doc, id);
+    const target = childrenOf(requireNode(doc, parent!))!;
+    childrenOf(n)!.delete(0, kids.length);
+    target.insert(index, kids);
+    for (const k of kids) requireNode(doc, k).set("parent", parent);
+    nodesOf(doc).delete(id);
+  }, origin);
+  for (const [cid, styles] of Object.entries(childStyles)) setStyles(doc, [cid], styles, origin);
+  return { ids: kids.filter((k) => getNode(doc, k)?.get("type") === "element"), warnings: [] };
+}
+
+export function deleteNodes(doc: Y.Doc, ids: string[], origin: unknown): OpResult {
+  ids.forEach((id) => requireNode(doc, id));
+  doc.transact(() => {
+    for (const id of ids) {
+      const n = getNode(doc, id);
+      if (!n) continue; // already removed with an ancestor
+      if (isFrame(n)) deleteFrame(doc, id);
+      else {
+        detach(doc, id);
+        deleteSubtree(doc, id);
+      }
+    }
+  }, origin);
+  return { ids, warnings: [] };
+}
+
+export type FrameUpdate = { name?: string; x?: number; y?: number; width?: number | null; height?: number | null };
+
+/** Move, resize or rename a frame. width/height null = hug content. */
+export function updateFrame(doc: Y.Doc, id: string, u: FrameUpdate, origin: unknown): OpResult {
+  const n = requireNode(doc, id);
+  if (!isFrame(n)) throw new Error(`"${id}" is not a frame.`);
+  doc.transact(() => {
+    if (u.name !== undefined) attrsOf(n)!.set("data-name", u.name);
+    if (u.x !== undefined) n.set("x", Math.round(u.x));
+    if (u.y !== undefined) n.set("y", Math.round(u.y));
+    const style = styleOf(n)!;
+    for (const key of ["width", "height"] as const) {
+      const v = u[key];
+      if (v === null) style.delete(key);
+      else if (v !== undefined) style.set(key, `${Math.max(1, Math.round(v))}px`);
+    }
+  }, origin);
+  return { ids: [id], warnings: [] };
+}
+
+/** Add CSS to a frame's stylesheet (e.g. a web font @import), unless it's already there. */
+export function addFrameCss(doc: Y.Doc, frameId: string, css: string, origin: unknown): OpResult {
+  if (!isFrame(getNode(doc, frameId))) throw new Error(`"${frameId}" is not a frame.`);
+  doc.transact(() => appendCss(doc, frameId, css.trim()), origin);
+  return { ids: [frameId], warnings: [] };
+}
