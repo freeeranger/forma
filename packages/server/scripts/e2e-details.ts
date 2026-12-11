@@ -77,6 +77,47 @@ await page.getByRole("button", { name: /^Zoom/ }).click();
 await page.getByRole("menuitemcheckbox", { name: "Minimap" }).click();
 await eventually(async () => (await minimap.count()) === 1, "…and brought back from the zoom menu");
 
+// ---------- smooth scrolling ----------
+const cam = () => page.evaluate(() => {
+  const m = /translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([-\d.]+)\)/.exec((document.querySelector(".world") as HTMLElement).style.transform)!;
+  return { x: +m[1], y: +m[2], zoom: +m[3] };
+});
+await page.mouse.move(600, 400);
+const c0 = await cam();
+await page.mouse.wheel(0, 100); // one mouse wheel notch
+// (A string, so tsx doesn't wrap the inner function in a helper the page lacks.)
+const mid: number[] = await page.evaluate(`new Promise((r) => {
+  const ys = [];
+  (function tick() {
+    ys.push(+/translate\\([-\\d.]+px, ([-\\d.]+)px\\)/.exec(document.querySelector(".world").style.transform)[1]);
+    if (ys.length < 30) requestAnimationFrame(tick);
+    else r(ys);
+  })();
+})`);
+const between = mid.filter((y) => y < c0.y - 1 && y > c0.y - 99).length;
+check(between >= 3, `a wheel notch glides over several frames (${between} in between)`);
+await sleep(300);
+check(Math.abs((await cam()).y - (c0.y - 100)) < 0.01, "…and lands exactly one notch (100px) further");
+await page.mouse.wheel(0, 100);
+await page.mouse.wheel(0, 100);
+await sleep(500);
+check(Math.abs((await cam()).y - (c0.y - 300)) < 0.01, "notches in a row add up");
+const c1 = await cam();
+await page.mouse.wheel(0, 6); // trackpad-sized
+check(Math.abs((await cam()).y - (c1.y - 6)) < 0.01, "small trackpad deltas apply right away");
+await page.keyboard.down("Control");
+await page.mouse.wheel(0, -100);
+await page.keyboard.up("Control");
+await sleep(500);
+const c2 = await cam();
+check(Math.abs(c2.zoom / c1.zoom - 1.25) < 0.01, `Ctrl+wheel zooms one 1.25× step (${(c2.zoom / c1.zoom).toFixed(3)})`);
+// The world point under the pointer stays put: (600 - viewport.x - cam.x) / zoom is the same before and after.
+const vpx = (await page.locator(".viewport").boundingBox())!;
+const wx = (c: { x: number; zoom: number }) => (600 - vpx.x - c.x) / c.zoom;
+check(Math.abs(wx(c2) - wx(c1)) < 0.5, "…around the pointer");
+await page.getByRole("button", { name: /^Zoom/ }).click();
+await page.getByRole("menuitem", { name: "Zoom to fit" }).click();
+
 // ---------- tooltips ----------
 const tooltip = page.locator(".tooltip");
 const hand = page.getByRole("button", { name: "Hand", exact: true });

@@ -20,8 +20,7 @@ import { isMac } from "../keys";
 import { openContextMenu } from "../ui/Menu";
 import { layerRect } from "./geometry";
 import { SelectionAnnouncer } from "./SelectionAnnouncer";
-
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+import { onCanvasWheel } from "./wheel";
 
 // The canvas shows a focus ring only when reached with Tab. (:focus-visible would also light up
 // after every shortcut pressed on it, framing the whole canvas in blue while you work.)
@@ -55,26 +54,10 @@ export function Canvas() {
   const fitted = useRef(new Set<string>());
   const frames = currentFrames();
 
-  // Scroll pans; pinch or Ctrl/Cmd+scroll zooms around the cursor.
+  // Scroll pans; pinch or Ctrl/Cmd+scroll zooms around the cursor (wheel.ts).
   useEffect(() => {
     const el = viewport.current!;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const { camera, setCamera } = useEditor.getState();
-      const unit = e.deltaMode === 1 ? 16 : 1;
-      if (e.ctrlKey || e.metaKey) {
-        const r = el.getBoundingClientRect();
-        const px = e.clientX - r.left;
-        const py = e.clientY - r.top;
-        const zoom = clamp(camera.zoom * Math.exp(-e.deltaY * unit * 0.01), 0.02, 16);
-        const k = zoom / camera.zoom;
-        setCamera({ zoom, x: px - (px - camera.x) * k, y: py - (py - camera.y) * k });
-      } else {
-        const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
-        const dy = e.shiftKey && !e.deltaX ? 0 : e.deltaY;
-        setCamera({ ...camera, x: camera.x - dx * unit, y: camera.y - dy * unit });
-      }
-    };
+    const onWheel = (e: WheelEvent) => onCanvasWheel(e, el);
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
