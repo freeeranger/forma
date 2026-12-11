@@ -1,16 +1,20 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as Y from "yjs";
 import { createFrame, framesOf, listPages, setStyles, setTokensCss, tokensCss } from "@design/core";
-import { AgentHistory, AgentOrigin } from "./agent";
+import { AgentHistory, AgentOrigin, AgentTasks } from "./agent";
 import { createServer } from "node:http";
 import { isPrivateAddress, assertPublicUrl, fetchPublic } from "./net";
 import { SettingsStore } from "./settings";
 import { DesignStore } from "./store";
 import { callTool, allTools } from "./tools";
+import { closeRenderer } from "./render";
+
+// Tools that render (draw, edit) start headless Chromium; let the test process exit.
+after(() => closeRenderer());
 import { applySnapshot, snapshotDoc, VersionStore } from "./versions";
 import { DesignOAuth } from "./hosted/oauth";
 import type { Workspace } from "./workspace";
@@ -93,14 +97,16 @@ test("net: private ranges, including IPv4-mapped IPv6 in hex", async () => {
 
 test("tools: validation errors are readable; view-only contexts can only read", async () => {
   const doc = new Y.Doc();
-  const ws = { doc, agents: new AgentHistory(doc), sync: { currentPage: () => null, selection: () => [], editorCount: 0 } } as unknown as Workspace;
-  const bad = await callTool("set_styles", { ids: [] }, { ws, agent: "t", allowPrivateUrls: false });
+  const agents = new AgentHistory(doc);
+  const ws = { doc, agents, tasks: new AgentTasks(agents), sync: { currentPage: () => null, selection: () => [], editorCount: 0 } } as unknown as Workspace;
+  const bad = await callTool("edit", { changes: [{ style: { color: "red" } }] }, { ws, agent: "t", allowPrivateUrls: false });
   assert.equal(bad.isError, true);
-  assert.match((bad.content[0] as { text: string }).text, /ids/);
-  const viewOnly = await callTool("create_frame", { name: "x", html: "" }, { ws, agent: "t", allowPrivateUrls: false, readOnly: true });
+  assert.match((bad.content[0] as { text: string }).text, /changes\.0\.id/);
+  const viewOnly = await callTool("draw", { html: `<div data-name="x"></div>` }, { ws, agent: "t", allowPrivateUrls: false, readOnly: true });
   assert.match((viewOnly.content[0] as { text: string }).text, /view-only/);
-  const ok = await callTool("create_frame", { name: "x", html: "<p>a</p>" }, { ws, agent: "t", allowPrivateUrls: false });
-  assert.equal(ok.isError, undefined);
+  const ok = await callTool("draw", { html: `<div data-name="x"><p>a</p></div>`, look: false }, { ws, agent: "t", allowPrivateUrls: false });
+  assert.equal(ok.isError, undefined, JSON.stringify(ok));
+  assert.equal(framesOf(doc).length, 1);
   assert.ok(allTools().every((t) => t.description.length > 20), "every tool explains itself");
 });
 
@@ -158,4 +164,73 @@ test("net: fetchPublic checks the address it connects to", async () => {
   } finally {
     srv.close();
   }
+});
+
+test("lock: a second server can't open a design that's already open; a crashed one's lock is taken over", async () => {
+  const { Workspace } = await import("./workspace");
+  const { LOCK_FILE } = await import("./lock");
+  const { writeFileSync } = await import("node:fs");
+  const dir = join(tmp(), "d.design");
+  const opts = { mcpUrl: "http://localhost:7001/mcp", features: { chat: false, hosted: false, figma: false } };
+  const a = new Workspace(dir, opts);
+  await a.open();
+  // Another process holds it (pid 1 is always alive).
+  await a.close();
+  writeFileSync(join(dir, LOCK_FILE), JSON.stringify({ pid: 1, host: (await import("node:os")).hostname(), url: "http://localhost:7001", at: "" }));
+  await assert.rejects(new Workspace(dir, opts).open(), /already open in another design server: http:\/\/localhost:7001 \(process 1\)/);
+  // A lock whose process is gone is stale.
+  writeFileSync(join(dir, LOCK_FILE), JSON.stringify({ pid: 2 ** 22 + 12345, host: (await import("node:os")).hostname(), url: "x", at: "" }));
+  const b = new Workspace(dir, opts);
+  await b.open();
+  assert.equal(JSON.parse(readFileSync(join(dir, LOCK_FILE), "utf8")).pid, process.pid);
+  await b.close();
+  assert.throws(() => readFileSync(join(dir, LOCK_FILE)), /ENOENT/, "closing releases the lock");
+});
+
+test("store: a frame file edited outside the app is merged in place; edits to other layers survive", async () => {
+  const { writeFileSync } = await import("node:fs");
+  const { childrenOf, getNode, setText, textContent } = await import("@design/core");
+  const dir = tmp();
+  const store = new DesignStore(dir);
+  await store.open();
+  const { ids: [f] } = createFrame(store.doc, { name: "Docs", html: "<h1>Docs</h1><p>Body</p>" }, "t");
+  await store.save();
+  const [h1, p] = childrenOf(getNode(store.doc, f)!)!.toArray();
+  const file = join(dir, "frames", "docs.html");
+  const onDisk = readFileSync(file, "utf8");
+  // Someone edits the title in the editor while a coding agent edits the paragraph in the file.
+  try {
+    // The file changes on disk just as an editor edit schedules a save (the save must not erase it).
+    writeFileSync(file, onDisk.replace(">Body<", ">Edited on disk<"));
+    setText(store.doc, h1, "Arrival Documents", "editor");
+    for (let i = 0; i < 40 && textContent(store.doc, p) !== "Edited on disk"; i++) await new Promise((r) => setTimeout(r, 100));
+    assert.equal(textContent(store.doc, p), "Edited on disk");
+    assert.equal(textContent(store.doc, h1), "Arrival Documents", "the editor's edit to another layer survives the reload");
+    await new Promise((r) => setTimeout(r, 600));
+    const saved = readFileSync(file, "utf8");
+    assert.match(saved, /Arrival Documents/);
+    assert.match(saved, /Edited on disk/, "both edits end up on disk");
+  } finally {
+    await store.close();
+  }
+});
+
+test("duplicate copies layers next to the original and frames beside the page's frames", async () => {
+  const { childrenOf, getNode, frameInfo } = await import("@design/core");
+  const doc = new Y.Doc();
+  const { ids: [f] } = createFrame(doc, { name: "Docs", width: 400, html: "<h1>A</h1><p>B</p>" }, "t");
+  const agents = new AgentHistory(doc);
+  const ws = { doc, agents, tasks: new AgentTasks(agents), sync: { currentPage: () => undefined, selection: () => [] } } as unknown as Workspace;
+  const ctx = { ws, agent: "Test", allowPrivateUrls: false };
+  const [h1] = childrenOf(getNode(doc, f)!)!.toArray();
+  const r1 = await callTool("duplicate", { ids: [h1] }, ctx);
+  assert.ok(!r1.isError, JSON.stringify(r1));
+  assert.equal(childrenOf(getNode(doc, f)!)!.length, 3);
+  assert.equal(getNode(doc, childrenOf(getNode(doc, f)!)!.get(1))!.get("tag"), "h1", "the copy sits right after the original");
+  const r2 = await callTool("duplicate", { ids: [f] }, ctx);
+  const copy = /Duplicated: "[^"]*" #(\w+)/.exec((r2.content[0] as { text: string }).text)![1];
+  assert.equal(framesOf(doc).length, 2);
+  assert.equal(frameInfo(doc, copy).width, 400);
+  assert.ok(frameInfo(doc, copy).x > frameInfo(doc, f).x, "the frame copy goes beside the original");
+  assert.equal(childrenOf(getNode(doc, copy)!)!.length, 3);
 });

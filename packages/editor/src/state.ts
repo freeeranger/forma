@@ -7,9 +7,11 @@ export type Rect = { x: number; y: number; w: number; h: number };
 export type User = { id: string; name: string; color: string };
 export type Peer = User & { client: string; cursor: { x: number; y: number } | null; page: string | null; selection: string[] };
 export type AgentActivity = { ids: string[]; agent: string; label: string; at: number };
+/** An agent's current task, as the server reports it. */
+export type AgentStatus = { agent: string; label: string; working: boolean };
 export type LeftTab = "layers" | "assets" | "variables";
 export type RightTab = "design" | "prototype" | "code";
-export type Dialog = "preview" | "versions" | "import" | "settings" | "share" | "shortcuts" | "palette" | null;
+export type Dialog = "preview" | "versions" | "import" | "settings" | "share" | "shortcuts" | "palette" | "brief" | null;
 /** Which side panels show, and their widths (remembered per browser). */
 export type Panels = { left: boolean; right: boolean; leftWidth: number; rightWidth: number; chatWidth: number };
 export const PANEL_DEFAULTS: Panels = { left: true, right: true, leftWidth: 240, rightWidth: 268, chatWidth: 340 };
@@ -54,6 +56,7 @@ type EditorState = {
   peers: Peer[];
   agentHistory: { undo: string | null; redo: string | null };
   agentActivity: AgentActivity[];
+  agentStatus: AgentStatus[];
 
   leftTab: LeftTab;
   rightTab: RightTab;
@@ -105,6 +108,7 @@ export const useEditor = create<EditorState>((set) => ({
   peers: [],
   agentHistory: { undo: null, redo: null },
   agentActivity: [],
+  agentStatus: [],
 
   leftTab: "layers",
   rightTab: "design",

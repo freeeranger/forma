@@ -21,7 +21,7 @@ const EDITOR_FRAME_CSS = `<style data-editor>
 .design-dragging { opacity: 0.35 !important; }
 [contenteditable] { outline: none; cursor: text; caret-color: #0969da; user-select: text; -webkit-user-select: text; }
 </style>`;
-/** The node instance each host last rendered, to detect frames replaced wholesale (reload from disk, replace_node). */
+/** The node instance each host last rendered, to detect frames replaced wholesale (reload from disk, a draw that replaces it). */
 const renderedNode = new Map<string, YNode>();
 
 export function frameHosts(): IterableIterator<HTMLElement> {

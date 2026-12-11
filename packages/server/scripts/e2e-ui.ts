@@ -39,11 +39,11 @@ const tool = async (name: string, args = {}) => {
   if (r.isError) throw new Error(`${name}: ${text}`);
   return text;
 };
-const outline = () => tool("get_outline");
+const outline = () => tool("outline");
 const idOf = async (name: string) => new RegExp(`"${name}" #(\\w+)`).exec(await outline())?.[1] ?? "";
 
-await tool("create_frame", {
-  name: "Home", width: 640, height: 480, html: `
+await tool("draw", {
+  look: false, html: `<div data-name="Home" style="width: 640px; height: 480px">
   <div data-name="Card" style="position: absolute; left: 40px; top: 40px; width: 260px; height: 160px; background: #eef2ff; border-radius: 12px">
     <h2 data-name="Title" style="position: absolute; left: 16px; top: 12px; margin: 0">Card title</h2>
     <p data-name="Body" style="position: absolute; left: 16px; top: 60px; margin: 0">Some text</p>
@@ -51,11 +51,11 @@ await tool("create_frame", {
   <span data-name="Badge" style="position: absolute; left: 340px; top: 40px; padding: 4px 10px; background: #111; color: #fff; border-radius: 99px">New</span>
   <div data-name="Row" style="position: absolute; left: 40px; top: 260px; display: flex; gap: 8px">
     <button data-name="A">A</button><button data-name="B">B</button>
-  </div>`,
+  </div></div>`,
 });
 const badge = await idOf("Badge");
-await tool("create_component", { id: badge });
-await tool("create_page", { name: "Archive" });
+await tool("make_component", { id: badge });
+await tool("edit_pages", { create: ["Archive"] });
 
 const engine = process.env.BROWSER === "firefox" ? firefox : process.env.BROWSER === "webkit" ? webkit : chromium;
 const isChromium = engine === chromium;

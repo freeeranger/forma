@@ -10,7 +10,7 @@ import {
   ArrowDownToLine, ArrowUpToLine, BringToFront, ClipboardCopy, ClipboardPaste, Code, Component, Copy, Crosshair, Eye,
   Frame, Group, Hand, History, Image, Import, Keyboard, LayoutGrid, Lock, Maximize, MessageSquare, MousePointer2, PanelLeft,
   PanelRight, Pencil, Play, Redo2, Scissors, SendToBack, Settings, Sparkles, Square, Trash2, Type, Undo2, Ungroup, Unlink,
-  RotateCcw, ZoomIn, ZoomOut, Search,
+  RotateCcw, ZoomIn, ZoomOut, Search, FileText,
 } from "lucide-react";
 import { frameOf, getNode, instanceMain, instanceRootOf, isComponent, isDirectInstance } from "@design/core";
 import {
@@ -126,6 +126,7 @@ export const ACTIONS: Action[] = [
   // File and help
   { id: "file.palette", label: "Quick actions", group: "File", keys: "Mod+K", icon: Search, run: () => st().set({ dialog: "palette" }), aliases: "command" },
   { id: "file.shortcuts", label: "Keyboard shortcuts", group: "File", keys: "?", icon: Keyboard, run: () => st().set({ dialog: "shortcuts" }), aliases: "help keys" },
+  { id: "file.brief", label: "Design brief…", group: "File", icon: FileText, run: () => st().set({ dialog: "brief" }), aliases: "notes brand rules design.md ai" },
   { id: "file.import", label: "Import web page or Figma…", group: "File", icon: Import, run: () => st().set({ dialog: "import" }), edit: true, aliases: "capture url" },
   { id: "file.versions", label: "Version history…", group: "File", icon: History, run: () => st().set({ dialog: "versions" }), aliases: "restore save" },
   { id: "file.settings", label: "Settings…", group: "File", icon: Settings, run: () => st().set({ dialog: "settings" }), aliases: "api key model name",

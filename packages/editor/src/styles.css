@@ -529,7 +529,8 @@ code { font-family: var(--of-mono); font-size: 11px; }
 
 /* Agent activity */
 .agent-box { position: absolute; outline: 2px solid var(--of-ai); background: rgb(124 58 237 / 0.08); border-radius: 2px; transition: opacity 0.2s; }
-.agent-tag { position: absolute; left: -2px; top: -18px; background: var(--of-ai); color: #fff; font-size: 10px; line-height: 16px; padding: 0 5px; border-radius: 3px 3px 0 0; white-space: nowrap; }
+/* Top right: the top left is where frame names and people's tags go. */
+.agent-tag { position: absolute; right: -2px; top: -18px; background: #6d28d9; color: #fff; font-size: 10px; line-height: 16px; padding: 0 5px; border-radius: 3px 3px 0 0; white-space: nowrap; }
 .agent-undo { display: inline-flex; align-items: center; gap: 2px; color: var(--of-ai); }
 .agent-undo .btn { color: var(--of-ai); }
 .link-arrows { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
@@ -691,3 +692,18 @@ kbd {
   .dock-handle::after { transition: none; }
 }
 .menu:focus { outline: none; }
+
+/* ---------- agents at work ---------- */
+.agent-status {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 320px; height: 26px; padding: 0 10px;
+  border-radius: 13px; background: var(--of-ai-soft); color: var(--of-ai); font-size: 12px; white-space: nowrap;
+}
+.agent-status-text { overflow: hidden; text-overflow: ellipsis; }
+.agent-status .muted { color: inherit; opacity: 0.8; }
+.pulse { flex: none; animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+@media (max-width: 1100px) { .agent-status { max-width: 160px; } }
+.brief-text { width: 100%; min-height: 320px; resize: vertical; font: 12px/1.6 var(--of-mono); color: inherit; background: var(--of-hover); border: 1px solid transparent; border-radius: 8px; padding: 10px 12px; }
+.brief-text:focus { outline: none; border-color: var(--of-accent); background: var(--of-bg); }
+.mode-select { flex: 1; min-width: 0; }

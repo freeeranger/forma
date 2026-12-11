@@ -1,25 +1,30 @@
 /**
  * The tools agents use to read and edit a design. One registry serves the
  * MCP server (Claude Code, Claude Desktop, Codex, Cursor, claude.ai…), the
- * built-in chat panel and plugins, so they all behave the same.
+ * built-in chat and imports, so they all behave the same.
  *
- * Every edit runs as an AgentOrigin transaction: it shows up live in open
- * editors, gets highlighted, and can be undone as "the agent's last change".
+ * Shaped for fast, good iteration: a few big verbs (draw HTML, edit many
+ * layers at once) that answer with a picture and the problems a reviewer
+ * would catch, so an agent sees what it did without extra calls. Every call
+ * can carry `context` (what the person asked for): it labels the agent's
+ * task in the editor and makes the task one "Undo AI" step; `done` ends it.
  */
 import { z } from "zod";
 import {
-  addComment, createComponent, createFrame, createInstance, createPage, deleteNodes, deletePage, deleteToken,
-  detachInstance, exportCode, frameInfo, framesOnPage, getNode, hasPage, insertHTML, isFrame, layerName,
-  listComments, listComponents, listPages, moveFramesToPage, moveNode, outline, reader, renamePage,
-  replaceNode, replyToComment, resetInstance, resolveComment, serialize, setAttributes, setStyles, setText, setToken,
-  setTokensCss, tokensCss, updateFrame, type Comment, type OpResult,
+  addComment, briefText, createComponent, createPage, deleteNodes, deletePage, deleteToken, draw, editLayers, exportCode,
+  frameInfo, frameOf, framesOnPage, getNode, GUIDE_TOPICS, hasPage, isFrame, isInside, layerName, listComments, listComponents, listPages,
+  normColor, outline, parentOf, parseTokenModes, reader, renamePage, replyToComment, resolveComment, searchLayers, serialize, setBrief,
+  setToken, setTokensCss, styleOf, childrenOf, pageOf, pasteHTML, serializeForClipboard, swapStyles, tokensCss,
+  type Comment, type LayerChange, type OpResult,
 } from "@design/core";
 import { AgentOrigin } from "./agent";
-import { iconSvg, searchIcons } from "./icons";
+import { findFonts, importUsedFonts } from "./fonts";
+import { searchIcons } from "./icons";
 import { captureToFrame, importFigma } from "./imports";
+import { findImages, resolveIcons } from "./media";
 import { fetchPublic } from "./net";
-import { renderLayer } from "./render";
 import type { User } from "./sync";
+import { View, withView, type Inspection, type Problem } from "./view";
 import type { Workspace } from "./workspace";
 
 export type ToolContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -41,6 +46,8 @@ export type ToolContext = {
   readOnly?: boolean;
   /** Hosted mode's account-level MCP endpoint: the person's files, to pick which one to work on. */
   files?: FileAccess;
+  /** Where agents report capabilities they missed (report_gap). */
+  reportGap?: (text: string) => void;
 };
 
 export type FileAccess = {
@@ -62,29 +69,45 @@ export type ToolDef<S extends Shape = Shape> = {
   run: (args: z.infer<z.ZodObject<S>>, ctx: ToolContext, origin: AgentOrigin) => Promise<ToolOutput> | ToolOutput;
 };
 
+/** Accepted by every tool: what the person asked for. Writes also take done. */
+const COMMON = {
+  context: z.string().max(300).optional().describe("One sentence: what the person asked for (the same for every call of this task). Shown to them; labels the undo step."),
+};
+const WRITE = {
+  ...COMMON,
+  done: z.boolean().optional().describe("true on your last change of the task."),
+};
+
 const tools: ToolDef[] = [];
 function tool<S extends Shape>(def: ToolDef<S>) {
-  tools.push(def as unknown as ToolDef);
+  const input = { ...def.input, ...(def.readOnly ? COMMON : WRITE) };
+  tools.push({ ...def, input } as unknown as ToolDef);
 }
 export const allTools = (): readonly ToolDef[] => tools;
 export const findTool = (name: string) => tools.find((t) => t.name === name);
 
 export const text = (t: string): ToolOutput => ({ content: [{ type: "text", text: t }] });
-const RENDER_HINT = "Call render on the frame to check how it looks.";
+const lines = (...ls: (string | number | false | null | undefined)[]) => text(ls.filter((l): l is string => typeof l === "string" && !!l).join("\n"));
 
-const done = (what: string, r: OpResult, extra = "") =>
-  text([what + (r.ids.length ? ` ids: ${r.ids.join(", ")}` : ""), ...r.warnings.map((w) => `warning: ${w}`), extra].filter(Boolean).join("\n"));
-
-/** Run a tool: validate input, attribute edits to the agent, turn errors into readable tool errors. */
+/** Run a tool: validate input, attribute edits to the agent's task, turn errors into readable tool errors. */
 export async function callTool(name: string, rawArgs: unknown, ctx: ToolContext): Promise<ToolOutput> {
   const def = findTool(name);
-  if (!def) return { isError: true, content: [{ type: "text", text: `Unknown tool "${name}".` }] };
+  if (!def) return { isError: true, content: [{ type: "text", text: `Unknown tool "${name}". Call guide for how to work here.` }] };
   try {
     if (ctx.readOnly && !def.readOnly && !def.hostedOnly) throw new Error("You have view-only access to this file.");
-    const args = z.object(def.input).parse(rawArgs ?? {});
-    const origin = ctx.origin ?? new AgentOrigin(ctx.agent, def.name);
-    if (def.readOnly || ctx.origin) return await def.run(args, ctx, origin);
-    return await ctx.ws.agents.step(() => def.run(args, ctx, origin));
+    const args = z.object(def.input).parse(rawArgs ?? {}) as Record<string, unknown>;
+    const context = typeof args.context === "string" ? args.context : undefined;
+    if (ctx.origin) return await def.run(args as never, ctx, ctx.origin); // a chat turn: it groups its own edits
+    const label = ctx.ws.tasks.touch(ctx.agent, context, !def.readOnly);
+    if (def.readOnly && def.name !== "finish") return await def.run(args as never, ctx, new AgentOrigin(ctx.agent, label || def.title));
+    const out = await def.run(args as never, ctx, new AgentOrigin(ctx.agent, label || def.title));
+    if (args.done === true || def.name === "finish") {
+      // A last look before the task closes: what's still wrong anywhere it changed.
+      const review = await taskReview(ctx);
+      ctx.ws.tasks.end(ctx.agent);
+      if (review) out.content.splice(1, 0, { type: "text", text: review });
+    }
+    return out;
   } catch (e) {
     const message = e instanceof z.ZodError
       ? e.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")
@@ -93,45 +116,226 @@ export async function callTool(name: string, rawArgs: unknown, ctx: ToolContext)
   }
 }
 
+// ---------- shared helpers ----------
+
 /** The page agents work on when they don't say: the one the person is looking at. */
 function defaultPage(ctx: ToolContext): string | undefined {
   const page = ctx.ws.sync.currentPage(ctx.user?.id);
   return page && hasPage(ctx.ws.doc, page) ? page : undefined;
 }
 
+/** Frames whose styles or CSS use any of these variables (for feedback after token changes), else the page in view. */
+function framesUsing(ctx: ToolContext, names: string[], max = 2): string[] {
+  const doc = ctx.ws.doc;
+  const pages = defaultPage(ctx) ? [defaultPage(ctx)!, ...listPages(doc).map((p) => p.id)] : listPages(doc).map((p) => p.id);
+  const all = [...new Set(pages.flatMap((p) => framesOnPage(doc, p)))];
+  if (!names.length) return all.slice(0, max);
+  const uses = (frame: string) => {
+    let hit = names.some((n) => frameInfo(doc, frame).css.includes(`var(${n}`));
+    const walk = (id: string) => {
+      if (hit) return;
+      const n = getNode(doc, id);
+      if (!n || n.get("type") !== "element") return;
+      for (const [, v] of styleOf(n)?.entries() ?? []) if (names.some((name) => v.includes(`var(${name}`))) hit = true;
+      for (const c of childrenOf(n)?.toArray() ?? []) walk(c);
+    };
+    walk(frame);
+    return hit;
+  };
+  const using = all.filter(uses);
+  return (using.length ? using : all).slice(0, max);
+}
+
 function requireLayer(ctx: ToolContext, id: string) {
   const n = getNode(ctx.ws.doc, id);
-  if (!n) throw new Error(`Unknown layer id "${id}". Call get_outline to see current ids.`);
+  if (!n) throw new Error(`No layer #${id} (deleted, or a typo). Call outline or search for current ids.`);
   return n;
 }
 
-// ---------- reading ----------
+const viewSource = (ctx: ToolContext) => ({ doc: ctx.ws.doc, assets: (name: string) => ctx.ws.readAsset(name), allowPrivate: ctx.allowPrivateUrls });
+
+// Rendered layout per frame, reused until the design changes.
+const layoutCache = new WeakMap<Workspace, { version: number; frames: Map<string, Inspection> }>();
+function cacheFor(ws: Workspace) {
+  let c = layoutCache.get(ws);
+  if (!c || c.version !== ws.version) layoutCache.set(ws, (c = { version: ws.version, frames: new Map() }));
+  return c.frames;
+}
+
+/** Layout and review for frames, rendering the ones not cached. Returns null when rendering isn't possible. */
+async function layoutOf(ctx: ToolContext, frames: string[]): Promise<Map<string, Inspection> | null> {
+  const cache = cacheFor(ctx.ws);
+  const missing = frames.filter((f) => !cache.has(f));
+  if (missing.length) {
+    try {
+      await withView(viewSource(ctx), missing, { scale: 0.25 }, async (v) => {
+        for (const f of missing) cache.set(f, await v.inspect(f));
+      });
+    } catch {
+      return null;
+    }
+  }
+  return new Map(frames.map((f) => [f, cache.get(f)!]));
+}
+
+const PICTURE_WIDTH = 800;
+
+/** Problems left in every frame this agent's task changed, or "" when there are none. */
+async function taskReview(ctx: ToolContext): Promise<string> {
+  const doc = ctx.ws.doc;
+  const frames = ctx.ws.tasks.framesOf(ctx.agent).filter((f) => isFrame(getNode(doc, f)));
+  if (!frames.length) return "";
+  const layout = await layoutOf(ctx, frames.slice(0, 8));
+  if (!layout) return "";
+  const parts = [...layout].filter(([, i]) => i.problems.some((p) => p.severity === "error"))
+    .map(([f, i]) => `"${layerName(doc, f)}":\n${formatProblems(doc, i.problems.filter((p) => p.severity === "error"), [], 6).join("\n")}`);
+  return parts.length
+    ? `Before you call it done, problems remain in frames this task changed:\n${parts.join("\n")}\nFix them (edit), unless they're deliberate.`
+    : `Final check: no problems in the ${frames.length} frame${frames.length === 1 ? "" : "s"} this task changed.`;
+}
+
+function formatProblems(doc: ToolContext["ws"]["doc"], problems: Problem[], focus: string[], max: number): string[] {
+  if (!problems.length) return [];
+  const inFocus = (p: Problem) => focus.some((f) => p.id === f || isInside(doc, p.id, f) || isInside(doc, f, p.id));
+  const sorted = [...problems].sort((a, b) =>
+    Number(!inFocus(a)) - Number(!inFocus(b)) || Number(a.severity !== "error") - Number(b.severity !== "error"));
+  const shown = sorted.slice(0, max).map((p) => `- ${p.severity === "error" ? "" : "(minor) "}#${p.id} "${p.name}": ${p.message}`);
+  const rest = sorted.length - shown.length;
+  return [...shown, ...(rest > 0 ? [`- … and ${rest} more (inspect for all)`] : [])];
+}
+
+/** The section of a frame a change is in (its child of the frame), for a closer picture; the frame itself when it spans sections. */
+function pictureTarget(doc: ToolContext["ws"]["doc"], frame: string, focus: string[], insp: Inspection | undefined): string {
+  const tops = new Set<string>();
+  for (const id of focus) {
+    if (!getNode(doc, id) || frameOf(doc, id) !== frame) continue;
+    if (id === frame) return frame;
+    let cur = id;
+    for (let p = parentOf(getNode(doc, cur)!); p && p !== frame; p = parentOf(getNode(doc, p)!)) cur = p;
+    tops.add(cur);
+  }
+  if (tops.size !== 1) return frame;
+  const [top] = tops;
+  const fb = insp?.boxes.get(frame);
+  const tb = insp?.boxes.get(top);
+  // A section that's most of the frame anyway: show the frame.
+  return fb && tb && tb.h * tb.w < 0.6 * fb.h * fb.w ? top : frame;
+}
+
+/**
+ * What a change answers with: a picture of where it happened and the
+ * problems the review finds there. look: false skips rendering (for quick
+ * batches; look on the last one).
+ */
+async function feedback(ctx: ToolContext, frames: string[], focus: string[], look: boolean | undefined): Promise<ToolContent[]> {
+  const doc = ctx.ws.doc;
+  const live = [...new Set(frames)].filter((f) => isFrame(getNode(doc, f)));
+  if (!ctx.origin) ctx.ws.tasks.noteFrames(ctx.agent, live);
+  if (!live.length) return [];
+  const shown = live.slice(0, 3);
+  const out: ToolContent[] = [];
+  const notes: string[] = [];
+  try {
+    await withView(viewSource(ctx), shown, look === false ? { scale: 0.25 } : { pictureWidth: PICTURE_WIDTH }, async (v: View) => {
+      const cache = cacheFor(ctx.ws);
+      for (const f of shown) {
+        const insp = await v.inspect(f);
+        cache.set(f, insp);
+        // The review always comes back (it's cheap text); the picture only with look.
+        if (look !== false) {
+          const target = pictureTarget(doc, f, focus, insp);
+          const b = insp.boxes.get(target);
+          const pic = await v.picture(target, target === f ? 3 : 2);
+          const what = target === f ? `frame "${layerName(doc, f)}"` : `"${layerName(doc, target)}" in "${layerName(doc, f)}"`;
+          notes.push(`Picture: ${what}${b ? ` (${b.w}×${b.h})` : ""}${pic.cut ? ", top part only (render a section to see the rest)" : ""}.`);
+          for (const c of pic.chunks) out.push({ type: "image", data: c.png.toString("base64"), mimeType: "image/png" });
+        }
+        const problems = formatProblems(doc, insp.problems, focus, 8);
+        notes.push(problems.length ? `Problems in "${layerName(doc, f)}":\n${problems.join("\n")}` : `No problems found in "${layerName(doc, f)}".`);
+      }
+    });
+  } catch (e) {
+    notes.push(`(Couldn't render for a picture: ${(e as Error).message.split("\n")[0]})`);
+  }
+  if (live.length > shown.length) notes.push(`${live.length - shown.length} more frames changed (render them to check).`);
+  return [{ type: "text", text: notes.join("\n") }, ...out];
+}
+
+const fmtIds = (named: { id: string; name: string }[], max = 40) =>
+  named.slice(0, max).map((n) => `${n.name} #${n.id}`).join(", ") + (named.length > max ? `, … ${named.length - max} more` : "");
+
+// ---------- orienting ----------
 
 tool({
-  name: "get_outline",
-  title: "Get layer outline",
+  name: "outline",
+  title: "Outline",
   description:
-    "Compact tree of pages, frames and layers with their ids. Start here. Pass id to expand one frame or layer, or page to list one page.",
+    "Start here. The design's pages, frames and layers (ids, names, tags, real sizes, layout, text), plus what the person is " +
+    "viewing and has selected, and whether there's a brief. Pass id to expand one frame or layer, page for one page.",
   input: {
-    id: z.string().optional(),
-    page: z.string().optional().describe("Page id (from list_pages)"),
-    depth: z.number().int().min(1).max(30).optional(),
+    id: z.string().optional().describe("A frame or layer to expand"),
+    page: z.string().optional().describe("Only this page (page id)"),
+    depth: z.number().int().min(1).max(30).optional().describe("Levels of nesting (default 6; 12 with id)"),
   },
   readOnly: true,
-  run: ({ id, page, depth }, { ws }) => {
-    if (page) {
-      if (!hasPage(ws.doc, page)) throw new Error(`Unknown page "${page}".`);
-      const frames = framesOnPage(ws.doc, page);
-      return text(frames.length ? frames.map((f) => outline(ws.doc, f, depth ?? 6)).join("\n") : "(no frames on this page)");
+  run: async ({ id, page, depth }, ctx) => {
+    const doc = ctx.ws.doc;
+    if (id) requireLayer(ctx, id);
+    if (page && !hasPage(doc, page)) throw new Error(`No page #${page}. pages lists them.`);
+    const frames = id ? [frameOf(doc, id)].filter((f): f is string => !!f) : (page ? framesOnPage(doc, page) : listPages(doc).flatMap((p) => framesOnPage(doc, p.id)));
+    const layout = await layoutOf(ctx, frames.slice(0, 16));
+    const boxes = new Map([...(layout?.values() ?? [])].flatMap((i) => [...i.boxes]));
+    const head: string[] = [];
+    if (!id) {
+      const viewing = defaultPage(ctx);
+      const sel = ctx.ws.sync.editorCount ? ctx.ws.sync.selection(ctx.user?.id).filter((s) => getNode(doc, s)) : [];
+      if (viewing) head.push(`The person is viewing page "${listPages(doc).find((p) => p.id === viewing)?.name}" #${viewing}${sel.length ? `; selected: ${sel.slice(0, 8).map((s) => `"${layerName(doc, s)}" #${s}`).join(", ")}` : ""}.`);
+      else if (!ctx.ws.sync.editorCount) head.push("No editor is open right now.");
+      const brief = briefText(doc).trim();
+      head.push(brief ? `Design brief: ${brief.split("\n").length} lines (read it with brief before designing).` : "No design brief yet (set_brief records one).");
+      const tk = parseTokenModes(tokensCss(doc));
+      const comps = listComponents(doc);
+      head.push(`${tk.tokens.length} tokens${tk.modes.length ? ` (modes: ${tk.modes.join(", ")})` : ""}; ${comps.length} components.`);
+      const ai = listComments(doc, { aiOnly: true }).length;
+      if (ai) head.push(`${ai} comment${ai === 1 ? "" : "s"} addressed to AI (comments).`);
+      head.push("");
     }
-    return text(outline(ws.doc, id, depth ?? (id ? 12 : 6)));
+    const body = outline(doc, id, depth ?? (id ? 12 : 6), { boxes, pages: page ? [page] : undefined, maxLines: 400 });
+    return text(head.join("\n") + body + (layout ? "" : "\n(Sizes unavailable: rendering isn't set up.)"));
   },
 });
 
 tool({
-  name: "read_html",
+  name: "search",
+  title: "Search layers",
+  description:
+    "Find layers by words (name, text, tag, id, alt, link), kind, or style: e.g. every layer using a color " +
+    "({ property: \"color\", value: \"#2563eb\" } matches it in any spelling and in backgrounds and borders), every font, every image.",
+  input: {
+    query: z.string().optional(),
+    kind: z.enum(["frame", "text", "image", "icon", "component", "instance", "container"]).optional(),
+    style: z.object({ property: z.string().optional(), value: z.string().optional() }).optional(),
+    within: z.string().optional().describe("Only inside this frame or layer"),
+    page: z.string().optional(),
+    limit: z.number().int().min(1).max(200).optional(),
+  },
+  readOnly: true,
+  run: ({ query, kind, style, within, page, limit }, ctx) => {
+    if (!query && !kind && !style) throw new Error("Give query, kind or style.");
+    const doc = ctx.ws.doc;
+    const { hits, total } = searchLayers(doc, { query, kind, style, within, page, limit });
+    if (!hits.length) return text("Nothing matches.");
+    return lines(
+      `${total} match${total === 1 ? "" : "es"}${total > hits.length ? ` (first ${hits.length})` : ""}:`,
+      ...hits.map((h) => `${h.kind} "${h.name}" #${h.id} <${h.tag}>${h.frame && h.frame !== h.id ? ` in "${layerName(doc, h.frame)}"` : ""}${h.text ? ` “${h.text}”` : ""}${h.match ? ` [${h.match}]` : ""}`),
+    );
+  },
+});
+
+tool({
+  name: "read",
   title: "Read HTML",
-  description: "HTML of a frame or layer, with data-id attributes. Frame CSS (<style>) is included for frames.",
+  description: "A frame's or layer's HTML with data-id attributes (layer ids), and a frame's <style> CSS. For rewriting part of a design with draw replace.",
   input: { id: z.string() },
   readOnly: true,
   run: ({ id }, ctx) => {
@@ -142,330 +346,425 @@ tool({
 });
 
 tool({
-  name: "get_selection",
-  title: "Get selection",
-  description: "What the person has selected in the editor right now, with each layer's HTML. Use it to resolve 'this', 'the selected', 'here'.",
-  input: {},
+  name: "inspect",
+  title: "Inspect",
+  description:
+    "Review a frame (or the frame holding a layer) as rendered: every problem found (text cut off or spilling out, layers outside " +
+    "the frame or their parent, overlapping text, contrast, small text and targets, broken images, fonts not loading), the fonts and " +
+    "colors in use, and the layers with their real sizes.",
+  input: { id: z.string() },
   readOnly: true,
-  run: (_args, { ws, user }) => {
-    if (ws.sync.editorCount === 0) return text("No editor is open, so nothing is selected.");
-    const ids = ws.sync.selection(user?.id).filter((id) => getNode(ws.doc, id));
-    if (!ids.length) return text("Nothing is selected.");
-    const parts = ids.map((id) => {
-      const html = serialize(reader(ws.doc), id);
-      return `#${id} (${layerName(ws.doc, id)}):\n${html.length > 6000 ? html.slice(0, 6000) + "\n… (truncated; use read_html)" : html}`;
-    });
-    return text(parts.join("\n\n"));
+  run: async ({ id }, ctx) => {
+    const doc = ctx.ws.doc;
+    requireLayer(ctx, id);
+    const frame = frameOf(doc, id);
+    if (!frame) throw new Error(`#${id} isn't in a frame.`);
+    const layout = await layoutOf(ctx, [frame]);
+    if (!layout) throw new Error("Rendering isn't available here (run `npx playwright install chromium` once).");
+    const insp = layout.get(frame)!;
+    const scoped = id === frame ? insp.problems : insp.problems.filter((p) => p.id === id || isInside(doc, p.id, id));
+    const problems = formatProblems(doc, scoped, [id], 40);
+    // Colors written as literals where tokens exist: candidates for var(--…).
+    const literal = new Map<string, number>();
+    const walk = (nid: string) => {
+      const n = getNode(doc, nid);
+      if (!n || n.get("type") !== "element") return;
+      for (const [, v] of styleOf(n)?.entries() ?? []) {
+        for (const c of v.match(/#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)/g) ?? []) {
+          const k = normColor(c) ?? c;
+          literal.set(k, (literal.get(k) ?? 0) + 1);
+        }
+      }
+      for (const c of childrenOf(n)?.toArray() ?? []) walk(c);
+    };
+    walk(id);
+    const colorTokens = parseTokenModes(tokensCss(doc)).tokens.filter((t) => t.kind === "color").length;
+    const colors = [...literal].sort((a, b) => b[1] - a[1]);
+    return lines(
+      problems.length ? `Problems (${scoped.length}):\n${problems.join("\n")}` : "No problems found.",
+      `Fonts: ${insp.fonts.map((f) => `${f.family}${f.loaded ? "" : " (NOT loaded)"}`).join(", ") || "none"}.`,
+      colors.length && `Colors written directly${colorTokens ? " (not tokens)" : ""}: ${colors.slice(0, 12).map(([c, n]) => `${c} ×${n}`).join(", ")}${colors.length > 12 ? ", …" : ""}.`,
+      "",
+      outline(doc, id, 10, { boxes: insp.boxes, maxLines: 250 }),
+    );
   },
 });
 
 tool({
   name: "render",
   title: "Render",
-  description: "Screenshot a frame or layer as PNG to check your work. Use it after visual changes.",
-  input: { id: z.string(), scale: z.number().min(0.25).max(3).optional().describe("Pixel density, default 1") },
+  description: "A picture of any frame or layer, e.g. a close-up of a section, or a frame you haven't changed. scale 2 for fine detail.",
+  input: { id: z.string(), scale: z.number().min(0.25).max(3).optional().describe("Default: fits ~800px wide") },
   readOnly: true,
-  run: async ({ id, scale }, { ws, allowPrivateUrls }) => {
-    const { png, width, height } = await renderLayer(ws.doc, id, scale ?? 1, (name) => ws.readAsset(name), allowPrivateUrls);
+  run: async ({ id, scale }, ctx) => {
+    requireLayer(ctx, id);
+    const doc = ctx.ws.doc;
+    return withView(viewSource(ctx), [id], scale ? { scale } : { pictureWidth: PICTURE_WIDTH }, async (v) => {
+      const pic = await v.picture(id, 4);
+      const frame = frameOf(doc, id)!;
+      const insp = await v.inspect(frame);
+      cacheFor(ctx.ws).set(frame, insp);
+      const mine = insp.problems.filter((p) => p.id === id || isInside(doc, p.id, id));
+      const problems = formatProblems(doc, mine, [id], 8);
+      return {
+        content: [
+          { type: "text", text: [
+            `"${layerName(doc, id)}" #${id}${pic.cut ? " (top part; render a section for the rest)" : ""}.`,
+            problems.length ? `Problems:\n${problems.join("\n")}` : "No problems found in it.",
+          ].join("\n") },
+          ...pic.chunks.map((c): ToolContent => ({ type: "image", data: c.png.toString("base64"), mimeType: "image/png" })),
+        ],
+      };
+    });
+  },
+});
+
+tool({
+  name: "selection",
+  title: "Selection",
+  description: "What the person has selected in the editor right now, with each layer's HTML: what \"this\" and \"the selected\" mean.",
+  input: {},
+  readOnly: true,
+  run: (_args, { ws, user }) => {
+    if (ws.sync.editorCount === 0) return text("No editor is open, so nothing is selected.");
+    const ids = ws.sync.selection(user?.id).filter((id) => getNode(ws.doc, id));
+    if (!ids.length) return text("Nothing is selected.");
+    return text(ids.map((id) => {
+      const html = serialize(reader(ws.doc), id);
+      return `#${id} "${layerName(ws.doc, id)}"${frameOf(ws.doc, id) && frameOf(ws.doc, id) !== id ? ` in "${layerName(ws.doc, frameOf(ws.doc, id)!)}"` : ""}:\n${html.length > 6000 ? html.slice(0, 6000) + "\n… (truncated; read it for all)" : html}`;
+    }).join("\n\n"));
+  },
+});
+
+tool({
+  name: "guide",
+  title: "Guide",
+  description: `How to do things well here, by topic: ${Object.keys(GUIDE_TOPICS).join(", ")}.`,
+  input: { topic: z.string() },
+  readOnly: true,
+  run: ({ topic }) => {
+    const t = GUIDE_TOPICS[topic.toLowerCase().trim()];
+    if (!t) throw new Error(`No topic "${topic}". Topics: ${Object.keys(GUIDE_TOPICS).join(", ")}.`);
+    return text(t);
+  },
+});
+
+// ---------- drawing and editing ----------
+
+const pageArg = z.string().optional().describe("New frames: page id (default: the page the person is viewing)");
+const lookArg = z.boolean().optional().describe("false: no picture (the problem list still comes back), for quick intermediate steps");
+
+tool({
+  name: "draw",
+  title: "Draw",
+  description:
+    "Create from HTML with inline styles. Each top-level element becomes a frame (data-name names it, style width sizes it: 1440 by default; " +
+    "leave out height so it grows with its content). With parent, the HTML goes inside that layer (at index); with replace, it takes that " +
+    "layer's place (keeping its id). Placeholders: <span data-icon=\"lucide:star\"></span> icons, <div data-instance=\"<component id>\"></div>, " +
+    "<div data-copy=\"<id>\"></div>, <div data-move=\"<id>\"></div>. Google fonts load by name. Answers with ids of named layers, a picture and problems.",
+  input: {
+    html: z.string().min(1).max(400_000),
+    parent: z.string().optional(),
+    index: z.number().int().min(0).optional(),
+    replace: z.string().optional(),
+    page: pageArg,
+    x: z.number().optional().describe("New frame position on the canvas (default: right of the others)"),
+    y: z.number().optional(),
+    look: lookArg,
+  },
+  run: async ({ html, parent, index, replace, page, x, y, look }, ctx, origin) => {
+    const doc = ctx.ws.doc;
+    const icons = await resolveIcons(html);
+    const r = draw(doc, icons.html, { parent, index, replace, page: page ?? (parent || replace ? undefined : defaultPage(ctx)), x, y }, origin);
+    const fonts = await importUsedFonts(doc, r.frames, origin);
+    const what = parent || replace
+      ? `${replace ? "Replaced" : `Added ${r.roots.length} layer${r.roots.length === 1 ? "" : "s"} to`} "${layerName(doc, replace ?? parent!)}"${replace ? ` #${replace}` : ""}.`
+      : `Drew ${r.roots.length} frame${r.roots.length === 1 ? "" : "s"}: ${r.roots.map((f) => `"${layerName(doc, f)}" #${f}`).join(", ")}.`;
+    const fb = await feedback(ctx, r.frames, r.roots, look);
     return {
       content: [
-        { type: "image", data: png.toString("base64"), mimeType: "image/png" },
-        { type: "text", text: `${layerName(ws.doc, id)} #${id}: ${width}×${height}px image` },
+        { type: "text", text: [what, r.named.length && `Layers: ${fmtIds(r.named)}`, ...icons.warnings, ...r.warnings.map((w) => `Note: ${w}`), ...fonts].filter(Boolean).join("\n") },
+        ...fb,
+      ],
+    };
+  },
+});
+
+const changeSchema = z.object({
+  id: z.string(),
+  style: z.record(z.string(), z.string().nullable()).optional().describe("CSS (kebab-case); null removes a property"),
+  text: z.string().optional().describe("Replace the layer's content with plain text"),
+  attrs: z.record(z.string(), z.string().nullable()).optional().describe("HTML attributes: src, href, alt, placeholder…; null removes"),
+  name: z.string().nullable().optional(),
+  visible: z.boolean().optional(),
+  locked: z.boolean().optional(),
+  theme: z.string().nullable().optional().describe("Token mode for this layer and everything inside, e.g. \"dark\"; null follows its parent"),
+  link: z.object({
+    to: z.string().nullable(),
+    transition: z.enum(["instant", "dissolve", "slide-left", "slide-right", "slide-up"]).optional(),
+  }).optional().describe("Prototype link to a frame (to: null removes it)"),
+  x: z.number().optional().describe("Frames: canvas position. Absolute layers: left in their parent"),
+  y: z.number().optional(),
+  width: z.number().min(1).nullable().optional().describe("Pixels; null hugs the content"),
+  height: z.number().min(1).nullable().optional(),
+  page: z.string().optional().describe("Frames: move to this page"),
+  parent: z.string().optional().describe("Move into this layer"),
+  index: z.number().int().min(0).optional().describe("Position among its (new) siblings"),
+  instance_of: z.string().optional().describe("Make this layer an instance of a component (keeps its placement)"),
+  detach: z.boolean().optional().describe("Turn an instance into ordinary layers"),
+  reset: z.boolean().optional().describe("Drop an instance's overrides"),
+});
+
+tool({
+  name: "edit",
+  title: "Edit",
+  description:
+    "Change many layers in one call (one undo step): style, text, attrs, name, visible, locked, theme, link, position and size, page, " +
+    "moving (parent/index), and components (instance_of, detach, reset). swap re-brands everywhere at once: colors (any spelling, also " +
+    "in backgrounds, borders and SVGs), fonts and corner radii, in a frame or the whole file. Answers with a picture and problems.",
+  input: {
+    changes: z.array(changeSchema).max(500).optional(),
+    swap: z.object({
+      colors: z.record(z.string(), z.string()).optional().describe("Old color → new color or var(--token)"),
+      fonts: z.record(z.string(), z.string()).optional().describe("Old family → new; \"*\" for every font"),
+      radii: z.record(z.string(), z.string()).optional().describe("Old radius → new; \"*\" for every rounded corner"),
+      within: z.string().optional().describe("A frame or layer; default the whole file"),
+    }).optional(),
+    look: lookArg,
+  },
+  run: async ({ changes, swap, look }, ctx, origin) => {
+    const doc = ctx.ws.doc;
+    if (!changes?.length && !swap) throw new Error("Give changes (a list of { id, … }) and/or swap.");
+    const notes: string[] = [];
+    const frames: string[] = [];
+    const focus: string[] = [];
+    if (swap) {
+      const n = swapStyles(doc, swap, origin);
+      notes.push(`Swapped ${n} value${n === 1 ? "" : "s"}${swap.within ? ` in "${layerName(doc, swap.within)}"` : " across the file"}.`);
+      if (swap.within) {
+        const f = frameOf(doc, swap.within);
+        if (f) frames.push(f);
+        focus.push(swap.within);
+      } else frames.push(...framesUsing(ctx, []));
+    }
+    if (changes?.length) {
+      const r = editLayers(doc, changes as LayerChange[], origin);
+      notes.push(`Changed ${r.changed.length} layer${r.changed.length === 1 ? "" : "s"}.`, ...r.warnings.map((w) => `Note: ${w}`));
+      frames.push(...r.frames);
+      focus.push(...r.changed);
+    }
+    notes.push(...await importUsedFonts(doc, [...new Set(frames)], origin));
+    return { content: [{ type: "text", text: notes.join("\n") }, ...await feedback(ctx, frames, focus, look)] };
+  },
+});
+
+tool({
+  name: "remove",
+  title: "Remove",
+  description: "Delete layers or whole frames.",
+  input: { ids: z.array(z.string()).min(1), look: lookArg },
+  destructive: true,
+  run: async ({ ids, look }, ctx, origin) => {
+    const doc = ctx.ws.doc;
+    ids.forEach((id) => requireLayer(ctx, id));
+    const frames = [...new Set(ids.map((id) => (isFrame(getNode(doc, id)) ? null : frameOf(doc, id))).filter((f): f is string => !!f))];
+    const names = ids.map((id) => `"${layerName(doc, id)}"`).join(", ");
+    deleteNodes(doc, ids, origin);
+    return { content: [{ type: "text", text: `Removed ${names}.` }, ...await feedback(ctx, frames.filter((f) => getNode(doc, f)), [], look)] };
+  },
+});
+
+tool({
+  name: "duplicate",
+  title: "Duplicate",
+  description:
+    "Copy layers (placed right after each original) or whole frames (beside the page's frames, or onto page) in one step; count makes " +
+    "several copies (variations to compare). Answers with the new ids.",
+  input: {
+    ids: z.array(z.string()).min(1),
+    count: z.number().int().min(1).max(10).optional(),
+    page: z.string().optional().describe("Page for frame copies"),
+  },
+  run: async ({ ids, count, page }, ctx, origin) => {
+    const doc = ctx.ws.doc;
+    ids.forEach((id) => requireLayer(ctx, id));
+    if (page && !hasPage(doc, page)) throw new Error(`No page #${page}.`);
+    const out: string[] = [];
+    const warnings: string[] = [];
+    doc.transact(() => {
+      for (let i = 0; i < (count ?? 1); i++) {
+        for (const id of ids) {
+          const html = serializeForClipboard(doc, [id]);
+          const parent = isFrame(getNode(doc, id)) ? null : parentOf(getNode(doc, id)!);
+          const r: OpResult = parent
+            ? pasteHTML(doc, html, { parentId: parent, index: childrenOf(getNode(doc, parent)!)!.toArray().indexOf(id) + 1 }, origin)
+            : pasteHTML(doc, html, null, origin, { page: page ?? pageOf(doc, id) ?? defaultPage(ctx) });
+          out.push(...r.ids);
+          warnings.push(...r.warnings);
+        }
+      }
+    }, origin);
+    return lines(`Duplicated: ${out.map((id) => `"${layerName(doc, id)}" #${id}`).join(", ")}.`, ...warnings.map((w) => `Note: ${w}`));
+  },
+});
+
+// ---------- components ----------
+
+tool({
+  name: "components",
+  title: "Components",
+  description: "Main components with their ids, where they are and how many instances use them.",
+  input: {},
+  readOnly: true,
+  run: (_args, { ws }) => {
+    const list = listComponents(ws.doc);
+    if (!list.length) return text("No components yet. make_component turns a layer into one.");
+    return text(list.map((c) => `component "${c.name}" #${c.id}: ${c.instances} instance${c.instances === 1 ? "" : "s"}${c.frame ? `, in frame "${layerName(ws.doc, c.frame)}"` : ""}`).join("\n"));
+  },
+});
+
+tool({
+  name: "make_component",
+  title: "Make component",
+  description:
+    "Turn a layer into a main component. Place instances with <div data-instance=\"<id>\"></div> in draw, or turn existing " +
+    "layers into instances with edit { id, instance_of }. Editing the main updates every instance; edits inside an instance are overrides.",
+  input: { id: z.string(), name: z.string().optional() },
+  run: ({ id, name }, ctx, origin) => {
+    requireLayer(ctx, id);
+    createComponent(ctx.ws.doc, id, origin, name);
+    return text(`"${layerName(ctx.ws.doc, id)}" #${id} is now a component.`);
+  },
+});
+
+// ---------- tokens and brief ----------
+
+tool({
+  name: "tokens",
+  title: "Tokens",
+  description: "The design tokens (CSS variables in tokens.css, usable in any frame as var(--name)), with their value in each mode.",
+  input: {},
+  readOnly: true,
+  run: (_args, { ws }) => {
+    const { modes, tokens } = parseTokenModes(tokensCss(ws.doc));
+    if (!tokens.length) return text("No tokens yet. set_tokens adds them.");
+    const kinds = [...new Set(tokens.map((t) => t.kind))];
+    return lines(
+      modes.length ? `Modes: ${modes.join(", ")} (set theme on a frame to use one).` : "",
+      ...kinds.flatMap((k) => [
+        `${k}:`,
+        ...tokens.filter((t) => t.kind === k).map((t) => `  ${t.name}: ${t.value || "(not set)"}${Object.entries(t.modes).map(([m, v]) => ` · ${m}: ${v}`).join("")}`),
+      ]),
+    );
+  },
+});
+
+tool({
+  name: "set_tokens",
+  title: "Set tokens",
+  description:
+    "Add or change tokens: set [{ name: \"--color-primary\", value: \"#7c3aed\", mode? }], remove names, or replace tokens.css " +
+    "entirely with css. mode sets a variable's value in a theme (e.g. \"dark\"). Everything using a token restyles.",
+  input: {
+    set: z.array(z.object({ name: z.string(), value: z.string(), mode: z.string().optional() })).optional(),
+    remove: z.array(z.string()).optional(),
+    css: z.string().optional().describe("The whole tokens.css (replaces it; keep variables frames already use)"),
+    look: z.boolean().optional().describe("false: no picture of the frames using these tokens afterwards"),
+  },
+  run: async ({ set, remove, css, look }, ctx, origin) => {
+    const doc = ctx.ws.doc;
+    if (!set?.length && !remove?.length && css === undefined) throw new Error("Give set, remove or css.");
+    doc.transact(() => {
+      if (css !== undefined) setTokensCss(doc, css, origin);
+      for (const t of set ?? []) setToken(doc, t.name.startsWith("--") ? t.name : `--${t.name}`, t.value, origin, t.mode);
+      for (const name of remove ?? []) deleteToken(doc, name.startsWith("--") ? name : `--${name}`, origin);
+    }, origin);
+    // A picture of where the change shows: frames that use the changed variables.
+    const names = [...(set ?? []).map((t) => t.name), ...(remove ?? [])].map((n) => (n.startsWith("--") ? n : `--${n}`));
+    const frames = framesUsing(ctx, css !== undefined ? [] : names);
+    return {
+      content: [
+        { type: "text", text: `Tokens updated (${(set?.length ?? 0) + (remove?.length ?? 0)} change${(set?.length ?? 0) + (remove?.length ?? 0) === 1 ? "" : "s"}${css !== undefined ? ", file replaced" : ""}).` },
+        ...await feedback(ctx, frames, frames, look),
       ],
     };
   },
 });
 
 tool({
-  name: "export_code",
-  title: "Export code",
-  description:
-    "Clean HTML and CSS for a frame or layer, for building it in a codebase: no editor ids, tokens included. " +
-    "mode 'inline' keeps inline styles (exactly as designed); 'classes' moves styles into named CSS classes.",
-  input: { id: z.string(), mode: z.enum(["inline", "classes"]).optional() },
+  name: "brief",
+  title: "Brief",
+  description: "The design brief (design.md): what this design is for, the brand and the rules to keep. Read it before designing.",
+  input: {},
   readOnly: true,
-  run: ({ id, mode }, { ws }) => {
-    const { html, css } = exportCode(ws.doc, id, mode ?? "classes", tokensCss(ws.doc));
-    return text(`<!-- HTML -->\n${html}\n\n/* CSS */\n${css || "/* (none) */"}`);
-  },
-});
-
-// ---------- frames and layers ----------
-
-tool({
-  name: "create_frame",
-  title: "Create frame",
-  description:
-    "Create a new frame (screen/artboard) from HTML. The html is the frame's content. Width is the device width (default 1440). " +
-    "Omit height for pages that grow with their content; set it for fixed screens. Placed right of existing frames unless x/y given. " +
-    "Goes on the page the person is viewing unless page is given.",
-  input: {
-    name: z.string().describe("Frame name, e.g. 'Home / Desktop'"),
-    html: z.string().describe("Frame content HTML (inline styles)"),
-    width: z.number().int().min(1).max(10000).optional(),
-    height: z.number().int().min(1).max(20000).optional(),
-    x: z.number().optional(),
-    y: z.number().optional(),
-    background: z.string().optional().describe("CSS background, default #ffffff"),
-    page: z.string().optional().describe("Page id (from list_pages)"),
-  },
-  run: (args, ctx, origin) =>
-    done("Created frame.", createFrame(ctx.ws.doc, { ...args, page: args.page ?? defaultPage(ctx) }, origin), RENDER_HINT),
+  run: (_args, { ws }) => text(briefText(ws.doc).trim() || "No brief yet. set_brief records one (what it's for, audience, brand, rules)."),
 });
 
 tool({
-  name: "update_frame",
-  title: "Update frame",
-  description: "Rename, move (x/y on the canvas), resize, or move to another page. Pass height: null to make the frame hug its content.",
-  input: {
-    id: z.string(),
-    name: z.string().optional(),
-    x: z.number().optional(),
-    y: z.number().optional(),
-    width: z.number().min(1).nullable().optional(),
-    height: z.number().min(1).nullable().optional(),
-    page: z.string().optional().describe("Move the frame to this page"),
-  },
-  run: ({ id, page, ...u }, { ws }, origin) => {
-    const r = updateFrame(ws.doc, id, u, origin);
-    if (page) moveFramesToPage(ws.doc, [id], page, origin);
-    return done("Updated frame.", r);
-  },
-});
-
-tool({
-  name: "insert_html",
-  title: "Insert HTML",
-  description: "Insert new layers from HTML into a parent layer (or frame), at index (default: end).",
-  input: { parent_id: z.string(), html: z.string(), index: z.number().int().min(0).optional() },
-  run: ({ parent_id, html, index }, { ws }, origin) => done("Inserted.", insertHTML(ws.doc, parent_id, html, index, origin), RENDER_HINT),
-});
-
-tool({
-  name: "replace_node",
-  title: "Replace layer",
-  description: "Replace a layer and everything inside it with new HTML (exactly one root element; it keeps the layer's id). Keep data-id on children you keep.",
-  input: { id: z.string(), html: z.string() },
-  run: ({ id, html }, { ws }, origin) => done("Replaced.", replaceNode(ws.doc, id, html, origin), RENDER_HINT),
-});
-
-tool({
-  name: "set_styles",
-  title: "Set styles",
-  description: "Set inline CSS properties on one or more layers. Use null to remove a property. Example: {\"padding\": \"24px\", \"gap\": \"12px\", \"color\": null}",
-  input: { ids: z.array(z.string()).min(1), styles: z.record(z.string(), z.string().nullable()) },
-  run: ({ ids, styles }, { ws }, origin) => done("Styled.", setStyles(ws.doc, ids, styles, origin)),
-});
-
-tool({
-  name: "set_text",
-  title: "Set text",
-  description: "Replace a layer's content with plain text.",
-  input: { id: z.string(), text: z.string() },
-  run: ({ id, text: t }, { ws }, origin) => done("Text set.", setText(ws.doc, id, t, origin)),
-});
-
-tool({
-  name: "set_attributes",
-  title: "Set attributes",
-  description: "Set or remove (null) HTML attributes, e.g. src, alt, href, placeholder, data-name (layer name).",
-  input: { id: z.string(), attributes: z.record(z.string(), z.string().nullable()) },
-  run: ({ id, attributes }, { ws }, origin) => done("Attributes set.", setAttributes(ws.doc, id, attributes, origin)),
-});
-
-tool({
-  name: "move_node",
-  title: "Move layer",
-  description: "Move a layer into another parent (or reorder within the same parent) at index (default: end).",
-  input: { id: z.string(), parent_id: z.string(), index: z.number().int().min(0).optional() },
-  run: ({ id, parent_id, index }, { ws }, origin) => done("Moved.", moveNode(ws.doc, id, parent_id, index, origin)),
-});
-
-tool({
-  name: "delete_nodes",
-  title: "Delete layers",
-  description: "Delete layers or whole frames.",
-  input: { ids: z.array(z.string()).min(1) },
-  destructive: true,
-  run: ({ ids }, { ws }, origin) => done("Deleted.", deleteNodes(ws.doc, ids, origin)),
-});
-
-tool({
-  name: "set_link",
-  title: "Set prototype link",
-  description:
-    "Prototype: clicking this layer in preview goes to another frame. Pass frame_id null to remove the link. " +
-    "transition: instant (default), dissolve, slide-left, slide-right, slide-up.",
-  input: {
-    id: z.string(),
-    frame_id: z.string().nullable(),
-    transition: z.enum(["instant", "dissolve", "slide-left", "slide-right", "slide-up"]).optional(),
-  },
-  run: ({ id, frame_id, transition }, ctx, origin) => {
-    if (frame_id && !isFrame(getNode(ctx.ws.doc, frame_id))) throw new Error(`"${frame_id}" is not a frame.`);
-    requireLayer(ctx, id);
-    return done(frame_id ? "Linked." : "Link removed.", setAttributes(ctx.ws.doc, id, {
-      "data-link": frame_id,
-      "data-link-transition": frame_id && transition && transition !== "instant" ? transition : null,
-    }, origin));
+  name: "set_brief",
+  title: "Set brief",
+  description: "Write the design brief (Markdown, replaces it): purpose, audience, brand voice, type and color decisions, rules to keep. People and agents read it first.",
+  input: { text: z.string().max(50_000) },
+  run: ({ text: t }, ctx, origin) => {
+    setBrief(ctx.ws.doc, t, origin);
+    return text("Brief saved (design.md).");
   },
 });
 
 // ---------- pages ----------
 
 tool({
-  name: "list_pages",
-  title: "List pages",
-  description: "Pages in this design, with their ids and frame counts. The person's current page is marked.",
+  name: "pages",
+  title: "Pages",
+  description: "Pages with their ids and frame counts; the one the person is viewing is marked.",
   input: {},
   readOnly: true,
   run: (_args, ctx) => {
     const current = defaultPage(ctx);
     return text(listPages(ctx.ws.doc).map((p) =>
-      `page "${p.name}" #${p.id}: ${framesOnPage(ctx.ws.doc, p.id).length} frames${p.id === current ? " (person is viewing)" : ""}`,
-    ).join("\n"));
+      `page "${p.name}" #${p.id}: ${framesOnPage(ctx.ws.doc, p.id).length} frames${p.id === current ? " (the person is viewing it)" : ""}`).join("\n"));
   },
 });
 
 tool({
-  name: "create_page",
-  title: "Create page",
-  description: "Add a page (e.g. 'Mobile', 'Components', 'Explorations').",
-  input: { name: z.string() },
-  run: ({ name }, { ws }, origin) => done("Created page.", createPage(ws.doc, name, origin)),
-});
-
-tool({
-  name: "rename_page",
-  title: "Rename page",
-  description: "Rename a page (ids stay the same, so links and outlines keep working).",
-  input: { id: z.string(), name: z.string() },
-  run: ({ id, name }, { ws }, origin) => done("Renamed page.", renamePage(ws.doc, id, name, origin)),
-});
-
-tool({
-  name: "delete_page",
-  title: "Delete page",
-  description: "Delete a page and all frames on it.",
-  input: { id: z.string() },
-  destructive: true,
-  run: ({ id }, { ws }, origin) => done("Deleted page.", deletePage(ws.doc, id, origin)),
-});
-
-// ---------- components ----------
-
-tool({
-  name: "list_components",
-  title: "List components",
-  description: "Main components in this design with their ids and instance counts.",
-  input: {},
-  readOnly: true,
-  run: (_args, { ws }) => {
-    const list = listComponents(ws.doc);
-    if (!list.length) return text("No components yet. Make one with create_component.");
-    return text(list.map((c) => `component "${c.name}" #${c.id} (${c.instances} instances${c.frame ? `, in frame #${c.frame}` : ""})`).join("\n"));
-  },
-});
-
-tool({
-  name: "create_component",
-  title: "Create component",
-  description:
-    "Turn a layer into a main component. Then use insert_instance for copies: changes to the main update every instance, " +
-    "while changes made inside an instance stay as overrides. Keep mains together, e.g. on a 'Components' page.",
-  input: { id: z.string(), name: z.string().optional() },
-  run: ({ id, name }, { ws }, origin) => done("Component created.", createComponent(ws.doc, id, origin, name)),
-});
-
-tool({
-  name: "insert_instance",
-  title: "Insert instance",
-  description:
-    "Insert an instance of a component into a parent layer at index (default: end). It flows in the parent's layout; " +
-    "pass x/y to place it absolutely instead. Edit an instance's layers to override text, styles or images.",
+  name: "edit_pages",
+  title: "Edit pages",
+  description: "Create, rename or delete pages (deleting a page deletes its frames). Move frames between pages with edit { id, page }.",
   input: {
-    component_id: z.string(),
-    parent_id: z.string(),
-    index: z.number().int().min(0).optional(),
-    x: z.number().optional(),
-    y: z.number().optional(),
+    create: z.array(z.string()).optional(),
+    rename: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
+    remove: z.array(z.string()).optional(),
   },
-  run: ({ component_id, parent_id, index, x, y }, { ws }, origin) => {
-    const placed = x !== undefined && y !== undefined;
-    const style: Record<string, string | null> = {
-      position: placed ? "absolute" : null, left: placed ? `${Math.round(x)}px` : null, top: placed ? `${Math.round(y)}px` : null,
-      right: null, bottom: null, margin: null,
-    };
-    return done("Inserted instance.", createInstance(ws.doc, component_id, parent_id, index, origin, { style }), RENDER_HINT);
-  },
-});
-
-tool({
-  name: "detach_instance",
-  title: "Detach instance",
-  description: "Turn an instance into ordinary layers that no longer follow the main component.",
-  input: { id: z.string() },
-  run: ({ id }, { ws }, origin) => done("Detached.", detachInstance(ws.doc, id, origin)),
-});
-
-tool({
-  name: "reset_instance",
-  title: "Reset instance",
-  description: "Drop all overrides on an instance so it matches its main component again (its placement is kept).",
-  input: { id: z.string() },
-  run: ({ id }, { ws }, origin) => done("Reset.", resetInstance(ws.doc, id, origin)),
-});
-
-// ---------- tokens ----------
-
-tool({
-  name: "get_tokens",
-  title: "Get design tokens",
-  description: "The design tokens file (tokens.css): CSS variables usable in every frame via var(--name).",
-  input: {},
-  readOnly: true,
-  run: (_args, { ws }) => text(tokensCss(ws.doc)),
-});
-
-tool({
-  name: "set_tokens",
-  title: "Set design tokens",
-  description: "Replace tokens.css with new content. Keep existing variables unless asked to change them: frames may use them. To change one variable use set_token.",
-  input: { css: z.string() },
-  run: ({ css }, { ws }, origin) => {
-    setTokensCss(ws.doc, css, origin);
-    return text(`Saved tokens.css. ${RENDER_HINT}`);
-  },
-});
-
-tool({
-  name: "set_token",
-  title: "Set one token",
-  description: "Set (or with value null, delete) one CSS variable in tokens.css, e.g. name '--color-primary', value '#4f46e5'.",
-  input: { name: z.string(), value: z.string().nullable() },
-  run: ({ name, value }, { ws }, origin) => {
-    if (value === null) deleteToken(ws.doc, name, origin);
-    else setToken(ws.doc, name, value, origin);
-    return text(`${value === null ? "Deleted" : "Set"} ${name}.`);
+  destructive: true,
+  run: ({ create, rename, remove }, ctx, origin) => {
+    const doc = ctx.ws.doc;
+    const made: string[] = [];
+    doc.transact(() => {
+      for (const name of create ?? []) made.push(`"${name}" #${createPage(doc, name, origin).ids[0]}`);
+      for (const r of rename ?? []) renamePage(doc, r.id, r.name, origin);
+      for (const id of remove ?? []) deletePage(doc, id, origin);
+    }, origin);
+    return lines(made.length && `Created ${made.join(", ")}.`, rename?.length && `Renamed ${rename.length}.`, remove?.length && `Deleted ${remove.length}.`);
   },
 });
 
 // ---------- comments ----------
 
 function formatComment(ctx: ToolContext, c: Comment): string {
-  const about = c.target && getNode(ctx.ws.doc, c.target) ? ` about #${c.target} (${layerName(ctx.ws.doc, c.target)})` : "";
-  const where = c.frame && getNode(ctx.ws.doc, c.frame) ? ` on frame #${c.frame} (${layerName(ctx.ws.doc, c.frame)})` : "";
-  const lines = [`comment #${c.id}${where}${about}${c.resolved ? " [resolved]" : ""}`, `  ${c.author}: ${c.text}`];
-  for (const r of c.replies) lines.push(`  ${r.author}${r.ai ? " (AI)" : ""}: ${r.text}`);
-  return lines.join("\n");
+  const doc = ctx.ws.doc;
+  const about = c.target && getNode(doc, c.target) ? ` about "${layerName(doc, c.target)}" #${c.target}` : "";
+  const where = c.frame && getNode(doc, c.frame) ? ` on "${layerName(doc, c.frame)}" #${c.frame}` : "";
+  const out = [`comment #${c.id}${where}${about}${c.resolved ? " [resolved]" : ""}`, `  ${c.author}: ${c.text}`];
+  for (const r of c.replies) out.push(`  ${r.author}${r.ai ? " (AI)" : ""}: ${r.text}`);
+  return out.join("\n");
 }
 
 tool({
-  name: "get_comments",
-  title: "Get comments",
+  name: "comments",
+  title: "Comments",
   description:
-    "Comments people left on the canvas. filter 'ai' (default) = open threads addressed to you with @ai that await a reply; " +
-    "'open' = all unresolved; 'all' = including resolved. For @ai requests: make the change, then reply_to_comment (with resolve: true when done).",
+    "Comments people left on the canvas. filter ai (default): open threads addressed to you with @ai; open: all unresolved; all. " +
+    "For @ai requests: do what they ask, then reply (resolve: true when done).",
   input: { filter: z.enum(["ai", "open", "all"]).optional() },
   readOnly: true,
   run: ({ filter }, ctx) => {
@@ -477,9 +776,9 @@ tool({
 });
 
 tool({
-  name: "reply_to_comment",
+  name: "reply",
   title: "Reply to comment",
-  description: "Reply in a comment thread, e.g. to say what you changed. resolve: true closes the thread.",
+  description: "Reply in a comment thread, e.g. to say what you changed; resolve: true closes it.",
   input: { id: z.string(), text: z.string(), resolve: z.boolean().optional() },
   run: ({ id, text: t, resolve }, ctx, origin) => {
     replyToComment(ctx.ws.doc, id, { author: ctx.agent, text: t, ai: true }, origin);
@@ -489,63 +788,61 @@ tool({
 });
 
 tool({
-  name: "resolve_comment",
-  title: "Resolve comment",
-  description: "Mark a comment thread as resolved.",
-  input: { id: z.string() },
-  run: ({ id }, { ws }, origin) => {
-    resolveComment(ws.doc, id, true, origin);
-    return text("Resolved.");
-  },
-});
-
-tool({
-  name: "add_comment",
+  name: "comment",
   title: "Add comment",
-  description: "Leave a comment pinned to a frame (optionally about a layer), e.g. a question for the person or a note on a decision.",
-  input: { frame_id: z.string(), text: z.string(), target_id: z.string().optional(), x: z.number().optional(), y: z.number().optional() },
-  run: ({ frame_id, text: t, target_id, x, y }, ctx, origin) => {
-    const id = addComment(ctx.ws.doc, { frame: frame_id, target: target_id ?? null, x: x ?? 24, y: y ?? 24, author: ctx.agent, text: t, ai: true }, origin);
-    return text(`Comment added. id: ${id}`);
+  description: "Pin a comment on a frame (optionally about a layer): a question for the person, or a note on a decision.",
+  input: { frame: z.string(), text: z.string(), about: z.string().optional().describe("Layer id"), x: z.number().optional(), y: z.number().optional() },
+  run: ({ frame, text: t, about, x, y }, ctx, origin) => {
+    if (!isFrame(requireLayer(ctx, frame))) throw new Error(`#${frame} isn't a frame.`);
+    const id = addComment(ctx.ws.doc, { frame, target: about ?? null, x: x ?? 24, y: y ?? 24, author: ctx.agent, text: t, ai: true }, origin);
+    return text(`Comment #${id} added.`);
   },
 });
 
-// ---------- icons and images ----------
+// ---------- images, icons, fonts ----------
 
 tool({
-  name: "search_icons",
-  title: "Search icons",
-  description: "Search 200,000+ open-source icons (Iconify). Returns names like lucide:arrow-right for insert_icon. prefix limits to one set (lucide, tabler, ph, mdi, heroicons…).",
-  input: { query: z.string(), limit: z.number().int().min(1).max(100).optional(), prefix: z.string().optional() },
+  name: "find_images",
+  title: "Find images",
+  description: "Search openly licensed photos (Openverse). Returns direct https URLs with size and credit, for <img src> or add_image.",
+  input: { query: z.string(), shape: z.enum(["wide", "tall", "square"]).optional(), limit: z.number().int().min(1).max(30).optional() },
   readOnly: true,
-  run: async ({ query, limit, prefix }) => {
-    const r = await searchIcons(query, { limit: limit ?? 24, prefixes: prefix ? [prefix] : undefined });
+  run: async ({ query, shape, limit }) => {
+    const found = await findImages(query, { shape, limit: limit ?? 10 });
+    if (!found.length) return text(`No images for "${query}". Try other words.`);
+    return text(found.map((f) => `${f.url}${f.width ? ` (${f.width}×${f.height})` : ""} — ${f.title || "untitled"}, by ${f.credit}, ${f.license}`).join("\n"));
+  },
+});
+
+tool({
+  name: "find_icons",
+  title: "Find icons",
+  description: "Search 200,000+ open-source icons (Iconify). Names like lucide:arrow-right go in <span data-icon=\"…\"></span> in draw. set limits to one icon set (lucide, tabler, ph, mdi, heroicons…).",
+  input: { query: z.string(), set: z.string().optional(), limit: z.number().int().min(1).max(100).optional() },
+  readOnly: true,
+  run: async ({ query, set, limit }) => {
+    const r = await searchIcons(query, { limit: limit ?? 24, prefixes: set ? [set] : undefined });
     return text(r.icons.length ? r.icons.join("\n") : `No icons for "${query}".`);
   },
 });
 
 tool({
-  name: "insert_icon",
-  title: "Insert icon",
-  description: "Insert an icon (from search_icons) as inline SVG into a parent layer. It uses currentColor, so set color on it or its parent.",
-  input: {
-    name: z.string().describe("e.g. lucide:arrow-right"),
-    parent_id: z.string(),
-    index: z.number().int().min(0).optional(),
-    size: z.number().int().min(8).max(512).optional(),
-    color: z.string().optional(),
-  },
-  run: async ({ name, parent_id, index, size, color }, { ws }, origin) => {
-    let svg = await iconSvg(name, size ?? 24);
-    svg = svg.replace("<svg", `<svg style="flex-shrink: 0${color ? `; color: ${color.replace(/"/g, "'")}` : ""}"`);
-    return done("Inserted icon.", insertHTML(ws.doc, parent_id, svg, index, origin), RENDER_HINT);
+  name: "find_fonts",
+  title: "Find fonts",
+  description: "Google Fonts by name or category (serif, sans-serif, display, handwriting, monospace), most popular first, with weights. Use any of them by name in font-family: it's imported automatically.",
+  input: { query: z.string().optional(), category: z.enum(["serif", "sans-serif", "display", "handwriting", "monospace"]).optional(), limit: z.number().int().min(1).max(100).optional() },
+  readOnly: true,
+  run: async ({ query, category, limit }) => {
+    const fonts = await findFonts({ query, category, limit: limit ?? 30 });
+    if (!fonts.length) return text("No fonts match.");
+    return text(fonts.map((f) => `${f.family} (${f.category}; weights ${f.weights.join(", ")}${f.italic ? "; italics" : ""})`).join("\n"));
   },
 });
 
 tool({
-  name: "list_assets",
-  title: "List images",
-  description: "Images in the design's assets folder. Use their src in <img src> or background-image: url(...).",
+  name: "assets",
+  title: "Images in the design",
+  description: "Images saved in the design's assets folder (uploaded by people or saved with add_image), with their src.",
   input: {},
   readOnly: true,
   run: async (_args, { ws }) => {
@@ -556,8 +853,8 @@ tool({
 
 tool({
   name: "add_image",
-  title: "Add image from URL",
-  description: "Download an image into the design's assets folder (so it keeps working offline). Returns the src to use in <img src>.",
+  title: "Save image",
+  description: "Download an image URL into the design's assets (so it keeps working offline). Returns the src to use.",
   input: { url: z.string() },
   run: async ({ url }, ctx) => {
     const { data, contentType } = await fetchPublic(url, { allowPrivate: ctx.allowPrivateUrls, accept: "image/*" });
@@ -568,31 +865,125 @@ tool({
   },
 });
 
-// ---------- versions ----------
+// ---------- versions, undo, collaboration ----------
+
+tool({
+  name: "versions",
+  title: "Versions",
+  description: "Saved versions of the design (named ones and autosaves), newest first.",
+  input: {},
+  readOnly: true,
+  run: async (_args, { ws }) => {
+    const list = await ws.versions.list();
+    if (!list.length) return text("No versions yet. save_version saves one.");
+    return text(list.slice(0, 30).map((v) => `version #${v.id} "${v.name}" ${new Date(v.at).toISOString().slice(0, 16).replace("T", " ")} by ${v.author}${v.auto ? " (autosave)" : ""}, ${v.frames} frames`).join("\n"));
+  },
+});
 
 tool({
   name: "save_version",
   title: "Save version",
-  description: "Save a named version of the whole design to version history (e.g. before a big change). People can restore it from the editor.",
+  description: "Save a named version of the whole design (e.g. before a big change), so it can be restored.",
   input: { name: z.string() },
   run: async ({ name }, ctx) => {
     const v = await ctx.ws.versions.create({ name, author: ctx.agent });
-    return text(`Saved version "${v?.name ?? name}".`);
+    return text(`Saved version "${v?.name ?? name}"${v ? ` #${v.id}` : ""}.`);
   },
 });
 
-// ---------- imports ----------
+tool({
+  name: "restore_version",
+  title: "Restore version",
+  description: "Bring back a saved version (the current design is saved as a version first, so nothing is lost).",
+  input: { id: z.string() },
+  destructive: true,
+  run: async ({ id }, ctx) => {
+    await ctx.ws.versions.restore(id, ctx.agent);
+    return text(`Restored version #${id}. The design before it was saved as a version.`);
+  },
+});
+
+tool({
+  name: "undo",
+  title: "Undo AI",
+  description: "Undo the last AI change (your last task, normally), or redo it. People can do the same with Undo AI in the editor.",
+  input: { redo: z.boolean().optional() },
+  run: ({ redo }, ctx) => {
+    const before = ctx.ws.agents.state;
+    if (redo ? !before.redo : !before.undo) return text(`Nothing to ${redo ? "redo" : "undo"}.`);
+    if (redo) ctx.ws.agents.redo();
+    else ctx.ws.agents.undo();
+    return text(`${redo ? "Redid" : "Undid"}: ${redo ? before.redo : before.undo}.`);
+  },
+});
+
+tool({
+  name: "show",
+  title: "Show the person",
+  description: "Select layers in the person's editor and bring them into view (switching page if needed), e.g. to present what you made. note shows next to it.",
+  input: { ids: z.array(z.string()).min(1).max(50), note: z.string().max(200).optional() },
+  readOnly: true,
+  run: ({ ids, note }, ctx) => {
+    ids.forEach((id) => requireLayer(ctx, id));
+    if (!ctx.ws.sync.editorCount) return text("No editor is open; nothing to show it in.");
+    ctx.ws.sync.broadcast({ type: "agent-focus", agent: ctx.agent, ids, note });
+    return text(`Showing ${ids.map((id) => `"${layerName(ctx.ws.doc, id)}"`).join(", ")} in the editor.`);
+  },
+});
+
+tool({
+  name: "finish",
+  title: "Finish",
+  description: "Say you're done with the task: the editor stops showing you as working and closes your undo step. (Or pass done: true on your last change.)",
+  input: { summary: z.string().max(300).optional().describe("One line on what you did, shown to the person") },
+  readOnly: true,
+  // callTool closes the task after this (with a last review of what it changed).
+  run: ({ summary }, ctx) => {
+    if (summary && ctx.ws.sync.editorCount) ctx.ws.sync.broadcast({ type: "notice", text: `${ctx.agent}: ${summary}` });
+    return text("Done.");
+  },
+});
+
+tool({
+  name: "report_gap",
+  title: "Report a missing capability",
+  description: "Tell the developers what you needed to do and couldn't with these tools. It doesn't add tools; it records the gap.",
+  input: { need: z.string().max(2000) },
+  readOnly: true,
+  run: ({ need }, ctx) => {
+    ctx.reportGap?.(`${new Date().toISOString()} ${ctx.agent}: ${need}`);
+    return text("Recorded. Carry on with the closest thing that works.");
+  },
+});
+
+// ---------- handoff and imports ----------
+
+tool({
+  name: "export_code",
+  title: "Export code",
+  description: "Clean HTML and CSS for a frame or layer, for building it in a codebase: no editor ids, the tokens it uses included. mode inline (as designed) or classes (styles in named classes).",
+  input: { id: z.string(), mode: z.enum(["inline", "classes"]).optional() },
+  readOnly: true,
+  run: ({ id, mode }, ctx) => {
+    requireLayer(ctx, id);
+    const { html, css } = exportCode(ctx.ws.doc, id, mode ?? "classes", tokensCss(ctx.ws.doc));
+    return text(`<!-- HTML -->\n${html}\n\n/* CSS */\n${css || "/* (none) */"}`);
+  },
+});
 
 tool({
   name: "capture_url",
   title: "Capture web page",
-  description:
-    "Capture a live web page into a new frame of editable layers (HTML with inline styles), e.g. to redesign an existing site. " +
-    "width is the browser width (default 1440).",
-  input: { url: z.string(), width: z.number().int().min(320).max(3840).optional(), name: z.string().optional(), page: z.string().optional() },
-  run: async ({ url, width, name, page }, ctx, origin) => {
+  description: "Capture a live web page into a new frame of editable layers (HTML with inline styles), e.g. to redesign an existing site. width is the browser width (default 1440).",
+  input: { url: z.string(), width: z.number().int().min(320).max(3840).optional(), name: z.string().optional(), page: z.string().optional(), look: lookArg },
+  run: async ({ url, width, name, page, look }, ctx, origin) => {
     const r = await captureToFrame(ctx.ws, url, { width, name, page: page ?? defaultPage(ctx), allowPrivate: ctx.allowPrivateUrls }, origin);
-    return done("Captured into a new frame.", { ids: [r.id], warnings: r.warnings.slice(0, 10) }, RENDER_HINT);
+    return {
+      content: [
+        { type: "text", text: [`Captured into frame "${layerName(ctx.ws.doc, r.id)}" #${r.id}.`, ...r.warnings.slice(0, 10).map((w) => `Note: ${w}`)].join("\n") },
+        ...await feedback(ctx, [r.id], [r.id], look),
+      ],
+    };
   },
 });
 
@@ -600,15 +991,15 @@ tool({
   name: "import_figma",
   title: "Import from Figma",
   description:
-    "Import a Figma file (or one node, if the URL has node-id) as new pages and frames, with auto layout, styles, text, images, vectors and components. " +
-    "Needs a Figma personal access token, saved by the person in settings or passed as token.",
+    "Import a Figma file (or one node, if the URL has node-id) as new pages and frames, with auto layout, styles, text, images, vectors " +
+    "and components. Needs a Figma personal access token, saved by the person in settings or passed as token.",
   input: { url: z.string().describe("figma.com/design/… or file key"), token: z.string().optional() },
   run: async ({ url, token }, ctx, origin) => {
     const r = await importFigma(ctx.ws, url, token ?? ctx.figmaToken?.() ?? "", origin);
-    return text([
+    return lines(
       `Imported ${r.frames.length} frames on ${r.pages.length} new page${r.pages.length === 1 ? "" : "s"} (${r.pages.join(", ")}).`,
-      ...r.warnings.slice(0, 15).map((w) => `warning: ${w}`),
-    ].join("\n"));
+      ...r.warnings.slice(0, 15).map((w) => `Note: ${w}`),
+    );
   },
 });
 
@@ -634,7 +1025,7 @@ tool({
   readOnly: true,
   run: async ({ id }, ctx) => {
     await ctx.files!.open(id);
-    return text(`Opened #${id}. Call get_outline to see it.`);
+    return text(`Opened #${id}. Call outline to see it.`);
   },
 });
 

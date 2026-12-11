@@ -1,0 +1,127 @@
+/**
+ * Seeing the design as it renders: one headless page holds the frames an
+ * agent is working on (each in its own shadow root, exactly like the editor),
+ * and from it come pictures, every layer's laid-out box, and the design
+ * review in inspector.ts. One page load serves all three, so a change can
+ * answer with a picture and its problems quickly.
+ */
+import type { BrowserContext, Page } from "playwright";
+import type * as Y from "yjs";
+import { frameInfo, frameOf, frameShadowHTML, getNode, globalFrameCss, isFrame, safeCssText, type Box } from "@design/core";
+import { INSPECT_SOURCE } from "./inspector";
+import { isPublicHost } from "./net";
+import { getBrowser } from "./render";
+
+export type Problem = { id: string; name: string; kind: string; severity: "error" | "warning"; message: string };
+export type Inspection = { boxes: Map<string, Box>; problems: Problem[]; fonts: { family: string; loaded: boolean }[] };
+export type Picture = { png: Buffer; width: number; height: number };
+export type ViewSource = { doc: Y.Doc; assets?: (name: string) => Promise<Buffer | null>; allowPrivate: boolean };
+
+/** Frames reference images as ../assets/<file>; the page resolves them against this made-up origin. */
+const ASSET_ORIGIN = "https://design.invalid";
+const MIME: Record<string, string> = {
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif", svg: "image/svg+xml",
+};
+const jsonForScript = (s: string) => JSON.stringify(s).replace(/</g, "\\u003c");
+/** Height of one picture chunk in image pixels: models read tall images better in pieces. */
+const CHUNK = 1500;
+
+function pageHTML(doc: Y.Doc, frames: string[]): string {
+  const hosts = frames.map((id) => `<div class="host" data-host="${id}"></div>`).join("");
+  const fill = frames.map((id) => `document.querySelector('[data-host="${id}"]').attachShadow({ mode: "open" }).innerHTML = ${jsonForScript(frameShadowHTML(doc, id))};`).join("\n");
+  return `<!doctype html><html><head><meta charset="utf-8"><base href="${ASSET_ORIGIN}/frames/">
+<style>${safeCssText(globalFrameCss(doc, frames))}
+html, body { margin: 0; background: transparent; }
+.host { display: block; width: max-content; min-width: 1px; margin: 0 0 160px; }</style></head>
+<body>${hosts}<script>${fill}</script></body></html>`;
+}
+
+async function newContext(src: ViewSource, width: number, scale: number): Promise<BrowserContext> {
+  const ctx = await (await getBrowser()).newContext({ deviceScaleFactor: scale, viewport: { width, height: 1000 } });
+  if (!src.allowPrivate) {
+    const checked = new Map<string, Promise<boolean>>();
+    await ctx.route((url) => !url.href.startsWith(ASSET_ORIGIN), async (route) => {
+      const url = new URL(route.request().url());
+      if (/^(data|blob|about):$/.test(url.protocol)) return route.continue();
+      if (!/^https?:$/.test(url.protocol)) return route.abort("blockedbyclient");
+      let ok = checked.get(url.hostname);
+      if (!ok) checked.set(url.hostname, (ok = isPublicHost(url.hostname)));
+      return (await ok) ? route.continue() : route.abort("blockedbyclient");
+    });
+  }
+  await ctx.route(`${ASSET_ORIGIN}/**`, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const name = decodeURIComponent(path.replace(/^\/assets\//, ""));
+    const data = path.startsWith("/assets/") && src.assets ? await src.assets(name) : null;
+    if (!data) return route.fulfill({ status: 404 });
+    await route.fulfill({ status: 200, body: data, contentType: MIME[name.split(".").pop()!.toLowerCase()] ?? "application/octet-stream" });
+  });
+  return ctx;
+}
+
+export class View {
+  private constructor(private ctx: BrowserContext, private page: Page, readonly scale: number, private doc: Y.Doc) {}
+
+  /**
+   * Render these frames (or the frames holding these layers). `pictureWidth`
+   * sets the device scale so the widest frame comes out about that many pixels wide.
+   */
+  static async open(src: ViewSource, ids: string[], opts: { pictureWidth?: number; scale?: number } = {}): Promise<View> {
+    const frames = [...new Set(ids.map((id) => (isFrame(getNode(src.doc, id)) ? id : frameOf(src.doc, id))).filter((f): f is string => !!f))];
+    if (!frames.length) throw new Error("Nothing to render: no such frame or layer.");
+    const widest = Math.max(...frames.map((f) => frameInfo(src.doc, f).width ?? 1440));
+    const scale = opts.scale ?? (opts.pictureWidth ? Math.min(1, opts.pictureWidth / widest) : 1);
+    const ctx = await newContext(src, Math.max(widest, 320), scale);
+    try {
+      const page = await ctx.newPage();
+      await page.setContent(pageHTML(src.doc, frames), { waitUntil: "load", timeout: 25_000 });
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      return new View(ctx, page, scale, src.doc);
+    } catch (e) {
+      await ctx.close();
+      throw e;
+    }
+  }
+
+  /** Picture of a layer or frame, split into readable chunks when it's very tall. */
+  async picture(id: string, maxChunks = 3): Promise<{ chunks: Picture[]; cut: boolean }> {
+    const loc = this.page.locator(`[data-id="${id}"]`).first();
+    const box = await loc.boundingBox();
+    if (!box || box.width < 1 || box.height < 1) throw new Error(`#${id} isn't visible (hidden, or it has no size).`);
+    const chunkCss = CHUNK / this.scale;
+    const chunks: Picture[] = [];
+    for (let top = 0; top < box.height && chunks.length < maxChunks; top += chunkCss) {
+      const height = Math.min(chunkCss, box.height - top);
+      const png = await this.page.screenshot({ clip: { x: box.x, y: box.y + top, width: box.width, height }, fullPage: true, animations: "disabled", timeout: 15_000 });
+      chunks.push({ png, width: png.readUInt32BE(16), height: png.readUInt32BE(20) });
+    }
+    return { chunks, cut: chunks.length * chunkCss < box.height - 1 };
+  }
+
+  /** One picture of a whole layer, however tall. */
+  async screenshot(id: string): Promise<Picture> {
+    const png = await this.page.locator(`[data-id="${id}"]`).first().screenshot({ animations: "disabled", timeout: 15_000 });
+    return { png, width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+  }
+
+  async inspect(frameId: string): Promise<Inspection> {
+    const r = (await this.page.evaluate(`(${INSPECT_SOURCE})(${JSON.stringify({ frameId })})`)) as {
+      boxes: Record<string, Box>; problems: Problem[]; fonts: { family: string; loaded: boolean }[];
+    };
+    return { boxes: new Map(Object.entries(r.boxes)), problems: r.problems, fonts: r.fonts };
+  }
+
+  async close() {
+    await this.ctx.close();
+  }
+}
+
+/** Open a view, use it, close it. */
+export async function withView<T>(src: ViewSource, ids: string[], opts: { pictureWidth?: number; scale?: number }, fn: (v: View) => Promise<T>): Promise<T> {
+  const view = await View.open(src, ids, opts);
+  try {
+    return await fn(view);
+  } finally {
+    await view.close();
+  }
+}

@@ -1,7 +1,7 @@
 import {
   AlignHorizontalSpaceBetween, ArrowDown, ArrowRight, Columns2, Scan, WrapText,
 } from "lucide-react";
-import { frameInfo, getNode, parentOf, setStyles, styleOf, updateFrame } from "@design/core";
+import { attrsOf, frameInfo, getNode, parentOf, parseTokenModes, setAttributes, setStyles, styleOf, tokensCss, updateFrame } from "@design/core";
 import { doc, LOCAL, undoManager } from "../../doc";
 import { elementFor } from "../../canvas/renderer";
 import { isContainer } from "../../canvas/selection";
@@ -26,6 +26,8 @@ export function FrameSection({ ids }: { ids: string[] }) {
   const hug = same(infos.map((f) => f.height === undefined));
   const clip = same(ids.map((id) => styleOf(getNode(doc, id)!)?.get("overflow") === "hidden"));
   const toNum = (v: string | null) => (v === null ? null : num(v) ?? null);
+  const modes = parseTokenModes(tokensCss(doc)).modes;
+  const theme = same(ids.map((id) => attrsOf(getNode(doc, id)!)?.get("data-theme")));
 
   return (
     <Section title="Frame">
@@ -54,6 +56,20 @@ export function FrameSection({ ids }: { ids: string[] }) {
       <Row>
         <Checkbox checked={clip} label="Clip content" onChange={(on) => apply(ids, { overflow: on ? "hidden" : "visible" })} />
       </Row>
+      {modes.length > 0 && (
+        <Row>
+          <SelectField
+            label="Theme"
+            title="Token mode: the frame uses this mode's variable values (Variables panel)"
+            value={theme === MIXED ? "" : theme ?? "default"}
+            options={[{ value: "default", label: "Default" }, ...modes.map((m) => ({ value: m, label: m }))]}
+            onChange={(v) => {
+              doc.transact(() => ids.forEach((id) => setAttributes(doc, id, { "data-theme": v === "default" ? null : v }, LOCAL)), LOCAL);
+              undoManager.stopCapturing();
+            }}
+          />
+        </Row>
+      )}
     </Section>
   );
 }

@@ -35,7 +35,7 @@ const mcp = new Client({ name: "e2e", version: "0" });
 await mcp.connect(new StreamableHTTPClientTransport(new URL(`http://localhost:${port}/mcp`)));
 const tool = async (name: string, args = {}) =>
   ((await mcp.callTool({ name, arguments: args })) as any).content.map((c: any) => c.text ?? "").join("\n");
-const frameCount = async () => (await tool("get_outline")).split("\n").filter((l: string) => l.startsWith("frame ")).length;
+const frameCount = async () => (await tool("outline")).split("\n").filter((l: string) => /^\s*frame "/.test(l)).length;
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
@@ -90,7 +90,7 @@ check((await page.locator(".layer-row").count()) >= 2, "layers panel lists layer
 // ---- selection rules ----
 await clickAt(layer("CTA"));
 check((await header()) === "Page", "first click selects the top-level layer (Page)");
-check(/Page/.test(await tool("get_selection")), "agent sees the selection via get_selection");
+check(/Page/.test(await tool("selection")), "agent sees the selection via selection");
 await clickAt(layer("CTA"), ["Control"]);
 check((await header()) === "CTA", "Ctrl-click selects the deepest layer");
 await clickAt(layer("Badge"));

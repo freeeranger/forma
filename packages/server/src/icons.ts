@@ -24,7 +24,7 @@ const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*:[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
 
 /** The SVG markup of an icon like "lucide:arrow-right", sized to `size` px. */
 export async function iconSvg(name: string, size = 24): Promise<string> {
-  if (!NAME.test(name)) throw new Error(`"${name}" isn't an icon name. Use prefix:name, e.g. lucide:arrow-right (search_icons finds them).`);
+  if (!NAME.test(name)) throw new Error(`"${name}" isn't an icon name. Use prefix:name, e.g. lucide:arrow-right (find_icons finds them).`);
   let svg = cache.get(name);
   if (!svg) {
     const [prefix, icon] = name.split(":");

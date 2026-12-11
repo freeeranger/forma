@@ -24,7 +24,7 @@ export function getNode(doc: Y.Doc, id: string): YNode | undefined {
 
 export function requireNode(doc: Y.Doc, id: string): YNode {
   const n = getNode(doc, id);
-  if (!n) throw new Error(`Unknown layer id "${id}". Call get_outline to see current ids.`);
+  if (!n) throw new Error(`Unknown layer id "${id}". Call outline or search for current ids.`);
   return n;
 }
 

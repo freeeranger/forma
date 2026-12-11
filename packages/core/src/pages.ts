@@ -69,7 +69,7 @@ export function createPage(doc: Y.Doc, name: string, origin: unknown, index?: nu
 
 export function renamePage(doc: Y.Doc, id: string, name: string, origin: unknown): OpResult {
   const p = pageMap(doc, id);
-  if (!p) throw new Error(`Unknown page "${id}". Call list_pages to see pages.`);
+  if (!p) throw new Error(`Unknown page "${id}". Call pages to see them.`);
   doc.transact(() => p.set("name", name.trim() || "Page"), origin);
   return { ids: [id], warnings: [] };
 }

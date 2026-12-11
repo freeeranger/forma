@@ -77,7 +77,7 @@ export function NewComment({ draft }: { draft: DraftComment }) {
   );
 }
 
-/** Hand an @ai comment to the built-in chat (MCP agents pick them up with get_comments). */
+/** Hand an @ai comment to the built-in chat (MCP agents pick them up with the comments tool). */
 function askAboutComment(id: string, text: string) {
   askChat(`Handle comment #${id}: "${text}". Make the change, then reply to the comment and resolve it.`);
 }

@@ -40,9 +40,9 @@ const tool = async (name: string, args = {}) => {
   if (r.isError) throw new Error(`${name}: ${text}`);
   return text;
 };
-const idOf = (text: string) => /ids?: (\w+)/.exec(text)![1];
+const idOf = (text: string) => /Drew \d+ frames?: "[^"]*" #(\w+)/.exec(text)![1];
 
-// A fake OpenAI-compatible model: first it calls create_frame (after a pause, so the chat shows it's
+// A fake OpenAI-compatible model: first it calls draw (after a pause, so the chat shows it's
 // working), then it answers in Markdown, streamed in pieces that split a bold run and a code fence.
 // The key "bad-key" is rejected like a provider would.
 const ANSWER = ["Done: added a frame.\n\n- one\n- **t", "wo**\n\n```html\n<p>Made", " in chat</p>\n```\n\n[unsafe link](javascript:alert(1)) and [a safe one](https://example.com)"];
@@ -59,8 +59,8 @@ const fake = createServer(async (req, res) => {
   if (!messages.some((m) => m.role === "tool")) {
     await sleep(600);
     send({ content: "Creating it. " });
-    send({ tool_calls: [{ index: 0, id: "call_1", function: { name: "create_frame", arguments: "" } }] });
-    send({ tool_calls: [{ index: 0, function: { arguments: JSON.stringify({ name: "Chat frame", width: 400, html: "<p>Made in chat</p>" }) } }] }, "tool_calls");
+    send({ tool_calls: [{ index: 0, id: "call_1", function: { name: "draw", arguments: "" } }] });
+    send({ tool_calls: [{ index: 0, function: { arguments: JSON.stringify({ html: `<div data-name="Chat frame" style="width: 400px"><p>Made in chat</p></div>` }) } }] }, "tool_calls");
   } else {
     for (const [i, content] of ANSWER.entries()) {
       send({ content }, i === ANSWER.length - 1 ? "stop" : null);
@@ -92,9 +92,9 @@ process.on("uncaughtException", async (e) => {
 await page.getByRole("button", { name: "Add page" }).click();
 await eventually(() => /"name": "Page 2"/.test(read("design.json")), "add page saves a second page to design.json");
 const pages = JSON.parse(read("design.json")).pages as { id: string; name: string }[];
-const created = await tool("create_frame", { name: "Phone", width: 390, height: 600, page: pages[1].id, html:
+const created = await tool("draw", { page: pages[1].id, html: `<div data-name="Phone" style="width: 390px; height: 600px">` +
   `<style>@media (max-width: 500px) { .lead { color: rgb(220, 38, 38); } }</style><p class="lead" data-name="Lead">Responsive</p>` +
-  `<button data-name="Next" style="padding: 12px">Next</button>` });
+  `<button data-name="Next" style="padding: 12px">Next</button></div>` });
 const phone = idOf(created);
 await eventually(async () => (await page.locator(".layer-row", { hasText: "Phone" }).count()) > 0, "frame created by an agent on the current page shows in layers");
 await eventually(() => read("design.json").includes(`"id": "${phone}"`) && read("design.json").includes(`"page": "${pages[1].id}"`), "frame entry records its page");
@@ -129,18 +129,20 @@ await eventually(() => /data-component/.test(frameFiles()), "Create component ma
 await page.getByRole("button", { name: "Insert instance" }).click();
 await eventually(() => /data-instance=/.test(frameFiles()), "Insert instance adds an instance");
 const nextId = /<button data-id="(\w+)"[^>]*data-component/.exec(frameFiles())![1];
-await tool("set_styles", { ids: [nextId], styles: { background: "rgb(37, 99, 235)" } });
+// done: true ends this task, so the next change is its own Undo AI step (a task's calls are one step).
+await tool("edit", { changes: [{ id: nextId, style: { background: "rgb(37, 99, 235)" } }], done: true });
 await eventually(() => (frameFiles().match(/background: rgb\(37, 99, 235\)/g) ?? []).length >= 2, "changing the main updates its instance");
 check((await page.locator(".layer-row.is-instance").count()) > 0, "instances are marked in the layers panel");
 
 // ---------- agent highlight + undo AI ----------
-await tool("set_styles", { ids: [nextId], styles: { "border-radius": "999px" } });
+await tool("edit", { context: "Round the Next button", changes: [{ id: nextId, style: { "border-radius": "999px" } }], done: true });
 await eventually(async () => (await page.locator(".agent-box").count()) > 0, "agent edits are highlighted on the canvas");
 const mainLine = () => frameFiles().split("\n").find((l) => l.includes(`data-id="${nextId}"`)) ?? "";
 await eventually(() => /border-radius: 999px/.test(mainLine()), "agent change saved");
 const undoTitle = await page.getByRole("button", { name: /Undo AI/ }).getAttribute("title");
 await page.getByRole("button", { name: /Undo AI/ }).click();
 await eventually(() => !/border-radius: 999px/.test(mainLine()), `Undo AI reverts the agent's last change (${undoTitle})`);
+check(/Round the Next button/.test(undoTitle ?? "") && /background: rgb\(37, 99, 235\)/.test(mainLine()) && /data-name="Lead"/.test(frameFiles()), "…and only that task: earlier agent work stays");
 
 // ---------- comments + @ai ----------
 await page.keyboard.press("c");
@@ -155,12 +157,12 @@ const unreadPins = page.locator(".comment-pin.is-unread");
 const unreadItems = page.locator(".comment-list > li.is-unread");
 check((await unreadPins.count()) === 0 && (await unreadItems.count()) === 0, "your own comment doesn't count as unread");
 await page.locator(".comment-pin.is-open").click(); // close the thread, so the agent's reply arrives unseen
-const pending = await tool("get_comments");
+const pending = await tool("comments");
 check(/@ai make this bigger/.test(pending), "agents see open @ai comments");
 const commentId = /comment #(\w+)/.exec(pending)![1];
-await tool("reply_to_comment", { id: commentId, text: "Made it 24px.", resolve: true });
+await tool("reply", { id: commentId, text: "Made it 24px.", resolve: true });
 await eventually(() => /"resolved": true/.test(read("comments.json")), "agent reply resolves the thread");
-check((await tool("get_comments")).includes("No open @ai comments"), "resolved threads leave the @ai queue");
+check((await tool("comments")).includes("No open @ai comments"), "resolved threads leave the @ai queue");
 await eventually(async () => /replied: Made it 24px\./.test((await toast.textContent()) ?? "") && (await toast.getByRole("button", { name: "View" }).count()) === 1, "an agent's reply to your @ai comment shows a toast with View");
 await eventually(async () => (await unreadPins.count()) === 1 && /, unread/.test((await unreadPins.getAttribute("aria-label")) ?? ""), "the answered thread's pin shows an unread dot (and says so in its label)");
 check((await unreadItems.count()) === 1 && (await page.locator(".comments-unread", { hasText: "1 unread" }).count()) === 1, "the comments list marks the thread unread");
@@ -232,7 +234,7 @@ await chat.getByLabel("Message").press("Enter");
 await eventually(async () => (await chat.locator(".chat-working").count()) === 1, "the chat shows it's working before the first token", 2000);
 await eventually(async () => (await page.locator(".chat-msg.is-assistant", { hasText: "Done: added a frame." }).count()) > 0, "chat streams the model's answer", 8000);
 await eventually(() => /Made in chat/.test(frameFiles()), "chat tool call created a frame");
-check((await page.locator(".chat-tool.is-ok", { hasText: "Create frame" }).count()) > 0, "tool calls show in the transcript");
+check((await page.locator(".chat-tool.is-ok", { hasText: "Draw" }).count()) > 0, "tool calls show in the transcript");
 await eventually(async () => /Chat: Make a frame/.test((await page.getByRole("button", { name: /Undo AI/ }).getAttribute("title")) ?? ""), "the whole chat turn is one AI undo step");
 // Markdown replies
 const reply = chat.locator(".chat-msg.is-assistant").last();
@@ -264,10 +266,10 @@ await page.request.put(`${base}/api/settings`, { data: { ai: { keys: { local: ""
 await page.getByRole("button", { name: "Close chat" }).click();
 
 // ---------- prototype + preview ----------
-await tool("create_frame", { name: "Done screen", width: 390, height: 600, page: pages[1].id, html: `<h1 data-name="Thanks">Thanks!</h1>` });
-const doneId = /frame "Done screen" #(\w+)/.exec(await tool("get_outline"))![1];
-const nextLayer = /button "Next" #(\w+) component/.exec(await tool("get_outline", { id: phone }))![1];
-await tool("set_link", { id: nextLayer, frame_id: doneId, transition: "dissolve" });
+await tool("draw", { page: pages[1].id, html: `<div data-name="Done screen" style="width: 390px; height: 600px"><h1 data-name="Thanks">Thanks!</h1></div>` });
+const doneId = /frame "Done screen" #(\w+)/.exec(await tool("outline"))![1];
+const nextLayer = /button "Next" #(\w+)(?: \d+×\d+)? component/.exec(await tool("outline", { id: phone }))![1];
+await tool("edit", { changes: [{ id: nextLayer, link: { to: doneId, transition: "dissolve" } }] });
 await page.locator(".layer-name", { hasText: "Phone" }).first().click();
 await page.getByRole("tab", { name: "Prototype" }).click();
 await eventually(async () => (await page.locator(".link-arrows path").count()) > 0, "prototype links draw arrows on the canvas");
@@ -284,7 +286,7 @@ await eventually(async () => (await page.frameLocator(".preview-device iframe").
 await page.getByRole("button", { name: "Close preview" }).click();
 
 // ---------- links inside canvas frames don't navigate the editor ----------
-await tool("insert_html", { parent_id: phone, html: `<a data-name="Ext" href="https://example.com/">External</a>` });
+await tool("draw", { parent: phone, html: `<a data-name="Ext" href="https://example.com/">External</a>` });
 // Earlier steps (a comment's "View", the chat) leave the camera anywhere: fit the page first.
 await page.locator(".viewport").click({ position: { x: 8, y: 8 } });
 await page.keyboard.press("Shift+1");
@@ -312,7 +314,7 @@ await page.getByRole("menuitem", { name: /Version history/ }).click();
 await page.getByLabel("Version name").fill("Checkpoint");
 await page.getByRole("button", { name: "Save version" }).click();
 await eventually(async () => (await page.locator(".version-list li", { hasText: "Checkpoint" }).count()) > 0, "saving a named version lists it");
-await tool("delete_nodes", { ids: [doneId] });
+await tool("remove", { ids: [doneId] });
 await eventually(() => !/Thanks!/.test(frameFiles()), "frame deleted after the version");
 await page.locator(".version-list li", { hasText: "Checkpoint" }).getByRole("button", { name: "Restore" }).click();
 await page.getByRole("alertdialog").getByRole("button", { name: "Restore" }).click();

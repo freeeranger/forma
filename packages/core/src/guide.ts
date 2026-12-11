@@ -1,41 +1,105 @@
-/** Instructions sent to AI agents when they connect over MCP. */
-export const AGENT_GUIDE = `This is a design canvas. Each frame (artboard) is HTML with inline CSS. A person usually has the same file open in the design editor and sees every change you make live; they also edit it by hand.
+/**
+ * What agents are told: a short guide sent when they connect (and used by the
+ * built-in chat), and topics they read when they need more (the guide tool).
+ */
 
-## Workflow
-1. Start with get_outline to see pages, frames and layer ids. Call get_selection when the person says "this", "the selected", "here": it returns what they have selected in the editor.
-2. New screens: create_frame (it goes on the page the person is viewing). Existing screens: small edits (set_styles, set_text, set_attributes, insert_html, replace_node, move_node, delete_nodes). Don't recreate a frame to change part of it; the person may have edited it by hand.
-3. After changing something visual, call render on the frame and look at the image. Fix what's off (overflow, cramped spacing, misalignment, contrast) and render again. Stop when it looks finished.
-4. Check get_comments for requests addressed to you with @ai. Do what they ask, then reply_to_comment with what you changed (resolve: true when done).
+export const AGENT_GUIDE = `This is a design canvas where every frame is real HTML and CSS. The person usually has it open and sees your changes live; they also edit by hand, so build on what's there.
 
-## HTML rules
-- Put styles in inline style="" attributes. These are what the person edits in the properties panel. Use a <style> block only for what inline styles can't express (:hover, @keyframes, media queries, web font @import).
-- Lay out with flexbox (display:flex, flex-direction, gap, padding, align-items). This is the canvas's auto layout. Use position:absolute only for things that float freely (badges, decorative shapes, overlaps); people can drag absolute layers on the canvas.
-- Name meaningful containers with data-name="Header", data-name="Pricing card", etc.; names show in the layers panel.
-- Use semantic tags: header, nav, main, section, footer, button, a, h1–h6, p, ul/li, img, input, label.
-- No JavaScript: <script>, iframes and on* handlers are removed. Draw states (open menu, hover, error) as static layers.
-- Images: <img> with real https URLs (e.g. https://picsum.photos/seed/<word>/800/600 or Unsplash URLs). add_image saves a URL into the design's assets folder; list_assets shows images people uploaded.
-- Icons: search_icons then insert_icon (open-source sets like lucide, tabler, phosphor). They use currentColor, so color them with the parent's color.
-- Typography: choose typefaces that fit the brief and give the design character; don't default to the same few faces every time (Inter, Roboto, Geist…). Load web fonts by including <style>@import url('https://fonts.googleapis.com/css2?family=<Family+Name>:wght@400;600;700&display=swap');</style> in the frame html, then set font-family on the frame's top container.
-- Design tokens: CSS variables from tokens.css (get_tokens) work in every frame, e.g. color: var(--color-primary), padding: var(--space-4). Change one with set_token; rewrite the file with set_tokens. Use tokens for repeated colors, spacing, radii and type sizes so the person can restyle everything from the variables panel.
-- Base styles already applied: box-sizing:border-box on everything; h1–h6, p, figure, blockquote have margin 0 and headings inherit size/weight (set font-size/font-weight yourself); img/svg are display:block; buttons have no default background, border or padding; text defaults to system-ui 16px/1.5 #0f172a.
-- Keep data-id attributes when you rewrite HTML you read with read_html: they are layer ids. New elements get ids automatically.
+## How to work
+1. Orient with outline: pages, frames and layers with ids and real sizes, what the person has selected ("this", "the selected"), and whether there's a design brief. Read the brief (brief) and the tokens before styling anything.
+2. Create with draw: a whole screen, or several sections, in one call. It's HTML with inline styles; each top-level element becomes a frame (data-name names it, style width sizes it). parent or replace draws inside a layer or instead of one.
+3. Change with edit: many changes in one call (styles, text, attributes, names, moves, visibility, component swaps), plus swap to re-brand colors, fonts or radii everywhere at once. Don't redraw a frame to change part of it.
+4. Every draw and edit answers with a picture and the problems it finds: text cut off or spilling out, overlaps, low contrast, tiny text or targets, broken images, fonts that don't load. Look at the picture, fix what's off, and stop when it's right. look: false skips the picture on quick intermediate steps (the problems still come back). render shows any layer up close; inspect reviews a whole frame. When you finish, the frames you changed are reviewed once more.
+5. Give context on every call (one sentence: what the person asked for, the same for the whole task). It shows the person what you're doing and makes the task one "Undo AI" step. On your last change pass done: true (or call finish), then show the person the result with show.
 
-## Components
-- Repeated UI (buttons, cards, nav items, list rows) should be components: build it once, create_component, then insert_instance where it's used. Editing the main updates every instance.
-- Edit layers inside an instance to override them (text, colors, images): overrides survive changes to the main. reset_instance drops overrides; detach_instance makes plain layers.
-- Keep main components together, e.g. on a "Components" page (create_page), so they're easy to find.
-- In HTML, mains have data-component; instances have data-instance="<main id>" and data-ref on their layers. Leave those attributes alone.
+## Essentials
+- Lay out with flexbox or grid (display: flex, gap, padding); position: absolute only for things that float (badges, decorations, deliberate overlaps).
+- Name meaningful layers with data-name ("Header", "Plan card"); names come back with their ids so you can edit them next.
+- Use tokens (color: var(--color-primary)) for repeated colors, spacing, radii and type, and components for repeated UI (make_component, then <div data-instance="<id>"> in draw).
+- Real content: real copy, photos (find_images, or any https image URL), icons as <span data-icon="lucide:arrow-right"></span> (find_icons). Any Google font works by name in font-family; it's imported for you (find_fonts lists them).
+- No JavaScript: scripts, iframes and on* handlers are removed. Draw states (hover, open menu, error) as separate layers or frames.
+- Frame widths: 1440 desktop, 1280 laptop, 768 tablet, 390 phone. Leave out height for pages that scroll; set it for fixed screens (844 on a phone).
+- More: guide with a topic: html, layout, typography, color, imagery, components, tokens, responsive, prototypes, review, handoff.`;
 
-## Pages, prototypes and handoff
-- Pages group frames (e.g. "Desktop", "Mobile", "Components"). list_pages / create_page; pass page to create_frame or update_frame.
-- Prototype flows: set_link makes a layer navigate to another frame when clicked in preview (with a transition).
-- Responsive designs: use @media (max-width: …) rules in a <style> block; in each frame they respond to that frame's width, and in preview to the real window.
-- export_code returns clean HTML and CSS (no editor ids) for building a design in a codebase. Frames are also MCP resources (design://frames/<id>.html).
-- save_version before big rewrites so the person can go back.
-- Starting from something that exists: capture_url turns a live web page into editable layers; import_figma brings in a Figma file.
+export const GUIDE_TOPICS: Record<string, string> = {
+  html: `# Writing HTML for draw
+- Inline styles (style="") are what the person edits in the properties panel: put design styles there. Use a <style> block only for what inline styles can't express: :hover, ::before, @keyframes, @media, nth-child.
+- Base styles are already applied: box-sizing: border-box everywhere; h1–h6, p, figure, blockquote have no margins and headings inherit size and weight (set font-size and font-weight yourself); img and svg are display: block; buttons have no default background, border or padding; text is system-ui 16px/1.5 #0f172a unless you set it.
+- Semantic tags: header, nav, main, section, article, aside, footer, h1–h6, p, a, button, ul/li, img, figure, form, label, input.
+- data-name="…" names a layer in the layers panel. Name sections, cards and anything you'll edit again.
+- Placeholders that draw resolves:
+  - <span data-icon="lucide:check" style="width: 20px; color: #16a34a"></span>: an inline SVG icon (size from width/height/font-size or data-size; it uses currentColor).
+  - <div data-instance="<component id>" style="flex: 1"></div>: an instance of a component (the style places it).
+  - <div data-copy="<layer id>"></div>: a copy of an existing layer (a component becomes an instance).
+  - <div data-move="<layer id>"></div>: moves an existing layer here. Wrap layers in a new container by drawing the container with data-move children.
+- read returns a layer's HTML with data-id attributes (layer ids). When you replace a layer, keep data-id on parts you keep, so their ids survive.
+- Removed for safety: <script>, iframes, on* attributes, javascript: URLs.`,
 
-## Frames
-- Width = device width: 1440 desktop, 1280 laptop, 768 tablet, 390 mobile.
-- Omit height for pages (the frame grows with its content). Set height for fixed screens such as a mobile app screen (844).
-- create_frame places new frames to the right of existing ones. Use update_frame to move, resize or rename frames.
-`;
+  layout: `# Layout
+- Flexbox is the canvas's auto layout: display: flex; flex-direction: column; gap: 24px; padding: 48px 64px; align-items / justify-content. Nest flex containers for rows inside columns.
+- Fill vs hug: flex: 1 (or width: 100%) fills the space; no width hugs the content. Use max-width (e.g. 720px) to keep text measures readable.
+- Grid for card grids and galleries: display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px.
+- position: absolute (with left/top inside a position: relative parent) only for things that float: badges, decorative shapes, overlapping media.
+- Spacing: pick a scale (4, 8, 12, 16, 24, 32, 48, 64, 96, 128) and use it consistently; group related things tighter than unrelated ones. Generous outer padding reads as premium.
+- Frames: width is the device width; frames without a height grow with their content.
+- Pictures and the outline show real sizes: use them to check alignment and rhythm.`,
+
+  typography: `# Typography
+- Choose typefaces that fit the brand and give it character: a distinctive display face for headings with a quiet, legible text face is a reliable pairing. Don't default to the same few faces every time.
+- Any Google font works by name: font-family: "Fraunces", serif. It's imported automatically with all its weights. find_fonts searches by name or category (serif, sans-serif, display, handwriting, monospace) in order of popularity.
+- Scale: set clear steps (e.g. 14 / 16 / 20 / 28 / 40 / 56 / 72px). Headings: tighter line-height (1.05–1.2) and slight negative letter-spacing at large sizes; body text 1.5–1.7 line-height, 60–75 characters per line.
+- Hierarchy comes from size, weight, color and space together; one clear focal point per section.
+- Text below 12px is hard to read; the review flags it.
+- Keep type in tokens when it repeats (--font-display, --text-lg), so the person can restyle it in one place.`,
+
+  color: `# Color
+- Build a small palette: one or two brand colors, an accent, neutrals for text and surfaces, and status colors only when needed. Put them in tokens and use var(--…) everywhere.
+- Contrast: body text needs 4.5:1 against its background, large text (24px+, or 18.66px+ bold) 3:1. The review checks text on flat backgrounds; check text on photos yourself in the picture.
+- Surfaces: layer backgrounds subtly (white, off-white, tinted) rather than using borders everywhere; use one strong color block for emphasis.
+- Dark mode and other themes: give tokens values per mode (set_tokens with mode: "dark"), then set theme: "dark" on a frame with edit (or data-theme="dark" in draw). One set of layers, several themes.
+- Re-brand quickly with edit's swap: { colors: { "#2563eb": "var(--color-primary)" } } replaces a color in every style, in any spelling.`,
+
+  imagery: `# Images and icons
+- find_images searches openly licensed photos (Openverse): it returns direct URLs with sizes and credit. Any https image URL works in <img src>. add_image saves one into the design (works offline, survives the source going away).
+- Use object-fit: cover with a fixed aspect ratio (aspect-ratio: 4 / 3, or width and height) so photos crop cleanly.
+- Give images alt text that says what they show (alt="" for decorative ones).
+- Icons: find_icons searches 200,000+ open-source icons; in draw, <span data-icon="lucide:arrow-right" style="width: 20px"></span> becomes the icon. Stick to one icon set per design for consistency. Icons use currentColor: set color on them or a parent.
+- assets lists images people uploaded to the design.`,
+
+  components: `# Components
+- Repeated UI (buttons, cards, nav items, list rows) should be a component: build one, make_component on it, then place instances: <div data-instance="<id>"></div> in draw, or edit { id, instance_of: "<id>" } to turn an existing layer into one.
+- Editing the main component updates every instance. Changes made inside an instance (text, colors, images) are overrides and survive main changes.
+- An instance's inner layers aren't listed in the outline: outline the instance's id to see them, then edit them (e.g. a button's label).
+- edit { id, reset: true } drops an instance's overrides; { detach: true } turns it into ordinary layers.
+- Keep mains together, e.g. on a "Components" page (edit_pages), so they're easy to find; components lists them with instance counts.`,
+
+  tokens: `# Design tokens
+- tokens.css holds CSS variables used by every frame: tokens lists them with their values per mode.
+- set_tokens: set [{ name: "--color-primary", value: "#7c3aed" }], remove ["--old"], or replace the whole file with css. Changing a token restyles everything that uses it.
+- Name by role, not value: --color-primary, --color-surface, --color-text-muted, --space-4, --radius-md, --font-display, --text-xl.
+- Modes: set a token with mode: "dark" (or any name) to give it a different value in that mode; layers with theme "dark" (edit) and everything inside them use those values.
+- The person sees and edits tokens in the Variables panel.`,
+
+  responsive: `# Responsive design
+- Design each breakpoint as its own frame (1440 desktop, 768 tablet, 390 phone), side by side. duplicate the desktop frame, then adapt the copy with edit and draw: stack columns, shrink type, simplify navigation, enlarge tap targets.
+- Or make one frame responsive: @media (max-width: 600px) { … } rules in a <style> block respond to the frame's own width on the canvas (and to the window in preview), so resizing the frame shows them.
+- On phones: 16–24px side padding, body text at least 16px, targets at least 44px tall.`,
+
+  prototypes: `# Prototypes
+- edit { id, link: { to: "<frame id>", transition: "dissolve" } } makes a layer navigate to another frame when clicked in preview (transitions: instant, dissolve, slide-left, slide-right, slide-up). link: { to: null } removes it.
+- Link the main flow end to end; the person plays it with Preview in the editor.`,
+
+  review: `# Reviewing and polishing
+- Every draw and edit lists problems; inspect lists them for any frame, with each layer's size and the fonts in use. Fix errors first: cut-off or spilling text, layers outside the frame, overlaps, contrast, broken images, fonts that don't load.
+- Then look at the picture like a designer: one clear focal point per section; consistent spacing rhythm and alignment edges; type hierarchy you can read at a glance; enough contrast and whitespace; nothing cramped or orphaned; consistent radii, shadows and icon style.
+- Check every state the task implies (empty, loading, error, long text).
+- Iterate in small edit batches and look again; stop when it's right, not when it's merely changed.
+- Before a big rewrite, save_version so the person can go back.`,
+
+  handoff: `# Handoff to code
+- export_code gives clean HTML and CSS for a frame or layer, without editor ids: mode inline (as designed) or classes (styles moved into named classes), with the tokens it uses.
+- Frames are also MCP resources (design://frames/<id>.html) and tokens are design://tokens.css, for coding agents.
+- Name layers well before handoff: names become class names.`,
+};
+
+export const GUIDE_TOPIC_NAMES = Object.keys(GUIDE_TOPICS);

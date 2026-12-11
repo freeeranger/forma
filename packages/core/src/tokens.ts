@@ -2,7 +2,7 @@
  * Design tokens: the CSS variables in tokens.css, available in every frame.
  *
  * The file lives in the doc as Y.Text so edits from the variables panel,
- * agents (set_tokens / set_token) and disk merge like any other change.
+ * agents (set_tokens) and disk merge like any other change.
  * Single-variable edits touch only that declaration's text, so the rest of
  * the file (comments, dark-mode blocks, ordering) stays exactly as written.
  */
@@ -126,16 +126,68 @@ export function parseTokens(css: string): Token[] {
 
 /** Offset of the "{" of the first :root block that isn't nested in @media etc., or -1. */
 function topLevelRoot(src: string): number {
+  return topLevelBlock(src, (sel) => /^:root$/i.test(sel));
+}
+
+/** Offset of the "{" of the first top-level block whose selector passes `match`, or -1. */
+function topLevelBlock(src: string, match: (selector: string) => boolean): number {
   let depth = 0;
   for (let i = 0; i < src.length; i++) {
     if (src[i] === "{") {
       const before = src.slice(0, i);
       const selStart = Math.max(before.lastIndexOf("}"), before.lastIndexOf(";"), before.lastIndexOf("{")) + 1;
-      if (depth === 0 && /^:root$/i.test(before.slice(selStart).trim())) return i;
+      if (depth === 0 && match(before.slice(selStart).trim())) return i;
       depth++;
     } else if (src[i] === "}") depth = Math.max(0, depth - 1);
   }
   return -1;
+}
+
+// ---------- modes ----------
+// A mode (dark, a brand, high contrast…) is a top-level [data-theme="name"] block overriding some
+// variables. Any layer with data-theme="name" (usually a frame) and everything inside it uses them.
+
+const modeOf = (selector: string): string | null => /^\[data-theme=(["']?)([\w-]+)\1\]$/.exec(selector)?.[2] ?? null;
+const validMode = (mode: string) => /^[a-zA-Z][\w-]*$/.test(mode);
+
+export type TokenWithModes = { name: string; kind: TokenKind; value: string; modes: Record<string, string> };
+
+/** Every variable with its default value and its value in each mode. */
+export function parseTokenModes(css: string): { modes: string[]; tokens: TokenWithModes[] } {
+  const src = blankComments(css);
+  const byName = new Map<string, TokenWithModes>();
+  const modes: string[] = [];
+  for (const t of parseTokens(css)) byName.set(t.name, { name: t.name, kind: t.kind, value: t.value, modes: {} });
+  let depth = 0;
+  for (let i = 0; i < src.length; i++) {
+    if (src[i] === "{") {
+      const before = src.slice(0, i);
+      const selStart = Math.max(before.lastIndexOf("}"), before.lastIndexOf(";"), before.lastIndexOf("{")) + 1;
+      const mode = depth === 0 ? modeOf(before.slice(selStart).trim()) : null;
+      if (mode) {
+        if (!modes.includes(mode)) modes.push(mode);
+        const close = matchBrace(src, i);
+        for (const t of declarations(src, css, i + 1, close)) {
+          const entry = byName.get(t.name) ?? { name: t.name, kind: t.kind, value: "", modes: {} };
+          entry.modes[mode] = t.value;
+          byName.set(t.name, entry);
+        }
+        i = close;
+        continue;
+      }
+      depth++;
+    } else if (src[i] === "}") depth = Math.max(0, depth - 1);
+  }
+  return { modes, tokens: [...byName.values()] };
+}
+
+/** The declaration of `name` inside a mode's block, with the block's braces. */
+function modeDeclaration(css: string, mode: string, name: string) {
+  const src = blankComments(css);
+  const open = topLevelBlock(src, (sel) => modeOf(sel) === mode);
+  if (open < 0) return { open, close: -1, token: undefined };
+  const close = matchBrace(src, open);
+  return { open, close, token: declarations(src, css, open + 1, close).find((t) => t.name === name) };
 }
 
 function matchBrace(src: string, open: number): number {
@@ -186,14 +238,37 @@ function declarations(src: string, css: string, from: number, to: number): Token
 
 const validName = (name: string) => /^--[a-zA-Z_][\w-]*$/.test(name);
 
-/** Set one variable's value, adding it to the first :root block when it's new. */
-export function setToken(doc: Y.Doc, name: string, value: string, origin: unknown) {
+/**
+ * Set one variable's value, adding it to the first :root block when it's new.
+ * With `mode`, set its value in that mode's [data-theme] block (created if needed).
+ */
+export function setToken(doc: Y.Doc, name: string, value: string, origin: unknown, mode?: string) {
   if (!validName(name)) throw new Error(`"${name}" isn't a valid variable name. Use --like-this.`);
   const v = value.trim().replace(/;+$/, "");
   // Braces and semicolons would end the declaration, except inside quoted strings (font names).
   if (!v || /[{};]/.test(v.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, ""))) throw new Error(`"${value}" isn't a valid value.`);
   const text = tokensOf(doc);
   const css = text.toString();
+  if (mode && mode !== "default") {
+    if (!validMode(mode)) throw new Error(`"${mode}" isn't a valid mode name. Use letters, digits and dashes, e.g. dark.`);
+    const { open, close, token } = modeDeclaration(css, mode, name);
+    doc.transact(() => {
+      if (token) {
+        if (token.value === v) return;
+        text.delete(token.valueStart, token.valueEnd - token.valueStart);
+        text.insert(token.valueStart, v);
+      } else if (open < 0) {
+        const prefix = css && !css.endsWith("\n") ? "\n" : "";
+        text.insert(css.length, `${prefix}\n[data-theme="${mode}"] {\n  ${name}: ${v};\n}\n`);
+      } else {
+        const src = blankComments(css);
+        let at = close;
+        while (at > 0 && (src[at - 1] === " " || src[at - 1] === "\t")) at--;
+        text.insert(at, `${at > 0 && src[at - 1] !== "\n" ? "\n" : ""}  ${name}: ${v};\n`);
+      }
+    }, origin);
+    return;
+  }
   const existing = parseTokens(css).find((t) => t.name === name);
   doc.transact(() => {
     if (existing) {
@@ -218,8 +293,14 @@ export function setToken(doc: Y.Doc, name: string, value: string, origin: unknow
   }, origin);
 }
 
-export function deleteToken(doc: Y.Doc, name: string, origin: unknown) {
+export function deleteToken(doc: Y.Doc, name: string, origin: unknown, mode?: string) {
   const text = tokensOf(doc);
+  if (mode && mode !== "default") {
+    const { token } = modeDeclaration(text.toString(), mode, name);
+    if (!token) throw new Error(`No ${name} in mode "${mode}".`);
+    doc.transact(() => text.delete(token.declStart, token.declEnd - token.declStart), origin);
+    return;
+  }
   const t = parseTokens(text.toString()).find((x) => x.name === name);
   if (!t) throw new Error(`No variable named ${name}.`);
   doc.transact(() => text.delete(t.declStart, t.declEnd - t.declStart), origin);

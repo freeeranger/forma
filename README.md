@@ -1,6 +1,6 @@
 # design
 
-An open-source, local-first design canvas, like Figma, built on HTML. Design by hand, or let an AI agent design through MCP **using your own AI subscription**: Claude Code, Claude Desktop, claude.ai, ChatGPT, Codex, Cursor or any MCP client. Or use the built-in chat with your own API key.
+An open-source, local-first design canvas, like Figma, built on HTML. Design by hand, or let an AI agent design through MCP **using your own AI subscription**: Claude Code, Claude Desktop, claude.ai, ChatGPT, Codex, Cursor or any MCP client. Or use the built-in chat, on your Claude plan through Claude Code or with your own API key.
 
 ## Quick start
 
@@ -24,14 +24,14 @@ Ask it to design something ("design a pricing page for a note-taking app") and w
 
 - **Canvas editing that feels like Figma**: frames, auto layout (flexbox), absolute layers, smart guides, snapping, multi-select, drag to reorder and reparent, inline text editing, a full properties panel, copy/paste as HTML, undo.
 - **Pages**: group frames into pages; each page keeps its own view.
-- **Variables**: design tokens (colors, spacing, radii, type scale, shadows) in `tokens.css`, edited in the Variables panel. Renaming a variable updates every layer that uses it.
+- **Variables**: design tokens (colors, spacing, radii, type scale, shadows) in `tokens.css`, edited in the Variables panel. Renaming a variable updates every layer that uses it. **Modes** (dark, or any theme) give variables other values; a frame picks its mode under Theme.
 - **Components and instances**: make any layer a component, drop instances from the Assets panel. Changing the main updates every instance; edits inside an instance are overrides that survive. Reset or detach instances.
 - **Assets**: components, 200,000+ open-source icons (Iconify), and the design's images folder.
 - **AI, your way**:
-  - Any MCP client edits the canvas live (38 tools: outline, read, create, style, components, tokens, comments, icons, render…).
-  - The **built-in chat** uses your own key: Anthropic, OpenAI, OpenRouter or a local model (Ollama, LM Studio).
-  - **Comments addressed to the AI**: comment on the canvas with `@ai tighten this spacing`; agents pick it up with `get_comments`, make the change and reply.
-  - **AI edits are highlighted**, and **Undo AI** undoes the agent's last change (a whole chat turn is one step) without touching yours.
+  - Any MCP client designs on the canvas live, with tools built for fast, good iteration (see [How agents work](#how-agents-work)).
+  - The **built-in chat** runs on your **Claude plan through Claude Code** (no API key: it starts the `claude` installed on your computer, signed in its own way), or on your own key: Anthropic, OpenAI, OpenRouter or a local model (Ollama, LM Studio). Claude Code is offered only when design runs on your own computer, never on a hosted server.
+  - **Comments addressed to the AI**: comment on the canvas with `@ai tighten this spacing`; agents pick it up with `comments`, make the change and reply.
+  - **You see what agents do**: their edits are highlighted, the top bar shows what each agent is working on, and **Undo AI** undoes an agent's whole task (or a chat turn) in one step without touching your edits. Write a **design brief** (`design.md`) and every agent follows it.
 - **Prototypes and preview**: link layers to frames; preview frames in a real browser frame at device widths, where `@media` rules apply. On the canvas, a frame's `@media (max-width)` rules respond to the frame's own width.
 - **Developer handoff**: the Code tab gives clean HTML with inline styles or with CSS classes; download a frame as an HTML page. Coding agents get the same through `export_code` and MCP resources (`design://frames/<id>.html`).
 - **Import**: capture a live web page into editable layers, or import a Figma file (pages, auto layout, text, images, vectors, components).
@@ -47,6 +47,18 @@ Ask it to design something ("design a pricing page for a note-taking app") and w
 | Codex, Cursor, other HTTP MCP clients | Add `http://localhost:7777/mcp` as a Streamable HTTP server |
 | Claude Desktop, other stdio-only clients | Command `npx`, args `["designhtml", "mcp-stdio", "http://localhost:7777/mcp"]` (the design server must be running) |
 | claude.ai, ChatGPT | Host it (`design serve`), then add `https://<your-server>/mcp` as a custom connector and sign in |
+
+### How agents work
+
+The tools are a few big verbs over HTML, designed so an agent can design and iterate quickly and see what it did:
+
+- **`draw`** creates from HTML with inline styles: whole screens (each top-level element is a frame) or layers inside or instead of one. Placeholders reuse what exists: `data-icon="lucide:star"` (icons), `data-instance="<id>"` (components), `data-copy`, `data-move`. Any Google font works by name; it's imported automatically.
+- **`edit`** makes many changes to many layers in one call (styles, text, attributes, moves, visibility, component swaps), and `swap` re-brands colors, fonts or radii across a frame or the file.
+- **Every change answers with a picture and a design review**: text cut off or spilling out, layers outside the frame or their parent, overlapping text, low contrast, small text and click targets, broken images, fonts that don't load. `inspect` gives the same for any frame, with real layer sizes; `outline` and `search` find what's there.
+- **Tasks**: calls carry `context` (what the person asked for) and `done`. The editor shows what the agent is working on, a task is one Undo AI step, and `show` brings the result into view.
+- **Everything else**: the design brief, tokens with modes, components, pages, comments, photo/icon/font search, versions, export, web and Figma import, and a `guide` with topics (layout, typography, color, components, responsive…). Claude Code also gets prompts: `/mcp__design__design_screen`, `/mcp__design__review`, `/mcp__design__responsive`.
+
+`packages/server/scripts/eval-agent.ts` measures it: real Claude Code does realistic tasks (a landing page, a premium redesign, a mobile version, fixing a broken screen, componentizing, variations, dark mode, a re-brand) and the results are counted and reviewed.
 
 Claude Desktop's `claude_desktop_config.json` (from a clone, use `"command": "node", "args": ["<clone>/packages/server/bin/design.js", "mcp-stdio", …]` until the package is published):
 
@@ -112,9 +124,10 @@ my-app.design/
   assets/            images, referenced as ../assets/<hash>.png
   plugins/           the design's own plugins (optional)
   .history/          version history (gzipped snapshots)
+  .design-lock.json  while a server has it open (add it to .gitignore)
 ```
 
-Commit it, diff it, branch it. Edit a frame file in your text editor and the canvas updates. API keys are never stored in a design: they live in `~/.config/design/settings.json` (owner-only permissions).
+Commit it, diff it, branch it. Edit a frame file in your text editor (or let a coding agent do it) and the canvas updates: only what changed in the file is merged in, so edits people are making in the editor at the same time are kept. One server at a time per design: a second `design` on the same folder refuses to start and points to the one that's running, because two servers would overwrite each other's changes. API keys are never stored in a design: they live in `~/.config/design/settings.json` (owner-only permissions).
 
 ## Development
 
@@ -130,6 +143,10 @@ npx tsx packages/server/scripts/e2e-editor.ts 7777 <design-dir> <out-dir>     # 
 npx tsx packages/server/scripts/e2e-features.ts 7777 <design-dir> <out-dir>   # pages, variables, components, comments, chat, preview, versions, plugins
 npx tsx packages/server/scripts/e2e-ui.ts 7777 <design-dir> <out-dir>         # menus, right-click, panels, shortcuts, quick actions, keyboard use
 npx tsx packages/server/scripts/a11y.ts 7777 <design-dir> <out-dir>           # axe-core audit of the editor chrome, light and dark
+npx tsx packages/server/scripts/e2e-agents.ts 7777 <design-dir> <out-dir>       # agent tasks, review, show, brief, token modes (fresh design)
+npx tsx packages/server/scripts/eval-agent.ts <out-dir> [task …]              # real Claude Code on design tasks, measured (uses your plan)
+npx tsx packages/server/scripts/e2e-sync.ts 7795 <scratch-dir> <out-dir>      # one server per folder, outside file edits, restarts with unsent edits
+npx tsx packages/server/scripts/e2e-claude-code.ts 7790 <scratch-dir> <out-dir>  # Claude Code chat provider with a fake CLI (REAL=1: one turn on your own Claude Code)
 npx tsx packages/server/scripts/e2e-hosted.ts 7900 <data-dir> <out-dir>       # starts its own hosted server: accounts, sharing, dashboard, OAuth
 npx tsx packages/server/scripts/capture-test.ts <out-dir>                    # URL capture fidelity
 npx tsx packages/server/scripts/figma-test.ts                                # Figma import pipeline (mocked API)

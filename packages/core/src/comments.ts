@@ -2,7 +2,7 @@
  * Comments pinned to the canvas. A comment sits on a frame (at an offset in
  * frame pixels, so it moves with the frame) and optionally points at a layer.
  * Mentioning @ai addresses it to agents: they read open @ai comments with
- * get_comments, make the change, reply and resolve.
+ * comments, make the change, reply and resolve.
  */
 import * as Y from "yjs";
 import { framesOf, getNode } from "./doc";
@@ -121,7 +121,7 @@ export function addComment(doc: Y.Doc, c: NewComment, origin: unknown): string {
 
 function requireComment(doc: Y.Doc, id: string): YComment {
   const m = commentsOf(doc).get(id);
-  if (!m) throw new Error(`Unknown comment "${id}". Call get_comments to see comments.`);
+  if (!m) throw new Error(`Unknown comment "${id}". Call comments to see them.`);
   return m;
 }
 

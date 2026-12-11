@@ -10,7 +10,7 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
 import * as Y from "yjs";
-import type { AgentActivity, AgentHistoryState } from "./agent";
+import type { AgentActivity, AgentHistoryState, AgentStatus } from "./agent";
 
 export type Role = "edit" | "view";
 export type User = { id: string; name: string; color: string };
@@ -33,7 +33,11 @@ export type ServerMessage =
   | { type: "peers"; peers: Peer[] }
   | { type: "agent-activity"; activity: AgentActivity }
   | { type: "agent-history"; history: AgentHistoryState }
-  | { type: "notice"; text: string };
+  | { type: "notice"; text: string }
+  /** What each agent is working on right now (empty when none). */
+  | { type: "agent-status"; statuses: AgentStatus[] }
+  /** An agent asks editors to show these layers (select them and bring them into view). */
+  | { type: "agent-focus"; agent: string; ids: string[]; note?: string };
 
 export type Features = { chat: boolean; hosted: boolean; figma: boolean };
 
@@ -58,6 +62,7 @@ export type SyncOptions = {
   mcpUrl: string;
   features: Features;
   history: () => AgentHistoryState;
+  statuses?: () => AgentStatus[];
   onAgentUndo: () => void;
   onAgentRedo: () => void;
 };
@@ -152,6 +157,8 @@ export class SyncHub {
       client: client.id, user, role, features: this.opts.features,
     });
     send({ type: "agent-history", history: this.opts.history() });
+    const statuses = this.opts.statuses?.() ?? [];
+    if (statuses.length) send({ type: "agent-status", statuses });
     ws.send(Y.encodeStateAsUpdate(this.doc));
     this.schedulePeers();
 

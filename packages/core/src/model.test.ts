@@ -6,7 +6,8 @@ import {
   exportFramePage, framesOnPage, listComments, listPages, loadComments, mediaToContainer, moveFramesToPage,
   needsAI, nodesOf, outline, parseTokens, pasteHTML, renamePage, renameToken, replyToComment, resolveComment,
   setStyles, setToken, setTokensCss, tokenKind, tokensCss, tokenUsage, usedTokensCss, childrenOf, getNode,
-  frameStyleText,
+  frameStyleText, reloadFrame, reader, serialize, setText, draw, frameInfo, createComponent, instanceMain, layerName, editLayers,
+  swapStyles, searchLayers, parseTokenModes, setBrief, briefOf, briefText,
 } from "./index";
 
 test("pages: frames belong to pages, outline groups them, delete removes frames", () => {
@@ -159,4 +160,158 @@ test("comments follow their frame's page and go away with their page", () => {
   assert.equal(listComments(doc)[0].page, p2);
   deletePage(doc, p2, "t");
   assert.equal(listComments(doc, { includeResolved: true }).some((x) => x.id === c), false);
+});
+
+test("reloadFrame changes only what differs in a frame edited outside the app", () => {
+  const doc = new Y.Doc();
+  const { ids: [f] } = createFrame(doc, { name: "Docs", html: `<h1 data-name="Title">Docs</h1><p data-name="Body" style="color: red">Body</p><ul><li>a</li></ul>` }, "t");
+  const [h1, p, ul] = childrenOf(getNode(doc, f)!)!.toArray();
+  // The frame's file as the store writes it, edited by hand.
+  const file = serialize(reader(doc), f);
+  const titleNode = getNode(doc, h1);
+  const bodyNode = getNode(doc, p);
+
+  const edited = file.replace("color: red", "color: blue").replace(">Body<", ">New body<");
+  let r = reloadFrame(doc, f, edited, "disk")!;
+  assert.ok(r.changes > 0);
+  assert.equal(getNode(doc, h1), titleNode, "untouched layers keep their identity (concurrent edits to them survive)");
+  assert.equal(getNode(doc, p), bodyNode);
+  assert.equal(String((getNode(doc, p)!.get("style") as Y.Map<string>).get("color")), "blue");
+  assert.match(outline(doc), /p "Body" #\w+ “New body”/);
+
+  // The same file again: nothing touched.
+  const before = Y.encodeStateVector(doc);
+  r = reloadFrame(doc, f, edited, "disk")!;
+  assert.equal(r.changes, 0);
+  assert.deepEqual(Y.encodeStateVector(doc), before);
+
+  // A layer removed, one retagged (keeps its id), one added, and a new order.
+  const h1Html = /<h1[\s\S]*?<\/h1>/.exec(edited)![0];
+  const pHtml = /<p [\s\S]*?<\/p>/.exec(edited)![0];
+  const ulOpen = /<ul[^>]*>/.exec(edited)![0];
+  const restructured = edited
+    .replace(h1Html, "")
+    .replace(pHtml, "")
+    .replace(/<ul[\s\S]*?<\/ul>/, `${ulOpen.replace("<ul", "<section")}<b>x</b></section>${pHtml}<span>added</span>`);
+  reloadFrame(doc, f, restructured, "disk");
+  const kids = childrenOf(getNode(doc, f)!)!.toArray();
+  assert.equal(kids.length, 3);
+  assert.equal(kids[0], ul);
+  assert.equal(getNode(doc, ul)!.get("tag"), "section");
+  assert.equal(kids[1], p);
+  assert.equal(getNode(doc, h1), undefined, "a layer gone from the file is deleted");
+
+  // Not this frame's markup: the caller loads it whole instead.
+  assert.equal(reloadFrame(doc, f, `<div data-id="other" data-frame>x</div>`, "disk"), null);
+});
+
+test("reloadFrame with a base merges three ways: edits made meanwhile survive, even on the same layer", () => {
+  const doc = new Y.Doc();
+  const { ids: [f] } = createFrame(doc, { name: "Docs", html: `<h1 style="color: red">Docs</h1><p>Body</p>` }, "t");
+  const [h1, p] = childrenOf(getNode(doc, f)!)!.toArray();
+  const base = serialize(reader(doc), f); // what the store last wrote
+  // Meanwhile in the editor: new title text, and a font size on the paragraph.
+  setStyles(doc, [p], { "font-size": "20px" }, "editor");
+  setText(doc, h1, "Arrival Documents", "editor");
+  // On disk: the paragraph's text and the title's color.
+  const disk = base.replace(">Body<", ">Edited on disk<").replace("color: red", "color: blue");
+  reloadFrame(doc, f, disk, "disk", base);
+  assert.match(outline(doc), /h1 #\w+ “Arrival Documents”/, "the editor's text survives");
+  assert.equal(String((getNode(doc, h1)!.get("style") as Y.Map<string>).get("color")), "blue", "the outside color change applies");
+  assert.match(outline(doc), /p #\w+ “Edited on disk”/, "the outside text change applies");
+  assert.equal(String((getNode(doc, p)!.get("style") as Y.Map<string>).get("font-size")), "20px", "the editor's style survives");
+});
+
+test("draw: frames from top-level elements, inside a layer, replacing one; placeholders resolve", () => {
+  const doc = new Y.Doc();
+  const r = draw(doc, `<section data-name="Home" style="width: 800px; display: flex"><h1 data-name="Title">Hi</h1><button data-name="CTA">Go</button></section>
+    <section data-name="Phone" style="width: 390px; height: 844px; background: #000"></section>`, {}, "t");
+  assert.equal(r.roots.length, 2);
+  const [home, phone] = r.roots;
+  assert.equal(frameInfo(doc, home).width, 800);
+  assert.equal(frameInfo(doc, phone).height, 844);
+  assert.equal(String((getNode(doc, home)!.get("style") as Y.Map<string>).get("background")), "#ffffff", "frames get a white background unless they set one");
+  assert.equal(String((getNode(doc, phone)!.get("style") as Y.Map<string>).get("background")), "#000");
+  assert.ok(frameInfo(doc, phone).x > frameInfo(doc, home).x);
+  assert.deepEqual(r.named.map((n) => n.name), ["Home", "Title", "CTA", "Phone"]);
+  const cta = r.named.find((n) => n.name === "CTA")!.id;
+  createComponent(doc, cta, "t");
+
+  // Inside a layer, with placeholders: an instance, a copy, and a move (wrapping the title).
+  const title = r.named.find((n) => n.name === "Title")!.id;
+  const inner = draw(doc, `<div data-name="Row" style="display: flex; gap: 8px"><div data-move="${title}"></div><div data-instance="${cta}" style="flex: 1"></div><div data-copy="${title}" data-name="Title copy"></div></div>`, { parent: phone }, "t");
+  const row = inner.roots[0];
+  const kids = childrenOf(getNode(doc, row)!)!.toArray();
+  assert.equal(kids.length, 3);
+  assert.equal(kids[0], title, "data-move moves the layer itself");
+  assert.equal(instanceMain(doc, kids[1]), cta, "data-instance makes an instance");
+  assert.equal(String((getNode(doc, kids[1])!.get("style") as Y.Map<string>).get("flex")), "1", "…placed by the placeholder's style");
+  assert.equal(layerName(doc, kids[2]), "Title copy", "data-copy copies, with the placeholder's name");
+  assert.notEqual(kids[2], title);
+  assert.equal(childrenOf(getNode(doc, home)!)!.toArray().includes(title), false);
+
+  // Replace keeps the id.
+  draw(doc, `<nav data-name="Nav"><a href="#">A</a></nav>`, { replace: row }, "t");
+  assert.equal(getNode(doc, row)!.get("tag"), "nav");
+  assert.equal(layerName(doc, row), "Nav");
+  assert.throws(() => draw(doc, "<p>a</p><p>b</p>", { replace: row }, "t"), /exactly one root/);
+  assert.match(draw(doc, `<div data-copy="nope"></div>`, { parent: phone }, "t").warnings.join(), /no layer with that id/);
+});
+
+test("editLayers: many changes in one step, checked first; swapStyles re-brands; searchLayers finds", () => {
+  const doc = new Y.Doc();
+  const { roots: [f], named } = draw(doc, `<div data-name="F" style="width: 600px; font-family: Inter, sans-serif">
+    <h1 data-name="H" style="color: #2563EB; border-radius: 8px">Title</h1>
+    <p data-name="P" style="color: rgb(37, 99, 235); background: #fff">Body text</p>
+    <svg data-name="Icon" fill="#2563eb" viewBox="0 0 1 1"></svg></div>`, {}, "t");
+  const id = (n: string) => named.find((x) => x.name === n)!.id;
+  assert.throws(() => editLayers(doc, [{ id: id("H"), text: "x" }, { id: "missing" }], "t"), /Unknown ids: #missing. Nothing was changed/);
+  assert.match(outline(doc), /“Title”/, "nothing changed after a failed check");
+  const r = editLayers(doc, [
+    { id: id("H"), text: "New title", style: { "font-size": "40px" }, name: "Heading" },
+    { id: id("P"), visible: false, attrs: { title: "hint" } },
+    { id: f, width: 390, x: 100 },
+    { id: id("P"), parent: f, index: 0 },
+  ], "t");
+  assert.equal(r.changed.length, 4);
+  assert.equal(layerName(doc, id("H")), "Heading");
+  assert.equal(frameInfo(doc, f).width, 390);
+  assert.equal(frameInfo(doc, f).x, 100);
+  assert.equal(childrenOf(getNode(doc, f)!)!.get(0), id("P"));
+  assert.match(outline(doc), /p "P" #\w+ hidden/);
+
+  const n = swapStyles(doc, { colors: { "#2563eb": "var(--brand)" }, fonts: { Inter: "Fraunces" }, radii: { "*": "999px" } }, "t");
+  assert.equal(n, 5); // two text colors, the icon fill, the radius, the font
+  assert.equal(String((getNode(doc, id("P"))!.get("style") as Y.Map<string>).get("color")), "var(--brand)", "rgb() spelling matches too");
+  assert.equal(String((getNode(doc, id("Icon"))!.get("attrs") as Y.Map<string>).get("fill")), "var(--brand)", "SVG paint attributes too");
+  assert.equal(String((getNode(doc, f)!.get("style") as Y.Map<string>).get("font-family")), "Fraunces, sans-serif");
+
+  assert.deepEqual(searchLayers(doc, { query: "body" }).hits.map((h) => h.id), [id("P")]);
+  assert.equal(searchLayers(doc, { kind: "icon" }).hits[0].id, id("Icon"));
+  assert.equal(searchLayers(doc, { style: { property: "border-radius", value: "999px" } }).total, 1);
+  assert.equal(searchLayers(doc, { style: { property: "color", value: "var(--brand)" } }).total, 2); // the two text colors (the icon's fill is an attribute)
+});
+
+test("tokens: modes are [data-theme] blocks; brief keeps unchanged text", () => {
+  const doc = new Y.Doc();
+  setTokensCss(doc, ":root {\n  --bg: #fff;\n  --fg: #111;\n}\n", "t");
+  setToken(doc, "--bg", "#000", "t", "dark");
+  setToken(doc, "--fg", "#eee", "t", "dark");
+  setToken(doc, "--bg", "#0a0a0a", "t", "dark");
+  assert.match(tokensCss(doc), /\[data-theme="dark"\] \{\n {2}--bg: #0a0a0a;\n {2}--fg: #eee;\n\}/);
+  const m = parseTokenModes(tokensCss(doc));
+  assert.deepEqual(m.modes, ["dark"]);
+  assert.deepEqual(m.tokens.find((t) => t.name === "--bg"), { name: "--bg", kind: "color", value: "#fff", modes: { dark: "#0a0a0a" } });
+  deleteToken(doc, "--fg", "t", "dark");
+  assert.doesNotMatch(tokensCss(doc), /--fg: #eee/);
+  assert.match(tokensCss(doc), /--fg: #111/, "the default value stays");
+  assert.throws(() => setToken(doc, "--bg", "red", "t", "dark mode"), /valid mode name/);
+
+  setBrief(doc, "# Brief\nWarm and calm.", "t");
+  const text = briefOf(doc);
+  let deletes = 0;
+  text.observe((e) => (deletes += e.changes.delta.filter((d) => d.delete).reduce((a, d) => a + (d.delete ?? 0), 0)));
+  setBrief(doc, "# Brief\nWarm, calm and bold.", "t");
+  assert.equal(briefText(doc), "# Brief\nWarm, calm and bold.");
+  assert.ok(deletes <= 10, "only the changed part is rewritten, not the whole brief");
 });

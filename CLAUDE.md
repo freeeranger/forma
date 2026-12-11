@@ -7,10 +7,12 @@ An HTML-based design canvas (like Figma) with an MCP server. Monorepo: `packages
 - Every change to a design goes through `packages/core` operations on the Yjs doc, in one `doc.transact(…, origin)`. Origins matter:
   - editor: `LOCAL` (per-person undo), server: `DISK` (file reloads, never saved back), `COMPONENTS` (instance sync), `RESTORE` (versions),
   - agents: an `AgentOrigin` instance (`server/src/agent.ts`) so edits are highlighted and land on the "Undo AI" stack.
-- Tools live once in `server/src/tools.ts` and serve MCP, the built-in chat and imports. Add capabilities there, not in `mcp.ts`.
+- Tools live once in `server/src/tools.ts` and serve MCP, the built-in chat and imports. Add capabilities there, not in `mcp.ts`. The tool surface is a few big verbs (`draw`, `edit`) whose answers include a picture and the design review (`view.ts` + `inspector.ts`); prefer extending those over adding small tools, and keep answers short and actionable (ids, problems, next step). Agent guidance lives in `core/src/guide.ts` (short guide + topics). Measure changes with `scripts/eval-agent.ts`.
 - Designs are plain files (`design.json` v2 with pages, `tokens.css`, `comments.json`, `frames/*.html`, `assets/`). Keep the format readable and diffable; never store secrets in a design folder.
 - Components are plain attributes (`data-component`, `data-instance`, `data-ref`); `ComponentSync` (server-side only) propagates main changes to instances with a three-way merge.
 - Anything fetched for a person or agent goes through `server/src/net.ts` (`assertPublicUrl` / `fetchPublic`); hosted mode never allows private addresses.
+- The "Claude Code" chat provider runs the person's own `claude` CLI and must never read, store or pass Claude credentials (Anthropic's terms allow the unmodified binary on the person's own login, not apps handling subscription credentials). Local mode only. Its MCP calls carry a per-turn header so they count as the chat turn.
+- Sync safety: one server per design folder (`lock.ts`). Files changed on disk are merged three-way against what the store last wrote (`reloadFrame` with a base), never by replacing whole frames, and the store checks for such changes before each save. The editor never merges its doc into a restarted server's (new session): it reloads, and offers edits it couldn't send on the clipboard.
 - Local mode only accepts localhost Host/Origin; hosted mode checks Origin on cookie-authenticated writes and uses bearer tokens for MCP.
 
 ## Style
@@ -27,6 +29,9 @@ npx tsx packages/server/scripts/e2e-editor.ts <port> <design-dir> <out-dir>
 npx tsx packages/server/scripts/e2e-features.ts <port> <design-dir> <out-dir>
 npx tsx packages/server/scripts/e2e-ui.ts <port> <design-dir> <out-dir>      # fresh design, no smoke needed
 npx tsx packages/server/scripts/a11y.ts <port> <design-dir> <out-dir>        # fails on serious axe violations
+npx tsx packages/server/scripts/e2e-claude-code.ts <port> <scratch> <out>   # starts its own servers, fake `claude`
+npx tsx packages/server/scripts/e2e-sync.ts <port> <scratch> <out>          # starts and restarts its own server
+npx tsx packages/server/scripts/e2e-agents.ts <port> <design-dir> <out-dir>  # fresh design; server with DESIGN_CONFIG_DIR
 npx tsx packages/server/scripts/e2e-hosted.ts <port> <data-dir> <out-dir>
 ```
 

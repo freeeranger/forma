@@ -1,6 +1,6 @@
 /**
  * Inline style helpers. Styles are stored per property so the properties
- * panel (and AI edits like set_styles) can change one value at a time.
+ * panel (and AI edits) can change one value at a time.
  */
 
 export type StyleEntry = [property: string, value: string];
@@ -51,7 +51,7 @@ export function parseStyle(input: string): StyleEntry[] {
 
 const SIDES = ["top", "right", "bottom", "left"];
 
-/** Shorthand → the longhands it resets. Used to keep set_styles predictable. */
+/** Shorthand → the longhands it resets. Keeps style edits predictable. */
 export const SHORTHANDS: Record<string, string[]> = {
   padding: [...SIDES.map((s) => `padding-${s}`), "padding-inline", "padding-block"],
   margin: [...SIDES.map((s) => `margin-${s}`), "margin-inline", "margin-block"],

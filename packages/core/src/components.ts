@@ -158,7 +158,7 @@ export type InstanceOptions = {
 export function createInstance(
   doc: Y.Doc, mainId: string, parentId: string, index: number | undefined, origin: unknown, opts: InstanceOptions = {},
 ): OpResult {
-  if (!isComponent(doc, mainId)) throw new Error(`"${mainId}" is not a component. Call list_components to see them.`);
+  if (!isComponent(doc, mainId)) throw new Error(`"${mainId}" is not a component. Call components to see them.`);
   const parent = requireNode(doc, parentId);
   if (parent.get("type") !== "element") throw new Error("Instances go inside an element.");
   if (instanceRootOf(doc, parentId)) {

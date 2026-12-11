@@ -16,7 +16,7 @@ export class AgentOrigin {
   constructor(
     /** Who: "Claude Code", "Chat", a plugin name… */
     readonly agent: string,
-    /** What, for the undo button: "set_styles", "Make the header sticky"… */
+    /** What, for the undo button: "edit", "Make the header sticky"… */
     readonly label: string,
   ) {}
 }
@@ -97,6 +97,87 @@ export class AgentHistory extends EventEmitter<{ activity: [AgentActivity]; chan
 
   destroy() {
     this.undoManager.destroy();
+  }
+}
+
+export type AgentStatus = { agent: string; label: string; working: boolean };
+
+/** After this long without a call, an agent's task counts as finished. */
+const IDLE_MS = 60_000;
+
+/**
+ * An agent's task: its calls toward one request ("Make the pricing section
+ * premium"), named by the `context` it sends. A task's edits are one "Undo AI"
+ * step, and open editors show what each agent is working on until it says
+ * it's done (or goes quiet).
+ */
+export class AgentTasks extends EventEmitter<{ status: [AgentStatus[]] }> {
+  private open = new Map<string, { label: string; timer: ReturnType<typeof setTimeout>; frames: Set<string> }>();
+  /** Who edited last: another agent's edit in between starts a new undo step. */
+  private lastWriter: string | null = null;
+
+  constructor(private history: AgentHistory) {
+    super();
+  }
+
+  get statuses(): AgentStatus[] {
+    return [...this.open].map(([agent, t]) => ({ agent, label: t.label, working: true }));
+  }
+
+  /**
+   * Before an agent's call. Edits (write) start or continue its task and return the label for
+   * its undo step; a new `context` starts a new step. Reads only update what it's shown doing.
+   */
+  touch(agent: string, context: string | undefined, write: boolean): string {
+    const label = context?.replace(/\s+/g, " ").trim().slice(0, 120) ?? "";
+    let t = this.open.get(agent);
+    let changed = false;
+    if (!t) {
+      if (!write && !label) return "";
+      t = { label, timer: setTimeout(() => {}, 0), frames: new Set() };
+      this.open.set(agent, t);
+      if (write) this.history.begin();
+      changed = true;
+    } else if (label && label !== t.label) {
+      if (write) this.history.begin();
+      t.label = label;
+      changed = true;
+    }
+    if (write) {
+      if (this.lastWriter !== agent) this.history.begin();
+      this.lastWriter = agent;
+    }
+    clearTimeout(t.timer);
+    t.timer = setTimeout(() => this.end(agent), IDLE_MS);
+    t.timer.unref?.();
+    if (changed) this.emit("status", this.statuses);
+    return t.label;
+  }
+
+  /** Frames an agent's task changed (reviewed again when it finishes). */
+  noteFrames(agent: string, frames: string[]) {
+    const t = this.open.get(agent);
+    for (const f of frames) t?.frames.add(f);
+  }
+
+  framesOf(agent: string): string[] {
+    return [...(this.open.get(agent)?.frames ?? [])];
+  }
+
+  /** The agent is done (it said so, or went quiet): close its undo step and its status. */
+  end(agent: string) {
+    const t = this.open.get(agent);
+    if (!t) return;
+    clearTimeout(t.timer);
+    this.open.delete(agent);
+    this.history.begin();
+    if (this.lastWriter === agent) this.lastWriter = null;
+    this.emit("status", this.statuses);
+  }
+
+  destroy() {
+    for (const t of this.open.values()) clearTimeout(t.timer);
+    this.open.clear();
   }
 }
 

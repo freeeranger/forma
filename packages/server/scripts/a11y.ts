@@ -19,11 +19,13 @@ const axeSource = readFileSync(createRequire(import.meta.url).resolve("axe-core/
 const mcp = new Client({ name: "a11y", version: "0" });
 await mcp.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
 const tool = (name: string, args = {}) => mcp.callTool({ name, arguments: args });
-await tool("create_frame", {
-  name: "Home", width: 600, html: `<section data-name="Hero" style="display: flex; flex-direction: column; gap: 12px; padding: 32px">
+const drawn = await tool("draw", {
+  html: `<div data-name="Home" style="width: 600px"><section data-name="Hero" style="display: flex; flex-direction: column; gap: 12px; padding: 32px">
     <h1 data-name="Title" style="margin: 0">Hello</h1><a data-name="Link" href="https://example.com/">Link</a>
-    <img data-name="Photo" alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="width: 80px; height: 60px"></section>`,
+    <img data-name="Photo" alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="width: 80px; height: 60px"></section></div>`,
+  look: false,
 });
+if (drawn.isError) throw new Error(`draw failed: ${JSON.stringify(drawn.content)}`);
 
 type Violation = { id: string; impact: string | null; help: string; nodes: { target: string[] }[] };
 const found = new Map<string, { v: Violation; states: Set<string> }>();

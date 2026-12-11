@@ -12,13 +12,23 @@ export function summarize(out: ToolOutput): string {
   return first.length > 160 ? first.slice(0, 159) + "…" : first;
 }
 
-/** "Create frame: Home / Desktop", "Set styles (3 layers)"… for the transcript. */
+/** "Draw: Home / Desktop", "Edit (3 layers)", "Search: pricing"… for the transcript. */
 export function toolTitle(name: string, input: unknown): string {
   const title = findTool(name)?.title ?? name;
   const a = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const count = (n: number, what = "layer") => `${n} ${what}${n === 1 ? "" : "s"}`;
+  // What was drawn: the first named element in the HTML (a frame's or section's name).
+  if (typeof a.html === "string") {
+    const named = /data-name\s*=\s*["']([^"']{1,60})["']/.exec(a.html)?.[1];
+    return named ? `${title}: ${named}` : title;
+  }
+  if (Array.isArray(a.changes)) return `${title} (${count(a.changes.length)}${a.swap ? ", re-brand" : ""})`;
+  if (a.swap) return `${title} (re-brand)`;
   if (typeof a.name === "string") return `${title}: ${a.name}`;
-  if (Array.isArray(a.ids)) return `${title} (${a.ids.length} layer${a.ids.length === 1 ? "" : "s"})`;
+  if (Array.isArray(a.ids)) return `${title} (${count(a.ids.length)})`;
+  if (Array.isArray(a.set)) return `${title} (${count(a.set.length, "token")})`;
   if (typeof a.query === "string") return `${title}: ${a.query}`;
+  if (typeof a.topic === "string") return `${title}: ${a.topic}`;
   if (typeof a.url === "string") return `${title}: ${a.url}`;
   return title;
 }

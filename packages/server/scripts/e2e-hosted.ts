@@ -137,7 +137,7 @@ try {
   const call = async (name: string, args = {}) => ((await mcp.callTool({ name, arguments: args })) as { content: { text?: string }[] }).content.map((c) => c.text ?? "").join("\n");
   const files = await call("list_files");
   check(files.includes(`#${fileId}`) && files.includes("[active]"), "the connector sees the person's files, with the open one active");
-  await call("create_frame", { name: "From connector", width: 600, html: `<h1 data-name="Title">Hello from claude.ai</h1>` });
+  await call("draw", { look: false, html: `<div data-name="From connector" style="width: 600px"><h1 data-name="Title">Hello from claude.ai</h1></div>` });
   await eventually(async () => (await a.locator(".layer-row", { hasText: "From connector" }).count()) > 0, "connector edits show live in the open editor");
   await eventually(() => readdirSync(join(fileDir, "frames")).length === 1, "…and are saved in the file's folder");
 
@@ -149,7 +149,7 @@ try {
   check(!!refreshed.access_token && refreshed.access_token !== token.access_token, "refresh tokens rotate into a new access token");
   const pinned = new Client({ name: "e2e-pinned", version: "0" });
   await pinned.connect(new StreamableHTTPClientTransport(new URL(`${base}/d/${fileId}/mcp`), { requestInit: { headers: { authorization: `Bearer ${refreshed.access_token}` } } }));
-  const outline = ((await pinned.callTool({ name: "get_outline", arguments: {} })) as { content: { text?: string }[] }).content[0].text ?? "";
+  const outline = ((await pinned.callTool({ name: "outline", arguments: {} })) as { content: { text?: string }[] }).content[0].text ?? "";
   check(outline.includes("From connector"), "the per-file MCP URL works with the same token");
   check(!(await pinned.listTools()).tools.some((t) => t.name === "list_files"), "the per-file endpoint has no file-switching tools");
 

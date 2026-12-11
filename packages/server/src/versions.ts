@@ -17,6 +17,7 @@ import * as Y from "yjs";
 import {
   deleteNodes, frameInfo, framesOf, listPages, loadFrame, pageOf, pagesOf, reader, serialize, setTokensCss, tokensCss,
   type PageInfo,
+  briefText, setBrief,
 } from "@design/core";
 
 const gz = promisify(gzip);
@@ -27,6 +28,8 @@ type Snapshot = {
   pages: PageInfo[];
   frames: { id: string; x: number; y: number; page: string | undefined; html: string }[];
   tokens: string;
+  /** design.md (absent in versions saved before briefs existed). */
+  brief?: string;
 };
 
 const MAX_AUTO = 50;
@@ -41,6 +44,7 @@ export function snapshotDoc(doc: Y.Doc): Snapshot {
       return { id, x, y, page: pageOf(doc, id), html: (css ? `<style>\n${css}\n</style>\n` : "") + serialize(read, id) };
     }),
     tokens: tokensCss(doc),
+    brief: briefText(doc),
   };
 }
 
@@ -163,5 +167,6 @@ export function applySnapshot(doc: Y.Doc, snap: Snapshot) {
     }));
     snap.frames.forEach((f, i) => loadFrame(doc, f.html, { x: f.x, y: f.y }, RESTORE, i, f.page));
     setTokensCss(doc, snap.tokens, RESTORE);
+    if (snap.brief !== undefined) setBrief(doc, snap.brief, RESTORE);
   }, RESTORE);
 }

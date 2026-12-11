@@ -10,7 +10,10 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { AGENT_GUIDE, exportFramePage, frameInfo, framesOf, getNode, isFrame, tokensCss } from "@design/core";
+import { z } from "zod";
 import { allTools, callTool, type ToolContext } from "./tools";
+
+const prompt = (text: string) => ({ messages: [{ role: "user" as const, content: { type: "text" as const, text } }] });
 
 const VERSION = "0.1.0"; // keep in step with packages/server/package.json
 
@@ -27,6 +30,38 @@ function buildServer(ctx: ToolContext) {
       const r = await callTool(def.name, args, ctx);
       return { content: r.content, isError: r.isError };
     });
+  }
+
+  // Task starters: in Claude Code they show up as /mcp__design__<name>.
+  if (!ctx.readOnly) {
+    server.registerPrompt("design_screen", {
+      title: "Design a screen",
+      description: "Design a new screen from a short brief, then review and polish it",
+      argsSchema: { brief: z.string().describe("What to design"), width: z.string().optional().describe("Frame width, e.g. 1440 or 390") },
+    }, ({ brief, width }) => prompt(
+      `Design this as a new frame${width ? ` ${width}px wide` : ""}: ${brief}
+
+` +
+      "Start with outline (and the brief and tokens if there are any). Draw the whole screen in one draw call with real content, " +
+      "then look at the picture and the problems it reports and polish with edit until it's genuinely good. Finish with done: true and show it to me.",
+    ));
+    server.registerPrompt("review", {
+      title: "Review and fix",
+      description: "Review frames like a senior designer and fix what's wrong",
+      argsSchema: { frame: z.string().optional().describe("Frame name or id (default: the page I'm viewing)") },
+    }, ({ frame }) => prompt(
+      `Review ${frame ? `the frame "${frame}"` : "the frames on the page I'm viewing"} like a senior designer. Use inspect for each frame, ` +
+      "fix every problem it finds, then fix what the pictures show: hierarchy, alignment, spacing rhythm, contrast, consistency. " +
+      "Make the fixes in a few edit calls, tell me what you changed, and finish with done: true.",
+    ));
+    server.registerPrompt("responsive", {
+      title: "Make it responsive",
+      description: "Create tablet and phone versions of a frame",
+      argsSchema: { frame: z.string().describe("Frame name or id") },
+    }, ({ frame }) => prompt(
+      `Create tablet (768px) and phone (390px) versions of the frame "${frame}", beside it. Duplicate it, then adapt each copy properly ` +
+      "(stacked columns, type scale, navigation, tap targets) rather than shrinking it. Check the pictures and problems, then finish with done: true.",
+    ));
   }
 
   const doc = ctx.ws.doc;

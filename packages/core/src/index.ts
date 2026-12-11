@@ -12,3 +12,5 @@ export * from "./outline";
 export * from "./export";
 export * from "./figma";
 export * from "./guide";
+export * from "./agentops";
+export * from "./brief";

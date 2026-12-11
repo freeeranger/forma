@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, LayoutDashboard, MessageSquare, PanelLeftOpen, PanelRightOpen, Play, Puzzle, Redo2, Share2, Sparkles, Undo2 } from "lucide-react";
-import { getNode, isFrame, parentOf } from "@design/core";
+import { getNode, isFrame, parentOf, pasteHTML } from "@design/core";
 import { ACTIONS, item, preview, runAction, togglePanels } from "./actions";
 import { api, fileId } from "./api";
 import { Canvas } from "./canvas/Canvas";
@@ -12,6 +12,7 @@ import {
   zoomToFit, zoomToSelection,
 } from "./commands";
 import { AskHost } from "./dialogs/ask";
+import { BriefDialog } from "./dialogs/BriefDialog";
 import { modalOpen } from "./dialogs/Dialog";
 import { ImportDialog } from "./dialogs/ImportDialog";
 import { QuickActions } from "./dialogs/QuickActions";
@@ -19,7 +20,7 @@ import { SettingsDialog } from "./dialogs/SettingsDialog";
 import { ShareDialog } from "./dialogs/ShareDialog";
 import { ShortcutsDialog } from "./dialogs/ShortcutsDialog";
 import { VersionsDialog } from "./dialogs/VersionsDialog";
-import { agentUndo, doc, sendPresence, sendSelection, undoManager } from "./doc";
+import { agentUndo, doc, LOCAL, sendPresence, sendSelection, undoManager } from "./doc";
 import { withKeys } from "./keys";
 import { goToPage } from "./page";
 import { ChatPanel } from "./panels/chat/ChatPanel";
@@ -125,6 +126,7 @@ function MainMenu() {
           : [{ note: plugins ? "No plugins. Add one to the design's plugins/ folder." : "Loading…" }],
       },
       "separator",
+      item("file.brief"),
       item("file.import"),
       item("file.versions"),
       item("file.settings"),
@@ -224,6 +226,20 @@ function Avatars() {
   );
 }
 
+/** What agents are doing right now (their task's context), until they finish. */
+function AgentStatus() {
+  const statuses = useEditor((s) => s.agentStatus);
+  if (!statuses.length) return null;
+  const [first, ...rest] = statuses;
+  return (
+    <span className="agent-status" role="status" title={statuses.map((s) => `${s.agent}: ${s.label || "working"}`).join("\n")}>
+      <Sparkles size={12} aria-hidden className="pulse" />
+      <span className="agent-status-text"><strong>{first.agent}</strong>{first.label ? ` · ${first.label}` : " is working"}</span>
+      {rest.length > 0 && <span className="muted small">+{rest.length}</span>}
+    </span>
+  );
+}
+
 function TopBar() {
   const role = useEditor((s) => s.me?.role);
   const history = useEditor((s) => s.agentHistory);
@@ -242,6 +258,7 @@ function TopBar() {
       </div>
       <Tools />
       <div className="topbar-end">
+        <AgentStatus />
         <Avatars />
         {editable && (history.undo || history.redo) && (
           <span className="agent-undo" role="group" aria-label="AI changes">
@@ -392,6 +409,8 @@ function Dialogs() {
       return <ShortcutsDialog />;
     case "palette":
       return <QuickActions />;
+    case "brief":
+      return <BriefDialog />;
     case "share":
       return hosted && fileId && file ? (
         <ShareDialog
@@ -447,6 +466,17 @@ function useRoomForCanvas() {
   }, [chatOpen]);
 }
 
+function pasteRecovered(html: string) {
+  try {
+    const { ids } = pasteHTML(doc, html, null, LOCAL, { page: useEditor.getState().page ?? undefined });
+    undoManager.stopCapturing();
+    useEditor.getState().select(ids);
+    requestAnimationFrame(() => zoomToSelection());
+  } catch (e) {
+    useEditor.getState().notify((e as Error).message);
+  }
+}
+
 export function App() {
   useShortcuts();
   useRoomForCanvas();
@@ -459,6 +489,26 @@ export function App() {
     if (s.selection !== prev.selection) sendSelection(s.selection);
     if (s.page !== prev.page) sendPresence();
   }), []);
+
+  // Frames kept from before a server restart when the clipboard wasn't available (see doc.ts).
+  const loaded = useEditor((s) => s.loaded);
+  useEffect(() => {
+    if (!loaded) return;
+    let html: string | null = null;
+    try {
+      html = sessionStorage.getItem("design-recovered");
+      sessionStorage.removeItem("design-recovered");
+    } catch {
+      return;
+    }
+    if (html) {
+      const kept = html;
+      useEditor.getState().notify("Your changes from before the server restarted were kept.", {
+        label: "Add them as new frames",
+        run: () => pasteRecovered(kept),
+      });
+    }
+  }, [loaded]);
 
   // Drop selected layers that disappear (deleted by an agent, undo, file reload).
   const version = useEditor((s) => s.version);
