@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Acme Rockets — Launch faster</title>
+<link rel="stylesheet" href="/fixture.css">
+<style>
+  @font-face {
+    font-family: "Fixture Display";
+    src: url("fonts/fixture-display.woff2") format("woff2");
+    font-weight: 700;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "Never Used";
+    src: url("fonts/never-used.woff2") format("woff2");
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Georgia, serif; color: #1e293b; background: #f8fafc; line-height: 1.6; }
+  .site-header {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px 48px; background: rgba(255, 255, 255, 0.95); border-bottom: 1px solid #e2e8f0;
+  }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; color: #0f172a; text-decoration: none; }
+  .logo .icon { width: 28px; height: 28px; stroke: #6d28d9; fill: none; stroke-width: 2; }
+  .menu { display: flex; gap: 28px; list-style: none; margin: 0; padding: 0; }
+  .menu a { color: #475569; text-decoration: none; font-size: 15px; }
+  .menu a.active { color: #6d28d9; font-weight: 600; }
+  .cta { background: #6d28d9; color: white; border: none; border-radius: 8px; padding: 10px 18px; font: 600 15px/1 Georgia, serif; }
+  .hero {
+    background: linear-gradient(135deg, #312e81 0%, #6d28d9 55%, #db2777 100%);
+    color: white; padding: 96px 48px; text-align: center;
+  }
+  .hero h1 { font-family: "Fixture Display", Georgia, serif; font-size: 56px; line-height: 1.1; margin: 0 0 20px; letter-spacing: -0.02em; }
+  .hero p { font-size: 20px; max-width: 640px; margin: 0 auto 32px; opacity: 0.9; }
+  .tag { display: inline-block; text-transform: uppercase; letter-spacing: 0.1em; font-size: 12px; font-weight: 700; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,0.15); margin-bottom: 20px; }
+  .tag::before { content: "★ "; color: #fde047; }
+  .signup { display: inline-flex; gap: 8px; background: white; padding: 6px; border-radius: 12px; }
+  .signup input { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 14px; font-size: 15px; width: 260px; font-family: inherit; }
+  .container { max-width: 1120px; margin: 0 auto; padding: 72px 24px; }
+  .section-title { font-size: 32px; margin: 0 0 8px; text-align: center; }
+  .section-title + p { text-align: center; color: #64748b; margin: 0 0 40px; }
+  .cards { display: grid; grid-template-columns: 1fr; gap: 24px; }
+  @media (min-width: 1000px) { .cards { grid-template-columns: repeat(3, 1fr); } }
+  .card { background: white; border-radius: 16px; padding: 28px; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 8px 24px rgba(15, 23, 42, 0.06); border: 1px solid #e2e8f0; }
+  .card h3 { margin: 0 0 8px; font-size: 20px; }
+  .card p { margin: 0; color: #64748b; font-size: 15px; }
+  .card .num { display: inline-flex; width: 40px; height: 40px; border-radius: 10px; align-items: center; justify-content: center; background: #ede9fe; color: #6d28d9; font-weight: 700; margin-bottom: 16px; }
+  .showcase { display: flex; gap: 48px; align-items: center; }
+  .showcase img { width: 480px; height: 300px; object-fit: cover; border-radius: 16px; }
+  .showcase ul { padding-left: 20px; }
+  .showcase li { margin-bottom: 8px; }
+  .badge { position: fixed; top: 84px; right: 24px; background: #0f172a; color: white; padding: 8px 14px; border-radius: 999px; font-size: 13px; box-shadow: 0 4px 12px rgba(0,0,0,.2); }
+  .secret { display: none; }
+  footer { background: #0f172a; color: #94a3b8; padding: 32px 48px; display: flex; justify-content: space-between; font-size: 14px; }
+  footer a { color: #cbd5e1; }
+</style>
+</head>
+<body>
+  <header class="site-header">
+    <a class="logo" href="/">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z"/></svg>
+      Acme Rockets
+    </a>
+    <nav>
+      <ul class="menu">
+        <li><a class="active" href="/product">Product</a></li>
+        <li><a href="/pricing">Pricing</a></li>
+        <li><a href="/docs">Docs</a></li>
+        <li><a href="/blog">Blog</a></li>
+      </ul>
+    </nav>
+    <button class="cta" type="button">Get started</button>
+  </header>
+
+  <section class="hero" id="hero">
+    <span class="tag">New in 2026</span>
+    <h1>Launch faster than ever</h1>
+    <p>Acme Rockets gives your team everything it needs to go from idea to orbit, with none of the paperwork.</p>
+    <form class="signup" onsubmit="return false">
+      <input type="email" placeholder="you@company.com">
+      <button class="cta" type="submit">Join the waitlist</button>
+    </form>
+  </section>
+
+  <main class="container">
+    <h2 class="section-title">Why teams pick Acme</h2>
+    <p>Three reasons, <span class="w">no</span> <span class="w">fine</span> <span class="w">print. </span><span class="w">Promise.</span></p>
+    <div class="cards">
+      <article class="card"><span class="num">1</span><h3>Reusable boosters</h3><p>Land, refuel and fly again the same afternoon. Turnaround is measured in hours.</p></article>
+      <article class="card"><span class="num">2</span><h3>Mission control</h3><p>One dashboard for telemetry, checklists and the coffee rota.</p></article>
+      <article class="card"><span class="num">3</span><h3>Fair pricing</h3><p>Pay per launch. No seats, no surprise fees, cancel anytime.</p></article>
+    </div>
+    <p class="secret">SECRET_HIDDEN_TEXT</p>
+  </main>
+
+  <section class="container showcase" id="showcase">
+    <img src="/img/photo.svg" alt="Rocket on the pad">
+    <div>
+      <h2 class="section-title" style="text-align: left">Built for <em>real</em> launches</h2>
+      <ul>
+        <li>Weather holds handled automatically</li>
+        <li>Range safety built in</li>
+        <li>Live webcast with one click</li>
+      </ul>
+      <canvas id="chart" width="320" height="80"></canvas>
+    </div>
+  </section>
+
+  <div class="badge">Status: all systems go</div>
+
+  <footer>
+    <span>© 2026 Acme Rockets</span>
+    <span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></span>
+  </footer>
+
+  <script>
+    const p = document.createElement("p");
+    p.id = "js-added";
+    p.textContent = "Added by JavaScript";
+    p.style.cssText = "text-align: center; color: #6d28d9; font-weight: 700; margin: 0 0 24px";
+    document.querySelector(".cards").before(p);
+    const ctx = document.getElementById("chart").getContext("2d");
+    [30, 55, 40, 70, 62, 78].forEach((h, i) => {
+      ctx.fillStyle = i === 5 ? "#db2777" : "#a78bfa";
+      ctx.fillRect(i * 54, 80 - h, 40, h);
+    });
+  </script>
+</body>
+</html>
