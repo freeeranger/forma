@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 12px; font: 12px/1.45 system-ui, sans-serif; }
+  p { margin: 0 0 10px; color: #71717a; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  button { font: inherit; padding: 8px; border-radius: 8px; border: 1px solid #8885; background: transparent; color: inherit; cursor: pointer; }
+  button:hover { background: #8881; }
+  button:focus-visible { outline: 2px solid #0d7cf2; outline-offset: 1px; }
+</style>
+</head>
+<body>
+<p>Select text layers, then pick what to fill them with. Each layer gets a different value.</p>
+<div class="grid" id="kinds"></div>
+<script src="design-plugin.js"></script>
+<script>
+  const pick = (list) => list[Math.floor(Math.random() * list.length)];
+  const first = ["Ava", "Liam", "Maya", "Noah", "Zoe", "Ethan", "Iris", "Leo", "Nora", "Omar", "Sofia", "Kai"];
+  const last = ["Chen", "Okafor", "Silva", "Nakamura", "Novak", "Haddad", "Larsen", "Moreau", "Patel", "Reyes"];
+  const words = "design build ship team simple faster clear focus plan work every day better together tools ideas launch grow customers feedback".split(" ");
+  const sentence = (n) => {
+    const w = Array.from({ length: n }, () => pick(words));
+    return w.join(" ").replace(/^./, (c) => c.toUpperCase()) + ".";
+  };
+  const KINDS = {
+    "Full name": () => `${pick(first)} ${pick(last)}`,
+    "Email": () => `${pick(first).toLowerCase()}.${pick(last).toLowerCase()}@example.com`,
+    "Headline": () => sentence(4).slice(0, -1),
+    "Sentence": () => sentence(10),
+    "Paragraph": () => [sentence(12), sentence(9), sentence(14)].join(" "),
+    "Price": () => `$${(Math.random() * 190 + 9).toFixed(2)}`,
+    "Date": () => new Date(Date.now() - Math.random() * 1e10).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+    "Number": () => Math.round(Math.random() * 9800 + 200).toLocaleString("en-US"),
+    "Company": () => `${pick(last)} ${pick(["Labs", "Studio", "Inc.", "& Co.", "Works"])}`,
+    "Short label": () => pick(["New", "Popular", "Sale", "Beta", "Pro", "Free"]),
+  };
+  const box = document.getElementById("kinds");
+  for (const [label, make] of Object.entries(KINDS)) {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = async () => {
+      const ids = await design.getSelection();
+      if (!ids.length) return design.notify("Select text layers first.");
+      let done = 0;
+      let skipped = 0;
+      for (const id of ids) {
+        // Only text layers: filling a container would replace everything inside it.
+        const n = await design.getNode(id);
+        const kids = await Promise.all((n.children || []).map((c) => design.getNode(c)));
+        if (n.type !== "element" || kids.some((k) => k.type === "element")) {
+          skipped++;
+          continue;
+        }
+        await design.setText(id, make());
+        done++;
+      }
+      design.notify(`Filled ${done} layer${done === 1 ? "" : "s"}${skipped ? `; skipped ${skipped} that aren't text` : ""}.`);
+    };
+    box.append(b);
+  }
+</script>
+</body>
+</html>

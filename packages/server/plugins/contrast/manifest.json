@@ -1,0 +1,7 @@
+{
+  "name": "Contrast checker",
+  "description": "Checks selected text against WCAG 2 contrast requirements (AA and AAA).",
+  "main": "index.html",
+  "width": 300,
+  "height": 380
+}
