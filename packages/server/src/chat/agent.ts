@@ -1,0 +1,162 @@
+/**
+ * The built-in chat: an agent that edits the design with the same tools as
+ * MCP agents, using the person's own API key (Anthropic, OpenAI, OpenRouter
+ * or a local OpenAI-compatible model).
+ *
+ * Conversations live on the server in each provider's own message format,
+ * appended to and never rewritten (Claude's thinking blocks must come back
+ * unchanged). A whole turn is one step on the agent undo stack.
+ */
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { AGENT_GUIDE, getNode, layerName, listPages } from "@design/core";
+import { AgentOrigin } from "../agent";
+import type { Provider, Settings } from "../settings";
+import { allTools, callTool, type ToolContext, type ToolOutput } from "../tools";
+import { anthropicTurn } from "./anthropic";
+import { openaiTurn } from "./openai";
+import { ChatError } from "./shared";
+
+export type ChatEvent =
+  | { type: "text"; delta: string }
+  | { type: "thinking"; delta: string }
+  | { type: "tool"; id: string; name: string; title: string }
+  | { type: "tool-result"; id: string; ok: boolean; summary: string }
+  | { type: "notice"; text: string }
+  | { type: "done"; stop: string }
+  | { type: "error"; message: string; code?: "auth" | "setup" };
+
+export type Emit = (e: ChatEvent) => void;
+
+/** A tool as providers see it: JSON Schema input. */
+export type ChatTool = { name: string; description: string; schema: Record<string, unknown> };
+
+/** What a provider adapter needs to run one turn (possibly many model calls). */
+export type TurnInput = {
+  apiKey: string;
+  model: string;
+  baseUrl?: string;
+  system: string;
+  tools: ChatTool[];
+  /** Provider-native history; the adapter appends to it. */
+  history: unknown[];
+  userText: string;
+  runTool: (name: string, input: unknown) => Promise<ToolOutput>;
+  emit: Emit;
+  signal: AbortSignal;
+};
+
+export const DEFAULT_MODELS: Partial<Record<Provider, string>> = {
+  anthropic: "claude-opus-5-5",
+  openai: "gpt-5",
+};
+
+export const SYSTEM_PROMPT = `${AGENT_GUIDE}
+## You are the built-in assistant
+You run inside the design editor's chat panel. The person sees every change live on the canvas as you make it, and can undo your whole turn with one click.
+- Act, don't ask: make reasonable design decisions and build. Ask only when the request is truly ambiguous.
+- Each message starts with a [Context: …] line saying which page the person is viewing and what they have selected. "This", "it", "the selected" mean the selection.
+- Render frames you change and fix what's off before you finish.
+- Finish with one or two short sentences on what you did. No lists of every property you set.`;
+
+let toolCache: ChatTool[] | null = null;
+export function chatTools(): ChatTool[] {
+  toolCache ??= allTools().filter((t) => !t.hostedOnly).map((t) => {
+    const schema = z.toJSONSchema(z.object(t.input)) as Record<string, unknown>;
+    delete schema.$schema;
+    return { name: t.name, description: t.description, schema };
+  });
+  return toolCache;
+}
+
+type Conversation = { id: string; provider: Provider; model: string; history: unknown[]; busy: boolean; at: number };
+
+/** Conversations per design, in memory. Old ones are dropped. */
+export class Conversations {
+  private map = new Map<string, Conversation>();
+
+  get(id: string | undefined, provider: Provider, model: string): { conv: Conversation; restarted: boolean } {
+    const existing = id ? this.map.get(id) : undefined;
+    if (existing && existing.provider === provider && existing.model === model) {
+      existing.at = Date.now();
+      return { conv: existing, restarted: false };
+    }
+    const conv: Conversation = { id: id && /^[\w-]{8,64}$/.test(id) ? id : randomUUID(), provider, model, history: [], busy: false, at: Date.now() };
+    this.map.set(conv.id, conv);
+    this.prune();
+    return { conv, restarted: !!existing || !!id };
+  }
+
+  delete(id: string) {
+    this.map.delete(id);
+  }
+
+  private prune() {
+    if (this.map.size <= 50) return;
+    const oldest = [...this.map.values()].sort((a, b) => a.at - b.at).slice(0, this.map.size - 50);
+    for (const c of oldest) this.map.delete(c.id);
+  }
+}
+
+/** One line of context for the model: where the person is and what's selected. */
+function contextLine(ctx: ToolContext): string {
+  const doc = ctx.ws.doc;
+  const pageId = ctx.ws.sync.currentPage(ctx.user?.id);
+  const page = listPages(doc).find((p) => p.id === pageId) ?? listPages(doc)[0];
+  const sel = ctx.ws.sync.selection(ctx.user?.id).filter((id) => getNode(doc, id));
+  const selected = sel.length ? sel.slice(0, 20).map((id) => `#${id} (${layerName(doc, id)})`).join(", ") : "nothing";
+  return `[Context: viewing page "${page?.name ?? "Page 1"}" #${page?.id ?? "?"}; selected: ${selected}]`;
+}
+
+export type RunChatOptions = {
+  conversations: Conversations;
+  chatId?: string;
+  message: string;
+  settings: Settings;
+  ctx: ToolContext;
+  emit: Emit;
+  signal: AbortSignal;
+};
+
+/** Run one chat turn and stream its events. Resolves with the conversation id. */
+export async function runChat(opts: RunChatOptions): Promise<string> {
+  const { settings, emit } = opts;
+  const provider = settings.ai.provider;
+  const model = settings.ai.models[provider] || DEFAULT_MODELS[provider] || "";
+  const apiKey = settings.ai.keys[provider] ?? (provider === "local" ? "local" : "");
+  if (!model) throw new ChatError(`Choose a model for ${provider} in chat settings.`, "setup");
+  // A local model means "a server on this machine": fine locally, but on a hosted server it would
+  // let people make the server call into its own network.
+  if (provider === "local" && !opts.ctx.allowPrivateUrls) throw new ChatError("Local models aren't available on hosted servers. Choose Anthropic, OpenAI or OpenRouter.", "setup");
+  if (!apiKey) throw new ChatError(`Add your ${provider === "openrouter" ? "OpenRouter" : provider === "openai" ? "OpenAI" : "Anthropic"} API key in chat settings.`, "setup");
+
+  const { conv, restarted } = opts.conversations.get(opts.chatId, provider, model);
+  if (restarted) emit({ type: "notice", text: "Started a new conversation (the model changed or the server restarted)." });
+  if (conv.busy) throw new Error("The assistant is still working on the previous message.");
+  conv.busy = true;
+
+  const ws = opts.ctx.ws;
+  const origin = new AgentOrigin("Chat", opts.message.replace(/\s+/g, " ").trim().slice(0, 60));
+  const ctx: ToolContext = { ...opts.ctx, origin };
+  ws.agents.begin();
+  try {
+    const input: TurnInput = {
+      apiKey,
+      model,
+      baseUrl: provider === "openrouter" ? "https://openrouter.ai/api/v1" : provider === "openai" ? "https://api.openai.com/v1" : settings.ai.localUrl,
+      system: SYSTEM_PROMPT,
+      tools: chatTools(),
+      history: conv.history,
+      userText: `${contextLine(ctx)}\n\n${opts.message}`,
+      runTool: (name, args) => callTool(name, args, ctx),
+      emit,
+      signal: opts.signal,
+    };
+    const stop = provider === "anthropic" ? await anthropicTurn(input) : await openaiTurn(input, { images: provider !== "local" });
+    emit({ type: "done", stop });
+  } finally {
+    ws.agents.end();
+    conv.busy = false;
+  }
+  return conv.id;
+}

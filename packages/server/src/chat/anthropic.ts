@@ -1,0 +1,114 @@
+/**
+ * Chat turns with Claude, through the official Anthropic SDK: a streaming
+ * manual tool loop. Text and thinking summaries stream to the editor; each
+ * assistant message is appended to the history exactly as returned.
+ */
+import Anthropic from "@anthropic-ai/sdk";
+import type { ToolOutput } from "../tools";
+import type { TurnInput } from "./agent";
+import { MAX_STEPS, summarize, toolTitle } from "./shared";
+
+type Params = Anthropic.Beta.MessageCreateParamsStreaming;
+
+/** Models with adaptive thinking (and effort) and with server-side refusal fallbacks. */
+const ADAPTIVE = /^claude-(fable|mythos|opus|sonnet|haiku)-5|^claude-opus-4-[678]|^claude-sonnet-4-6/;
+const FALLBACKS = /^claude-(fable-5-[12]|opus-5-5|opus-5|sonnet-5-5)$/;
+
+function modelParams(model: string): Partial<Params> {
+  const p: Partial<Params> = {};
+  if (ADAPTIVE.test(model)) {
+    p.thinking = { type: "adaptive", display: "summarized" };
+    p.output_config = { effort: "high" };
+  }
+  if (FALLBACKS.test(model)) {
+    // If the model declines, the API reruns the request on a fallback model chosen by refusal category.
+    p.betas = ["server-side-fallback-2026-07-01"];
+    p.fallbacks = "default";
+  }
+  return p;
+}
+
+function toolResult(id: string, out: ToolOutput): Anthropic.Beta.BetaToolResultBlockParam {
+  return {
+    type: "tool_result",
+    tool_use_id: id,
+    is_error: !!out.isError,
+    content: out.content.map((c) =>
+      c.type === "text"
+        ? { type: "text" as const, text: c.text || "(empty)" }
+        : { type: "image" as const, source: { type: "base64" as const, media_type: "image/png" as const, data: c.data } },
+    ),
+  };
+}
+
+export async function anthropicTurn(t: TurnInput): Promise<string> {
+  const client = new Anthropic({ apiKey: t.apiKey });
+  const history = t.history as Anthropic.Beta.BetaMessageParam[];
+  history.push({ role: "user", content: t.userText });
+  const tools: Anthropic.Beta.BetaTool[] = t.tools.map((tool, i) => ({
+    name: tool.name,
+    description: tool.description,
+    input_schema: tool.schema as Anthropic.Beta.BetaTool.InputSchema,
+    eager_input_streaming: true,
+    // Tools and system prompt never change: cache them.
+    ...(i === t.tools.length - 1 ? { cache_control: { type: "ephemeral" as const } } : {}),
+  }));
+
+  let retries = 0;
+  for (let step = 0; step < MAX_STEPS; step++) {
+    const stream = client.beta.messages.stream({
+      model: t.model,
+      max_tokens: 64000,
+      system: [{ type: "text", text: t.system }],
+      tools,
+      messages: history,
+      cache_control: { type: "ephemeral" },
+      ...modelParams(t.model),
+    }, { signal: t.signal });
+
+    let message: Anthropic.Beta.BetaMessage;
+    try {
+      for await (const ev of stream) {
+        if (ev.type !== "content_block_delta") continue;
+        if (ev.delta.type === "text_delta") t.emit({ type: "text", delta: ev.delta.text });
+        else if (ev.delta.type === "thinking_delta") t.emit({ type: "thinking", delta: ev.delta.thinking });
+      }
+      message = await stream.finalMessage();
+      retries = 0;
+    } catch (err) {
+      // Unparseable streamed tool input or a dropped connection: re-issue the turn. API errors are real.
+      if (err instanceof Anthropic.APIError || t.signal.aborted || retries++ >= 2) throw err;
+      continue;
+    }
+
+    history.push({ role: "assistant", content: message.content });
+    const uses = message.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
+
+    if (message.stop_reason === "pause_turn") continue;
+    if (message.stop_reason === "refusal" || message.stop_reason === "max_tokens") {
+      // Tool input may be cut off: answer every tool call without running it, so the history stays valid.
+      if (uses.length) {
+        const why = message.stop_reason === "refusal" ? "Not run: the response was declined." : "Not run: the response was cut off.";
+        history.push({ role: "user", content: uses.map((u) => toolResult(u.id, { isError: true, content: [{ type: "text", text: why }] })) });
+      }
+      t.emit({ type: "notice", text: message.stop_reason === "refusal" ? "The model declined to continue." : "The response hit the length limit." });
+      return message.stop_reason;
+    }
+    if (!uses.length) return message.stop_reason ?? "end_turn";
+
+    const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+    for (const use of uses) {
+      t.emit({ type: "tool", id: use.id, name: use.name, title: toolTitle(use.name, use.input) });
+      const out = t.signal.aborted
+        ? { isError: true, content: [{ type: "text" as const, text: "Stopped by the person." }] }
+        : await t.runTool(use.name, use.input);
+      t.emit({ type: "tool-result", id: use.id, ok: !out.isError, summary: summarize(out) });
+      results.push(toolResult(use.id, out));
+    }
+    // All results of one assistant message go back in a single user message.
+    history.push({ role: "user", content: results });
+    if (t.signal.aborted) return "stopped";
+  }
+  t.emit({ type: "notice", text: `Stopped after ${MAX_STEPS} steps. Say "continue" to keep going.` });
+  return "max_steps";
+}
