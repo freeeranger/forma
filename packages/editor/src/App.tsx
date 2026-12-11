@@ -4,6 +4,7 @@ import { getNode, isFrame, parentOf, pasteHTML } from "@design/core";
 import { ACTIONS, item, preview, runAction, togglePanels } from "./actions";
 import { api, fileId } from "./api";
 import { Canvas } from "./canvas/Canvas";
+import { Minimap } from "./canvas/Minimap";
 import { isTextEditable } from "./canvas/selection";
 import { startTextEdit } from "./canvas/textEdit";
 import {
@@ -32,6 +33,7 @@ import { RightPanel } from "./panels/RightPanel";
 import { PluginPanel } from "./plugins/PluginPanel";
 import { canEdit, isTyping, setPanels, useEditor, type Tool } from "./state";
 import { Toast } from "./Toast";
+import { TooltipHost } from "./ui/Tooltip";
 import { Dock } from "./ui/Dock";
 import { ContextMenuHost, MenuButton, tidy, type MenuEntry } from "./ui/Menu";
 
@@ -109,7 +111,8 @@ function MainMenu() {
       {
         label: "View",
         submenu: tidy([item("view.zoomIn"), item("view.zoomOut"), item("view.zoom100"), item("view.fit"), item("view.selection"), "separator",
-          item("view.left", { checked: st.panels.left }), item("view.right", { checked: st.panels.right }), item("view.panels"), "separator",
+          item("view.left", { checked: st.panels.left }), item("view.right", { checked: st.panels.right }), item("view.minimap", { checked: st.panels.minimap }),
+          item("view.panels"), "separator",
           item("view.preview"), item("view.comments", { checked: st.commentsOpen }), item("view.chat", { checked: st.chatOpen })]),
       },
       canEdit() && {
@@ -180,6 +183,7 @@ function ZoomMenu() {
       "separator",
       item("view.left", { checked: panels.left, icon: undefined }),
       item("view.right", { checked: panels.right, icon: undefined }),
+      item("view.minimap", { checked: panels.minimap, icon: undefined }),
       item("view.panels"),
     ]);
   };
@@ -527,6 +531,7 @@ export function App() {
         <main className="canvas-area" aria-label="Canvas">
           <Canvas />
           <PanelReveal />
+          {panels.minimap && <Minimap />}
           <PluginPanel />
           {/* Fixed-position popup; in the canvas landmark because that's what it acts on. */}
           <ContextMenuHost />
@@ -538,6 +543,7 @@ export function App() {
       <AskHost />
       <CommentNotifier />
       <Toast />
+      <TooltipHost />
     </div>
   );
 }

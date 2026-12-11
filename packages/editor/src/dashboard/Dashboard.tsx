@@ -8,6 +8,8 @@ import { ShareDialog } from "../dialogs/ShareDialog";
 import { useEditor } from "../state";
 import { Toast } from "../Toast";
 import "./dashboard.css";
+import { Code } from "../ui/highlight";
+import { TooltipHost } from "../ui/Tooltip";
 
 type FileView = { id: string; name: string; role: "edit" | "view"; owner: string; isOwner: boolean; updatedAt: number; url: string; mcpUrl: string };
 type Connection = { clientId: string; name: string };
@@ -143,10 +145,10 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
           <h2>Connect your AI</h2>
           <p className="muted">Add this URL as a custom connector in claude.ai, ChatGPT or any remote MCP client. It works on the file you have open (or ask it to list and open files).</p>
           <div className="command">
-            <code>{info.mcpUrl}</code>
+            <Code code={info.mcpUrl} lang="shell" />
             <button className="btn" onClick={() => void copy(info.mcpUrl)}>Copy</button>
           </div>
-          <p className="muted small">Claude Code: <code>claude mcp add --transport http design {info.mcpUrl}</code></p>
+          <p className="muted small">Claude Code: <Code code={`claude mcp add --transport http design ${info.mcpUrl}`} lang="shell" /></p>
           {connections.length > 0 && (
             <>
               <h3>Connected apps</h3>
@@ -167,6 +169,7 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
       )}
       {dialog === "settings" && <SettingsDialog />}
       <AskHost />
+      <TooltipHost />
       <Toast />
     </div>
   );

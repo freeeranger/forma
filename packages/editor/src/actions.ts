@@ -10,7 +10,7 @@ import {
   ArrowDownToLine, ArrowUpToLine, BringToFront, ClipboardCopy, ClipboardPaste, Code, Component, Copy, Crosshair, Eye,
   Frame, Group, Hand, History, Image, Import, Keyboard, LayoutGrid, Lock, Maximize, MessageSquare, MousePointer2, PanelLeft,
   PanelRight, Pencil, Play, Redo2, Scissors, SendToBack, Settings, Sparkles, Square, Trash2, Type, Undo2, Ungroup, Unlink,
-  RotateCcw, ZoomIn, ZoomOut, Search, FileText,
+  RotateCcw, ZoomIn, ZoomOut, Search, FileText, Map as MapIcon,
 } from "lucide-react";
 import { frameOf, getNode, instanceMain, instanceRootOf, isComponent, isDirectInstance } from "@design/core";
 import {
@@ -118,6 +118,7 @@ export const ACTIONS: Action[] = [
   { id: "view.panels", label: "Show / hide panels", group: "View", keys: "Mod+\\", run: () => togglePanels(), aliases: "ui sidebar focus" },
   { id: "view.left", label: "Left panel", group: "View", icon: PanelLeft, run: () => setPanels({ left: !st().panels.left }), aliases: "layers sidebar" },
   { id: "view.right", label: "Right panel", group: "View", icon: PanelRight, run: () => setPanels({ right: !st().panels.right }), aliases: "properties sidebar" },
+  { id: "view.minimap", label: "Minimap", group: "View", icon: MapIcon, run: () => setPanels({ minimap: !st().panels.minimap }), aliases: "overview navigate map" },
   { id: "view.preview", label: "Preview", group: "View", keys: "Mod+Alt+Enter", icon: Play, run: preview, aliases: "play prototype present" },
   { id: "view.comments", label: "Comments", group: "View", icon: MessageSquare, run: () => st().set({ commentsOpen: !st().commentsOpen, draftComment: null }) },
   { id: "view.chat", label: "AI chat", group: "View", icon: Sparkles, run: () => st().set({ chatOpen: !st().chatOpen }), edit: true,

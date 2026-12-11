@@ -39,7 +39,7 @@ function LayerHeader({ ids }: { ids: string[] }) {
         onCommit={(v) => (frame ? updateFrame(doc, id, { name: v ?? "Frame" }, LOCAL) : setAttrs(id, { "data-name": v }))}
       />
       {!frame && (FIXED_TAGS.has(tag) ? (
-        <code className="tag-badge" title="HTML tag">{`<${tag}>`}</code>
+        <code className="tag-badge" title="HTML tag"><span className="hl-punct">&lt;</span><span className="hl-tag">{tag}</span><span className="hl-punct">&gt;</span></code>
       ) : (
         <SelectField
           title="HTML tag"
@@ -116,8 +116,8 @@ function AttributesSection({ id }: { id: string }) {
       )}
       {others.map(([k, v]) => (
         <div className="kv-row" key={k}>
-          <code className="kv-key" title={k}>{k}</code>
-          <TextField value={v} mono title={k} onCommit={(nv) => setAttrs(id, { [k]: nv ?? "" })} />
+          <code className="kv-key hl-attr" title={k}>{k}</code>
+          <TextField value={v} mono title={k} lang={k === "style" ? "css-decls" : "text"} onCommit={(nv) => setAttrs(id, { [k]: nv ?? "" })} />
           <IconButton label={`Remove ${k}`} onClick={() => setAttrs(id, { [k]: null })}>
             <X size={12} />
           </IconButton>
@@ -147,8 +147,8 @@ function CssSection({ ids }: { ids: string[] }) {
     <Section title="CSS">
       {props.map((p) => (
         <div className="kv-row" key={p}>
-          <code className="kv-key" title={p}>{p}</code>
-          <TextField value={styleVal(ids, p)} mono title={p} onCommit={(v) => apply(ids, { [p]: v })} />
+          <code className={"kv-key " + (p.startsWith("--") ? "hl-var" : "hl-prop")} title={p}>{p}</code>
+          <TextField value={styleVal(ids, p)} mono title={p} lang="css-value" onCommit={(v) => apply(ids, { [p]: v })} />
           <IconButton label={`Remove ${p}`} onClick={() => apply(ids, { [p]: null })}>
             <X size={12} />
           </IconButton>

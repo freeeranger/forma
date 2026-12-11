@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useEditor } from "../state";
+import { Code } from "../ui/highlight";
 
 function useMcpCommand() {
   const server = useEditor((s) => s.server);
@@ -22,7 +23,7 @@ export function ConnectCard({ compact = false }: { compact?: boolean }) {
         Add this canvas to Claude Code (or any MCP client) using your own subscription:
       </p>
       <div className="command">
-        <code>{cmd}</code>
+        <Code code={cmd} lang="shell" />
         <button className="btn" onClick={copy}>{copied ? "Copied" : "Copy"}</button>
       </div>
     </div>

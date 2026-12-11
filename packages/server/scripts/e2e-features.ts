@@ -139,7 +139,7 @@ await tool("edit", { context: "Round the Next button", changes: [{ id: nextId, s
 await eventually(async () => (await page.locator(".agent-box").count()) > 0, "agent edits are highlighted on the canvas");
 const mainLine = () => frameFiles().split("\n").find((l) => l.includes(`data-id="${nextId}"`)) ?? "";
 await eventually(() => /border-radius: 999px/.test(mainLine()), "agent change saved");
-const undoTitle = await page.getByRole("button", { name: /Undo AI/ }).getAttribute("title");
+const undoTitle = await page.getByRole("button", { name: /Undo AI/ }).evaluate((el) => el.getAttribute("title") ?? el.getAttribute("data-tip"));
 await page.getByRole("button", { name: /Undo AI/ }).click();
 await eventually(() => !/border-radius: 999px/.test(mainLine()), `Undo AI reverts the agent's last change (${undoTitle})`);
 check(/Round the Next button/.test(undoTitle ?? "") && /background: rgb\(37, 99, 235\)/.test(mainLine()) && /data-name="Lead"/.test(frameFiles()), "…and only that task: earlier agent work stays");
@@ -235,7 +235,7 @@ await eventually(async () => (await chat.locator(".chat-working").count()) === 1
 await eventually(async () => (await page.locator(".chat-msg.is-assistant", { hasText: "Done: added a frame." }).count()) > 0, "chat streams the model's answer", 8000);
 await eventually(() => /Made in chat/.test(frameFiles()), "chat tool call created a frame");
 check((await page.locator(".chat-tool.is-ok", { hasText: "Draw" }).count()) > 0, "tool calls show in the transcript");
-await eventually(async () => /Chat: Make a frame/.test((await page.getByRole("button", { name: /Undo AI/ }).getAttribute("title")) ?? ""), "the whole chat turn is one AI undo step");
+await eventually(async () => /Chat: Make a frame/.test((await page.getByRole("button", { name: /Undo AI/ }).evaluate((el) => el.getAttribute("title") ?? el.getAttribute("data-tip"))) ?? ""), "the whole chat turn is one AI undo step");
 // Markdown replies
 const reply = chat.locator(".chat-msg.is-assistant").last();
 await eventually(async () => (await reply.locator(".md ul > li").count()) === 2 && (await reply.locator(".md li strong", { hasText: "two" }).count()) === 1, "replies render Markdown lists and bold text");

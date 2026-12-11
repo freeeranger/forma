@@ -12,6 +12,7 @@ import { doc, LOCAL, undoManager } from "../doc";
 import { canEdit, useEditor } from "../state";
 import { confirmDialog, promptDialog } from "../dialogs/ask";
 import { ColorField, TextField } from "./properties/controls";
+import { CodeEditor } from "../ui/highlight";
 
 const GROUPS: { kind: TokenKind; title: string }[] = [
   { kind: "color", title: "Colors" },
@@ -136,15 +137,7 @@ function RawEditor() {
   };
   return (
     <div className="raw-tokens">
-      <textarea
-        className="mono"
-        value={draft}
-        spellCheck={false}
-        aria-label="tokens.css"
-        readOnly={!canEdit()}
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => e.stopPropagation()}
-      />
+      <CodeEditor value={draft} lang="css" ariaLabel="tokens.css" readOnly={!canEdit()} onChange={setDraft} onKeyDown={(e) => e.stopPropagation()} />
       {dirty && stale && <p className="hint small">tokens.css changed since you started editing.</p>}
       {dirty && (
         <div className="row-end">

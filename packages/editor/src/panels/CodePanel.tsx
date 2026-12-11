@@ -5,8 +5,9 @@ import { exportCode, exportFramePage, frameInfo, getNode, isFrame, tokensCss, ty
 import { framesBase } from "../api";
 import { doc } from "../doc";
 import { useEditor } from "../state";
+import { Code, type Lang } from "../ui/highlight";
 
-function CodeBlock({ label, code }: { label: string; code: string }) {
+function CodeBlock({ label, code, lang }: { label: string; code: string; lang: Lang }) {
   const notify = useEditor((s) => s.notify);
   return (
     <section className="code-block">
@@ -19,7 +20,7 @@ function CodeBlock({ label, code }: { label: string; code: string }) {
           <Copy size={12} />
         </button>
       </header>
-      <pre tabIndex={0}><code>{code || "/* (none) */"}</code></pre>
+      <pre tabIndex={0}><Code code={code || "/* (none) */"} lang={lang} /></pre>
     </section>
   );
 }
@@ -56,8 +57,8 @@ export function CodePanel() {
           ))}
         </div>
       </div>
-      <CodeBlock label="HTML" code={html} />
-      <CodeBlock label="CSS" code={css} />
+      <CodeBlock label="HTML" code={html} lang="html" />
+      <CodeBlock label="CSS" code={css} lang="css" />
       {isFrame(getNode(doc, id)) && (
         <button className="btn btn-block" onClick={() => downloadFrame(id)}><Download size={14} aria-hidden /> Download as HTML page</button>
       )}

@@ -187,7 +187,7 @@ if (isChromium) {
 
 // Empty canvas.
 const vp = (await page.locator(".viewport").boundingBox())!;
-await page.mouse.click(vp.x + vp.width - 40, vp.y + vp.height - 40, { button: "right" });
+await page.mouse.click(vp.x + 40, vp.y + vp.height - 40, { button: "right" }); // bottom left: the minimap is bottom right
 await eventually(async () => (await menuItem("Zoom to fit").count()) > 0 && (await menuItem("Copy").count()) === 0, "empty canvas gets the canvas menu");
 await page.keyboard.press("Escape");
 

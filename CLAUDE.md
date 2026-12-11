@@ -29,6 +29,7 @@ npx tsx packages/server/scripts/e2e-editor.ts <port> <design-dir> <out-dir>
 npx tsx packages/server/scripts/e2e-features.ts <port> <design-dir> <out-dir>
 npx tsx packages/server/scripts/e2e-ui.ts <port> <design-dir> <out-dir>      # fresh design, no smoke needed
 npx tsx packages/server/scripts/a11y.ts <port> <design-dir> <out-dir>        # fails on serious axe violations
+npx tsx packages/server/scripts/e2e-details.ts <port> <design-dir> <out-dir>  # minimap, tooltips, highlighting
 npx tsx packages/server/scripts/e2e-claude-code.ts <port> <scratch> <out>   # starts its own servers, fake `claude`
 npx tsx packages/server/scripts/e2e-sync.ts <port> <scratch> <out>          # starts and restarts its own server
 npx tsx packages/server/scripts/e2e-agents.ts <port> <design-dir> <out-dir>  # fresh design; server with DESIGN_CONFIG_DIR
@@ -40,5 +41,6 @@ Set `DESIGN_CONFIG_DIR` to a scratch folder when running servers for tests, so t
 ## Editor UI conventions
 
 - Commands live once in `editor/src/actions.ts` (label, shortcut, icon, when it applies). Menus, the right-click menu, quick actions and the shortcuts sheet read it; key handling is in `App.tsx`. Write shortcuts as `Mod+Shift+K` and show them with `formatKeys`.
+- Give controls a `title`: `ui/Tooltip.tsx` shows it as the editor's own tooltip (a trailing "(Ctrl+K)" becomes a key cap), never the browser's. Show code with `Code` / `highlight` from `ui/highlight.tsx` (and `CodeEditor` for editable code), not plain `<code>`.
 - Use `ui/Menu.tsx` for menus, `ui/Tabs.tsx` for tabs, `dialogs/Dialog.tsx` for modals, and `confirmDialog` / `promptDialog` (`dialogs/ask.tsx`) instead of `confirm()` / `prompt()`. Toasts can carry one action: `notify(text, { label, run })`.
 - Text colors must pass 4.5:1 in light and dark; use `--of-accent-text` (not `--of-accent`) for accent-colored text. `a11y.ts` checks this. The render tool needs `npx playwright install chromium`.

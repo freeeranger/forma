@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { highlight, type Lang } from "../../ui/highlight";
 import { HexAlphaColorPicker } from "react-colorful";
 import { Minus, Plus } from "lucide-react";
 import { tokensCss } from "@design/core";
@@ -64,7 +65,7 @@ function useDraft(display: string) {
 }
 
 export function TextField({
-  value, placeholder, onCommit, label, mono, list, title, clearOnCommit, ariaLabel,
+  value, placeholder, onCommit, label, mono, list, title, clearOnCommit, ariaLabel, lang,
 }: {
   value: Val;
   placeholder?: string;
@@ -77,6 +78,8 @@ export function TextField({
   clearOnCommit?: boolean;
   /** Name for screen readers when the visible label is an icon or missing (defaults to the title). */
   ariaLabel?: string;
+  /** Show the value syntax-highlighted while it isn't being edited (e.g. "css-value"). */
+  lang?: Lang;
 }) {
   const display = value === MIXED ? "" : value ?? "";
   const { draft, setDraft, focused } = useDraft(display);
@@ -87,25 +90,28 @@ export function TextField({
     if (clearOnCommit) setDraft("");
   };
   return (
-    <label className={"field" + (mono ? " is-mono" : "")} title={title}>
+    <label className={"field" + (mono ? " is-mono" : "") + (lang && draft ? " has-hl" : "")} title={title}>
       {label && <span className="field-label">{label}</span>}
-      <input
-        value={draft}
-        list={list}
-        aria-label={ariaLabel ?? (typeof label === "string" ? undefined : title)}
-        placeholder={value === MIXED ? "Mixed" : placeholder}
-        onFocus={() => (focused.current = true)}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") e.currentTarget.blur();
-          if (e.key === "Escape") {
-            setDraft(display);
-            focused.current = false;
-            e.currentTarget.blur();
-          }
-        }}
-      />
+      <span className="field-box">
+        <input
+          value={draft}
+          list={list}
+          aria-label={ariaLabel ?? (typeof label === "string" ? undefined : title)}
+          placeholder={value === MIXED ? "Mixed" : placeholder}
+          onFocus={() => (focused.current = true)}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+            if (e.key === "Escape") {
+              setDraft(display);
+              focused.current = false;
+              e.currentTarget.blur();
+            }
+          }}
+        />
+        {lang && draft && <span className="field-hl" aria-hidden>{highlight(draft, lang)}</span>}
+      </span>
     </label>
   );
 }

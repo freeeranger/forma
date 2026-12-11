@@ -7,6 +7,7 @@
  */
 import { Fragment, memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
+import { Code, langOf } from "../../ui/highlight";
 
 type Align = "left" | "right" | "center" | undefined;
 type Block = { src?: string } & (
@@ -341,7 +342,7 @@ function renderBlock(b: Block, partial: boolean, tight = false): ReactNode {
             <span>{b.lang}</span>
             <CopyButton text={() => b.code} label="Copy code" showText />
           </div>
-          <pre tabIndex={0}><code>{b.code}</code></pre>
+          <pre tabIndex={0}><Code code={b.code} lang={langOf(b.lang)} /></pre>
         </div>
       );
     case "quote":

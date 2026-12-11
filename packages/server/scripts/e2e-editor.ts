@@ -80,7 +80,7 @@ const fill = async (l: Locator, value: string) => {
   await sleep(200);
 };
 const escape = async () => {
-  await page.mouse.click(1000, 780); // empty canvas
+  await page.mouse.click(600, 760); // empty canvas (not the minimap, bottom right)
   await sleep(150);
 };
 
@@ -109,7 +109,7 @@ await onDisk((h) => !h.includes("Go now"), "undo reverts the text edit");
 
 // ---- properties panel ----
 await clickAt(layer("CTA"), ["Control"]);
-await fill(page.locator('label.field[title="Font size"] input'), "20");
+await fill(page.locator('label.field:is([title="Font size"], [data-tip="Font size"]) input'), "20");
 await onDisk((h) => /data-name="CTA"[^>]*font-size: 20px/.test(h), "font size field sets font-size: 20px");
 check((await page.locator(".handle").count()) === 8, "Enter in a panel field doesn't start a canvas text edit");
 await fill(section("Fill").locator(".color-field input"), "#e11d48");
@@ -124,7 +124,7 @@ await onDisk((h) => /data-name="CTA"[^>]*text-transform: uppercase/.test(h), "ra
 await page.screenshot({ path: join(out, "e2e-2-properties.png") });
 
 // Scrub the font size label: drag right 20px = +10.
-const scrub = page.locator('label.field[title="Font size"] .field-label');
+const scrub = page.locator('label.field:is([title="Font size"], [data-tip="Font size"]) .field-label');
 await scrub.scrollIntoViewIfNeeded();
 const sc = await center(scrub);
 await drag(sc, { x: sc.x + 20, y: sc.y });

@@ -6,6 +6,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { claudeCodeReady, modelLabel, modelOf, providerInfo, providersFor, useAiSettings, type ClaudeCodeStatus, type Provider, type Settings } from "./settings";
+import { Code } from "../../ui/highlight";
 
 const INSTALL_URL = "https://code.claude.com/docs/en/setup";
 
@@ -27,7 +28,7 @@ function ClaudeCodeState({ status, id }: { status: ClaudeCodeStatus | null; id: 
   else if (!status.installed) {
     body = <><p>Claude Code isn't installed on this computer. <a href={INSTALL_URL} target="_blank" rel="noopener noreferrer">Install it</a>, sign in, then check again.</p>{again}</>;
   } else if (!status.loggedIn) {
-    body = <><p>Claude Code {status.version} is installed but not signed in. Run <code>claude auth login</code> in a terminal, then check again.</p>{again}</>;
+    body = <><p>Claude Code {status.version} is installed but not signed in. Run <Code code="claude auth login" lang="shell" /> in a terminal, then check again.</p>{again}</>;
   } else {
     body = <p>Found Claude Code {status.version}, signed in {status.authMethod === "claude.ai" ? "with your Claude plan" : "with its own API key"}.</p>;
   }

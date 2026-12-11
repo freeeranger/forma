@@ -83,7 +83,7 @@ check(/Changed 2 layers/.test(edited.text) && edited.images >= 1, "edit changes 
 await call("duplicate", { context: TASK, ids: [plan], count: 2 });
 await call("edit", { context: TASK, changes: [{ id: title, style: { "letter-spacing": "-0.02em" } }], done: true, look: false });
 await eventually(async () => (await status.count()) === 0, "done: the status goes away");
-await eventually(async () => /^Undo Claude Code: Design a pricing page/.test((await page.locator(".agent-undo .btn").first().getAttribute("title")) ?? ""),
+await eventually(async () => /^Undo Claude Code: Design a pricing page/.test((await page.locator(".agent-undo .btn").first().evaluate((el) => el.getAttribute("title") ?? el.getAttribute("data-tip"))) ?? ""),
   "the task is one undo step, labeled with its context");
 await page.locator(".agent-undo .btn").first().click();
 await eventually(() => !/Pricing that grows/.test(JSON.stringify(read("design.json")) + readFramesText()), "one Undo AI undoes the whole task (edits and duplicates)");

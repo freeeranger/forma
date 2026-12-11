@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Copy, Trash2 } from "lucide-react";
 import { api } from "../api";
 import { Dialog } from "./Dialog";
+import { Code } from "../ui/highlight";
 
 type Sharing = {
   shares: { token: string; role: "edit" | "view"; url: string; createdAt: number }[];
@@ -100,7 +101,7 @@ export function ShareDialog({ fileId, fileName, isOwner, mcpUrl, onClose, notify
           <h3 className="form-section">AI connectors</h3>
           <p className="hint small">Add this URL as a custom connector in claude.ai or ChatGPT (or any remote MCP client). You'll sign in and approve access.</p>
           <div className="command">
-            <code>{mcpUrl}</code>
+            <Code code={mcpUrl} lang="shell" />
             <button className="btn" onClick={() => void copy(mcpUrl, "Connector URL")}>Copy</button>
           </div>
           {error && <p className="form-error" role="alert">{error}</p>}

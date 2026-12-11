@@ -13,8 +13,8 @@ export type LeftTab = "layers" | "assets" | "variables";
 export type RightTab = "design" | "prototype" | "code";
 export type Dialog = "preview" | "versions" | "import" | "settings" | "share" | "shortcuts" | "palette" | "brief" | null;
 /** Which side panels show, and their widths (remembered per browser). */
-export type Panels = { left: boolean; right: boolean; leftWidth: number; rightWidth: number; chatWidth: number };
-export const PANEL_DEFAULTS: Panels = { left: true, right: true, leftWidth: 240, rightWidth: 268, chatWidth: 340 };
+export type Panels = { left: boolean; right: boolean; minimap: boolean; leftWidth: number; rightWidth: number; chatWidth: number };
+export const PANEL_DEFAULTS: Panels = { left: true, right: true, minimap: true, leftWidth: 240, rightWidth: 268, chatWidth: 340 };
 export const PANEL_LIMITS = { left: [180, 480], right: [240, 480], chat: [280, 640] } as const;
 
 const PANELS_KEY = "design-panels";

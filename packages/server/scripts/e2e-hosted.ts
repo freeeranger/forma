@@ -161,7 +161,7 @@ try {
   await b.waitForURL(/\/d\/\w+/);
   await b.waitForSelector(".status.is-on");
   check(await b.locator(".badge", { hasText: "View only" }).isVisible(), "a view link opens the file read-only without an account");
-  check((await b.getByRole("button", { name: "Frame" }).count()) === 0, "viewers get no drawing tools");
+  check((await b.getByRole("button", { name: "Frame", exact: true }).count()) === 0, "viewers get no drawing tools");
 
   // Ada moves over the canvas; the guest sees her cursor, and she sees the guest.
   const host = await a.locator(".frame-host").first().boundingBox();
