@@ -7,6 +7,8 @@ import { useEditor } from "../../state";
 import { isTextLayer, tagOf } from "../../canvas/selection";
 import { uploadImage } from "../../commands";
 import { ConnectCard } from "../EmptyState";
+import { BriefSection } from "./brief";
+import { currentFrames } from "../../page";
 import { IconButton, Row, Section, SelectField, TextField } from "./controls";
 import { cn } from "@/lib/utils";
 import { AppearanceSection, EffectsSection, FillSection, StrokeSection, styleProps } from "./appearance";
@@ -191,7 +193,9 @@ export function DesignTab() {
     return (
       <>
         <p className="px-3 pt-3 pb-1 text-xs text-muted-foreground">Select a layer to edit it. Double-click to go deeper or edit text.</p>
-        <ConnectCard compact />
+        <BriefSection />
+        {/* On an empty page the canvas card already offers this. */}
+        {currentFrames().length > 0 && <ConnectCard compact title="Connect your own agent" />}
       </>
     );
   }

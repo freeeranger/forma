@@ -15,7 +15,8 @@ export type Part =
   | { kind: "tool"; id: string; title: string; status: "running" | "ok" | "error"; summary?: string };
 export type Item =
   | { id: string; role: "user"; text: string }
-  | { id: string; role: "assistant"; parts: Part[] }
+  /** `changed`: layers this turn's edits touched (for "Show" and "Undo" under the reply); `undone`: it was undone from here. */
+  | { id: string; role: "assistant"; parts: Part[]; changed?: string[]; undone?: boolean }
   | { id: string; role: "notice"; text: string }
   /** code "auth": the key was rejected; "setup": no key or model yet. */
   | { id: string; role: "error"; text: string; code?: ErrorCode };
@@ -39,6 +40,10 @@ type ChatState = {
   retry: () => Promise<void>;
   stop: () => void;
   reset: () => void;
+  /** Text handed over from elsewhere (the empty canvas) to put in the message box. */
+  draft: string | null;
+  /** Mark the latest turn's changes as undone or redone (the AI undo itself goes through the server). */
+  setUndone: (id: string, undone: boolean) => void;
 };
 
 const KEY = `design-chat:${location.pathname}`;
@@ -158,7 +163,12 @@ export const useChat = create<ChatState>((set, get) => {
   return {
     ...load(),
     busy: false,
+    draft: null,
     send: (text) => run(text, false),
+    setUndone(id, undone) {
+      set((s) => ({ items: s.items.map((it) => (it.id === id && it.role === "assistant" ? { ...it, undone } : it)) }));
+      persist();
+    },
     async retry() {
       const { items, busy } = get();
       const last = items.findLastIndex((it) => it.role === "user");
@@ -178,6 +188,25 @@ export const useChat = create<ChatState>((set, get) => {
       persist();
     },
   };
+});
+
+// The layers each turn changes: the server reports agent edits as activity labeled "Chat" with the
+// turn's message (its first 60 characters, as in server/src/chat/agent.ts).
+useEditor.subscribe((s, prev) => {
+  if (s.agentActivity === prev.agentActivity) return;
+  const { busy, items } = useChat.getState();
+  if (!busy) return;
+  const question = (items.findLast((it) => it.role === "user") as { text: string } | undefined)?.text.replace(/\s+/g, " ").trim().slice(0, 60);
+  const ids = s.agentActivity.filter((a) => !prev.agentActivity.includes(a) && a.agent === "Chat" && a.label === question).flatMap((a) => a.ids);
+  if (!ids.length) return;
+  useChat.setState((c) => {
+    const list = [...c.items];
+    const i = list.findLastIndex((it) => it.role === "assistant");
+    const turn = list[i];
+    if (turn?.role !== "assistant") return c;
+    list[i] = { ...turn, changed: [...new Set([...(turn.changed ?? []), ...ids])] };
+    return { items: list };
+  });
 });
 
 /** Open the chat panel and send a message (e.g. from a comment's "Ask AI"). */

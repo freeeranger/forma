@@ -28,9 +28,10 @@ export const PANEL_LIMITS = { left: [180, 480], right: [240, 480], chat: [280, 6
 const FOLLOW_KEY = "design-follow-ai";
 function loadFollowAI(): boolean {
   try {
-    return localStorage.getItem(FOLLOW_KEY) === "1";
+    // On unless turned off: while prompting you almost always want to watch (it pauses when you move the view).
+    return localStorage.getItem(FOLLOW_KEY) !== "0";
   } catch {
-    return false;
+    return true;
   }
 }
 export function setFollowAI(on: boolean) {

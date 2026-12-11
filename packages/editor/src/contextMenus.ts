@@ -35,6 +35,9 @@ export function selectionMenu(opts: { at?: { x: number; y: number }; hit?: strin
   const stack = opts.hit ? chainOf(opts.hit) : [];
 
   return tidy([
+    // The AI first: with layers selected, the chat's message box is already about them.
+    st().features.chat && item("view.chat", { label: ids.length > 1 ? `Ask AI about these ${ids.length} layers…` : "Ask AI about this…" }),
+    "separator",
     item("edit.copy"),
     item("edit.cut"),
     item("edit.paste", { label: "Paste here" }),
@@ -85,6 +88,8 @@ export function selectionMenu(opts: { at?: { x: number; y: number }; hit?: strin
 export function canvasMenu(at: { x: number; y: number }): MenuEntry[] {
   const { left, right } = st().panels;
   return tidy([
+    st().features.chat && item("view.chat", { label: "Ask AI…" }),
+    "separator",
     item("edit.paste", { label: "Paste here" }),
     item("edit.selectAll"),
     "separator",

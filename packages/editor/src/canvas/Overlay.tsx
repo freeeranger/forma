@@ -3,6 +3,8 @@ import { useEditor, useOverlay, type Guide, type Rect } from "../state";
 import { rectOf, unionRect } from "./geometry";
 import { elementFor, frameHosts } from "./renderer";
 import { HANDLES, type Handle } from "./gestures";
+import { Sparkles } from "lucide-react";
+import { withKeys } from "../keys";
 
 // Static class strings (the overlay re-renders often, so nothing is computed per box).
 // Class names before the utilities are hooks for tests and code.
@@ -106,6 +108,7 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
   const { guides, insertion, marquee, draft } = useOverlay();
   const editing = useEditor((s) => s.editing);
   const editable = useEditor((s) => s.me?.role !== "view");
+  const chat = useEditor((s) => s.features.chat);
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => e.key === "Alt" && setAlt(true);
@@ -221,11 +224,38 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
           {Math.round(sizeOf.dw)} × {Math.round(sizeOf.dh)}
         </div>
       )}
+      {chat && editable && !editing && (m.single ?? m.union) && guides.length === 0 && !insertion && !marquee && !draft && <AskAI r={(m.single ?? m.union)!} />}
       {guides.map((g, i) => <Line key={i} g={g} className="guide" />)}
       {m.measure.map((g, i) => <Line key={`m${i}`} g={g} className="measure" />)}
       {insertion && <div className="insertion absolute min-h-0.5 min-w-0.5 rounded-full bg-primary" style={box(insertion)} />}
       {marquee && <div className="marquee absolute border border-primary bg-primary/8" style={box(marquee)} />}
       {draft && <div className="draft absolute bg-primary/4 outline-[1.5px] outline-primary" style={box(draft)} />}
     </div>
+  );
+}
+
+/**
+ * "Ask AI" below the selection's bottom right, on the size label's line: the shortest
+ * way from "this part" to the chat, whose message box is then about it. Below, not
+ * above, because frame names (which you click) sit above frames.
+ */
+function AskAI({ r }: { r: Rect }) {
+  // Clear of the centered size label on narrow selections.
+  const right = Math.max(r.x + r.w, r.x + r.w / 2 + 112);
+  return (
+    <button
+      // `ask-ai`: a test hook.
+      className="ask-ai pointer-events-auto absolute flex h-5 -translate-x-full translate-y-2 items-center gap-1 rounded-full bg-ai px-2 text-2xs font-medium whitespace-nowrap text-white shadow-overlay hover:brightness-110 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring dark:bg-violet-700"
+      style={{ left: right, top: r.y + r.h }}
+      title={withKeys("Ask AI about the selection", "Mod+L")}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={() => {
+        const st = useEditor.getState();
+        st.set({ chatOpen: true, chatFocusRequest: st.chatFocusRequest + 1 });
+      }}
+    >
+      <Sparkles className="size-3" aria-hidden />
+      Ask AI
+    </button>
   );
 }

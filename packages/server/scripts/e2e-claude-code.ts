@@ -90,14 +90,24 @@ check(JSON.parse(readFileSync(join(scratch, "signed-in/cfg/settings.json"), "utf
 const prompt = real
   ? "Create one frame named “Claude Code frame”, 400px wide, with a paragraph saying hello. Don't render it. Then say done in a few words."
   : "Make a frame";
-await chat.getByLabel("Message").fill(prompt);
-await chat.getByLabel("Message").press("Enter");
+if (real) {
+  await chat.getByLabel("Message").fill(prompt);
+  await chat.getByLabel("Message").press("Enter");
+} else {
+  // Start from the empty canvas: its prompt goes to the chat.
+  await chat.getByRole("button", { name: "Close chat" }).click();
+  await page.getByLabel("Describe a design").fill(prompt);
+  await page.getByLabel("Describe a design").press("Enter");
+  await eventually(async () => (await chat.locator(".chat-msg.is-user", { hasText: prompt }).count()) === 1, "the empty canvas prompt opens the chat and sends it");
+}
 await eventually(() => /data-name="Claude Code frame"/.test(frames(a.dir)), "Claude Code's MCP call created the frame", real ? 120_000 : 8000);
 await eventually(async () => (await chat.locator(".chat-msg.is-assistant").last().textContent())?.trim().length! > 0 && (await chat.getByRole("button", { name: "Stop" }).count()) === 0, "the reply streams in and the turn ends", real ? 120_000 : 8000);
 if (!real) {
   check((await chat.locator(".chat-msg.is-assistant strong", { hasText: "frame" }).count()) === 1, "reply text renders as Markdown");
   // draw has no name argument, so its title is the tool's title alone.
   check((await chat.getByText("Draw: Claude Code frame").count()) > 0, "the tool call shows in the transcript with what it drew");
+  await eventually(async () => /Changed \d+ layers?/.test((await chat.locator(".chat-changes").last().textContent()) ?? ""), "under the reply: what the turn changed");
+  check((await chat.locator(".chat-changes").last().getByRole("button", { name: "Show" }).count()) === 1 && (await chat.locator(".chat-changes").last().getByRole("button", { name: "Undo" }).count()) === 1, "…with Show and Undo");
 }
 const undo = page.locator(".agent-undo button").first();
 await eventually(async () => /^Undo Chat: /.test((await undo.evaluate((el) => el.getAttribute("title") ?? el.getAttribute("data-tip"))) ?? ""), "the edits count as the chat turn (“Undo Chat: …”), not as a separate agent");

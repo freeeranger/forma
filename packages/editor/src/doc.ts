@@ -170,7 +170,7 @@ export function agentUndo(redo = false) {
 }
 
 /** An agent asked to show these layers: go to their page, select them and bring them into view. */
-function showLayers(ids: string[], note?: string) {
+export function showLayers(ids: string[], note?: string) {
   const alive = ids.filter((id) => getNode(doc, id));
   if (!alive.length) return;
   const frame = frameOf(doc, alive[0]);

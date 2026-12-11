@@ -9,6 +9,7 @@ import { useEditor } from "../../state";
 import { MenuButton, tidy, type MenuEntry } from "../../ui/Menu";
 import { CopyButton, InlineMarkdown, Markdown } from "./markdown";
 import { currentLabel, isReady, modelLabel, modelOf, PROVIDERS, providersFor, useAiSettings, type Settings as AiSettings } from "./settings";
+import { IDEAS, IDEAS_SELECTED } from "./ideas";
 import { SetupCard } from "./SetupCard";
 import { useChat, type Item, type Part } from "./store";
 import { Conversation, type ConversationHandle } from "./elements/conversation";
@@ -18,9 +19,11 @@ import { Reasoning } from "./elements/reasoning";
 import { Working } from "./elements/shimmer";
 import { Suggestions } from "./elements/suggestion";
 import { ToolGroup, type ToolPart } from "./elements/tool";
+import { TurnChanges } from "./elements/turn-changes";
 
 /** Text parts in order, thinking as Reasoning, each run of tool calls as one group. */
-function AssistantView({ parts, live, latest }: { parts: Part[]; live: boolean; latest: boolean }) {
+function AssistantView({ item, live, latest, latestChange }: { item: Extract<Item, { role: "assistant" }>; live: boolean; latest: boolean; latestChange: boolean }) {
+  const { parts } = item;
   const out: ReactNode[] = [];
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i];
@@ -42,6 +45,7 @@ function AssistantView({ parts, live, latest }: { parts: Part[]; live: boolean; 
     <AssistantMessage>
       {out}
       {waiting && <Working />}
+      {!live && !!item.changed?.length && <TurnChanges id={item.id} changed={item.changed} undone={item.undone} latest={latestChange} />}
       {!live && text && (
         <MessageActions shown={latest} className="-mt-0.5 -ml-1">
           <CopyButton text={() => text} label="Copy reply" />
@@ -143,8 +147,6 @@ function ContextChip() {
   );
 }
 
-const IDEAS = ["Landing page for a coffee brand", "Mobile sign-in screen", "Pricing section with three plans"];
-const IDEAS_SELECTED = ["Make it feel more premium", "Create a mobile version", "Tighten spacing and alignment"];
 
 function EmptyState({ hasSelection, ready, onPick }: { hasSelection: boolean; ready: boolean; onPick: (s: string) => void }) {
   return (
@@ -213,9 +215,18 @@ export function ChatPanel() {
     if (message === text) setText("");
   };
 
+  // A prompt handed over from the empty canvas: sent as soon as the chat can (after setup if it needs it).
+  const draft = useChat((s) => s.draft);
+  useEffect(() => {
+    if (!composer || !draft) return;
+    useChat.setState({ draft: null });
+    submit(draft);
+  }, [composer, draft]);
+
   const last = items[items.length - 1];
   const lastUser = items.findLastIndex((it) => it.role === "user");
   const lastAssistant = items.findLastIndex((it) => it.role === "assistant");
+  const lastChange = items.findLastIndex((it) => it.role === "assistant" && !!it.changed?.length);
   return (
     // Plain keys pressed in the panel (arrows to scroll, Backspace…) shouldn't reach the canvas shortcuts.
     <aside
@@ -251,7 +262,7 @@ export function ChatPanel() {
               />
             );
           }
-          if (item.role === "assistant") return <AssistantView key={item.id} parts={item.parts} live={busy && item === last} latest={i === lastAssistant} />;
+          if (item.role === "assistant") return <AssistantView key={item.id} item={item} live={busy && item === last} latest={i === lastAssistant} latestChange={i === lastChange} />;
           if (item.role === "notice") return <Notice key={item.id}>{item.text}</Notice>;
           const canRetry = i === items.length - 1 && lastUser >= 0 && !setup;
           return (
@@ -267,6 +278,7 @@ export function ChatPanel() {
             />
           );
         })}
+        {setup && draft && <Notice>Connect a model below and your message will be sent: “{draft}”</Notice>}
         {setup && settings && <SetupCard key={settings.ai.provider} settings={settings} hosted={hosted} fix={fixing && ready !== false} onDone={() => setFixing(false)} />}
       </Conversation>
       <div className="sr-only" role="status">{status}</div>

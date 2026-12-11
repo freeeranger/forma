@@ -3,9 +3,10 @@
  *   npx tsx packages/server/scripts/e2e-layout.ts <port> <design-dir> <out-dir>
  * The properties panel and the AI chat stay open together; when the canvas gets
  * tight the left panel collapses to a rail (whose tabs open as flyouts) and comes
- * back when there's room; Mod+L opens the chat at its message box. Follow AI moves
- * the view to what agents change (other pages too), pauses while you move the view,
- * never touches the selection, and is remembered.
+ * back when there's room; Mod+L opens the chat at its message box. Follow AI (on by
+ * default) moves the view to what agents change (other pages too), pauses while you
+ * move the view, never touches the selection, and is remembered. Right-click offers
+ * "Ask AI", and the Design tab shows the design brief when nothing is selected.
  */
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -93,14 +94,16 @@ const inView = (name: string) =>
     return !!r && r.left >= vp.left && r.right <= vp.right && r.top >= vp.top && r.bottom <= vp.bottom;
   }, name);
 const follow = page.getByRole("button", { name: "Follow AI" });
-check((await follow.getAttribute("aria-pressed")) === "false", "Follow AI starts off");
+check((await follow.getAttribute("aria-pressed")) === "true", "Follow AI is on by default");
+await follow.click();
+check((await follow.getAttribute("aria-pressed")) === "false", "the chat header toggles it");
 let before = await camera();
 await call("draw", { look: false, x: 9000, y: 6000, context: "Off-screen work", html: `<div data-name="Far away" style="width: 400px; height: 300px; background: #dbeafe"></div>` });
 await sleep(900);
 check((await camera()) === before && !(await inView("Far away")), "with Follow AI off, agent edits elsewhere don't move the view");
 
 await follow.click();
-check((await follow.getAttribute("aria-pressed")) === "true", "the chat header toggles Follow AI");
+check((await follow.getAttribute("aria-pressed")) === "true", "…and back on");
 await call("draw", { look: false, x: 14000, y: -3000, context: "Off-screen work", html: `<div data-name="Further" style="width: 400px; height: 300px; background: #dcfce7"></div>` });
 await eventually(() => inView("Further"), "with Follow AI on, the view glides to what the agent drew");
 check((await page.locator(".layer-header input").first().inputValue()) === "Hello", "…without changing the selection");
@@ -128,13 +131,27 @@ await eventually(async () => (await page.locator(".frame-label", { hasText: "On 
 
 await page.getByRole("button", { name: "Stop", exact: true }).click();
 check((await follow.getAttribute("aria-pressed")) === "false", "Stop on the canvas indicator turns Follow AI off");
-await follow.click();
 await page.reload();
 await page.waitForSelector(".status.is-on");
 await page.keyboard.press("Control+l");
-await eventually(async () => (await page.getByRole("button", { name: "Follow AI" }).getAttribute("aria-pressed")) === "true", "Follow AI is remembered after a reload");
+await eventually(async () => (await page.getByRole("button", { name: "Follow AI" }).getAttribute("aria-pressed")) === "false", "turning it off is remembered after a reload");
 await call("finish", { summary: "Done" });
 await eventually(async () => (await page.locator(".follow-indicator").count()) === 0, "the indicator goes away when the agent is done");
+
+// Ask AI from the canvas, and the brief where nothing is selected.
+await page.keyboard.press("Escape");
+await page.mouse.click(400, 700);
+await page.keyboard.press("Escape");
+await eventually(async () => (await page.locator(".brief-section").count()) === 1, "with nothing selected, the Design tab shows the design brief");
+const host = (await page.locator(".frame-host").first().boundingBox())!;
+await page.mouse.click(host.x + host.width / 2, host.y + host.height / 2);
+await eventually(async () => await page.locator(".ask-ai").isVisible(), "a selection gets an Ask AI button on the canvas");
+await page.locator(".ask-ai").click();
+await eventually(() => page.evaluate(() => !!document.activeElement?.closest(".chat-panel")), "…which goes to the chat's message box");
+await page.mouse.click(host.x + host.width / 2, host.y + host.height / 2, { button: "right" });
+await eventually(async () => (await page.getByRole("menuitem", { name: /^Ask AI about this/ }).count()) === 1, "right-clicking a layer offers Ask AI first");
+await page.getByRole("menuitem", { name: /^Ask AI about this/ }).click();
+await eventually(() => page.evaluate(() => !!document.activeElement?.closest(".chat-panel")), "…which takes you to the chat");
 
 check(errors.length === 0, `no page errors${errors.length ? `: ${errors[0]}` : ""}`);
 await browser.close();

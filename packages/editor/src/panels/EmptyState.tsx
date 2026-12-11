@@ -1,9 +1,21 @@
-/** The empty canvas card, and the "connect your AI" command it shares with the Design tab. */
-import { useState } from "react";
+/**
+ * The empty canvas card: prompt-first when the built-in chat is available (type
+ * what you want, or pick a starting point; it goes to the AI chat), with the
+ * design brief the AI follows and, below, how to connect your own agent over
+ * MCP. Also the "connect your agent" command it shares with the Design tab.
+ */
+import { useState, type KeyboardEvent } from "react";
+import { ArrowUp, FileText, Sparkles } from "lucide-react";
+import { briefText } from "@design/core";
 import { cn } from "@/lib/utils";
-import { useEditor } from "../state";
+import { doc } from "../doc";
+import { canEdit, useEditor } from "../state";
 import { Button } from "../ui/button";
 import { Code } from "../ui/highlight";
+import { Textarea } from "../ui/textarea";
+import { IDEAS } from "./chat/ideas";
+import { useChat } from "./chat/store";
+import { Suggestions } from "./chat/elements/suggestion";
 
 function useMcpCommand() {
   const server = useEditor((s) => s.server);
@@ -11,7 +23,7 @@ function useMcpCommand() {
   return `claude mcp add --transport http design ${url}`;
 }
 
-export function ConnectCard({ compact = false }: { compact?: boolean }) {
+export function ConnectCard({ compact = false, title = "Connect your AI" }: { compact?: boolean; title?: string }) {
   const cmd = useMcpCommand();
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -21,7 +33,7 @@ export function ConnectCard({ compact = false }: { compact?: boolean }) {
   };
   return (
     <div className={cn("flex flex-col gap-1.5", compact && "mx-3 mt-4 border-t pt-3")}>
-      <p className="font-semibold">Connect your AI</p>
+      <p className="font-semibold">{title}</p>
       <p className="text-muted-foreground">
         Add this canvas to Claude Code (or any MCP client) using your own subscription:
       </p>
@@ -33,17 +45,89 @@ export function ConnectCard({ compact = false }: { compact?: boolean }) {
   );
 }
 
+/** Send a first prompt to the AI chat (it opens, sets up if needed, then sends). */
+function startWith(text: string) {
+  if (!text.trim()) return;
+  useChat.setState({ draft: text.trim() });
+  useEditor.getState().set({ chatOpen: true });
+}
+
+/** One line about the brief, with a button to write or edit it. */
+export function BriefNote() {
+  useEditor((s) => s.version);
+  const has = !!briefText(doc).trim();
+  return (
+    <p className="m-0 flex items-center gap-2 text-xs text-muted-foreground">
+      <FileText className="size-3.5 flex-none" aria-hidden />
+      <span className="flex-1">{has ? "The AI follows your design brief." : "Tell the AI what this is for, the brand and the rules: it reads the brief first."}</span>
+      <Button variant="link" size="xs" className="text-xs" onClick={() => useEditor.getState().set({ dialog: "brief" })}>
+        {has ? "Edit brief" : "Write a brief"}
+      </Button>
+    </p>
+  );
+}
+
 export function EmptyState() {
+  const chat = useEditor((s) => s.features.chat) && canEdit();
+  const chatOpen = useEditor((s) => s.chatOpen);
+  const [text, setText] = useState("");
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    e.stopPropagation();
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      startWith(text);
+    }
+  };
+
   return (
     <div
-      className="empty-state absolute top-1/2 left-1/2 w-[min(480px,calc(100%-32px))] -translate-1/2 cursor-auto rounded-xl bg-background p-6 shadow-overlay"
+      className="empty-state absolute top-1/2 left-1/2 flex w-[min(520px,calc(100%-32px))] -translate-1/2 cursor-auto flex-col gap-4 rounded-xl bg-background p-6 shadow-overlay"
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <h1 className="mb-1.5 text-lg font-semibold">Empty canvas</h1>
-      <p className="mb-4 text-sm text-muted-foreground">
-        Ask your agent to design something, for example “Design a landing page for a coffee subscription.” Frames appear here as it works.
-      </p>
-      <ConnectCard />
+      {chat && !chatOpen && (
+        <>
+          <div className="flex flex-col gap-1">
+            <h1 className="m-0 flex items-center gap-2 text-lg font-semibold">
+              <Sparkles className="size-4 text-ai" aria-hidden /> What do you want to design?
+            </h1>
+            <p className="m-0 text-sm text-muted-foreground">Frames appear here as the AI works. Then select anything to refine it, by hand or by asking.</p>
+          </div>
+          <div className="relative">
+            <Textarea
+              aria-label="Describe a design"
+              className="field-sizing-content max-h-40 min-h-16 resize-none pr-10 text-sm"
+              placeholder="A landing page for a coffee subscription…"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={onKeyDown}
+            />
+            <Button size="icon-sm" className="absolute right-2 bottom-2 rounded-full" aria-label="Start designing" title="Send to the AI chat (Enter)" disabled={!text.trim()} onClick={() => startWith(text)}>
+              <ArrowUp />
+            </Button>
+          </div>
+          <Suggestions items={IDEAS} onPick={startWith} />
+        </>
+      )}
+      {chat && chatOpen && (
+        <div className="flex flex-col gap-1">
+          <h1 className="m-0 flex items-center gap-2 text-lg font-semibold">
+            <Sparkles className="size-4 text-ai" aria-hidden /> Describe it in the chat
+          </h1>
+          <p className="m-0 text-sm text-muted-foreground">Frames appear here as the AI works. Then select anything to refine it, by hand or by asking.</p>
+        </div>
+      )}
+      {!chat && (
+        <div className="flex flex-col gap-1">
+          <h1 className="m-0 text-lg font-semibold">Empty canvas</h1>
+          <p className="m-0 text-sm text-muted-foreground">
+            Ask your agent to design something, for example “Design a landing page for a coffee subscription.” Frames appear here as it works.
+          </p>
+        </div>
+      )}
+      {canEdit() && <BriefNote />}
+      <div className="border-t pt-4">
+        <ConnectCard title={chat ? "Or use your own agent" : "Connect your AI"} />
+      </div>
     </div>
   );
 }
