@@ -6,21 +6,30 @@ import { framesBase } from "../api";
 import { doc } from "../doc";
 import { useEditor } from "../state";
 import { Code, type Lang } from "../ui/highlight";
+import { Button } from "@/ui/button";
+import { Segmented } from "@/ui/segmented";
+import { IconButton } from "./properties/controls";
 
 function CodeBlock({ label, code, lang }: { label: string; code: string; lang: Lang }) {
   const notify = useEditor((s) => s.notify);
   return (
-    <section className="code-block">
-      <header>
-        <h3>{label}</h3>
-        <button className="icon-btn" aria-label={`Copy ${label}`} title={`Copy ${label}`} onClick={async () => {
+    <section className="code-block flex flex-col gap-1">
+      <header className="-mr-1 flex h-7 items-center justify-between">
+        <h3 className="text-2xs font-semibold">{label}</h3>
+        <IconButton label={`Copy ${label}`} onClick={async () => {
           await navigator.clipboard.writeText(code);
           notify(`${label} copied`);
         }}>
-          <Copy size={12} />
-        </button>
+          <Copy />
+        </IconButton>
       </header>
-      <pre tabIndex={0}><Code code={code || "/* (none) */"} lang={lang} /></pre>
+      <pre
+        tabIndex={0}
+        aria-label={`${label} code`}
+        className="max-h-80 overflow-auto rounded-md bg-muted p-2.5 font-mono text-2xs/relaxed whitespace-pre outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring"
+      >
+        <Code code={code || "/* (none) */"} lang={lang} />
+      </pre>
     </section>
   );
 }
@@ -43,24 +52,24 @@ export function CodePanel() {
   const [mode, setMode] = useState<CodeMode>("classes");
   const id = selection.length === 1 && getNode(doc, selection[0])?.get("type") === "element" ? selection[0] : null;
   if (!id) {
-    return <p className="hint">Select one layer or frame to see its code. Agents get the same with the export_code tool.</p>;
+    return <p className="px-3 pt-3 text-xs text-muted-foreground">Select one layer or frame to see its code. Agents get the same with the export_code tool.</p>;
   }
   const { html, css } = exportCode(doc, id, mode, tokensCss(doc));
   return (
-    <div className="code-panel">
-      <div className="panel-toolbar">
-        <div className="segmented" role="radiogroup" aria-label="CSS style">
-          {(["classes", "inline"] as const).map((m) => (
-            <button key={m} role="radio" aria-checked={mode === m} className={mode === m ? "is-active" : ""} onClick={() => setMode(m)}>
-              {m === "classes" ? "CSS classes" : "Inline styles"}
-            </button>
-          ))}
-        </div>
-      </div>
+    <div className="code-panel flex flex-col gap-3 px-3 pt-3">
+      <Segmented
+        label="CSS style"
+        value={mode}
+        options={[
+          { value: "classes", label: "CSS classes" },
+          { value: "inline", label: "Inline styles" },
+        ]}
+        onChange={setMode}
+      />
       <CodeBlock label="HTML" code={html} lang="html" />
       <CodeBlock label="CSS" code={css} lang="css" />
       {isFrame(getNode(doc, id)) && (
-        <button className="btn btn-block" onClick={() => downloadFrame(id)}><Download size={14} aria-hidden /> Download as HTML page</button>
+        <Button variant="outline" className="w-full" onClick={() => downloadFrame(id)}><Download aria-hidden /> Download as HTML page</Button>
       )}
     </div>
   );

@@ -1,12 +1,16 @@
 /**
- * Menus: the top bar dropdowns and the right-click menu share one list with
- * full keyboard support (arrows, Home/End, type-ahead, submenus with
- * Right/Left, Escape), check items, shortcut hints, and placement that stays
- * inside the window.
+ * Menus: the top bar dropdowns and the right-click menu, on Base UI's Menu.
+ * One entry list (from actions.ts `item()` or plain objects) renders items,
+ * check items, submenus, group headings, notes, separators and shortcut
+ * hints. Base UI gives the keyboard model (arrows, Home/End, type-ahead,
+ * Right/Left for submenus, Escape) and placement that stays in the window;
+ * focus goes back where it was when the menu closes.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentType, type ReactNode, type Ref } from "react";
+import { Menu as M } from "@base-ui/react/menu";
 import { Check, ChevronRight } from "lucide-react";
 import { create } from "zustand";
+import { cn } from "@/lib/utils";
 import { formatKeys } from "../keys";
 
 export type MenuItem = {
@@ -17,7 +21,7 @@ export type MenuItem = {
   run?: () => void;
   disabled?: boolean;
   danger?: boolean;
-  /** A check item (aria-checked). */
+  /** A check item (menuitemcheckbox). */
   checked?: boolean;
   submenu?: MenuEntry[];
   title?: string;
@@ -38,202 +42,112 @@ export function tidy(entries: (MenuEntry | false | null | undefined)[]): MenuEnt
   return out;
 }
 
-export type Placement = { x: number; y: number } | { anchor: DOMRect; align?: "start" | "end" };
+// `menu` stays on every popup: tests count open menus by it.
+const POPUP =
+  "menu max-h-(--available-height) min-w-55 max-w-80 overflow-y-auto rounded-lg bg-popover p-1 text-xs text-popover-foreground shadow-overlay outline-none " +
+  "origin-(--transform-origin) transition-[opacity,scale] duration-100 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-none";
+const ITEM =
+  "flex min-h-7 w-full cursor-default items-center gap-2 rounded-md px-2 py-1 text-left whitespace-nowrap outline-none select-none " +
+  "data-highlighted:bg-muted data-popup-open:bg-muted data-disabled:opacity-50";
 
-function place(el: HTMLElement, at: Placement) {
-  const r = el.getBoundingClientRect();
-  const pad = 8;
-  let x: number;
-  let y: number;
-  if ("anchor" in at) {
-    x = at.align === "end" ? at.anchor.right - r.width : at.anchor.left;
-    y = at.anchor.bottom + 6;
-    if (y + r.height > innerHeight - pad && at.anchor.top - r.height - 6 > pad) y = at.anchor.top - r.height - 6;
-  } else {
-    x = at.x;
-    y = at.y;
-    if (x + r.width > innerWidth - pad) x = Math.max(pad, x - r.width);
-    if (y + r.height > innerHeight - pad) y = Math.max(pad, innerHeight - pad - r.height);
+/** Icon column, label, shortcut and submenu arrow: the same columns in every row. */
+function Row({ entry }: { entry: MenuItem }) {
+  const Icon = entry.icon;
+  const check = entry.checked !== undefined;
+  return (
+    <>
+      <span className={cn("grid w-4 flex-none place-items-center", entry.danger ? "text-current" : "text-muted-foreground")} aria-hidden>
+        {check ? entry.checked && <Check size={14} /> : Icon && <Icon size={14} />}
+      </span>
+      <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+      {entry.keys && <span className="ml-4 flex-none text-2xs text-muted-foreground tabular-nums">{formatKeys(entry.keys)}</span>}
+      {entry.submenu && <ChevronRight size={12} className="flex-none text-muted-foreground" aria-hidden />}
+    </>
+  );
+}
+
+function Item({ entry }: { entry: MenuItem }) {
+  const danger = entry.danger && "text-destructive data-highlighted:bg-destructive/10 dark:data-highlighted:bg-destructive/20";
+  if (entry.submenu) {
+    return (
+      <M.SubmenuRoot>
+        <M.SubmenuTrigger className={cn(ITEM, danger)} disabled={entry.disabled} title={entry.title} delay={120}>
+          <Row entry={entry} />
+        </M.SubmenuTrigger>
+        <Popup label={entry.label} items={entry.submenu} side="inline-end" align="start" sideOffset={2} alignOffset={-4} />
+      </M.SubmenuRoot>
+    );
   }
-  el.style.left = `${Math.max(pad, Math.min(x, innerWidth - pad - r.width))}px`;
-  el.style.top = `${Math.max(pad, y)}px`;
-  el.style.maxHeight = `${innerHeight - pad * 2}px`;
+  if (entry.checked !== undefined) {
+    return (
+      <M.CheckboxItem className={cn(ITEM, danger)} checked={entry.checked} closeOnClick disabled={entry.disabled} title={entry.title} onClick={entry.run}>
+        <Row entry={entry} />
+      </M.CheckboxItem>
+    );
+  }
+  return (
+    <M.Item className={cn(ITEM, danger)} disabled={entry.disabled} title={entry.title} onClick={entry.run}>
+      <Row entry={entry} />
+    </M.Item>
+  );
 }
 
-type ListProps = {
-  items: MenuEntry[];
+function Entry({ entry }: { entry: MenuEntry }) {
+  if (entry === "separator") return <M.Separator className="mx-1 my-1 h-px bg-border" />;
+  if (isItem(entry)) return <Item entry={entry} />;
+  if ("note" in entry) return <div role="presentation" className="max-w-65 px-2 py-1 whitespace-normal text-muted-foreground">{entry.note}</div>;
+  return null;
+}
+
+/** The entries, with each heading and the items after it (up to a separator) as one labelled group. */
+function Entries({ items }: { items: MenuEntry[] }) {
+  const out: ReactNode[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const e = items[i];
+    if (typeof e === "object" && "heading" in e) {
+      const group: MenuEntry[] = [];
+      while (i + 1 < items.length && items[i + 1] !== "separator" && !(typeof items[i + 1] === "object" && "heading" in (items[i + 1] as object))) group.push(items[++i]);
+      out.push(
+        <M.Group key={i}>
+          <M.GroupLabel className="px-2 pt-1.5 pb-0.5 text-2xs font-semibold text-muted-foreground">{e.heading}</M.GroupLabel>
+          {group.map((g, j) => <Entry key={j} entry={g} />)}
+        </M.Group>,
+      );
+    } else out.push(<Entry key={i} entry={e} />);
+  }
+  return out;
+}
+
+type PopupProps = {
   label: string;
-  at: Placement;
-  /** Close everything (after running an item, Escape, or a click outside). */
-  onClose: () => void;
-  /** Close just this submenu (Left / Escape inside it). */
-  onBack?: () => void;
-  depth?: number;
-  /** Opened from the keyboard: focus the first item. From the mouse, nothing looks picked until you point at it. */
-  focusFirst?: boolean;
+  items: MenuEntry[];
+  anchor?: M.Positioner.Props["anchor"];
+  side?: M.Positioner.Props["side"];
+  align?: M.Positioner.Props["align"];
+  sideOffset?: number;
+  alignOffset?: number;
+  popupRef?: Ref<HTMLDivElement>;
 };
+/** Beside a point or item: flip to the other side when there's no room, and slide up or down to fit. */
+const BESIDE = { side: "flip", align: "shift", fallbackAxisSide: "none" } as const;
 
-function MenuList({ items, label, at, onClose, onBack, depth = 0, focusFirst = false }: ListProps) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState<number | null>(null);
-  const [openByKey, setOpenByKey] = useState(false);
-  const [openRect, setOpenRect] = useState<DOMRect | null>(null);
-  const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-  useLayoutEffect(() => {
-    const el = ref.current!;
-    if (depth > 0 && "anchor" in at) {
-      // Submenus open beside their item, flipping left when there's no room.
-      const r = el.getBoundingClientRect();
-      const right = at.anchor.right + 2;
-      const x = right + r.width > innerWidth - 8 ? at.anchor.left - r.width - 2 : right;
-      el.style.left = `${Math.max(8, x)}px`;
-      el.style.top = `${Math.max(8, Math.min(at.anchor.top - 6, innerHeight - 8 - r.height))}px`;
-      el.style.maxHeight = `${innerHeight - 16}px`;
-    } else place(el, at);
-    if (focusFirst) el.querySelector<HTMLElement>("[role^=menuitem]:not([aria-disabled=true])")?.focus();
-    else if (depth === 0) el.focus(); // keys work, nothing highlighted yet
-  }, []);
-  useEffect(() => () => clearTimeout(hoverTimer.current), []);
-
-  const buttons = () => [...ref.current!.querySelectorAll<HTMLElement>(":scope > [role^=menuitem]:not([aria-disabled=true])")];
-  const openSub = (i: number, el: HTMLElement, byKey: boolean) => {
-    setOpen(i);
-    setOpenByKey(byKey);
-    setOpenRect(el.getBoundingClientRect());
-  };
-  const activate = (item: MenuItem, i: number, el: HTMLElement, byKey: boolean) => {
-    if (item.disabled) return;
-    if (item.submenu) return openSub(i, el, byKey);
-    onClose();
-    item.run?.();
-  };
-
-  const onKeyDown = (e: KeyboardEvent) => {
-    // Keys inside an open submenu belong to it.
-    if ((e.target as HTMLElement).closest("[role=menu]") !== ref.current) return;
-    e.stopPropagation();
-    const list = buttons();
-    const i = list.indexOf(document.activeElement as HTMLElement);
-    const focus = (j: number) => list[(j + list.length) % list.length]?.focus();
-    if (e.key === "ArrowDown") focus(i + 1);
-    else if (e.key === "ArrowUp") focus(i < 0 ? -1 : i - 1);
-    else if (e.key === "Home") focus(0);
-    else if (e.key === "End") focus(-1);
-    else if (e.key === "Escape" || (e.key === "ArrowLeft" && onBack)) (onBack ?? onClose)();
-    else if (e.key === "Tab") onClose();
-    else if (e.key === "ArrowRight" || e.key === "Enter" || e.key === " ") {
-      const el = document.activeElement as HTMLElement;
-      const idx = Number(el?.dataset.index);
-      const item = items[idx];
-      if (!item || !isItem(item)) return;
-      if (e.key === "ArrowRight" && !item.submenu) return;
-      activate(item, idx, el, true);
-    } else if (e.key.length === 1 && /\S/.test(e.key)) {
-      // Type-ahead: next item starting with the letter.
-      const k = e.key.toLowerCase();
-      const order = [...list.slice(i + 1), ...list.slice(0, i + 1)];
-      order.find((b) => b.textContent?.trim().toLowerCase().startsWith(k))?.focus();
-    } else return;
-    e.preventDefault();
-  };
-
+function Popup({ label, items, anchor, side = "bottom", align = "start", sideOffset = 4, alignOffset = 0, popupRef }: PopupProps) {
+  const beside = side === "inline-end";
   return (
-    <div ref={ref} className="menu" role="menu" aria-label={label} tabIndex={-1} onKeyDown={onKeyDown}>
-      {items.map((entry, i) => {
-        if (entry === "separator") return <div key={i} className="menu-sep" role="separator" />;
-        if (!isItem(entry)) {
-          return "heading" in entry
-            ? <div key={i} className="menu-label" role="presentation">{entry.heading}</div>
-            : <div key={i} className="menu-note" role="presentation">{entry.note}</div>;
-        }
-        const Icon = entry.icon;
-        const check = entry.checked !== undefined;
-        return (
-          <button
-            key={i}
-            data-index={i}
-            role={check ? "menuitemcheckbox" : "menuitem"}
-            aria-checked={check ? entry.checked : undefined}
-            aria-disabled={entry.disabled || undefined}
-            aria-haspopup={entry.submenu ? "menu" : undefined}
-            aria-expanded={entry.submenu ? open === i : undefined}
-            tabIndex={-1}
-            title={entry.title}
-            className={"menu-item" + (entry.danger ? " is-danger" : "") + (open === i ? " is-open" : "")}
-            onClick={(e) => activate(entry, i, e.currentTarget, e.detail === 0)}
-            onPointerEnter={(e) => {
-              const el = e.currentTarget;
-              if (!entry.disabled) el.focus();
-              clearTimeout(hoverTimer.current);
-              hoverTimer.current = setTimeout(() => (entry.submenu && !entry.disabled ? openSub(i, el, false) : setOpen(null)), 120);
-            }}
-          >
-            <span className="menu-icon" aria-hidden>
-              {check ? entry.checked && <Check size={14} /> : Icon && <Icon size={14} />}
-            </span>
-            <span className="menu-text">{entry.label}</span>
-            {entry.keys && <span className="menu-keys">{formatKeys(entry.keys)}</span>}
-            {entry.submenu && <ChevronRight size={12} className="menu-chevron" aria-hidden />}
-          </button>
-        );
-      })}
-      {open !== null && openRect && (() => {
-        const item = items[open] as MenuItem;
-        return (
-          <MenuList
-            key={open}
-            items={item.submenu!}
-            label={item.label}
-            at={{ anchor: openRect }}
-            depth={depth + 1}
-            focusFirst={openByKey}
-            onClose={onClose}
-            onBack={() => {
-              setOpen(null);
-              ref.current?.querySelector<HTMLElement>(`[data-index="${open}"]`)?.focus();
-            }}
-          />
-        );
-      })()}
-    </div>
+    <M.Portal>
+      <M.Positioner className="isolate z-100 outline-none" anchor={anchor} side={side} align={align} sideOffset={sideOffset} alignOffset={alignOffset}
+        collisionPadding={8}
+        collisionAvoidance={beside ? BESIDE : undefined}
+      >
+        <M.Popup ref={popupRef} className={POPUP} aria-label={label} onContextMenu={(e) => e.preventDefault()}>
+          <Entries items={items} />
+        </M.Popup>
+      </M.Positioner>
+    </M.Portal>
   );
 }
 
-/** A floating menu that closes on outside clicks, blur of the window and scroll of the page; focus returns afterwards. */
-export function Menu({ onClose, trigger, ...props }: Omit<ListProps, "depth" | "onBack"> & { trigger?: HTMLElement | null }) {
-  const root = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
-  // Read during the first render: the list focuses its first item in a layout effect, before any effect here runs.
-  const [previous] = useState(() => document.activeElement as HTMLElement | null);
-  useEffect(() => {
-    // A click on the button that opened the menu toggles it (the button's own handler), so it's not "outside".
-    const outside = (e: PointerEvent) => {
-      const t = e.target as Node;
-      if (!root.current?.contains(t) && !trigger?.contains(t)) close.current();
-    };
-    const blur = () => close.current();
-    window.addEventListener("pointerdown", outside, true);
-    window.addEventListener("blur", blur);
-    window.addEventListener("resize", blur);
-    return () => {
-      window.removeEventListener("pointerdown", outside, true);
-      window.removeEventListener("blur", blur);
-      window.removeEventListener("resize", blur);
-      if (previous?.isConnected && (!document.activeElement || document.activeElement === document.body || root.current?.contains(document.activeElement))) {
-        previous.focus?.();
-      }
-    };
-  }, []);
-  return (
-    <div ref={root} className="menu-root" onContextMenu={(e) => e.preventDefault()}>
-      <MenuList {...props} onClose={() => close.current()} />
-    </div>
-  );
-}
-
-/** A button that opens a dropdown menu (click, Enter, Space or ArrowDown). */
+/** A button that opens a dropdown menu (click, Enter, Space or ArrowDown). `items` is read each time it opens. */
 export function MenuButton({ label, items, children, className, align = "start", title }: {
   label: string;
   items: () => MenuEntry[];
@@ -242,34 +156,22 @@ export function MenuButton({ label, items, children, className, align = "start",
   align?: "start" | "end";
   title?: string;
 }) {
-  const [at, setAt] = useState<Placement | null>(null);
-  const [byKey, setByKey] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-  const show = (keyboard: boolean) => {
-    setByKey(keyboard);
-    setAt({ anchor: button.current!.getBoundingClientRect(), align });
-  };
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState<MenuEntry[]>([]);
   return (
-    <>
-      <button
-        ref={button}
-        className={className}
-        aria-haspopup="menu"
-        aria-expanded={!!at}
-        aria-label={label}
-        title={title ?? label}
-        onClick={(e) => (at ? setAt(null) : show(e.detail === 0))}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown") {
-            e.preventDefault();
-            show(true);
-          }
-        }}
-      >
+    <M.Root
+      open={open}
+      modal={false}
+      onOpenChange={(next) => {
+        if (next) setList(items());
+        setOpen(next);
+      }}
+    >
+      <M.Trigger className={className} aria-label={label} title={title ?? label}>
         {children}
-      </button>
-      {at && <Menu items={items()} label={label} at={at} focusFirst={byKey} trigger={button.current} onClose={() => setAt(null)} />}
-    </>
+      </M.Trigger>
+      <Popup label={label} items={list} align={align} />
+    </M.Root>
   );
 }
 
@@ -285,8 +187,32 @@ export function openContextMenu(at: { x: number; y: number }, items: MenuEntry[]
   if (list.length) useContext.setState({ menu: { at, items: list, label, id: opened++, keyboard } });
 }
 
+function ContextMenu({ menu }: { menu: NonNullable<ContextState> }) {
+  const [open, setOpen] = useState(true);
+  const popup = useRef<HTMLDivElement>(null);
+  // A point to open at: Base UI places the menu against it and keeps it inside the window.
+  const [anchor] = useState(() => ({
+    getBoundingClientRect: () => DOMRect.fromRect({ x: menu.at.x, y: menu.at.y, width: 0, height: 0 }),
+  }));
+  useEffect(() => {
+    if (!menu.keyboard) return;
+    // From the keyboard the first item gets focus; from the mouse nothing looks picked until you point at one.
+    const id = requestAnimationFrame(() => popup.current?.querySelector<HTMLElement>("[role^=menuitem]:not([aria-disabled=true])")?.focus());
+    return () => cancelAnimationFrame(id);
+  }, []);
+  return (
+    <M.Root
+      open={open}
+      modal={false}
+      onOpenChange={setOpen}
+      onOpenChangeComplete={(o) => !o && useContext.setState((s) => (s.menu?.id === menu.id ? { menu: null } : s))}
+    >
+      <Popup label={menu.label} items={menu.items} anchor={anchor} side="inline-end" sideOffset={0} popupRef={popup} />
+    </M.Root>
+  );
+}
+
 export function ContextMenuHost() {
   const menu = useContext((s) => s.menu);
-  if (!menu) return null;
-  return <Menu key={menu.id} items={menu.items} label={menu.label} at={menu.at} focusFirst={menu.keyboard} onClose={() => useContext.setState({ menu: null })} />;
+  return menu ? <ContextMenu key={menu.id} menu={menu} /> : null;
 }

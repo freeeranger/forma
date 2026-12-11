@@ -1,3 +1,4 @@
+/** Typography section of the properties panel (font, size, spacing, color, alignment, decoration, case). */
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Italic, Strikethrough, Underline } from "lucide-react";
 import { addFrameCss, frameOf } from "@design/core";
 import { doc, LOCAL } from "../../doc";
@@ -134,15 +135,15 @@ export function TypographySection({ ids }: { ids: string[] }) {
           ]}
           onChange={(v) => apply(ids, { "text-align": v === "left" ? null : v })}
         />
-        <div className="inline-actions">
+        <div className="flex justify-end gap-0.5">
           <IconButton label="Italic" active={italic} onClick={() => apply(ids, { "font-style": italic ? null : "italic" })}>
-            <Italic size={14} />
+            <Italic />
           </IconButton>
           <IconButton label="Underline" active={decoration === "underline"} onClick={() => toggleDecoration("underline")}>
-            <Underline size={14} />
+            <Underline />
           </IconButton>
           <IconButton label="Strikethrough" active={decoration === "line-through"} onClick={() => toggleDecoration("line-through")}>
-            <Strikethrough size={14} />
+            <Strikethrough />
           </IconButton>
         </div>
       </Row>

@@ -13,6 +13,13 @@ import { canEdit, useEditor } from "../state";
 import { confirmDialog, promptDialog } from "../dialogs/ask";
 import { ColorField, TextField } from "./properties/controls";
 import { CodeEditor } from "../ui/highlight";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { NativeSelect, NativeSelectOption } from "../ui/native-select";
+import { cn } from "@/lib/utils";
+
+/** Square previews beside a value field. */
+const PREVIEW = "size-5 flex-none rounded-xs border";
 
 const GROUPS: { kind: TokenKind; title: string }[] = [
   { kind: "color", title: "Colors" },
@@ -56,33 +63,35 @@ function TokenRow({ token, uses, mode, modeValue }: { token: Token; uses: number
     }
   };
   return (
-    <li className="token-row">
-      <div className="token-name">
+    <li className="token-row flex flex-col gap-1">
+      {/* The name reads as a label until edited: a borderless field (TextField is shared, so styled from here). */}
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_24px] items-center gap-1 [&>label]:h-6 [&>label]:bg-transparent [&>label:focus-within]:bg-background [&>label:hover]:bg-muted">
         <TextField
           value={token.name}
           mono
           title="Variable name (renaming updates every use)"
           onCommit={(v) => v && v !== token.name && run(() => renameToken(doc, token.name, v.startsWith("--") ? v : `--${v}`, LOCAL))}
         />
-        <span className="muted small" title={`${uses} layer${uses === 1 ? "" : "s"} use this`}>{uses || ""}</span>
+        <span className="text-2xs text-muted-foreground tabular-nums" title={`${uses} layer${uses === 1 ? "" : "s"} use this`}>{uses || ""}</span>
         {editable && !inMode && (
-          <button className="icon-btn" aria-label={`Delete ${token.name}`} title="Delete" onClick={() => run(() => deleteToken(doc, token.name, LOCAL))}>
-            <Trash2 size={12} />
-          </button>
+          <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Delete ${token.name}`} title="Delete" onClick={() => run(() => deleteToken(doc, token.name, LOCAL))}>
+            <Trash2 className="size-3.5" />
+          </Button>
         )}
         {editable && inMode && modeValue !== undefined && (
-          <button className="icon-btn" aria-label={`Use the default value of ${token.name} in ${mode}`} title="Use the default value" onClick={() => run(() => deleteToken(doc, token.name, LOCAL, mode))}>
-            <RotateCcw size={12} />
-          </button>
+          <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Use the default value of ${token.name} in ${mode}`} title="Use the default value" onClick={() => run(() => deleteToken(doc, token.name, LOCAL, mode))}>
+            <RotateCcw className="size-3.5" />
+          </Button>
         )}
       </div>
       {token.kind === "color" ? (
         <ColorField label={token.name} value={value} computed={inMode ? token.value : undefined} onChange={(v, final) => setValue(v, final)} />
       ) : (
-        <div className="token-value">
-          {token.kind === "shadow" && <span className="shadow-preview" style={{ boxShadow: `var(${token.name})` }} aria-hidden />}
-          {token.kind === "radius" && <span className="radius-preview" style={{ borderRadius: `var(${token.name})` }} aria-hidden />}
-          {token.kind === "spacing" && <span className="space-preview" style={{ width: `min(var(${token.name}), 64px)` }} aria-hidden />}
+        <div className="flex items-center gap-1.5 [&>label]:flex-1">
+          {token.kind === "shadow" && <span className={cn(PREVIEW, "bg-background")} style={{ boxShadow: `var(${token.name})` }} aria-hidden />}
+          {/* Two opposite corners only, so even a large radius still reads as a corner. */}
+          {token.kind === "radius" && <span className={cn(PREVIEW, "border-primary bg-primary-soft")} style={{ borderTopLeftRadius: `var(${token.name})`, borderBottomRightRadius: `var(${token.name})` }} aria-hidden />}
+          {token.kind === "spacing" && <span className="h-2.5 min-w-0.5 flex-none rounded-xs bg-primary/50" style={{ width: `min(var(${token.name}), 64px)` }} aria-hidden />}
           <TextField value={value} placeholder={inMode ? token.value : undefined} mono title={`${token.name} value${inMode ? ` in ${mode}` : ""}`} onCommit={(v) => setValue(v)} />
         </div>
       )}
@@ -99,16 +108,16 @@ function AddToken({ kind, onDone }: { kind: TokenKind; onDone: () => void }) {
     onDone();
   });
   return (
-    <form className="token-add" onSubmit={(e) => {
+    <form className="mt-2 grid grid-cols-[1fr_1fr_auto] gap-1" onSubmit={(e) => {
       e.preventDefault();
       submit();
     }}>
-      <input className="mono" value={name} aria-label="New variable name" autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={(e) => {
+      <Input className="font-mono text-2xs" value={name} aria-label="New variable name" autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === "Escape") onDone();
       }} />
-      <input className="mono" value={value} aria-label="New variable value" onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
-      <button className="btn btn-primary">Add</button>
+      <Input className="font-mono text-2xs" value={value} aria-label="New variable value" onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
+      <Button type="submit">Add</Button>
     </form>
   );
 }
@@ -136,16 +145,16 @@ function RawEditor() {
     setBase(draft);
   };
   return (
-    <div className="raw-tokens">
+    <div className="flex flex-col gap-2 px-3">
       <CodeEditor value={draft} lang="css" ariaLabel="tokens.css" readOnly={!canEdit()} onChange={setDraft} onKeyDown={(e) => e.stopPropagation()} />
-      {dirty && stale && <p className="hint small">tokens.css changed since you started editing.</p>}
+      {dirty && stale && <p className="text-2xs text-muted-foreground">tokens.css changed since you started editing.</p>}
       {dirty && (
-        <div className="row-end">
-          <button className="btn" onClick={() => {
+        <div className="flex justify-end gap-1.5">
+          <Button variant="outline" onClick={() => {
             setDraft(css);
             setBase(css);
-          }}>Revert</button>
-          <button className="btn btn-primary" onClick={() => void save()}>Save</button>
+          }}>Revert</Button>
+          <Button onClick={() => void save()}>Save</Button>
         </div>
       )}
     </div>
@@ -176,47 +185,47 @@ export function VariablesPanel() {
   };
 
   return (
-    <div className="variables-panel">
-      <div className="panel-toolbar">
-        {!raw && (modes.length > 0 ? (
-          <label className="field is-select mode-select" title="Edit the values used in this mode">
-            <span className="field-label">Mode</span>
-            <select value={mode} aria-label="Mode" onChange={(e) => setMode(e.target.value)}>
-              <option value="default">Default</option>
-              {modes.map((m) => <option key={m} value={m}>{m}</option>)}
-            </select>
+    <div className="flex flex-col pb-3">
+      <div className="flex h-10 flex-none items-center gap-1 pr-1.5 pl-3">
+        {raw ? <span className="flex-1 font-mono text-2xs text-muted-foreground">tokens.css</span> : modes.length > 0 ? (
+          <label className="flex min-w-0 flex-1 items-center gap-2" title="Edit the values used in this mode">
+            <span className="text-2xs text-muted-foreground">Mode</span>
+            <NativeSelect className="min-w-0 flex-1" value={mode} aria-label="Mode" onChange={(e) => setMode(e.target.value)}>
+              <NativeSelectOption value="default">Default</NativeSelectOption>
+              {modes.map((m) => <NativeSelectOption key={m} value={m}>{m}</NativeSelectOption>)}
+            </NativeSelect>
           </label>
-        ) : <span className="muted small">{tokens.length} variables in tokens.css</span>)}
+        ) : <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">{tokens.length} variables in tokens.css</span>}
         {!raw && editable && (
-          <button className="icon-btn" aria-label="Add mode" title="Add a mode (e.g. dark): other values for the same variables" onClick={() => void addMode()}>
-            <Plus size={14} />
-          </button>
+          <Button variant="ghost" size="icon-sm" aria-label="Add mode" title="Add a mode (e.g. dark): other values for the same variables" onClick={() => void addMode()}>
+            <Plus className="size-3.5" />
+          </Button>
         )}
-        <button className={"icon-btn" + (raw ? " is-active" : "")} aria-pressed={raw} aria-label="Edit as CSS" title="Edit tokens.css as CSS" onClick={() => setRaw(!raw)}>
-          <Braces size={14} />
-        </button>
+        <Button variant="ghost" size="icon-sm" aria-pressed={raw} aria-label="Edit as CSS" title="Edit tokens.css as CSS" onClick={() => setRaw(!raw)}>
+          <Braces className="size-3.5" />
+        </Button>
       </div>
-      {raw ? <RawEditor /> : <fieldset className="tokens-fieldset" disabled={!editable}>{GROUPS.map(({ kind, title }) => {
+      {raw ? <RawEditor /> : <fieldset className="m-0 min-w-0 border-0 border-t p-0" disabled={!editable}>{GROUPS.map(({ kind, title }) => {
         const list = tokens.filter((t) => t.kind === kind);
         if (!list.length && kind === "other" && adding !== "other") return null;
         return (
-          <section key={kind} className="token-group">
-            <header className="token-group-head">
-              <h3>{title}</h3>
+          <section key={kind} className="token-group border-b px-3 pb-3">
+            <header className="flex h-9 items-center justify-between">
+              <h3 className="text-xs font-semibold">{title}</h3>
               {editable && (
-                <button className="icon-btn" aria-label={`Add ${title.toLowerCase()} variable`} title="Add variable" onClick={() => setAdding(kind)}>
-                  <Plus size={14} />
-                </button>
+                <Button variant="ghost" size="icon-sm" className="-mr-1.5" aria-label={`Add ${title.toLowerCase()} variable`} title="Add variable" onClick={() => setAdding(kind)}>
+                  <Plus className="size-3.5" />
+                </Button>
               )}
             </header>
-            <ul className="token-list">
+            <ul className="flex flex-col gap-2">
               {list.map((t) => <TokenRow key={t.name} token={t} uses={usage.get(t.name) ?? 0} mode={mode} modeValue={modeValues.get(t.name)?.[mode]} />)}
             </ul>
             {adding === kind && <AddToken kind={kind} onDone={() => setAdding(null)} />}
           </section>
         );
       })}</fieldset>}
-      <p className="hint small">
+      <p className="px-3 pt-3 text-2xs text-muted-foreground">
         Use variables in any style field as var(--name). Agents read and change them too.
         {modes.length > 0 && " A frame uses a mode when you pick it under Theme in its properties."}
       </p>

@@ -14,6 +14,14 @@ export function pinPosition(c: { frame: string | null; x: number; y: number }): 
   return { x: f.x + c.x, y: f.y + c.y };
 }
 
+// The pin is a speech bubble pointing at its spot (bottom left); the popover floats beside it.
+const ANCHOR = "pin-anchor absolute z-5 origin-top-left";
+const PIN =
+  "comment-pin absolute bottom-0 left-0 h-7 min-w-7 rounded-full rounded-bl-xs border-2 border-white px-1.5 text-center text-2xs leading-6 font-semibold " +
+  "shadow-[0_2px_8px_rgb(0_0_0/0.25)] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring";
+const OPEN = "is-open origin-bottom-left scale-110";
+const POPOVER = "comment-popover absolute -top-7 left-8.5 w-70 cursor-auto rounded-xl bg-popover p-2.5 text-xs text-popover-foreground shadow-overlay select-text";
+
 const initials = (name: string) => name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase() || "?";
 
 export function CommentPins() {
@@ -37,19 +45,30 @@ export function CommentPins() {
     const unread = isUnread(c);
     const count = c.replies.length + 1;
     return (
-      <div key={c.id} className="pin-anchor" style={{ left: at.x, top: at.y, ...scale }} onPointerDown={stop}>
+      <div key={c.id} className={ANCHOR} style={{ left: at.x, top: at.y, ...scale }} onPointerDown={stop}>
         <button
-          className={"comment-pin" + (open ? " is-open" : "") + (c.ai ? " is-ai" : "") + (unread ? " is-unread" : "") + (c.resolved ? " is-resolved" : "")}
+          className={
+            PIN +
+            (open ? ` ${OPEN}` : "") +
+            // White text: violet-600 keeps it readable where --of-ai turns light (dark mode).
+            (c.ai ? " is-ai bg-ai text-white dark:bg-violet-600" : " bg-primary text-primary-foreground") +
+            (unread ? " is-unread" : "") +
+            (c.resolved ? " is-resolved" : "")
+          }
           aria-label={`Comment by ${c.author}${unread ? ", unread" : ""}${c.resolved ? ", resolved" : ""}${count > 1 ? `, ${count} messages` : ""}: ${c.text}`}
           aria-expanded={open}
           onClick={() => useEditor.getState().set({ activeComment: open ? null : c.id, draftComment: null })}
         >
           {c.ai ? "AI" : initials(c.author)}
-          {count > 1 && <span className="pin-count" aria-hidden>{count}</span>}
-          {unread && <span className="pin-unread" aria-hidden />}
+          {count > 1 && (
+            <span className="pin-count absolute -top-2 -right-2 h-4 min-w-4 rounded-full bg-foreground px-1 text-3xs leading-4 text-background" aria-hidden>
+              {count}
+            </span>
+          )}
+          {unread && <span className="pin-unread pointer-events-none absolute -top-1 -left-1 size-2.5 rounded-full bg-destructive ring-2 ring-white" aria-hidden />}
         </button>
         {open && (
-          <div className="comment-popover" role="group" aria-label={`Comment thread by ${c.author}`}>
+          <div className={POPOVER} role="group" aria-label={`Comment thread by ${c.author}`}>
             <CommentThread comment={c} />
           </div>
         )}
@@ -62,9 +81,9 @@ export function CommentPins() {
     <>
       {comments.map(pin)}
       {draft && draftAt && (
-        <div className="pin-anchor" style={{ left: draftAt.x, top: draftAt.y, ...scale }} onPointerDown={stop}>
-          <span className="comment-pin is-open is-draft" aria-hidden>+</span>
-          <div className="comment-popover">
+        <div className={ANCHOR} style={{ left: draftAt.x, top: draftAt.y, ...scale }} onPointerDown={stop}>
+          <span className={`${PIN} ${OPEN} is-draft bg-foreground text-background`} aria-hidden>+</span>
+          <div className={POPOVER}>
             <NewComment draft={draft} />
           </div>
         </div>

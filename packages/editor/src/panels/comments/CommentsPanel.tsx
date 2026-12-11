@@ -2,17 +2,25 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import { listComments, listPages, needsAI } from "@design/core";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
+import { Checkbox } from "@/ui/checkbox";
+import { Segmented } from "@/ui/segmented";
 import { doc } from "../../doc";
 import { useEditor } from "../../state";
-import { CommentThread } from "./Thread";
+import { CommentThread, Mention } from "./Thread";
 import { isUnread, markAllRead, markRead, openThread, useUnreadCount } from "./unread";
-import "./comments.css";
+
+type Filter = "open" | "ai" | "resolved";
+
+/** "Unread" has one color everywhere (pins too), distinct from the blue and purple pins. */
+const UnreadDot = () => <span className="inline-block size-2 flex-none rounded-full bg-destructive" aria-hidden />;
 
 export function CommentsPanel() {
   useEditor((s) => s.version);
   const page = useEditor((s) => s.page);
   const active = useEditor((s) => s.activeComment);
-  const [filter, setFilter] = useState<"open" | "ai" | "resolved">("open");
+  const [filter, setFilter] = useState<Filter>("open");
   const [allPages, setAllPages] = useState(false);
   const unreadCount = useUnreadCount();
   // A resolved thread with a reply you haven't read (an agent's "Done") stays under Open until read.
@@ -22,48 +30,76 @@ export function CommentsPanel() {
   const pageName = (id: string | null) => listPages(doc).find((p) => p.id === id)?.name ?? "";
 
   return (
-    <aside className="panel panel-right comments-panel" aria-label="Comments">
-      <header className="panel-head">
-        <h2 className="panel-title">Comments</h2>
-        <button className="icon-btn" aria-label="Close comments" title="Close (C toggles comment mode)" onClick={() => useEditor.getState().set({ commentsOpen: false, tool: "move", draftComment: null })}>
-          <X size={14} />
-        </button>
+    <aside className="flex min-w-0 flex-1 flex-col overflow-hidden border-l bg-background" aria-label="Comments">
+      <header className="flex h-9 flex-none items-center gap-3 border-b pr-1.5 pl-3">
+        <h2 className="flex-1 text-xs font-semibold">Comments</h2>
+        <label className="flex cursor-pointer items-center gap-1.5 text-xs select-none">
+          <Checkbox checked={allPages} onCheckedChange={(on) => setAllPages(on)} />
+          All pages
+        </label>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="[&_svg:not([class*='size-'])]:size-3.5"
+          aria-label="Close comments"
+          title="Close (C toggles comment mode)"
+          onClick={() => useEditor.getState().set({ commentsOpen: false, tool: "move", draftComment: null })}
+        >
+          <X />
+        </Button>
       </header>
-      <div className="panel-toolbar">
-        <div className="segmented" role="radiogroup" aria-label="Show">
-          {(["open", "ai", "resolved"] as const).map((f) => (
-            <button key={f} role="radio" aria-checked={filter === f} className={filter === f ? "is-active" : ""} onClick={() => setFilter(f)}>
-              {f === "open" ? "Open" : f === "ai" ? "For AI" : "Resolved"}
-            </button>
-          ))}
-        </div>
-        <label className="checkbox"><input type="checkbox" checked={allPages} onChange={(e) => setAllPages(e.target.checked)} />All pages</label>
+      <div className="flex-none px-3 pt-3 pb-2">
+        <Segmented<Filter>
+          label="Show"
+          size="sm"
+          value={filter}
+          options={[
+            { value: "open", label: "Open" },
+            { value: "ai", label: "For AI" },
+            { value: "resolved", label: "Resolved" },
+          ]}
+          onChange={setFilter}
+        />
       </div>
-      <p className="hint small">Press C and click the canvas to comment. Mention <mark className="mention">@ai</mark> to ask an agent.</p>
+      <p className="flex-none px-3 pb-3 text-2xs text-muted-foreground">
+        Press C and click the canvas to comment. Mention <Mention /> to ask an agent.
+      </p>
       {unreadCount > 0 && (
-        <div className="comments-unread" role="status">
-          <span><span className="unread-dot" aria-hidden />{unreadCount} unread</span>
-          <button className="link-btn" onClick={markAllRead}>Mark all as read</button>
+        <div className="comments-unread mx-3 mb-2 flex flex-none items-center justify-between gap-2 rounded-md bg-muted py-1 pr-1 pl-2" role="status">
+          <span className="inline-flex items-center gap-1.5 font-semibold"><UnreadDot />{unreadCount} unread</span>
+          <Button variant="ghost" size="sm" className="text-primary-text" onClick={markAllRead}>Mark all as read</Button>
         </div>
       )}
-      {comments.length === 0 && <p className="panel-empty">No comments here.</p>}
-      <ul className="comment-list">
+      {comments.length === 0 && <p className="px-3 text-xs text-muted-foreground">No comments here.</p>}
+      <ul className="comment-list flex min-h-0 flex-col gap-2 overflow-y-auto px-3 pb-4">
         {comments.map((c) => {
           const unread = isUnread(c);
+          const current = c.id === active;
           return (
             // Clicking or tabbing into a thread in the list counts as reading it.
-            <li key={c.id} className={(c.id === active ? "is-active" : "") + (unread ? " is-unread" : "")} onFocus={() => markRead(c.id)} onClick={() => markRead(c.id)}>
-              <div className="comment-jump">
-                <span className="comment-jump-info">
-                  {unread && <span className="unread-tag"><span className="unread-dot" aria-hidden />New</span>}
-                  {c.resolved && filter !== "resolved" && <span className="muted small">Resolved</span>}
-                  {allPages && <span className="muted small">{pageName(c.page)}</span>}
+            <li
+              key={c.id}
+              className={cn(
+                "flex flex-col gap-1.5 rounded-lg border p-2.5 transition-colors focus-within:border-ring",
+                current && "is-active border-ring",
+                unread && "is-unread",
+                unread && !current && "border-destructive/50",
+              )}
+              onFocus={() => markRead(c.id)}
+              onClick={() => markRead(c.id)}
+            >
+              <div className="flex min-h-5 items-center justify-between gap-2">
+                <span className="inline-flex min-w-0 items-center gap-2 text-2xs text-muted-foreground">
+                  {unread && <span className="inline-flex items-center gap-1 font-semibold text-foreground"><UnreadDot />New</span>}
+                  {c.resolved && filter !== "resolved" && <span>Resolved</span>}
+                  {allPages && <span className="truncate">{pageName(c.page)}</span>}
                 </span>
-                <button
-                  className="link-btn small"
+                <Button
+                  variant="link"
+                  className="h-auto flex-none p-0 text-2xs font-normal"
                   aria-label={`Show on canvas: comment by ${c.author}${unread ? ", unread" : ""}`}
                   onClick={() => openThread(c.id)}
-                >Show on canvas</button>
+                >Show on canvas</Button>
               </div>
               <CommentThread comment={c} compact />
             </li>

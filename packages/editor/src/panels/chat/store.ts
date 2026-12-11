@@ -10,7 +10,8 @@ import { useAiSettings } from "./settings";
 
 export type Part =
   | { kind: "text"; text: string }
-  | { kind: "thinking"; text: string }
+  /** `start` / `ms`: when thinking began and how long it took, measured here ("Thought for 4s"). */
+  | { kind: "thinking"; text: string; start?: number; ms?: number }
   | { kind: "tool"; id: string; title: string; status: "running" | "ok" | "error"; summary?: string };
 export type Item =
   | { id: string; role: "user"; text: string }
@@ -55,6 +56,11 @@ function load(): Pick<ChatState, "items" | "chatId"> {
 
 let controller: AbortController | null = null;
 
+/** Thinking ends when anything else starts (or the turn ends): record how long it took. */
+const open = (p: Part) => p.kind === "thinking" && !!p.start && p.ms === undefined;
+const seal = (parts: Part[]): Part[] =>
+  parts.some(open) ? parts.map((p) => (p.kind === "thinking" && open(p) ? { ...p, ms: Date.now() - p.start! } : p)) : parts;
+
 export const useChat = create<ChatState>((set, get) => {
   const persist = () => {
     try {
@@ -77,7 +83,7 @@ export const useChat = create<ChatState>((set, get) => {
     patchLast((parts) => {
       const last = parts[parts.length - 1];
       if (last?.kind === kind) return [...parts.slice(0, -1), { ...last, text: last.text + delta }];
-      return [...parts, { kind, text: delta }];
+      return [...seal(parts), kind === "thinking" ? { kind, text: delta, start: Date.now() } : { kind, text: delta }];
     });
 
   const handle = (e: ServerEvent) => {
@@ -86,7 +92,7 @@ export const useChat = create<ChatState>((set, get) => {
       case "thinking":
         return appendText(e.type, e.delta);
       case "tool":
-        return patchLast((parts) => [...parts, { kind: "tool", id: e.id, title: e.title, status: "running" }]);
+        return patchLast((parts) => [...seal(parts), { kind: "tool", id: e.id, title: e.title, status: "running" }]);
       case "tool-result":
         return patchLast((parts) => parts.map((p) => (p.kind === "tool" && p.id === e.id ? { ...p, status: e.ok ? "ok" : "error", summary: e.summary } : p)));
       case "notice":
@@ -141,7 +147,10 @@ export const useChat = create<ChatState>((set, get) => {
       if (controller !== mine) return;
       controller = null;
       // Drop an assistant bubble that never got content (an error or a stop came first).
-      set((s) => ({ busy: false, items: s.items.filter((it) => it.role !== "assistant" || it.parts.length > 0) }));
+      set((s) => ({
+        busy: false,
+        items: s.items.filter((it) => it.role !== "assistant" || it.parts.length > 0).map((it) => (it.role === "assistant" && it.parts.some(open) ? { ...it, parts: seal(it.parts) } : it)),
+      }));
       persist();
     }
   };

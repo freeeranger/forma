@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { ChevronDown, LayoutDashboard, MessageSquare, PanelLeftOpen, PanelRightOpen, Play, Puzzle, Redo2, Share2, Sparkles, Undo2 } from "lucide-react";
 import { getNode, isFrame, parentOf, pasteHTML } from "@design/core";
-import { ACTIONS, item, preview, runAction, togglePanels } from "./actions";
+import { ACTIONS, available, item, preview, runAction, toggleChat, togglePanels } from "./actions";
 import { api, fileId } from "./api";
 import { Canvas } from "./canvas/Canvas";
 import { Minimap } from "./canvas/Minimap";
@@ -27,14 +27,17 @@ import { goToPage } from "./page";
 import { ChatPanel } from "./panels/chat/ChatPanel";
 import { CommentNotifier } from "./panels/comments/CommentNotifier";
 import { useUnreadCount } from "./panels/comments/unread";
-import { LeftPanel } from "./panels/LeftPanel";
+import { LeftPanel, LeftRail } from "./panels/LeftPanel";
 import { PreviewDialog } from "./panels/preview/PreviewDialog";
 import { RightPanel } from "./panels/RightPanel";
 import { PluginPanel } from "./plugins/PluginPanel";
-import { canEdit, isTyping, setPanels, useEditor, type Tool } from "./state";
+import { canEdit, isTyping, setPanels, useEditor, type Panels, type Tool } from "./state";
 import { Toast } from "./Toast";
 import { TooltipHost } from "./ui/Tooltip";
-import { Dock } from "./ui/Dock";
+import { clampToLimits, Dock } from "./ui/Dock";
+import { Badge } from "./ui/badge";
+import { Button, buttonVariants } from "./ui/button";
+import { cn } from "./lib/utils";
 import { ContextMenuHost, MenuButton, tidy, type MenuEntry } from "./ui/Menu";
 
 type PluginInfo = { id: string; name: string; description: string; main: string; builtin: boolean; width?: number; height?: number };
@@ -42,6 +45,11 @@ type PluginInfo = { id: string; name: string; description: string; main: string;
 /** Tools in the top bar, in groups (separators between them). */
 const TOOL_GROUPS: Tool[][] = [["move", "hand"], ["frame", "rect", "text", "image"], ["comment"]];
 const toolAction = (t: Tool) => ACTIONS.find((a) => a.id === `tool.${t}`)!;
+/** Top bar icon buttons: 28px, 16px icons. */
+const ICON = "size-4";
+const chatKeys = ACTIONS.find((a) => a.id === "view.chat")?.keys;
+/** Selected look for top bar toggles (comments, chat). */
+const PRESSED = "aria-pressed:bg-primary-soft aria-pressed:text-primary-text";
 
 function Tools() {
   const tool = useEditor((s) => s.tool);
@@ -49,7 +57,7 @@ function Tools() {
   const groups = TOOL_GROUPS.map((g) => g.filter((t) => editable || !toolAction(t).edit)).filter((g) => g.length);
   return (
     <div
-      className="toolbar"
+      className="flex items-center gap-0.5"
       role="toolbar"
       aria-label="Tools"
       onKeyDown={(e) => {
@@ -62,25 +70,29 @@ function Tools() {
       }}
     >
       {groups.map((g, gi) => (
-        <span key={gi} className="tool-group">
+        <Fragment key={gi}>
+          {gi > 0 && <span className="mx-1 h-5 w-px bg-border max-[640px]:mx-0.5" aria-hidden />}
           {g.map((t) => {
             const a = toolAction(t);
             const Icon = a.icon!;
             return (
-              <button
+              <Button
                 key={t}
-                className={"tool-btn" + (tool === t ? " is-active" : "")}
+                variant="ghost"
+                size="icon"
+                // The active tool is solid, like a pressed key; toggles elsewhere use the soft look.
+                className="max-[640px]:w-6.5 aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary-hover"
                 aria-pressed={tool === t}
                 aria-label={a.label}
                 title={withKeys(a.label, a.keys)}
                 tabIndex={tool === t ? 0 : -1}
                 onClick={a.run}
               >
-                <Icon size={16} />
-              </button>
+                <Icon className={ICON} />
+              </Button>
             );
           })}
-        </span>
+        </Fragment>
       ))}
     </div>
   );
@@ -108,13 +120,7 @@ function MainMenu() {
         submenu: tidy([item("edit.undo"), item("edit.redo"), "separator", item("edit.cut"), item("edit.copy"), item("edit.paste"),
           item("edit.copyCode"), item("edit.duplicate"), item("edit.delete"), "separator", item("edit.selectAll"), item("edit.rename")]),
       },
-      {
-        label: "View",
-        submenu: tidy([item("view.zoomIn"), item("view.zoomOut"), item("view.zoom100"), item("view.fit"), item("view.selection"), "separator",
-          item("view.left", { checked: st.panels.left }), item("view.right", { checked: st.panels.right }), item("view.minimap", { checked: st.panels.minimap }),
-          item("view.panels"), "separator",
-          item("view.preview"), item("view.comments", { checked: st.commentsOpen }), item("view.chat", { checked: st.chatOpen })]),
-      },
+      { label: "View", submenu: viewItems(true) },
       canEdit() && {
         label: "Object",
         submenu: tidy([item("arrange.group"), item("arrange.ungroup"), item("arrange.autoLayout"), "separator", item("arrange.front"),
@@ -138,23 +144,55 @@ function MainMenu() {
   };
 
   return (
-    <div className="file-menu">
+    <div className="flex min-w-0 items-center gap-2">
       {/* The name starts with the visible text (for voice control), then says what it is. */}
-      <MenuButton className="file-menu-btn" label={`design ${server?.name ?? ""}, main menu`} title="Main menu" items={items}>
-        <span className="brand">design</span>{" "}
-        <span className="file-name">{server?.name ?? "…"}</span>
-        <ChevronDown size={12} aria-hidden />
+      <MenuButton
+        className={cn(buttonVariants({ variant: "ghost", size: "lg" }), "min-w-0 gap-2 px-2 text-xs font-normal [&_svg]:text-muted-foreground")}
+        label={`design ${server?.name ?? ""}, main menu`}
+        title="Main menu"
+        items={items}
+      >
+        <span className="flex-none font-bold tracking-tight">design</span>{" "}
+        <span className="min-w-0 truncate text-muted-foreground max-[760px]:hidden">{server?.name ?? "…"}</span>
+        <ChevronDown className="size-3" aria-hidden />
       </MenuButton>
+      {/* `status` / `is-on`: tests wait for the connection by these. */}
       <span
-        className={"status" + (connected ? " is-on" : "")}
+        className={cn("status inline-flex flex-none items-center gap-1.5 whitespace-nowrap text-muted-foreground", connected && "is-on")}
         role="status"
         title={connected ? "Connected: changes save and sync live" : "Reconnecting… your changes are kept and sent when the connection is back"}
       >
-        <span className="status-text">{connected ? "Live" : "Reconnecting…"}</span>
+        <span className={cn("size-2 rounded-full", connected ? "bg-ok" : "bg-amber-500")} aria-hidden />
+        {/* "Live" is the normal state: only the dot (the text stays for screen readers). */}
+        <span className={cn(connected && "sr-only")}>{connected ? "Live" : "Reconnecting…"}</span>
       </span>
-      {role === "view" && <span className="badge">View only</span>}
+      {role === "view" && <Badge variant="secondary" className="max-[760px]:hidden">View only</Badge>}
     </div>
   );
+}
+
+/** View settings, shared by the main menu's View submenu and the zoom menu. */
+function viewItems(withIcons: boolean): MenuEntry[] {
+  const { panels, commentsOpen, chatOpen } = useEditor.getState();
+  const icon = withIcons ? {} : { icon: undefined };
+  return tidy([
+    withIcons && item("view.zoomIn"),
+    withIcons && item("view.zoomOut"),
+    withIcons && item("view.zoom100"),
+    withIcons && item("view.fit"),
+    withIcons && item("view.selection"),
+    withIcons && "separator",
+    item("view.left", { checked: panels.left, ...icon }),
+    panels.left && item("view.leftRail", { checked: panels.leftRail, ...icon }),
+    item("view.right", { checked: panels.right, ...icon }),
+    item("view.minimap", { checked: panels.minimap, ...icon }),
+    item("view.panels"),
+    withIcons && "separator",
+    withIcons && item("view.preview"),
+    withIcons && item("view.comments", { checked: commentsOpen }),
+    // A check item toggles; the shortcut (and quick actions) open the chat and go to its message box.
+    withIcons && item("view.chat", { checked: chatOpen, run: toggleChat }),
+  ]);
 }
 
 function ZoomMenu() {
@@ -170,29 +208,34 @@ function ZoomMenu() {
     st.setCamera({ zoom: z, x: cx - (cx - c.x) * (z / c.zoom), y: cy - (cy - c.y) * (z / c.zoom) });
   };
   const items = (): MenuEntry[] => {
-    const { panels } = useEditor.getState();
+    const z = useEditor.getState().camera.zoom;
     return tidy([
       item("view.zoomIn"),
       item("view.zoomOut"),
       "separator",
-      { label: "50%", run: set(0.5), checked: Math.abs(zoom - 0.5) < 0.001 },
-      { label: "100%", keys: "Shift+0", run: set(1), checked: Math.abs(zoom - 1) < 0.001 },
-      { label: "200%", run: set(2), checked: Math.abs(zoom - 2) < 0.001 },
+      { label: "50%", run: set(0.5), checked: Math.abs(z - 0.5) < 0.001 },
+      { label: "100%", keys: "Shift+0", run: set(1), checked: Math.abs(z - 1) < 0.001 },
+      { label: "200%", run: set(2), checked: Math.abs(z - 2) < 0.001 },
       item("view.fit"),
       item("view.selection"),
       "separator",
-      item("view.left", { checked: panels.left, icon: undefined }),
-      item("view.right", { checked: panels.right, icon: undefined }),
-      item("view.minimap", { checked: panels.minimap, icon: undefined }),
-      item("view.panels"),
+      ...viewItems(false),
     ]);
   };
   return (
-    <MenuButton className="btn btn-ghost zoom-btn" label={`Zoom ${Math.round(zoom * 100)}%`} title="Zoom and view" align="end" items={items}>
-      {Math.round(zoom * 100)}% <ChevronDown size={12} aria-hidden />
+    <MenuButton
+      className={cn(buttonVariants({ variant: "ghost" }), "zoom-btn w-15 flex-none justify-end gap-0.5 font-normal tabular-nums [&_svg]:text-muted-foreground")}
+      label={`Zoom ${Math.round(zoom * 100)}%`}
+      title="Zoom and view"
+      align="end"
+      items={items}
+    >
+      {Math.round(zoom * 100)}% <ChevronDown className="size-3" aria-hidden />
     </MenuButton>
   );
 }
+
+const AVATAR = "-ml-1.5 grid size-6.5 flex-none place-items-center rounded-full border-2 border-background text-2xs font-bold first:ml-0";
 
 function Avatars() {
   const peers = useEditor((s) => s.peers);
@@ -203,11 +246,12 @@ function Avatars() {
   const people = peers.filter((p) => p.id !== me?.user.id && !seen.has(p.id) && seen.add(p.id));
   if (!people.length) return null;
   return (
-    <div className="avatars" role="group" aria-label="People here">
+    <div className="mx-1 flex" role="group" aria-label="People here">
       {people.slice(0, 5).map((p) => (
         <button
           key={p.client}
-          className={"avatar" + (p.page !== page ? " is-away" : "")}
+          // `avatar`: a test hook.
+          className={cn("avatar cursor-pointer text-white hover:z-10 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring", AVATAR, p.page !== page && "opacity-55")}
           style={{ background: p.color }}
           title={`${p.name}${p.page !== page ? " (on another page)" : ""}. Click to go to them`}
           aria-label={`Go to ${p.name}`}
@@ -225,7 +269,9 @@ function Avatars() {
           {p.name.slice(0, 1).toUpperCase()}
         </button>
       ))}
-      {people.length > 5 && <span className="avatar is-more" title={people.slice(5).map((p) => p.name).join(", ")}>+{people.length - 5}</span>}
+      {people.length > 5 && (
+        <span className={cn("avatar bg-muted text-muted-foreground", AVATAR)} title={people.slice(5).map((p) => p.name).join(", ")}>+{people.length - 5}</span>
+      )}
     </div>
   );
 }
@@ -236,10 +282,15 @@ function AgentStatus() {
   if (!statuses.length) return null;
   const [first, ...rest] = statuses;
   return (
-    <span className="agent-status" role="status" title={statuses.map((s) => `${s.agent}: ${s.label || "working"}`).join("\n")}>
-      <Sparkles size={12} aria-hidden className="pulse" />
-      <span className="agent-status-text"><strong>{first.agent}</strong>{first.label ? ` · ${first.label}` : " is working"}</span>
-      {rest.length > 0 && <span className="muted small">+{rest.length}</span>}
+    // `agent-status`: a test hook.
+    <span
+      className="agent-status inline-flex h-6.5 max-w-40 min-w-0 items-center gap-1.5 rounded-full bg-ai-soft px-2.5 text-xs whitespace-nowrap text-ai min-[1100px]:max-w-80"
+      role="status"
+      title={statuses.map((s) => `${s.agent}: ${s.label || "working"}`).join("\n")}
+    >
+      <Sparkles className="pulse size-3 flex-none animate-pulse motion-reduce:animate-none" aria-hidden />
+      <span className="truncate"><strong className="font-semibold">{first.agent}</strong>{first.label ? ` · ${first.label}` : " is working"}</span>
+      {rest.length > 0 && <span className="text-2xs opacity-80">+{rest.length}</span>}
     </span>
   );
 }
@@ -256,44 +307,56 @@ function TopBar() {
   const st = useEditor.getState();
 
   return (
-    <header className="topbar">
-      <div className="topbar-start">
+    // `topbar`: a test hook (it must fit an 820px window).
+    <header className="topbar grid h-11 flex-none grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b bg-background px-2 max-[760px]:gap-1">
+      <div className="flex min-w-0 items-center gap-1">
         <MainMenu />
       </div>
       <Tools />
-      <div className="topbar-end">
+      <div className="flex min-w-0 items-center justify-end gap-1">
         <AgentStatus />
         <Avatars />
         {editable && (history.undo || history.redo) && (
-          <span className="agent-undo" role="group" aria-label="AI changes">
-            <button className="btn btn-ghost" disabled={!history.undo} title={history.undo ? `Undo ${history.undo}` : ""} onClick={() => agentUndo()}>
-              <Undo2 size={14} aria-hidden /> <Sparkles size={12} aria-hidden /> <span className="label-wide">Undo AI</span>
-            </button>
-            <button className="icon-btn" disabled={!history.redo} aria-label="Redo AI change" title={history.redo ? `Redo ${history.redo}` : "Redo AI change"} onClick={() => agentUndo(true)}>
-              <Redo2 size={14} />
-            </button>
+          // `agent-undo`: a test hook.
+          <span className="agent-undo inline-flex flex-none items-center" role="group" aria-label="AI changes">
+            <Button variant="ghost" className="gap-1 text-ai hover:bg-ai-soft hover:text-ai" disabled={!history.undo} title={history.undo ? `Undo ${history.undo}` : ""} onClick={() => agentUndo()}>
+              <Undo2 className={ICON} aria-hidden />
+              <Sparkles className="size-3" aria-hidden />
+              <span className="max-[1100px]:sr-only">Undo AI</span>
+            </Button>
+            <Button variant="ghost" size="icon" className="text-ai hover:bg-ai-soft hover:text-ai" disabled={!history.redo} aria-label="Redo AI change" title={history.redo ? `Redo ${history.redo}` : "Redo AI change"} onClick={() => agentUndo(true)}>
+              <Redo2 className={ICON} />
+            </Button>
           </span>
         )}
-        <button
-          className={"icon-btn" + (commentsOpen ? " is-active" : "")}
+        <Button
+          variant="ghost"
+          size="icon"
+          className={cn("relative", PRESSED)}
           aria-pressed={commentsOpen}
           aria-label={unread ? `Comments, ${unread} unread` : "Comments"}
           title={unread ? `Comments (${unread} unread)` : "Comments"}
           onClick={() => st.set({ commentsOpen: !commentsOpen, draftComment: null })}
         >
-          <MessageSquare size={16} />
-          {unread > 0 && <span className="count-badge" aria-hidden>{unread > 9 ? "9+" : unread}</span>}
-        </button>
+          <MessageSquare className={ICON} />
+          {unread > 0 && (
+            <span className="pointer-events-none absolute -top-0.5 -right-0.5 h-3.5 min-w-3.5 rounded-full bg-primary px-1 text-center text-[9px] leading-3.5 font-bold text-primary-foreground" aria-hidden>
+              {unread > 9 ? "9+" : unread}
+            </span>
+          )}
+        </Button>
         {chat && editable && (
-          <button className={"icon-btn" + (chatOpen ? " is-active" : "")} aria-pressed={chatOpen} aria-label="AI chat" title="AI chat" onClick={() => st.set({ chatOpen: !chatOpen })}>
-            <Sparkles size={16} />
-          </button>
+          <Button variant="ghost" size="icon" className={PRESSED} aria-pressed={chatOpen} aria-label="AI chat" title={withKeys("AI chat", chatKeys)} onClick={toggleChat}>
+            <Sparkles className={ICON} />
+          </Button>
         )}
-        <button className="icon-btn" aria-label="Preview" title={withKeys("Preview", "Mod+Alt+Enter")} onClick={preview}>
-          <Play size={16} />
-        </button>
+        <Button variant="ghost" size="icon" aria-label="Preview" title={withKeys("Preview", "Mod+Alt+Enter")} onClick={preview}>
+          <Play className={ICON} />
+        </Button>
         {hosted?.user && fileId && (
-          <button className="btn btn-primary" onClick={() => st.set({ dialog: "share" })}><Share2 size={14} aria-hidden /> <span className="label-wide">Share</span></button>
+          <Button className="ml-1" onClick={() => st.set({ dialog: "share" })}>
+            <Share2 className={ICON} aria-hidden /> <span className="max-[1100px]:sr-only">Share</span>
+          </Button>
         )}
         <ZoomMenu />
       </div>
@@ -304,11 +367,14 @@ function TopBar() {
 function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e) || useEditor.getState().dialog || modalOpen()) return;
       const st = useEditor.getState();
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
       const handled = () => e.preventDefault();
+      if (st.dialog || modalOpen()) return;
+      // The chat's shortcut works from anywhere, a text field included (that's where you'd be when you want to ask).
+      if (mod && key === "l" && !e.shiftKey && !e.altKey && available(ACTIONS.find((a) => a.id === "view.chat")!)) return handled(), runAction("view.chat");
+      if (isTyping(e)) return;
 
       if (mod && (key === "k" || e.key === "/") && !e.shiftKey && !e.altKey) return handled(), st.set({ dialog: "palette" });
       if (e.key === "?" && !mod) return handled(), st.set({ dialog: "shortcuts" });
@@ -431,43 +497,84 @@ function Dialogs() {
   }
 }
 
-/** Buttons at the canvas edges to bring back a hidden side panel. */
+/** Floating buttons at the canvas edges, to bring back a hidden side panel. */
 function PanelReveal() {
   const panels = useEditor((s) => s.panels);
   const comments = useEditor((s) => s.commentsOpen);
+  const reveal = "absolute top-2.5 z-20 bg-popover shadow-overlay hover:bg-muted";
   return (
     <>
       {!panels.left && (
-        <button className="panel-reveal is-left" aria-label="Show left panel" title={withKeys("Show left panel", "Mod+\\")} onClick={() => setPanels({ left: true })}>
-          <PanelLeftOpen size={16} />
-        </button>
+        <Button variant="ghost" size="icon-lg" className={cn(reveal, "left-2.5")} aria-label="Show left panel" title={withKeys("Show left panel", "Mod+\\")} onClick={() => setPanels({ left: true })}>
+          <PanelLeftOpen className={ICON} />
+        </Button>
       )}
       {!panels.right && !comments && (
-        <button className="panel-reveal is-right" aria-label="Show right panel" title={withKeys("Show right panel", "Mod+\\")} onClick={() => setPanels({ right: true })}>
-          <PanelRightOpen size={16} />
-        </button>
+        <Button variant="ghost" size="icon-lg" className={cn(reveal, "right-2.5")} aria-label="Show right panel" title={withKeys("Show right panel", "Mod+\\")} onClick={() => setPanels({ right: true })}>
+          <PanelRightOpen className={ICON} />
+        </Button>
       )}
     </>
   );
 }
 
-/** Keep the canvas usable on small windows: start with fewer panels, and make room when the chat opens. */
+/** Collapse the left panel to its rail when the canvas would get narrower than this… */
+const RAIL_BELOW = 540;
+/** …and expand it again (if it was collapsed for room) once the canvas would have this much. */
+const EXPAND_FROM = 560;
+
+/** The canvas width if the left panel were fully open (docks at their set widths). */
+function canvasWithLeftOpen(s: ReturnType<typeof useEditor.getState>) {
+  const p = s.panels;
+  const w = (which: "left" | "right" | "chat", open: boolean) => (open ? clampToLimits(which, p[`${which}Width`]) : 0);
+  return innerWidth - w("left", p.left) - w("right", p.right || s.commentsOpen) - w("chat", s.chatOpen);
+}
+
+/**
+ * Keep the canvas usable: small windows start with fewer panels, and when the
+ * canvas gets narrow (window resized, chat or right panel opened, a dock
+ * widened) the left panel collapses to its icon rail. It expands again when
+ * there's room, unless the person changed it themselves in the meantime. The
+ * right panel and the chat are never hidden for room; docks shrink instead (Dock.tsx).
+ */
 function useRoomForCanvas() {
-  const chatOpen = useEditor((s) => s.chatOpen);
   useEffect(() => {
     const { panels } = useEditor.getState();
     if (innerWidth < 900 && panels.right) setPanels({ right: false });
     if (innerWidth < 640 && panels.left) setPanels({ left: false });
+
+    let applying = false;
+    // Collapse only when the canvas goes from roomy to tight: if the person expands the panel while it's tight, it stays.
+    let roomy = true;
+    const check = () => {
+      const s = useEditor.getState();
+      const canvas = canvasWithLeftOpen(s);
+      const p = s.panels;
+      const apply = (change: Partial<Panels>) => {
+        applying = true;
+        setPanels(change);
+        applying = false;
+      };
+      if (p.left && !p.leftRail && roomy && canvas < RAIL_BELOW) apply({ leftRail: true, leftRailAuto: true });
+      else if (p.left && p.leftRail && p.leftRailAuto && canvas >= EXPAND_FROM) apply({ leftRail: false, leftRailAuto: false });
+      roomy = canvas >= RAIL_BELOW;
+    };
+    const unsub = useEditor.subscribe((s, prev) => {
+      if (applying) return;
+      const p = s.panels;
+      const q = prev.panels;
+      // The person collapsed or expanded it (rail button, menu, "Pin open"): theirs now.
+      if (p.leftRail !== q.leftRail && p.leftRailAuto) setPanels({ leftRailAuto: false });
+      if (s.chatOpen !== prev.chatOpen || s.commentsOpen !== prev.commentsOpen || p.left !== q.left || p.right !== q.right ||
+        p.rightWidth !== q.rightWidth || p.chatWidth !== q.chatWidth) check();
+    });
+    check();
+    window.addEventListener("resize", check);
+    return () => {
+      unsub();
+      window.removeEventListener("resize", check);
+    };
   }, []);
-  useEffect(() => {
-    if (!chatOpen) return;
-    const { panels, notify } = useEditor.getState();
-    const used = (panels.left ? panels.leftWidth : 0) + (panels.right ? panels.rightWidth : 0) + panels.chatWidth;
-    if (panels.left && innerWidth - used < 420) {
-      setPanels({ left: false });
-      notify("Left panel hidden to make room for the chat.", { label: "Show it", run: () => setPanels({ left: true }) });
-    }
-  }, [chatOpen]);
 }
 
 function pasteRecovered(html: string) {
@@ -524,16 +631,15 @@ export function App() {
   }, [version]);
 
   return (
-    <div className="app">
+    <div className="flex h-full flex-col">
       <TopBar />
-      <div className="workspace">
-        {panels.left && <Dock which="left"><LeftPanel /></Dock>}
-        <main className="canvas-area" aria-label="Canvas">
+      <div className="flex min-h-0 flex-1">
+        {panels.left && (panels.leftRail ? <LeftRail /> : <Dock which="left"><LeftPanel /></Dock>)}
+        <main className="canvas-area relative flex min-w-0 flex-1" aria-label="Canvas">
           <Canvas />
           <PanelReveal />
           {panels.minimap && <Minimap />}
           <PluginPanel />
-          {/* Fixed-position popup; in the canvas landmark because that's what it acts on. */}
           <ContextMenuHost />
         </main>
         {(panels.right || comments) && <Dock which="right"><RightPanel /></Dock>}

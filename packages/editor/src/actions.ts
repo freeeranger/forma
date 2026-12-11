@@ -8,7 +8,7 @@
 import type { ComponentType } from "react";
 import {
   ArrowDownToLine, ArrowUpToLine, BringToFront, ClipboardCopy, ClipboardPaste, Code, Component, Copy, Crosshair, Eye,
-  Frame, Group, Hand, History, Image, Import, Keyboard, LayoutGrid, Lock, Maximize, MessageSquare, MousePointer2, PanelLeft,
+  Frame, Group, Hand, History, Image, Import, Keyboard, LayoutGrid, Lock, Maximize, MessageSquare, MousePointer2, PanelLeft, PanelLeftClose,
   PanelRight, Pencil, Play, Redo2, Scissors, SendToBack, Settings, Sparkles, Square, Trash2, Type, Undo2, Ungroup, Unlink,
   RotateCcw, ZoomIn, ZoomOut, Search, FileText, Map as MapIcon,
 } from "lucide-react";
@@ -30,7 +30,7 @@ export type Action = {
   label: string;
   group: ActionGroup;
   keys?: string;
-  icon?: ComponentType<{ size?: number }>;
+  icon?: ComponentType<{ size?: number; className?: string }>;
   run?: () => void;
   /** Can it run right now? (Menus disable it, quick actions hide it.) */
   when?: () => boolean;
@@ -121,8 +121,11 @@ export const ACTIONS: Action[] = [
   { id: "view.minimap", label: "Minimap", group: "View", icon: MapIcon, run: () => setPanels({ minimap: !st().panels.minimap }), aliases: "overview navigate map" },
   { id: "view.preview", label: "Preview", group: "View", keys: "Mod+Alt+Enter", icon: Play, run: preview, aliases: "play prototype present" },
   { id: "view.comments", label: "Comments", group: "View", icon: MessageSquare, run: () => st().set({ commentsOpen: !st().commentsOpen, draftComment: null }) },
-  { id: "view.chat", label: "AI chat", group: "View", icon: Sparkles, run: () => st().set({ chatOpen: !st().chatOpen }), edit: true,
-    when: () => st().features.chat, aliases: "assistant claude" },
+  { id: "view.leftRail", label: "Collapse left panel", group: "View", icon: PanelLeftClose, run: () => toggleLeftRail(), when: () => st().panels.left,
+    aliases: "rail compact sidebar layers" },
+  // Opens the chat (if needed) and goes to its message box; the top bar button and the View menu's check item toggle it.
+  { id: "view.chat", label: "AI chat", group: "View", keys: "Mod+L", icon: Sparkles, run: () => focusChat(), edit: true,
+    when: () => st().features.chat, aliases: "assistant claude ask" },
 
   // File and help
   { id: "file.palette", label: "Quick actions", group: "File", keys: "Mod+K", icon: Search, run: () => st().set({ dialog: "palette" }), aliases: "command" },
@@ -162,4 +165,18 @@ export function togglePanels() {
   const { left, right } = st().panels;
   const show = !left && !right;
   setPanels({ left: show, right: show });
+}
+
+/** The left panel as a narrow icon rail, or back to full width. The person's choice: auto-collapse leaves it alone from now on. */
+export function toggleLeftRail() {
+  setPanels({ left: true, leftRail: !st().panels.leftRail, leftRailAuto: false });
+}
+
+/** Open the AI chat if needed and put the cursor in its message box (the chat panel watches `chatFocusRequest`). */
+export function focusChat() {
+  st().set({ chatOpen: true, chatFocusRequest: st().chatFocusRequest + 1 });
+}
+
+export function toggleChat() {
+  st().set({ chatOpen: !st().chatOpen });
 }

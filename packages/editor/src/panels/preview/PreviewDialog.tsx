@@ -3,9 +3,12 @@
  * so its @media rules apply exactly as in a browser. Layers with prototype
  * links (data-link) navigate between frames on click, with their transition.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { trapTab } from "../../dialogs/Dialog";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, X } from "lucide-react";
+import { Button } from "@/ui/button";
+import { NativeSelect, NativeSelectOption } from "@/ui/native-select";
+import { Segmented } from "@/ui/segmented";
+import { Dialog } from "../../dialogs/Dialog";
 import { exportFramePage, frameInfo, framesOnPage, getNode, isFrame, listPages, tokensCss } from "@design/core";
 import { framesBase } from "../../api";
 import { doc } from "../../doc";
@@ -21,6 +24,17 @@ const DEVICES = [
   { label: "Laptop", width: 1280 },
   { label: "Desktop", width: 1440 },
 ];
+
+/**
+ * Prototype transitions. The keyframes (styles/index.css) move with `translate`, so they
+ * combine with the device's `transform: scale()`; with reduced motion the new frame just appears.
+ */
+const TRANSITIONS: Record<string, string> = {
+  dissolve: "motion-safe:animate-[preview-dissolve_0.3s_ease-out]",
+  "slide-left": "motion-safe:animate-[preview-slide-left_0.3s_ease-out]",
+  "slide-right": "motion-safe:animate-[preview-slide-right_0.3s_ease-out]",
+  "slide-up": "motion-safe:animate-[preview-slide-up_0.3s_ease-out]",
+};
 
 function pageHtml(frameId: string) {
   const html = exportFramePage(doc, frameId, { tokens: tokensCss(doc), fluid: true, prototype: true });
@@ -39,39 +53,25 @@ export function PreviewDialog() {
   const [anim, setAnim] = useState("");
   const [stage, setStage] = useState({ w: 0, h: 0 });
   const iframe = useRef<HTMLIFrameElement>(null);
-  const stageRef = useRef<HTMLDivElement>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
   const close = () => useEditor.getState().set({ dialog: null, previewFrame: null });
 
   useEffect(() => setFrame(start), [start]);
   useEffect(() => {
     if (frame && width === null) setWidth(frameInfo(doc, frame).width ?? 1440);
   }, [frame, width]);
-  useLayoutEffect(() => {
-    const el = stageRef.current;
+  // A callback ref: the dialog's portal mounts the stage after this component's first effects.
+  const stageRef = useCallback((el: HTMLDivElement | null) => {
     if (!el) return;
     const ro = new ResizeObserver(() => setStage({ w: el.clientWidth, h: el.clientHeight }));
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    rootRef.current?.querySelector<HTMLElement>(".preview-frames select")?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      previous?.focus?.();
-    };
   }, []);
 
   const valid = frame && isFrame(getNode(doc, frame)) ? frame : null;
   const navigate = (to: string, transition: string) => {
     if (!isFrame(getNode(doc, to)) || !valid) return;
     setHistory((h) => [...h, valid]);
-    setAnim(transition === "instant" ? "" : `is-${transition}`);
+    setAnim(TRANSITIONS[transition] ?? "");
     setFrame(to);
   };
 
@@ -93,64 +93,69 @@ export function PreviewDialog() {
   const frames = listPages(doc).flatMap((p) => framesOnPage(doc, p.id).map((f) => ({ id: f, label: `${p.name} / ${frameInfo(doc, f).name}` })));
 
   return (
-    <div ref={rootRef} className="dialog-backdrop preview" role="dialog" aria-modal="true" aria-label="Preview" onKeyDown={(e) => trapTab(e, rootRef.current)}>
-      <div className="preview-bar" role="group" aria-label="Preview controls">
-        <button className="icon-btn" aria-label="Back" title="Back" disabled={!history.length} onClick={() => {
+    <Dialog title="Preview" onClose={close} variant="fullscreen" className="preview">
+      <div className="preview-bar flex flex-none flex-wrap items-center gap-2 border-b bg-background px-3 py-2" role="group" aria-label="Preview controls">
+        <Button variant="ghost" size="icon" aria-label="Back" title="Back" disabled={!history.length} onClick={() => {
           const prev = history[history.length - 1];
           setHistory((h) => h.slice(0, -1));
           setAnim("");
           setFrame(prev);
         }}>
-          <ArrowLeft size={16} />
-        </button>
-        <label className="field is-select preview-frames">
-          <select value={valid ?? ""} aria-label="Frame" onChange={(e) => {
-            setHistory([]);
-            setAnim("");
-            setFrame(e.target.value);
-          }}>
-            {frames.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-          </select>
-        </label>
-        <div className="segmented" role="radiogroup" aria-label="Device width">
-          {DEVICES.map((d) => (
-            <button key={d.width} role="radio" aria-checked={w === d.width} className={w === d.width ? "is-active" : ""} onClick={() => setWidth(d.width)}>
-              {d.label}
-            </button>
-          ))}
-        </div>
-        <label className="field preview-width" title="Width in CSS pixels">
-          <span className="field-label">W</span>
+          <ArrowLeft className="size-4" />
+        </Button>
+        <NativeSelect className="preview-frames w-60" value={valid ?? ""} aria-label="Frame" data-autofocus onChange={(e) => {
+          setHistory([]);
+          setAnim("");
+          setFrame(e.target.value);
+        }}>
+          {frames.map((f) => <NativeSelectOption key={f.id} value={f.id}>{f.label}</NativeSelectOption>)}
+        </NativeSelect>
+        <Segmented
+          label="Device width"
+          className="w-80 max-w-full"
+          value={String(w)}
+          options={DEVICES.map((d) => ({ value: String(d.width), label: d.label }))}
+          onChange={(v) => setWidth(Number(v))}
+        />
+        <label
+          className="preview-width flex h-7 w-23 items-center rounded-md border border-transparent bg-muted transition-colors hover:border-border focus-within:border-ring focus-within:bg-background"
+          title="Width in CSS pixels"
+        >
+          <span className="grid h-full w-6 flex-none place-items-center text-2xs text-muted-foreground select-none">W</span>
           <input
+            className="h-full min-w-0 flex-1 bg-transparent pr-2 text-xs tabular-nums outline-none"
             type="number"
             min={240}
             max={3840}
             value={w}
             onChange={(e) => setWidth(Math.max(240, Math.min(3840, Number(e.target.value) || 240)))}
-            onKeyDown={(e) => e.stopPropagation()}
           />
         </label>
-        <span className="spacer" />
+        <span className="flex-1" />
         {valid && (
-          <button className="btn btn-ghost" onClick={() => {
+          <Button variant="ghost" onClick={() => {
             const url = URL.createObjectURL(new Blob([pageHtml(valid)], { type: "text/html" }));
             window.open(url, "_blank", "noopener");
             setTimeout(() => URL.revokeObjectURL(url), 60_000);
           }}>
-            <ExternalLink size={14} aria-hidden /> Open in tab
-          </button>
+            <ExternalLink aria-hidden /> Open in tab
+          </Button>
         )}
-        <button className="icon-btn" aria-label="Close preview" title="Close (Esc)" onClick={close}><X size={16} /></button>
+        <Button variant="ghost" size="icon" aria-label="Close preview" title="Close (Esc)" onClick={close}><X className="size-4" /></Button>
       </div>
-      <div className="preview-stage" ref={stageRef}>
+      <div className="preview-stage flex min-h-0 flex-1 justify-center overflow-hidden p-4" ref={stageRef}>
         {valid ? (
-          <div className={`preview-device ${anim}`} key={valid} style={{ width: w, height: (stage.h - 32) / scale, transform: `scale(${scale})` }}>
+          <div
+            className={`preview-device flex-none origin-top bg-white shadow-overlay ${anim}`}
+            key={valid}
+            style={{ width: w, height: (stage.h - 32) / scale, transform: `scale(${scale})` }}
+          >
             {/* Same origin so the player can follow clicks. The page has no scripts: design HTML is
                 sanitized on output, and srcdoc frames inherit the editor's CSP (script-src 'self'). */}
-            <iframe ref={iframe} title="Frame preview" srcDoc={pageHtml(valid)} onLoad={onLoad} />
+            <iframe ref={iframe} className="block size-full border-0" title="Frame preview" srcDoc={pageHtml(valid)} onLoad={onLoad} />
           </div>
-        ) : <p className="hint">That frame no longer exists.</p>}
+        ) : <p className="m-auto text-muted-foreground">That frame no longer exists.</p>}
       </div>
-    </div>
+    </Dialog>
   );
 }

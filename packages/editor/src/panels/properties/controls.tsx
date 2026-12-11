@@ -1,56 +1,87 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { highlight, type Lang } from "../../ui/highlight";
+/**
+ * Building blocks of the properties panel: sections, rows, the compact `.field`
+ * (inline label that scrubs, text/number input, select), icon toggles, color
+ * field with its picker popover, and the "+" add menu. One look for all of
+ * them: h-7 controls, rounded-md, muted fill that turns plain on focus.
+ */
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { HexAlphaColorPicker } from "react-colorful";
-import { Minus, Plus } from "lucide-react";
+import { ChevronDown, Minus, Plus } from "lucide-react";
 import { tokensCss } from "@design/core";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
+import { Checkbox as CheckboxBox } from "@/ui/checkbox";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
+import { Segmented as SegmentedBase } from "@/ui/segmented";
+import { highlight, type Lang } from "../../ui/highlight";
 import { doc, undoManager } from "../../doc";
 import { useEditor } from "../../state";
 import { colorTokens, MIXED, round, toHex, type Val } from "./model";
+
+/** Viewers see the panel but can't change anything (controls that aren't native form elements need telling). */
+const useEditable = () => useEditor((s) => s.me?.role !== "view");
 
 // ---------- layout ----------
 
 export function Section({ title, actions, children }: { title: string; actions?: ReactNode; children?: ReactNode }) {
   return (
-    <section className="prop-section">
-      <header className="prop-section-header">
-        <h3>{title}</h3>
-        {actions && <div className="prop-section-actions">{actions}</div>}
+    <section className={cn("prop-section border-b px-3 pt-1.5", children ? "pb-3" : "pb-1.5")}>
+      <header className="flex h-7 items-center justify-between gap-2">
+        <h3 className="truncate text-2xs font-semibold">{title}</h3>
+        {actions && <div className="-mr-1 flex flex-none items-center gap-0.5">{actions}</div>}
       </header>
-      {children && <div className="prop-section-body">{children}</div>}
+      {children && <div className="mt-1 flex flex-col gap-1.5">{children}</div>}
     </section>
   );
 }
 
-export function Row({ children, cols = 2 }: { children: ReactNode; cols?: 1 | 2 | 3 | 4 }) {
-  return <div className={`prop-row cols-${cols}`}>{children}</div>;
+const COLS = { 1: "grid-cols-1", 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-4 gap-1" } as const;
+
+export function Row({ children, cols = 2, className }: { children: ReactNode; cols?: 1 | 2 | 3 | 4; className?: string }) {
+  return <div className={cn("grid min-w-0 items-center gap-1.5 *:min-w-0", COLS[cols], className)}>{children}</div>;
 }
 
+/** A short muted line inside a section (what's inherited, why a control isn't shown). */
+export function Note({ children, className }: { children: ReactNode; className?: string }) {
+  return <p className={cn("text-xs text-muted-foreground [overflow-wrap:anywhere]", className)}>{children}</p>;
+}
+
+/** Icons in panels are 14px; ghost buttons default to smaller ones. */
+const ICON_14 = "[&_svg:not([class*='size-'])]:size-3.5";
+
 export function IconButton({
-  label, onClick, active, children,
-}: { label: string; onClick: () => void; active?: boolean; children: ReactNode }) {
+  label, onClick, active, children, className,
+}: { label: string; onClick: () => void; active?: boolean; children: ReactNode; className?: string }) {
   return (
-    <button
-      className={"icon-btn" + (active ? " is-active" : "")}
-      aria-label={label}
-      aria-pressed={active}
-      title={label}
-      onClick={onClick}
-    >
+    <Button variant="ghost" size="icon-sm" className={cn(ICON_14, className)} aria-label={label} aria-pressed={active} title={label} onClick={onClick}>
       {children}
-    </button>
+    </Button>
   );
 }
 
 export const AddButton = ({ label, onClick }: { label: string; onClick: () => void }) => (
   <IconButton label={label} onClick={onClick}>
-    <Plus size={14} />
+    <Plus />
   </IconButton>
 );
 export const RemoveButton = ({ label, onClick }: { label: string; onClick: () => void }) => (
   <IconButton label={label} onClick={onClick}>
-    <Minus size={14} />
+    <Minus />
   </IconButton>
 );
+
+// ---------- the field look ----------
+
+/** The box every field shares; dimmed when the whole panel is read-only (fieldset.group/props). */
+const FIELD = cn(
+  "field relative flex h-7 min-w-0 items-center rounded-md border border-transparent bg-muted text-xs transition-colors",
+  "hover:border-border focus-within:border-ring focus-within:bg-background",
+  "group-disabled/props:opacity-60 group-disabled/props:hover:border-transparent",
+);
+/** The inline label: a glyph or short word, muted, fixed minimum so values line up. */
+const LABEL = "field-label flex h-full min-w-6 flex-none items-center justify-center pr-0.5 pl-1.5 text-2xs text-muted-foreground select-none [&_svg]:size-3";
+const INPUT = "h-full w-full min-w-0 flex-1 border-0 bg-transparent text-xs text-foreground tabular-nums outline-none placeholder:text-muted-foreground";
+const MONO = "font-mono text-2xs";
 
 // ---------- text-like inputs ----------
 
@@ -65,7 +96,7 @@ function useDraft(display: string) {
 }
 
 export function TextField({
-  value, placeholder, onCommit, label, mono, list, title, clearOnCommit, ariaLabel, lang,
+  value, placeholder, onCommit, label, mono, list, title, clearOnCommit, ariaLabel, lang, bare, className,
 }: {
   value: Val;
   placeholder?: string;
@@ -80,6 +111,9 @@ export function TextField({
   ariaLabel?: string;
   /** Show the value syntax-highlighted while it isn't being edited (e.g. "css-value"). */
   lang?: Lang;
+  /** No box of its own (inside another field-looking wrapper, like the color field). */
+  bare?: boolean;
+  className?: string;
 }) {
   const display = value === MIXED ? "" : value ?? "";
   const { draft, setDraft, focused } = useDraft(display);
@@ -89,11 +123,17 @@ export function TextField({
     if (v !== display) onCommit(v === "" ? null : v);
     if (clearOnCommit) setDraft("");
   };
+  const hl = !!lang && !!draft;
+  const pad = label ? "pr-1.5 pl-1" : "px-2";
   return (
-    <label className={"field" + (mono ? " is-mono" : "") + (lang && draft ? " has-hl" : "")} title={title}>
-      {label && <span className="field-label">{label}</span>}
-      <span className="field-box">
+    <label
+      className={cn(bare ? "relative flex h-full min-w-0 items-center" : FIELD, hl && "has-hl", className)}
+      title={title}
+    >
+      {label && <span className={LABEL}>{label}</span>}
+      <span className="relative flex h-full min-w-0 flex-1">
         <input
+          className={cn("peer", INPUT, pad, (mono || lang) && MONO, hl && "text-transparent focus:text-foreground")}
           value={draft}
           list={list}
           aria-label={ariaLabel ?? (typeof label === "string" ? undefined : title)}
@@ -110,7 +150,12 @@ export function TextField({
             }
           }}
         />
-        {lang && draft && <span className="field-hl" aria-hidden>{highlight(draft, lang)}</span>}
+        {/* A highlighted copy of the value, shown until the field is focused. */}
+        {hl && (
+          <span className={cn("field-hl pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre peer-focus:hidden", pad, MONO)} aria-hidden>
+            {highlight(draft, lang)}
+          </span>
+        )}
       </span>
     </label>
   );
@@ -159,8 +204,9 @@ export function NumberField({
     onChange(Number.isFinite(n) ? make(n) : v, true);
   };
 
-  const scrub = (e: ReactPointerEvent) => {
-    if (e.button !== 0) return;
+  const scrub = (e: ReactPointerEvent<HTMLElement>) => {
+    // A read-only panel is a disabled fieldset, which doesn't stop pointer events on a span.
+    if (e.button !== 0 || e.currentTarget.closest("fieldset:disabled")) return;
     e.preventDefault();
     const start = e.clientX;
     const base = current();
@@ -182,11 +228,15 @@ export function NumberField({
   };
 
   return (
-    <label className="field" title={title}>
-      <span className="field-label is-scrub" onPointerDown={scrub}>
+    <label className={FIELD} title={title}>
+      <span
+        className={cn(LABEL, "is-scrub cursor-ew-resize hover:text-foreground group-disabled/props:cursor-default group-disabled/props:hover:text-muted-foreground")}
+        onPointerDown={scrub}
+      >
         {label}
       </span>
       <input
+        className={cn(INPUT, "pr-1.5 pl-1")}
         value={draft}
         inputMode="decimal"
         placeholder={value === MIXED ? "Mixed" : placeholder}
@@ -217,47 +267,38 @@ export function NumberField({
 
 // ---------- choices ----------
 
-export function Segmented<T extends string>({
-  value, options, onChange, label,
-}: {
-  value: T | typeof MIXED | undefined;
-  options: { value: T; label: string; icon?: ReactNode }[];
-  onChange: (v: T) => void;
-  label: string;
-}) {
+/** ui/segmented, inert for viewers (its radios aren't native, so a disabled fieldset doesn't reach them). */
+export function Segmented<T extends string>(props: Parameters<typeof SegmentedBase<T>>[0]) {
+  const editable = useEditable();
   return (
-    <div className="segmented" role="radiogroup" aria-label={label}>
-      {options.map((o) => (
-        <button
-          key={o.value}
-          role="radio"
-          aria-checked={value === o.value}
-          className={value === o.value ? "is-active" : ""}
-          title={o.label}
-          aria-label={o.label}
-          onClick={() => onChange(o.value)}
-        >
-          {o.icon ?? o.label}
-        </button>
-      ))}
-    </div>
+    <SegmentedBase
+      {...props}
+      className={cn(!editable && "pointer-events-none opacity-60", props.className)}
+      onChange={(v) => editable && props.onChange(v)}
+    />
   );
 }
 
+/** A native select in the field look (the platform menu, keyboard and type-ahead for free). */
 export function SelectField({
-  value, options, onChange, label, title,
+  value, options, onChange, label, title, className,
 }: {
   value: string | undefined;
   options: { value: string; label: string }[];
   onChange: (v: string) => void;
   label?: ReactNode;
   title?: string;
+  className?: string;
 }) {
   const known = options.some((o) => o.value === value);
   return (
-    <label className="field is-select" title={title}>
-      {label && <span className="field-label">{label}</span>}
-      <select value={value === MIXED ? "" : value ?? ""} onChange={(e) => onChange(e.target.value)}>
+    <label className={cn(FIELD, "is-select", className)} title={title}>
+      {label && <span className={LABEL}>{label}</span>}
+      <select
+        className={cn(INPUT, "cursor-pointer appearance-none pr-6", label ? "pl-1" : "pl-2", "group-disabled/props:cursor-default")}
+        value={value === MIXED ? "" : value ?? ""}
+        onChange={(e) => onChange(e.target.value)}
+      >
         {value === MIXED && <option value="">Mixed</option>}
         {!known && value !== MIXED && value !== undefined && <option value={value}>{value}</option>}
         {options.map((o) => (
@@ -266,24 +307,32 @@ export function SelectField({
           </option>
         ))}
       </select>
+      <ChevronDown className="pointer-events-none absolute right-1.5 size-3 text-muted-foreground" aria-hidden />
     </label>
   );
 }
 
 export function Checkbox({ checked, onChange, label }: { checked: boolean | typeof MIXED; onChange: (v: boolean) => void; label: string }) {
-  const ref = useRef<HTMLInputElement>(null);
-  useLayoutEffect(() => {
-    if (ref.current) ref.current.indeterminate = checked === MIXED;
-  }, [checked]);
+  const editable = useEditable();
   return (
-    <label className="checkbox">
-      <input ref={ref} type="checkbox" checked={checked === true} onChange={(e) => onChange(e.target.checked)} />
+    <label className="flex h-6 w-fit cursor-pointer items-center gap-2 text-xs select-none has-data-disabled:cursor-default has-data-disabled:opacity-60">
+      <CheckboxBox
+        checked={checked === true}
+        indeterminate={checked === MIXED}
+        disabled={!editable}
+        onCheckedChange={(on) => onChange(on)}
+      />
       {label}
     </label>
   );
 }
 
 // ---------- color ----------
+
+const CHECKER = "repeating-conic-gradient(#d8d8d8 0 25%, #fff 0 50%) 0 0 / 8px 8px";
+
+/** A color chip over a checkerboard, so transparency shows. */
+const swatchStyle = (color: string): CSSProperties => ({ background: `linear-gradient(${color}, ${color}), ${CHECKER}` });
 
 export function ColorField({
   value, computed, onChange, label,
@@ -294,56 +343,57 @@ export function ColorField({
   onChange: (v: string | null, final: boolean) => void;
   label?: string;
 }) {
-  const [open, setOpen] = useState(false);
-  const swatch = useRef<HTMLButtonElement>(null);
-  const pop = useRef<HTMLDivElement>(null);
   useEditor((s) => s.version);
+  const editable = useEditable();
   const tokens = colorTokens(tokensCss(doc));
   const shown = value === MIXED ? undefined : value;
-  const hex = (shown && toHex(shown)) || (computed && computed !== MIXED ? toHex(computed) : null) || "#000000";
+  const rendered = computed && computed !== MIXED ? computed : undefined;
+  // var(--x) means nothing in the editor's own page: show the token's value (or what it renders as).
+  const token = shown && /^var\((--[\w-]+)\)$/.exec(shown.trim())?.[1];
+  const chip = (token ? tokens.find((t) => t.name === token)?.value ?? rendered : shown || rendered) ?? "transparent";
+  const hex = (shown && toHex(shown)) || (rendered && toHex(rendered)) || "#000000";
 
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: PointerEvent) => {
-      if (!pop.current?.contains(e.target as Node) && !swatch.current?.contains(e.target as Node)) {
-        setOpen(false);
-        undoManager.stopCapturing();
-      }
-    };
-    window.addEventListener("pointerdown", close);
-    return () => window.removeEventListener("pointerdown", close);
-  }, [open]);
-
-  const r = swatch.current?.getBoundingClientRect();
   return (
-    <div className="color-field">
-      <button
-        ref={swatch}
-        className="swatch"
-        aria-label={`${label ?? "Color"}: open picker`}
-        style={{ "--swatch": shown && shown !== "" ? shown : computed ?? "transparent" } as CSSProperties}
-        onClick={() => setOpen((o) => !o)}
-      />
-      <TextField value={value} placeholder={computed && computed !== MIXED ? toHex(computed) ?? computed : ""} onCommit={(v) => onChange(v, true)} mono ariaLabel={label ?? "Color"} />
-      {open && r && (
-        <div ref={pop} className="popover color-popover" style={{ top: Math.min(r.bottom + 6, window.innerHeight - 320), left: Math.max(8, r.right - 232) }}>
+    <div className={cn(FIELD, "color-field")}>
+      <Popover onOpenChange={(open) => !open && undoManager.stopCapturing()}>
+        <PopoverTrigger
+          className="swatch ml-1.5 size-4 flex-none rounded-xs shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-default dark:shadow-[inset_0_0_0_1px_rgb(255_255_255/0.16)]"
+          aria-label={`${label ?? "Color"}: open picker`}
+          disabled={!editable}
+          style={swatchStyle(chip)}
+        />
+        <PopoverContent align="end" sideOffset={6} className="color-popover w-60 gap-3 [&_.react-colorful]:h-44 [&_.react-colorful]:w-full">
           <HexAlphaColorPicker color={hex} onChange={(c) => onChange(c, false)} />
           {tokens.length > 0 && (
-            <div className="token-swatches" aria-label="Color tokens">
-              {tokens.map((t) => (
-                <button
-                  key={t.name}
-                  className={"token-swatch" + (shown === `var(${t.name})` ? " is-active" : "")}
-                  title={t.name}
-                  aria-label={t.name}
-                  style={{ background: t.value }}
-                  onClick={() => onChange(`var(${t.name})`, true)}
-                />
-              ))}
+            <div className="flex flex-col gap-1.5">
+              <span className="text-2xs font-semibold text-muted-foreground">Variables</span>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Color tokens">
+                {tokens.map((t) => (
+                  <button
+                    key={t.name}
+                    data-active={shown === `var(${t.name})` || undefined}
+                    className="token-swatch size-5 rounded-sm shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring data-active:ring-2 data-active:ring-primary data-active:ring-offset-2 data-active:ring-offset-popover dark:shadow-[inset_0_0_0_1px_rgb(255_255_255/0.16)]"
+                    title={t.name}
+                    aria-label={t.name}
+                    aria-pressed={shown === `var(${t.name})`}
+                    style={swatchStyle(t.value)}
+                    onClick={() => onChange(`var(${t.name})`, true)}
+                  />
+                ))}
+              </div>
             </div>
           )}
-        </div>
-      )}
+        </PopoverContent>
+      </Popover>
+      <TextField
+        bare
+        className="flex-1"
+        value={value}
+        placeholder={rendered ? toHex(rendered) ?? rendered : ""}
+        onCommit={(v) => onChange(v, true)}
+        mono
+        ariaLabel={label ?? "Color"}
+      />
     </div>
   );
 }
@@ -351,9 +401,13 @@ export function ColorField({
 /** A "+" button that opens a native menu of things to add. */
 export function AddMenu({ label, options, onPick }: { label: string; options: { value: string; label: string }[]; onPick: (v: string) => void }) {
   return (
-    <label className="icon-btn add-menu" title={label}>
-      <Plus size={14} aria-hidden />
+    <label
+      className="relative grid size-6 flex-none place-items-center rounded-md hover:bg-muted has-focus-visible:outline-2 focus-visible:outline-solid has-focus-visible:outline-offset-1 has-focus-visible:outline-ring has-[select:disabled]:opacity-50"
+      title={label}
+    >
+      <Plus className="size-3.5" aria-hidden />
       <select
+        className="absolute inset-0 w-full cursor-pointer opacity-0 disabled:cursor-default"
         aria-label={label}
         value=""
         onChange={(e) => {

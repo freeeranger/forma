@@ -35,7 +35,9 @@ async function audit(page: Page, state: string) {
   const result = await page.evaluate(async (src) => {
     if (!(window as unknown as { axe?: unknown }).axe) new Function(src)();
     const axe = (window as unknown as { axe: { run: (ctx: unknown, opts: unknown) => Promise<{ violations: Violation[] }> } }).axe;
-    return axe.run({ exclude: [[".frame-host"], [".world"]] }, { resultTypes: ["violations"] });
+    // Base UI's focus guards (invisible spans beside a menu's trigger that keep the tab order around portaled popups) are
+    // focusable and aria-hidden by design; axe's aria-hidden-focus flags them.
+    return axe.run({ exclude: [[".frame-host"], [".world"], ["[data-base-ui-focus-guard]"]] }, { resultTypes: ["violations"] });
   }, axeSource);
   for (const v of result.violations) {
     const key = `${v.id}|${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`;

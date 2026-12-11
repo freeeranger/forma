@@ -99,7 +99,7 @@ if (!real) {
   // draw has no name argument, so its title is the tool's title alone.
   check((await chat.getByText("Draw: Claude Code frame").count()) > 0, "the tool call shows in the transcript with what it drew");
 }
-const undo = page.locator(".agent-undo .btn").first();
+const undo = page.locator(".agent-undo button").first();
 await eventually(async () => /^Undo Chat: /.test((await undo.evaluate((el) => el.getAttribute("title") ?? el.getAttribute("data-tip"))) ?? ""), "the edits count as the chat turn (“Undo Chat: …”), not as a separate agent");
 await page.screenshot({ path: join(out, "claude-code-chat.png") });
 if (!real) {

@@ -1,0 +1,185 @@
+/*
+ * Editor chrome styles: Tailwind with the editor's theme. Design content lives in
+ * frame shadow roots and never sees these styles.
+ *
+ * Colors come from the --of-* tokens below (light and dark), exposed to Tailwind
+ * under shadcn's names (bg-background, text-muted-foreground, bg-primary, …) plus
+ * the editor's own (canvas, ai, component, ok, primary-text, primary-soft).
+ *
+ * One scale for corners, by what the thing is:
+ *   rounded-xs  2px  tiny marks: handles, inline swatches, minimap frames
+ *   rounded-sm  4px  small parts inside controls: segment thumbs, chips, key caps, row actions
+ *   rounded-md  6px  controls: buttons, inputs, fields, rows, tool buttons, code blocks
+ *   rounded-lg  8px  floating surfaces: menus, popovers, tooltips, toasts, cards
+ *   rounded-xl 12px  dialogs, floating panels, the empty-state card
+ *   rounded-full     avatars, pills, status dots
+ * Type: text-3xs 10px, text-2xs 11px, text-xs 12px (body), text-sm 13px, text-base 14px, text-lg 15px, text-xl 18px.
+ */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "./shadcn.css";
+
+:root {
+  --of-bg: #ffffff;
+  --of-canvas: #ececec;
+  --of-border: #e3e3e3;
+  --of-text: #1e1e1e;
+  --of-muted: #696969;
+  --of-hover: #f2f2f2;
+  --of-accent: #0969da;
+  --of-accent-hover: #0757b8;
+  /* Accent as text: passes 4.5:1 on panels in both themes. */
+  --of-accent-text: #0969da;
+  --of-accent-soft: #e5f1fe;
+  --of-ok: #14a361;
+  /* Generic families only: a design's @font-face can't redefine them. */
+  --of-font: system-ui, ui-sans-serif, sans-serif;
+  --of-mono: ui-monospace, monospace;
+  --of-ai: #7c3aed;
+  --of-ai-soft: #f3edff;
+  --of-component: #7a2ee6;
+  --of-danger: #d92d20;
+  --of-danger-hover: #b42318;
+  --of-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), 0 10px 32px rgb(0 0 0 / 0.16);
+  /* Syntax highlighting (4.5:1 or better on code backgrounds) */
+  --hl-tag: #116329; --hl-attr: #6639ba; --hl-string: #0a3069; --hl-prop: #0550ae; --hl-keyword: #cf222e;
+  --hl-number: #0550ae; --hl-comment: #59636e; --hl-selector: #6639ba; --hl-fn: #8250df; --hl-var: #953800;
+  --hl-punct: #57606a; --hl-value: #1f2328;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --of-bg: #1f1f22;
+    --of-canvas: #141416;
+    --of-border: #303035;
+    --of-text: #ececf0;
+    --of-muted: #9a9aa3;
+    --of-hover: #2a2a2f;
+    --of-accent-soft: #16304d;
+    --of-accent-text: #5aa9ff;
+    --of-ai: #a78bfa;
+    --of-ai-soft: #2c2142;
+    --of-component: #b68cff;
+    --of-shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 10px 32px rgb(0 0 0 / 0.5);
+    --hl-tag: #7ee787; --hl-attr: #d2a8ff; --hl-string: #a5d6ff; --hl-prop: #79c0ff; --hl-keyword: #ff7b72;
+    --hl-number: #79c0ff; --hl-comment: #8b949e; --hl-selector: #d2a8ff; --hl-fn: #d2a8ff; --hl-var: #ffa657;
+    --hl-punct: #a0a7b0; --hl-value: #e6edf3;
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --font-sans: var(--of-font);
+  --font-mono: var(--of-mono);
+
+  --color-background: var(--of-bg);
+  --color-foreground: var(--of-text);
+  --color-card: var(--of-bg);
+  --color-card-foreground: var(--of-text);
+  --color-popover: var(--of-bg);
+  --color-popover-foreground: var(--of-text);
+  --color-primary: var(--of-accent);
+  --color-primary-foreground: #ffffff;
+  --color-primary-hover: var(--of-accent-hover);
+  --color-primary-text: var(--of-accent-text);
+  --color-primary-soft: var(--of-accent-soft);
+  --color-secondary: var(--of-hover);
+  --color-secondary-foreground: var(--of-text);
+  --color-muted: var(--of-hover);
+  --color-muted-foreground: var(--of-muted);
+  --color-accent: var(--of-hover);
+  --color-accent-foreground: var(--of-text);
+  --color-destructive: var(--of-danger);
+  --color-destructive-hover: var(--of-danger-hover);
+  --color-border: var(--of-border);
+  --color-input: var(--of-border);
+  --color-ring: var(--of-accent);
+  --color-canvas: var(--of-canvas);
+  --color-ai: var(--of-ai);
+  --color-ai-soft: var(--of-ai-soft);
+  --color-component: var(--of-component);
+  --color-ok: var(--of-ok);
+  --color-guide: #f24822;
+
+  --shadow-overlay: var(--of-shadow);
+}
+
+@theme {
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+
+  --text-3xs: 10px;
+  --text-3xs--line-height: 14px;
+  --text-2xs: 11px;
+  --text-2xs--line-height: 16px;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 20px;
+  --text-base: 14px;
+  --text-base--line-height: 20px;
+  --text-lg: 15px;
+  --text-lg--line-height: 22px;
+  --text-xl: 18px;
+  --text-xl--line-height: 26px;
+}
+
+@layer base {
+  *, ::before, ::after { border-color: var(--of-border); }
+  html, body, #root { height: 100%; margin: 0; }
+  body {
+    font: 12px/1.4 var(--of-font);
+    color: var(--of-text);
+    background: var(--of-bg);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  button:not(:disabled), [role="button"]:not(:disabled) { cursor: pointer; }
+  code { font-family: var(--of-mono); font-size: 11px; }
+  ::placeholder { color: var(--of-muted); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *:not(.spin, .pulse), ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+
+/* Syntax highlighting colors (ui/highlight.tsx renders `hl-<kind>` spans; token colors above). */
+@layer components {
+  .hl-tag { color: var(--hl-tag); }
+  .hl-attr { color: var(--hl-attr); }
+  .hl-string { color: var(--hl-string); }
+  .hl-prop { color: var(--hl-prop); }
+  .hl-keyword { color: var(--hl-keyword); }
+  .hl-number { color: var(--hl-number); }
+  .hl-comment { color: var(--hl-comment); font-style: italic; }
+  .hl-selector { color: var(--hl-selector); }
+  .hl-fn { color: var(--hl-fn); }
+  .hl-var { color: var(--hl-var); }
+  .hl-punct { color: var(--hl-punct); }
+  .hl-value { color: var(--hl-value); }
+  .hl-color { color: var(--hl-number); white-space: nowrap; }
+  .hl-swatch {
+    display: inline-block; width: 0.8em; height: 0.8em; margin: 0 0.25em 0 0.05em; vertical-align: -0.08em;
+    border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px rgb(127 127 127 / 0.45);
+  }
+}
+
+/*
+ * Gesture states set on <body> outside React for the length of a drag (canvas pan and move,
+ * scrub labels, dock resizing): the cursor must win over whatever is under the pointer, and
+ * iframes (preview, plugins) mustn't swallow the pointer.
+ */
+.is-panning, .is-panning *, .is-dragging, .is-dragging * { cursor: grabbing !important; user-select: none; }
+.is-scrubbing, .is-scrubbing * { cursor: ew-resize !important; user-select: none; }
+body.is-resizing { cursor: col-resize; user-select: none; }
+body.is-resizing iframe { pointer-events: none; }
+
+/* Prototype transitions in the preview. They animate `translate`, so they combine with the device frame's scale(). */
+@keyframes preview-dissolve { from { opacity: 0; } }
+@keyframes preview-slide-left { from { translate: 40% 0; opacity: 0; } }
+@keyframes preview-slide-right { from { translate: -40% 0; opacity: 0; } }
+@keyframes preview-slide-up { from { translate: 0 30%; opacity: 0; } }

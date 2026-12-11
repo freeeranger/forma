@@ -8,7 +8,15 @@ import { doc } from "../../doc";
 import { goToPage } from "../../page";
 import { canEdit, useEditor } from "../../state";
 import { pageOf } from "@design/core";
+import { cn } from "@/lib/utils";
 import { ASSET_TYPE, insertAsset, type Asset } from "./drag";
+import { Button } from "../../ui/button";
+import { Input } from "../../ui/input";
+import { NativeSelect, NativeSelectOption } from "../../ui/native-select";
+import { Segmented } from "../../ui/segmented";
+
+/** Empty and status lines inside the panel. */
+const NOTE = "px-3 py-1 text-xs text-muted-foreground";
 
 const dragProps = (asset: Asset) => ({
   draggable: canEdit(),
@@ -22,25 +30,31 @@ function Components() {
   useEditor((s) => s.version);
   const components = listComponents(doc);
   if (!components.length) {
-    return <p className="panel-empty">No components yet. Select a layer and press Ctrl+Alt+K (or use “Create component”).</p>;
+    return <p className={NOTE}>No components yet. Select a layer and press Ctrl+Alt+K (or use “Create component”).</p>;
   }
   return (
-    <ul className="asset-list">
+    <ul className="px-1.5">
       {components.map((c) => (
-        <li key={c.id}>
+        <li key={c.id} className="flex items-center gap-1 pr-1.5">
           <button
-            className="asset-row"
+            className={cn(
+              "asset-row flex h-7 min-w-0 flex-1 cursor-grab items-center gap-1.5 rounded-md px-2 text-left outline-hidden hover:bg-muted",
+              "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:hover:bg-transparent",
+            )}
             title={`Insert ${c.name} (or drag it onto the canvas)`}
             disabled={!canEdit()}
             onClick={() => insertAsset({ kind: "component", id: c.id })}
             {...dragProps({ kind: "component", id: c.id })}
           >
-            <Component size={14} className="component-icon" aria-hidden />
-            <span className="asset-name">{c.name}</span>
-            <span className="muted small">{c.instances}</span>
+            <Component aria-hidden className="size-3.5 flex-none text-component" />
+            <span className="min-w-0 flex-1 truncate">{c.name}</span>
+            <span className="text-2xs text-muted-foreground tabular-nums" title={`${c.instances} instance${c.instances === 1 ? "" : "s"}`}>{c.instances}</span>
           </button>
-          <button
-            className="link-btn small"
+          <Button
+            variant="link"
+            size="xs"
+            className="text-2xs"
+            title="Go to the main component"
             onClick={() => {
               const frame = frameOf(doc, c.id);
               const page = frame ? pageOf(doc, frame) : undefined;
@@ -49,7 +63,7 @@ function Components() {
             }}
           >
             Main
-          </button>
+          </Button>
         </li>
       ))}
     </ul>
@@ -76,37 +90,38 @@ function Icons() {
     return () => clearTimeout(t);
   }, [query, prefix]);
   return (
-    <div className="icon-search">
-      <div className="field">
-        <span className="field-label"><Search size={12} aria-hidden /></span>
-        <input value={query} placeholder="Search 200,000+ icons" aria-label="Search icons" onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
+    <div className="flex flex-col gap-2 px-3">
+      <div className="relative">
+        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Input className="pl-7" value={query} placeholder="Search 200,000+ icons" aria-label="Search icons" onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
       </div>
-      <label className="field is-select">
-        <select value={prefix} aria-label="Icon set" onChange={(e) => setPrefix(e.target.value)}>
-          <option value="">Popular sets</option>
-          {["lucide", "tabler", "ph", "mdi", "material-symbols", "heroicons", "ri", "solar", "simple-icons"].map((p) => <option key={p} value={p}>{p}</option>)}
-        </select>
-      </label>
-      {state === "error" && <p className="panel-empty">Icon search is unavailable (offline?).</p>}
-      {state === "loading" && !icons.length && <p className="panel-empty">Searching…</p>}
-      <div className="icon-grid" role="list">
+      <NativeSelect className="w-full" value={prefix} aria-label="Icon set" onChange={(e) => setPrefix(e.target.value)}>
+        <NativeSelectOption value="">Popular sets</NativeSelectOption>
+        {["lucide", "tabler", "ph", "mdi", "material-symbols", "heroicons", "ri", "solar", "simple-icons"].map((p) => <NativeSelectOption key={p} value={p}>{p}</NativeSelectOption>)}
+      </NativeSelect>
+      {state === "error" && <p className="py-1 text-xs text-muted-foreground">Icon search is unavailable (offline?).</p>}
+      {state === "loading" && !icons.length && <p className="py-1 text-xs text-muted-foreground">Searching…</p>}
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(36px,1fr))] gap-1">
         {icons.map((name) => (
-          <button
-            key={name}
-            role="listitem"
-            className="icon-cell"
-            title={name}
-            aria-label={`Insert ${name}`}
-            disabled={!canEdit()}
-            onClick={() => insertAsset({ kind: "icon", name })}
-            {...dragProps({ kind: "icon", name })}
-          >
-            {/* Iconify serves plain SVG images; shown as <img>, inserted as inline SVG. */}
-            <img src={`https://api.iconify.design/${name.replace(":", "/")}.svg?height=20`} alt="" width={20} height={20} loading="lazy" />
-          </button>
+          <li key={name} className="flex">
+            <button
+              className={cn(
+                "grid aspect-square w-full cursor-grab place-items-center rounded-md border border-transparent bg-muted p-0 outline-hidden hover:border-primary",
+                "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-default disabled:hover:border-transparent",
+              )}
+              title={name}
+              aria-label={`Insert ${name}`}
+              disabled={!canEdit()}
+              onClick={() => insertAsset({ kind: "icon", name })}
+              {...dragProps({ kind: "icon", name })}
+            >
+              {/* Iconify serves plain SVG images; shown as <img>, inserted as inline SVG. */}
+              <img className="dark:invert" src={`https://api.iconify.design/${name.replace(":", "/")}.svg?height=20`} alt="" width={20} height={20} loading="lazy" />
+            </button>
+          </li>
         ))}
-      </div>
-      <p className="hint small">Icons from Iconify, with each set's open-source license.</p>
+      </ul>
+      <p className="text-2xs text-muted-foreground">Icons from Iconify, with each set's open-source license.</p>
     </div>
   );
 }
@@ -120,9 +135,11 @@ function Images() {
   const refresh = () => void api<{ assets: AssetFile[] }>("/assets").then((r) => setFiles(r.assets)).catch(() => setFiles([]));
   useEffect(refresh, []);
   return (
-    <div>
+    <div className="flex flex-col gap-2">
       {canEdit() && (
-        <button className="btn btn-block" onClick={() => input.current?.click()}><Upload size={14} aria-hidden /> Upload image</button>
+        <div className="px-3">
+          <Button variant="outline" className="w-full" onClick={() => input.current?.click()}><Upload aria-hidden /> Upload image</Button>
+        </div>
       )}
       <input ref={input} type="file" accept="image/*" multiple hidden onChange={async (e) => {
         const list = [...(e.target.files ?? [])];
@@ -134,23 +151,26 @@ function Images() {
         }
         refresh();
       }} />
-      {files && files.length === 0 && <p className="panel-empty">No images yet. Paste, drop or upload one.</p>}
-      <div className="image-grid" role="list">
+      {files && files.length === 0 && <p className={NOTE}>No images yet. Paste, drop or upload one.</p>}
+      <ul className="grid grid-cols-2 gap-1.5 px-3">
         {files?.map((f) => (
-          <button
-            key={f.name}
-            role="listitem"
-            className="image-cell"
-            title={`${f.name} (${Math.round(f.size / 1024)} KB)`}
-            aria-label={`Insert ${f.name}`}
-            disabled={!canEdit()}
-            onClick={() => insertAsset({ kind: "image", src: f.src, name: f.name.replace(/\.\w+$/, "") })}
-            {...dragProps({ kind: "image", src: f.src, name: f.name.replace(/\.\w+$/, "") })}
-          >
-            <img src={apiUrl(`/assets/${encodeURIComponent(f.name)}`)} alt="" loading="lazy" />
-          </button>
+          <li key={f.name} className="flex">
+            <button
+              className={cn(
+                "aspect-4/3 w-full cursor-grab overflow-hidden rounded-md border bg-muted p-0 outline-hidden hover:border-primary",
+                "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-default disabled:hover:border-border",
+              )}
+              title={`${f.name} (${Math.round(f.size / 1024)} KB)`}
+              aria-label={`Insert ${f.name}`}
+              disabled={!canEdit()}
+              onClick={() => insertAsset({ kind: "image", src: f.src, name: f.name.replace(/\.\w+$/, "") })}
+              {...dragProps({ kind: "image", src: f.src, name: f.name.replace(/\.\w+$/, "") })}
+            >
+              <img className="block size-full object-cover" src={apiUrl(`/assets/${encodeURIComponent(f.name)}`)} alt="" loading="lazy" />
+            </button>
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   );
 }
@@ -158,14 +178,16 @@ function Images() {
 export function AssetsPanel() {
   const [tab, setTab] = useState<"components" | "icons" | "images">("components");
   return (
-    <div className="assets-panel">
-      <div className="segmented sub-tabs" role="tablist" aria-label="Asset type">
-        {(["components", "icons", "images"] as const).map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "is-active" : ""} onClick={() => setTab(t)}>
-            {t[0].toUpperCase() + t.slice(1)}
-          </button>
-        ))}
-      </div>
+    <div className="flex flex-col gap-1">
+      <Segmented
+        size="sm"
+        // Fit "Components" at the narrowest panel width.
+        className="mx-3 my-2 *:flex-auto *:px-1"
+        label="Asset type"
+        value={tab}
+        onChange={setTab}
+        options={[{ value: "components", label: "Components" }, { value: "icons", label: "Icons" }, { value: "images", label: "Images" }]}
+      />
       {tab === "components" && <Components />}
       {tab === "icons" && <Icons />}
       {tab === "images" && <Images />}

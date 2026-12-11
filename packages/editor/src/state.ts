@@ -13,8 +13,16 @@ export type LeftTab = "layers" | "assets" | "variables";
 export type RightTab = "design" | "prototype" | "code";
 export type Dialog = "preview" | "versions" | "import" | "settings" | "share" | "shortcuts" | "palette" | "brief" | null;
 /** Which side panels show, and their widths (remembered per browser). */
-export type Panels = { left: boolean; right: boolean; minimap: boolean; leftWidth: number; rightWidth: number; chatWidth: number };
-export const PANEL_DEFAULTS: Panels = { left: true, right: true, minimap: true, leftWidth: 240, rightWidth: 268, chatWidth: 340 };
+/**
+ * `leftRail`: the left panel shown as a narrow icon rail (its tabs open as flyouts over the canvas).
+ * `leftRailAuto`: the editor collapsed it to make room (App.tsx), so it may expand it again.
+ */
+export type Panels = {
+  left: boolean; leftRail: boolean; leftRailAuto: boolean; right: boolean; minimap: boolean; leftWidth: number; rightWidth: number; chatWidth: number;
+};
+export const PANEL_DEFAULTS: Panels = {
+  left: true, leftRail: false, leftRailAuto: false, right: true, minimap: true, leftWidth: 240, rightWidth: 268, chatWidth: 340,
+};
 export const PANEL_LIMITS = { left: [180, 480], right: [240, 480], chat: [280, 640] } as const;
 
 const PANELS_KEY = "design-panels";
@@ -64,6 +72,8 @@ type EditorState = {
   /** Layer being renamed in the Layers panel (from a menu or F2). */
   renaming: string | null;
   chatOpen: boolean;
+  /** Bumped to ask the chat panel to focus its message box (opening it first). */
+  chatFocusRequest: number;
   commentsOpen: boolean;
   activeComment: string | null;
   draftComment: DraftComment | null;
@@ -115,6 +125,7 @@ export const useEditor = create<EditorState>((set) => ({
   panels: loadPanels(),
   renaming: null,
   chatOpen: false,
+  chatFocusRequest: 0,
   commentsOpen: false,
   activeComment: null,
   draftComment: null,

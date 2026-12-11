@@ -7,7 +7,9 @@ import { useEffect, useState } from "react";
 import { briefText, setBrief } from "@design/core";
 import { doc, LOCAL } from "../doc";
 import { canEdit, useEditor } from "../state";
-import { Dialog } from "./Dialog";
+import { Button } from "@/ui/button";
+import { Textarea } from "@/ui/textarea";
+import { Dialog, DialogActions, Hint } from "./Dialog";
 
 const PLACEHOLDER = `What is this design for, and who is it for?
 
@@ -32,10 +34,14 @@ export function BriefDialog() {
   }, [current]);
 
   return (
-    <Dialog title="Design brief" onClose={close} wide>
-      <p className="dialog-message">Notes for everyone working on this design. AI agents read it before they design, so they follow your brand and rules. Saved as design.md.</p>
-      <textarea
-        className="brief-text mono"
+    <Dialog
+      title="Design brief"
+      description="Notes for everyone working on this design. AI agents read it before they design, so they follow your brand and rules. Saved as design.md."
+      onClose={close}
+      wide
+    >
+      <Textarea
+        className="min-h-80 resize-y px-3 py-2.5 font-mono text-xs/relaxed field-sizing-fixed"
         value={draft}
         placeholder={PLACEHOLDER}
         readOnly={!editable}
@@ -43,17 +49,17 @@ export function BriefDialog() {
         data-autofocus
         onChange={(e) => setDraft(e.target.value)}
       />
-      {draft !== current && current !== base && <p className="hint small">Someone changed the brief while you were editing; saving replaces their version.</p>}
-      <div className="row-end">
-        <button className="btn" onClick={close}>{editable && draft !== base ? "Cancel" : "Close"}</button>
+      {draft !== current && current !== base && <Hint small>Someone changed the brief while you were editing; saving replaces their version.</Hint>}
+      <DialogActions>
+        <Button variant="outline" onClick={close}>{editable && draft !== base ? "Cancel" : "Close"}</Button>
         {editable && (
-          <button className="btn btn-primary" disabled={draft === current} onClick={() => {
+          <Button disabled={draft === current} onClick={() => {
             setBrief(doc, draft, LOCAL);
             useEditor.getState().notify("Brief saved");
             close();
-          }}>Save</button>
+          }}>Save</Button>
         )}
-      </div>
+      </DialogActions>
     </Dialog>
   );
 }

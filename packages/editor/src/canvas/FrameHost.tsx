@@ -23,13 +23,17 @@ export function FrameHost({ id }: { id: string }) {
   return (
     <>
       <div
-        className={"frame-label" + (selected ? " is-selected" : "") + (isHidden(id) ? " is-hidden" : "")}
+        className={
+          "frame-label absolute -translate-y-full cursor-default truncate leading-[1.2] select-none" +
+          (selected ? " is-selected text-primary-text" : " text-muted-foreground") +
+          (isHidden(id) ? " is-hidden opacity-45" : "")
+        }
         data-frame-label={id}
         style={{ left: info.x, top: info.y, fontSize: 11 / zoom, paddingBottom: 6 / zoom, maxWidth: (info.width ?? 400) }}
       >
         {info.name}
       </div>
-      <div ref={ref} className="frame-host" style={{ left: info.x, top: info.y }} />
+      <div ref={ref} className="frame-host absolute shadow-[0_0_0_1px_rgb(0_0_0/0.06),0_2px_12px_rgb(0_0_0/0.06)]" style={{ left: info.x, top: info.y }} />
     </>
   );
 }

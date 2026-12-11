@@ -22,6 +22,16 @@ import { layerRect } from "./geometry";
 import { SelectionAnnouncer } from "./SelectionAnnouncer";
 import { onCanvasWheel } from "./wheel";
 
+// Tool cursors; Space held is a temporary hand.
+const TOOL_CURSOR: Record<string, string> = {
+  frame: "cursor-crosshair", rect: "cursor-crosshair", image: "cursor-crosshair", text: "cursor-text", hand: "cursor-grab",
+};
+// No text selection on the canvas: a stray selection turns the next drag into a native drag-and-drop.
+// The Tab focus ring is drawn inside (an ::after above the frames), since the canvas fills its area.
+const VIEWPORT =
+  "viewport relative min-w-0 flex-1 touch-none overflow-hidden bg-canvas select-none focus:outline-none " +
+  "data-tabbed:after:pointer-events-none data-tabbed:after:absolute data-tabbed:after:inset-0 data-tabbed:after:z-30 data-tabbed:after:inset-ring-2 data-tabbed:after:inset-ring-primary";
+
 // The canvas shows a focus ring only when reached with Tab. (:focus-visible would also light up
 // after every shortcut pressed on it, framing the whole canvas in blue while you work.)
 let lastKeyWasTab = false;
@@ -213,7 +223,7 @@ export function Canvas() {
   return (
     <div
       ref={viewport}
-      className={`viewport tool-${tool}` + (spaceDown ? " is-hand" : "")}
+      className={`${VIEWPORT} ${spaceDown ? "cursor-grab" : (TOOL_CURSOR[tool] ?? "cursor-default")}`}
       tabIndex={0}
       role="application"
       aria-roledescription="design canvas"
@@ -235,7 +245,7 @@ export function Canvas() {
     >
       {/* Page-level CSS: only web fonts (tokens and frame CSS stay inside each frame's shadow root). */}
       <style>{globalFrameCss(doc, frames)}</style>
-      <div className="world" style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})` }}>
+      <div className="world absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})` }}>
         {frames.map((id) => (
           <FrameHost key={id} id={id} />
         ))}

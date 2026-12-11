@@ -1,72 +1,31 @@
 /** The built-in AI chat: talks to the model of your choice with your own key, and edits the design live. */
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, LoaderCircle, Plus, Settings, Square, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, CircleAlert, FileText, Gauge, KeyRound, MousePointer2, Settings, Sparkles, SquarePen, X } from "lucide-react";
+import { getNode, layerName, listPages } from "@design/core";
+import { Button } from "@/ui/button";
+import { doc } from "../../doc";
 import { useEditor } from "../../state";
 import { MenuButton, tidy, type MenuEntry } from "../../ui/Menu";
-import { CopyButton, Markdown } from "./markdown";
+import { CopyButton, InlineMarkdown, Markdown } from "./markdown";
 import { currentLabel, isReady, modelLabel, modelOf, PROVIDERS, providersFor, useAiSettings, type Settings as AiSettings } from "./settings";
 import { SetupCard } from "./SetupCard";
 import { useChat, type Item, type Part } from "./store";
-import "./chat.css";
+import { Conversation, type ConversationHandle } from "./elements/conversation";
+import { Alert, AssistantMessage, MessageActions, Notice, UserMessage } from "./elements/message";
+import { PromptInput } from "./elements/prompt-input";
+import { Reasoning } from "./elements/reasoning";
+import { Working } from "./elements/shimmer";
+import { Suggestions } from "./elements/suggestion";
+import { ToolGroup, type ToolPart } from "./elements/tool";
 
-type ToolPart = Extract<Part, { kind: "tool" }>;
-const STATUS = { running: "running", ok: "done", error: "failed" } as const;
-
-function ToolRow({ part }: { part: ToolPart }) {
-  const Icon = part.status === "running" ? LoaderCircle : part.status === "ok" ? Check : CircleAlert;
-  return (
-    <div className={`chat-tool is-${part.status}`} title={part.summary}>
-      <Icon size={12} className={part.status === "running" ? "spin" : ""} aria-hidden />
-      <span className="chat-tool-title">{part.title}</span>
-      <span className="sr-only">({STATUS[part.status]})</span>
-      {part.status === "error" && part.summary && <span className="chat-tool-error">{part.summary}</span>}
-    </div>
-  );
-}
-
-/** Long runs of tool calls fold into one line so the reply stays readable. */
-function ToolGroup({ tools }: { tools: ToolPart[] }) {
-  if (tools.length < 4) return <>{tools.map((t) => <ToolRow key={t.id} part={t} />)}</>;
-  const running = tools.some((t) => t.status === "running");
-  const failed = tools.filter((t) => t.status === "error").length;
-  const Icon = running ? LoaderCircle : failed ? CircleAlert : Check;
-  return (
-    <details className={`chat-tools${failed ? " has-error" : ""}`}>
-      <summary>
-        <ChevronRight size={12} className="chat-chevron" aria-hidden />
-        <Icon size={12} className={running ? "spin" : ""} aria-hidden />
-        <span>{tools.length} steps{failed ? `, ${failed} failed` : ""}</span>
-        <span className="chat-tools-last">{tools[tools.length - 1].title}</span>
-      </summary>
-      <div className="chat-tools-list">{tools.map((t) => <ToolRow key={t.id} part={t} />)}</div>
-    </details>
-  );
-}
-
-function Thinking({ text, active }: { text: string; active: boolean }) {
-  return (
-    <details className="chat-thinking">
-      <summary>
-        <ChevronRight size={12} className="chat-chevron" aria-hidden />
-        <span>{active ? <>Thinking<span className="chat-dots" aria-hidden /></> : "Thought"}</span>
-      </summary>
-      <div className="chat-thinking-text">{text}</div>
-    </details>
-  );
-}
-
-function Working() {
-  return <div className="chat-working"><span className="chat-pulse" aria-hidden /><span>Working<span className="chat-dots" aria-hidden /></span></div>;
-}
-
-/** Text parts in order, each run of tool calls as one group. */
-function AssistantView({ parts, live }: { parts: Part[]; live: boolean }) {
+/** Text parts in order, thinking as Reasoning, each run of tool calls as one group. */
+function AssistantView({ parts, live, latest }: { parts: Part[]; live: boolean; latest: boolean }) {
   const out: ReactNode[] = [];
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i];
     const last = i === parts.length - 1;
     if (p.kind === "text") out.push(<Markdown key={i} text={p.text} streaming={live && last} />);
-    else if (p.kind === "thinking") out.push(<Thinking key={i} text={p.text} active={live && last} />);
+    else if (p.kind === "thinking") out.push(<Reasoning key={i} text={p.text} active={live && last} ms={p.ms} />);
     else {
       const tools: ToolPart[] = [];
       while (i < parts.length && parts[i].kind === "tool") tools.push(parts[i++] as ToolPart);
@@ -79,56 +38,52 @@ function AssistantView({ parts, live }: { parts: Part[]; live: boolean }) {
   const waiting = live && (!tail || (tail.kind === "tool" && tail.status !== "running"));
   const text = parts.filter((p) => p.kind === "text").map((p) => p.text).join("\n\n");
   return (
-    <div className="chat-msg is-assistant">
-      <span className="sr-only">Assistant:</span>
+    <AssistantMessage>
       {out}
       {waiting && <Working />}
       {!live && text && (
-        <div className="chat-msg-actions">
-          <CopyButton text={() => text} label="Copy reply" className="chat-msg-action" />
-        </div>
+        <MessageActions shown={latest} className="-mt-0.5 -ml-1">
+          <CopyButton text={() => text} label="Copy reply" />
+        </MessageActions>
       )}
-    </div>
+    </AssistantMessage>
   );
 }
 
-function ItemView({ item, live, busy, onFixKey, onRetry }: { item: Item; live: boolean; busy: boolean; onFixKey: () => void; onRetry?: () => void }) {
-  if (item.role === "user") {
+/** What went wrong, in plain words, with the next step. */
+function ErrorView({ item, busy, onFixKey, onRetry }: { item: Extract<Item, { role: "error" }>; busy: boolean; onFixKey: () => void; onRetry?: () => void }) {
+  const limit = /usage limit/i.test(item.text);
+  const retry = onRetry && <Button variant="outline" size="sm" disabled={busy} onClick={onRetry}>Try again</Button>;
+  if (item.code === "auth") {
     return (
-      <div className="chat-msg is-user">
-        <span className="sr-only">You:</span>
-        <div className="chat-bubble">{item.text}</div>
-        <div className="chat-msg-actions">
-          <CopyButton text={() => item.text} label="Copy" className="chat-msg-action" />
-        </div>
-      </div>
+      <Alert icon={KeyRound} tone="error" title="Your API key didn't work." actions={<><Button variant="outline" size="sm" onClick={onFixKey}>Update key</Button>{retry}</>}>
+        <InlineMarkdown text={item.text} />
+      </Alert>
     );
   }
-  if (item.role === "assistant") return <AssistantView parts={item.parts} live={live} />;
-  if (item.role === "notice") return <div className="chat-msg is-notice">{item.text}</div>;
-  return (
-    <div className="chat-msg is-error" role="alert">
-      <CircleAlert size={14} aria-hidden className="chat-error-icon" />
-      <div className="chat-error-body">
-        <p>{item.code === "auth" ? "Your API key didn't work." : item.code === "setup" ? "The chat isn't set up yet." : "Something went wrong."}</p>
-        <p className="chat-error-detail">{item.text}</p>
-        {(item.code === "auth" || onRetry) && (
-          <div className="chat-error-actions">
-            {item.code === "auth" && <button className="btn btn-small" onClick={onFixKey}>Update key</button>}
-            {onRetry && <button className="btn btn-small" disabled={busy} onClick={onRetry}>Try again</button>}
-          </div>
-        )}
-      </div>
-    </div>
-  );
+  if (item.code === "setup") {
+    return (
+      <Alert
+        icon={Settings}
+        tone="info"
+        title="The chat isn't set up yet."
+        actions={<><Button variant="outline" size="sm" onClick={() => useEditor.getState().set({ dialog: "settings" })}>Providers and keys</Button>{retry}</>}
+      >
+        <InlineMarkdown text={item.text} />
+      </Alert>
+    );
+  }
+  if (limit) {
+    return <Alert icon={Gauge} tone="info" title="Usage limit reached" actions={retry}><InlineMarkdown text={item.text} /></Alert>;
+  }
+  return <Alert icon={CircleAlert} tone="error" title="Something went wrong." actions={retry}><InlineMarkdown text={item.text} /></Alert>;
 }
 
 /** The model in use, and a quick switch between models of providers that are set up. */
 function ModelMenu({ settings, hosted }: { settings: AiSettings; hosted: boolean }) {
   const current = settings.ai.provider;
   const model = modelOf(settings);
-  const ready = isReady(settings, hosted);
-  const name = ready ? currentLabel(settings) : "Not set up";
+  const name = currentLabel(settings);
 
   const items = (): MenuEntry[] => [
     ...providersFor(hosted).filter((p) => isReady(settings, hosted, p.id)).flatMap((p): MenuEntry[] => [
@@ -147,45 +102,73 @@ function ModelMenu({ settings, hosted }: { settings: AiSettings; hosted: boolean
   ];
 
   return (
-    <div className="chat-model">
-      <MenuButton
-        className="chat-model-btn"
-        label={`Model: ${name}`}
-        title={ready ? `${PROVIDERS.find((p) => p.id === current)!.short}: ${model || "default model"}` : "Set up a model"}
-        items={() => tidy(items())}
-      >
-        <span className="chat-model-name">{name}</span>
-        <ChevronDown size={12} aria-hidden />
-      </MenuButton>
-    </div>
+    <MenuButton
+      className="chat-model-btn inline-flex h-6 max-w-[45%] min-w-0 flex-none items-center gap-0.5 rounded-md pr-1 pl-1.5 text-2xs text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring aria-expanded:bg-foreground/5 aria-expanded:text-foreground"
+      label={`Model: ${name}`}
+      title={`${PROVIDERS.find((p) => p.id === current)!.short}: ${model || "default model"}`}
+      items={() => tidy(items())}
+    >
+      <span className="chat-model-name truncate">{name}</span>
+      <ChevronDown className="size-3 flex-none" aria-hidden />
+    </MenuButton>
   );
 }
 
-const IDEAS = [
-  "Design a landing page for a coffee subscription",
-  "Create a mobile sign-in screen",
-  "Build a pricing section with three plans",
-];
-const IDEAS_SELECTED = [
-  "Make the selection feel more premium",
-  "Create a mobile version of this",
-  "Tighten the spacing and alignment",
-];
+/**
+ * What the AI will see with the next message: the selection, or the page when nothing is selected.
+ * The server adds this as a [Context: …] line to each message (server/src/chat/agent.ts); the chip only shows it.
+ */
+function ContextChip() {
+  const selection = useEditor((s) => s.selection);
+  const pageId = useEditor((s) => s.page);
+  useEditor((s) => s.version); // layer and page names can change
+  const pages = listPages(doc);
+  const page = (pages.find((p) => p.id === pageId) ?? pages[0])?.name ?? "Page";
+  const names = selection.filter((id) => getNode(doc, id)).map((id) => layerName(doc, id));
+  const Icon = names.length ? MousePointer2 : FileText;
+  const title = names.length
+    ? `The AI sees what you have selected: ${names.slice(0, 6).join(", ")}${names.length > 6 ? `, +${names.length - 6}` : ""} (on “${page}”)`
+    : `The AI sees the page “${page}”. Select layers to point it at them.`;
+  return (
+    <span
+      className="chat-context inline-flex h-6 max-w-[50%] min-w-0 items-center gap-1 rounded-sm px-1.5 text-2xs text-muted-foreground"
+      title={title}
+    >
+      <Icon className="size-3 flex-none" aria-hidden />
+      <span className="sr-only">Context:</span>
+      <span className="truncate">{names[0] ?? page}</span>
+      {names.length > 1 && <span className="flex-none tabular-nums">+{names.length - 1}</span>}
+    </span>
+  );
+}
+
+const IDEAS = ["Landing page for a coffee brand", "Mobile sign-in screen", "Pricing section with three plans"];
+const IDEAS_SELECTED = ["Make it feel more premium", "Create a mobile version", "Tighten spacing and alignment"];
+
+function EmptyState({ hasSelection, ready, onPick }: { hasSelection: boolean; ready: boolean; onPick: (s: string) => void }) {
+  return (
+    <div className="chat-empty my-auto flex flex-col items-center gap-3 px-2 py-6 text-center">
+      <span className="grid size-8 place-items-center rounded-lg bg-ai-soft text-ai" aria-hidden><Sparkles className="size-4" /></span>
+      <p className="m-0 max-w-64 text-xs/[1.5] text-muted-foreground">
+        {hasSelection ? "Ask for a change to the selection. Edits land live; undo the whole turn in one step." : "Ask for a design or a change. Edits land live on the canvas; undo the whole turn in one step."}
+      </p>
+      {ready && <Suggestions items={hasSelection ? IDEAS_SELECTED : IDEAS} onPick={onPick} />}
+      {ready && !hasSelection && <p className="m-0 text-2xs text-muted-foreground">Select layers first to change just that part.</p>}
+    </div>
+  );
+}
 
 export function ChatPanel() {
   const { items, busy, send, stop, reset, retry } = useChat();
   const { settings, error: settingsError } = useAiSettings();
   const hosted = !!useEditor((s) => s.hosted);
   const hasSelection = useEditor((s) => s.selection.length > 0);
+  const focusRequest = useEditor((s) => s.chatFocusRequest);
   const [text, setText] = useState("");
   const [fixing, setFixing] = useState(false);
-  const [atBottom, setAtBottom] = useState(true);
   const [status, setStatus] = useState("");
-  const list = useRef<HTMLDivElement>(null);
+  const conversation = useRef<ConversationHandle>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  /** Scroll to the end on the next update, whatever the position (after sending, or "Scroll to latest"). */
-  const follow = useRef(true);
-  const lastHeight = useRef(0);
 
   // Fresh settings each time the panel opens: they may have changed in another tab or through the API.
   const [fresh, setFresh] = useState(false);
@@ -202,32 +185,14 @@ export function ChatPanel() {
   // null while settings load; a failed load falls back to the plain chat (the server will say what's wrong).
   const ready = settingsError ? true : fresh && settings ? isReady(settings, hosted) : null;
   const setup = !!settings && (fixing || ready === false);
+  const composer = ready !== null && !setup;
 
-  // Follow new content only when the reader was at the bottom of the previous content. Measured here
-  // rather than from scroll events, which can arrive after a token and would yank a reader back down.
-  useLayoutEffect(() => {
-    const el = list.current;
-    if (!el) return;
-    if (follow.current || lastHeight.current - el.scrollTop - el.clientHeight < 48) el.scrollTop = el.scrollHeight;
-    follow.current = false;
-    lastHeight.current = el.scrollHeight;
-  }, [items, busy, setup]);
-  const onScroll = () => {
-    const el = list.current!;
-    setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 48);
-  };
-  const toBottom = () => {
-    follow.current = true;
-    list.current?.scrollTo({ top: list.current.scrollHeight });
-  };
-
-  // Grow the composer with its text, up to a limit (then it scrolls).
-  useLayoutEffect(() => {
-    const el = input.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight + 2, 200)}px`;
-  }, [text, setup]);
+  // Focus the message box when the chat opens, when it comes back after setup, and when asked (a shortcut);
+  // while the chat needs setting up, the setup card's first field instead.
+  useEffect(() => {
+    if (composer) input.current?.focus();
+    else if (setup) document.querySelector<HTMLElement>(".chat-setup :is(select, input)")?.focus();
+  }, [composer, setup, focusRequest]);
 
   // Announce the start and end of a turn, not every token.
   const wasBusy = useRef(busy);
@@ -240,101 +205,82 @@ export function ChatPanel() {
     wasBusy.current = busy;
   }, [busy]);
 
-  // Back to the composer after setup, for keyboard users.
-  const wasSetup = useRef(setup);
-  useEffect(() => {
-    if (wasSetup.current && !setup) input.current?.focus();
-    wasSetup.current = setup;
-  }, [setup]);
-
   const submit = (message = text) => {
     if (!message.trim() || busy) return;
-    follow.current = true;
+    conversation.current?.toBottom();
     void send(message);
     if (message === text) setText("");
-  };
-  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    e.stopPropagation();
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      submit();
-    } else if (e.key === "Escape" && busy) {
-      e.preventDefault();
-      stop();
-    }
   };
 
   const last = items[items.length - 1];
   const lastUser = items.findLastIndex((it) => it.role === "user");
+  const lastAssistant = items.findLastIndex((it) => it.role === "assistant");
   return (
     // Plain keys pressed in the panel (arrows to scroll, Backspace…) shouldn't reach the canvas shortcuts.
-    <aside className="panel chat-panel" aria-label="AI chat" onKeyDown={(e) => !e.metaKey && !e.ctrlKey && e.key !== "Escape" && e.stopPropagation()}>
-      <header className="panel-head chat-head">
-        <h2 className="panel-title">AI</h2>
-        {settings && <ModelMenu settings={settings} hosted={hosted} />}
-        <span className="panel-head-actions">
-          <button className="icon-btn" aria-label="New chat" title="New chat" disabled={!items.length && !busy} onClick={reset}><Plus size={14} /></button>
-          <button className="icon-btn" aria-label="AI settings" title="Providers and keys" onClick={() => useEditor.getState().set({ dialog: "settings" })}>
-            <Settings size={14} />
-          </button>
-          <button className="icon-btn" aria-label="Close chat" title="Close" onClick={() => useEditor.getState().set({ chatOpen: false })}><X size={14} /></button>
-        </span>
+    <aside
+      className="chat-panel flex min-w-0 flex-1 flex-col overflow-hidden border-l bg-background"
+      aria-label="AI chat"
+      onKeyDown={(e) => !e.metaKey && !e.ctrlKey && e.key !== "Escape" && e.stopPropagation()}
+    >
+      <header className="chat-head flex h-9 flex-none items-center gap-0.5 border-b pr-1.5 pl-3">
+        <h2 className="m-0 mr-auto flex items-center gap-1.5 text-xs font-semibold">
+          <Sparkles className="size-3.5 text-ai" aria-hidden />
+          AI
+        </h2>
+        <Button variant="ghost" size="icon-sm" aria-label="New chat" title="New chat" disabled={!items.length && !busy} onClick={reset}>
+          <SquarePen className="size-3.5" />
+        </Button>
+        <Button variant="ghost" size="icon-sm" aria-label="AI settings" title="Providers and keys" onClick={() => useEditor.getState().set({ dialog: "settings" })}>
+          <Settings className="size-3.5" />
+        </Button>
+        <Button variant="ghost" size="icon-sm" aria-label="Close chat" title="Close" onClick={() => useEditor.getState().set({ chatOpen: false })}>
+          <X className="size-3.5" />
+        </Button>
       </header>
-      <div className="chat-body">
-        <div className="chat-list" ref={list} onScroll={onScroll} tabIndex={0} role="region" aria-label="Conversation">
-          {items.length === 0 && (
-            <div className="chat-empty">
-              <p>Ask for a design or a change. The assistant edits the canvas live, and you can undo its whole turn.</p>
-              {ready && !setup && (
-                <>
-                  <p className="chat-empty-label">{hasSelection ? "For the selection" : "Try"}</p>
-                  {(hasSelection ? IDEAS_SELECTED : IDEAS).map((s) => (
-                    <button key={s} className="chat-suggestion" onClick={() => submit(s)}>{s}</button>
-                  ))}
-                  {!hasSelection && <p className="chat-empty-tip">Select a layer first to change just that part.</p>}
-                </>
-              )}
-            </div>
-          )}
-          {items.map((item, i) => (
-            <ItemView
+      <Conversation ref={conversation} label="Conversation" className="chat-body">
+        {items.length === 0 && !setup && <EmptyState hasSelection={hasSelection} ready={!!ready} onPick={submit} />}
+        {items.map((item, i) => {
+          if (item.role === "user") {
+            return (
+              <UserMessage
+                key={item.id}
+                text={item.text}
+                actions={<MessageActions><CopyButton text={() => item.text} label="Copy" /></MessageActions>}
+              />
+            );
+          }
+          if (item.role === "assistant") return <AssistantView key={item.id} parts={item.parts} live={busy && item === last} latest={i === lastAssistant} />;
+          if (item.role === "notice") return <Notice key={item.id}>{item.text}</Notice>;
+          const canRetry = i === items.length - 1 && lastUser >= 0 && !setup;
+          return (
+            <ErrorView
               key={item.id}
               item={item}
-              live={busy && item === last}
               busy={busy}
               onFixKey={() => setFixing(true)}
-              onRetry={item.role === "error" && i === items.length - 1 && lastUser >= 0 && !setup ? () => {
-                follow.current = true;
+              onRetry={canRetry ? () => {
+                conversation.current?.toBottom();
                 void retry();
               } : undefined}
             />
-          ))}
-          {setup && settings && <SetupCard key={settings.ai.provider} settings={settings} hosted={hosted} fix={fixing && ready !== false} onDone={() => setFixing(false)} />}
-        </div>
-        {!atBottom && (
-          <button className="chat-jump" aria-label="Scroll to latest" title="Scroll to latest" onClick={toBottom}><ArrowDown size={14} /></button>
-        )}
-      </div>
+          );
+        })}
+        {setup && settings && <SetupCard key={settings.ai.provider} settings={settings} hosted={hosted} fix={fixing && ready !== false} onDone={() => setFixing(false)} />}
+      </Conversation>
       <div className="sr-only" role="status">{status}</div>
-      {ready !== null && !setup && (
-        <div className="chat-input">
-          <textarea
-            ref={input}
-            value={text}
-            rows={1}
-            placeholder={hasSelection ? "Ask about the selection…" : "Describe a design or a change…"}
-            aria-label="Message"
-            aria-keyshortcuts="Enter"
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={onKey}
-          />
-          {busy ? (
-            <button className="send-btn" aria-label="Stop" title="Stop (Esc)" onClick={stop}><Square size={12} /></button>
-          ) : (
-            <button className="send-btn" aria-label="Send" title="Send (Enter). Shift+Enter for a new line" disabled={!text.trim()} onClick={() => submit()}><ArrowUp size={14} /></button>
-          )}
-        </div>
+      {composer && (
+        <PromptInput
+          inputRef={input}
+          value={text}
+          onChange={setText}
+          onSubmit={() => submit()}
+          onStop={stop}
+          busy={busy}
+          placeholder={hasSelection ? "Ask about the selection…" : "Describe a design or a change…"}
+          toolbar={<><ContextChip />{settings && <ModelMenu settings={settings} hosted={hosted} />}</>}
+        />
       )}
     </aside>
   );
 }
+

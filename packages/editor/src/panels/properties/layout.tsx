@@ -1,3 +1,4 @@
+/** Layout sections of the properties panel: frame, position, auto layout (flex/grid) and size. */
 import {
   AlignHorizontalSpaceBetween, ArrowDown, ArrowRight, Columns2, Scan, WrapText,
 } from "lucide-react";
@@ -9,6 +10,7 @@ import { addAutoLayout } from "../../commands";
 import {
   AddButton, Checkbox, IconButton, NumberField, RemoveButton, Row, Section, Segmented, SelectField, TextField,
 } from "./controls";
+import { cn } from "@/lib/utils";
 import { apply, applyEach, computedVal, MIXED, num, parentLayout, round, styleVal, type Val } from "./model";
 
 const same = <T,>(vals: T[]): T | typeof MIXED => (vals.every((v) => v === vals[0]) ? vals[0] : MIXED);
@@ -46,14 +48,14 @@ export function FrameSection({ ids }: { ids: string[] }) {
           unit=""
         />
       </Row>
-      <Row>
+      <Row cols={1}>
         <Checkbox
           checked={hug}
           label="Hug content height"
           onChange={(on) => update({ height: on ? null : Math.max(1, ...sizes.map((el) => el?.offsetHeight ?? 100)) })}
         />
       </Row>
-      <Row>
+      <Row cols={1}>
         <Checkbox checked={clip} label="Clip content" onChange={(on) => apply(ids, { overflow: on ? "hidden" : "visible" })} />
       </Row>
       {modes.length > 0 && (
@@ -201,7 +203,12 @@ export function AutoLayoutSection({ ids }: { ids: string[] }) {
     return (
       <button
         key={`${x}${y}`}
-        className={"align-cell" + (active ? " is-active" : "")}
+        aria-pressed={active}
+        className={cn(
+          "grid place-items-center rounded-sm outline-none hover:bg-background/70 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:hover:bg-transparent",
+          "after:size-1 after:rounded-full after:bg-muted-foreground/45 hover:after:bg-muted-foreground",
+          "aria-pressed:after:size-2 aria-pressed:after:rounded-xs aria-pressed:after:bg-primary aria-pressed:hover:after:bg-primary",
+        )}
         aria-label={`Align ${["top", "middle", "bottom"][y]} ${["left", "center", "right"][x]}`}
         onClick={() => apply(ids, { "justify-content": between ? "space-between" : ALIGN[main], "align-items": ALIGN[cross] })}
       />
@@ -219,9 +226,9 @@ export function AutoLayoutSection({ ids }: { ids: string[] }) {
 
   return (
     <Section title="Auto layout" actions={remove}>
-      <div className="autolayout">
-        <div className="autolayout-controls">
-          <Row>
+      <div className="grid grid-cols-[minmax(0,1fr)_64px] items-start gap-2">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <Row className="grid-cols-[minmax(0,1fr)_auto]">
             <Segmented
               label="Direction"
               value={dir}
@@ -231,16 +238,16 @@ export function AutoLayoutSection({ ids }: { ids: string[] }) {
               ]}
               onChange={(v) => apply(ids, { "flex-direction": v })}
             />
-            <div className="inline-actions">
+            <div className="flex gap-0.5">
               <IconButton label="Wrap" active={wrap === true} onClick={() => apply(ids, { "flex-wrap": wrap === true ? null : "wrap" })}>
-                <WrapText size={14} />
+                <WrapText />
               </IconButton>
               <IconButton
                 label="Space between"
                 active={between}
                 onClick={() => apply(ids, { "justify-content": between ? "flex-start" : "space-between" })}
               >
-                <AlignHorizontalSpaceBetween size={14} />
+                <AlignHorizontalSpaceBetween />
               </IconButton>
             </div>
           </Row>
@@ -249,10 +256,10 @@ export function AutoLayoutSection({ ids }: { ids: string[] }) {
           </Row>
           <Row>
             <NumberField label={<Scan size={12} />} title="Horizontal padding" value={str(padH)} min={0} onChange={(v, f) => setPad("h", v, f)} />
-            <NumberField label={<Scan size={12} className="rot90" />} title="Vertical padding" value={str(padV)} min={0} onChange={(v, f) => setPad("v", v, f)} />
+            <NumberField label={<Scan size={12} className="rotate-90" />} title="Vertical padding" value={str(padV)} min={0} onChange={(v, f) => setPad("v", v, f)} />
           </Row>
         </div>
-        <div className="align-grid" role="group" aria-label="Alignment">
+        <div className="grid aspect-square grid-cols-3 gap-0.5 rounded-md bg-muted p-1 group-disabled/props:opacity-60" role="group" aria-label="Alignment">
           {[0, 1, 2].map((y) => [0, 1, 2].map((x) => cell(x, y)))}
         </div>
       </div>
@@ -313,7 +320,7 @@ export function SizeSection({ ids }: { ids: string[] }) {
     const actual = same(ids.map((id) => String((axis === "w" ? elementFor(id)?.offsetWidth : elementFor(id)?.offsetHeight) ?? "")));
     const value: Val = mode === "fixed" ? styleVal(ids, prop) : undefined;
     return (
-      <div className="size-field">
+      <div className="grid grid-cols-[minmax(0,1fr)_84px] gap-1.5">
         <NumberField
           label={axis.toUpperCase()}
           value={value}
@@ -342,7 +349,7 @@ export function SizeSection({ ids }: { ids: string[] }) {
       <Row cols={1}>{field("w")}</Row>
       <Row cols={1}>{field("h")}</Row>
       {containers && (
-        <Row>
+        <Row cols={1}>
           <Checkbox checked={clip} label="Clip content" onChange={(on) => apply(ids, { overflow: on ? "hidden" : null })} />
         </Row>
       )}

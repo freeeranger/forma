@@ -17,7 +17,7 @@ An HTML-based design canvas (like Figma) with an MCP server. Monorepo: `packages
 
 ## Style
 
-Concise TypeScript (strict, ESM). Each module starts with a short doc comment saying what it is for; comments explain why, not what. UI copy is plain and short. The editor supports light and dark (`--of-*` tokens in `styles.css`).
+Concise TypeScript (strict, ESM). Each module starts with a short doc comment saying what it is for; comments explain why, not what. UI copy is plain and short. The editor supports light and dark (`--of-*` tokens in `editor/src/styles/index.css`).
 
 ## Verify changes
 
@@ -29,7 +29,8 @@ npx tsx packages/server/scripts/e2e-editor.ts <port> <design-dir> <out-dir>
 npx tsx packages/server/scripts/e2e-features.ts <port> <design-dir> <out-dir>
 npx tsx packages/server/scripts/e2e-ui.ts <port> <design-dir> <out-dir>      # fresh design, no smoke needed
 npx tsx packages/server/scripts/a11y.ts <port> <design-dir> <out-dir>        # fails on serious axe violations
-npx tsx packages/server/scripts/e2e-details.ts <port> <design-dir> <out-dir>  # minimap, tooltips, highlighting
+npx tsx packages/server/scripts/e2e-details.ts <port> <design-dir> <out-dir>  # minimap, tooltips, highlighting, smooth scroll
+npx tsx packages/server/scripts/e2e-layout.ts <port> <design-dir> <out-dir>   # chat + properties together, left rail
 npx tsx packages/server/scripts/e2e-claude-code.ts <port> <scratch> <out>   # starts its own servers, fake `claude`
 npx tsx packages/server/scripts/e2e-sync.ts <port> <scratch> <out>          # starts and restarts its own server
 npx tsx packages/server/scripts/e2e-agents.ts <port> <design-dir> <out-dir>  # fresh design; server with DESIGN_CONFIG_DIR
@@ -40,6 +41,8 @@ Set `DESIGN_CONFIG_DIR` to a scratch folder when running servers for tests, so t
 
 ## Editor UI conventions
 
+- Styling is Tailwind v4 utilities (`cn()` from `@/lib/utils`) with the theme in `editor/src/styles/index.css`: theme colors only (`bg-background`, `text-muted-foreground`, `bg-primary`, `text-primary-text`, `bg-ai-soft`, …, never raw hex), the one radius scale in its header (xs 2 marks, sm 4 inner parts, md 6 controls, lg 8 floating surfaces, xl 12 dialogs and panels), and the type scale (`text-2xs` 11, `text-xs` 12 body). Focus: `focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring` (`outline-none`/`outline-hidden` alone would cancel the outline style). No new CSS files; plain CSS only for what utilities can't express (body gesture classes, keyframes, `hl-*`).
+- Components are shadcn (style base-mira, on Base UI `@base-ui/react`) copied into `editor/src/ui/` (lowercase files: button, input, textarea, native-select, checkbox, popover, collapsible, badge, kbd, label, segmented); add more with `npx shadcn@latest add <name>` from `packages/editor` and keep them compact. Keep class names that tests or code select on (`.layer-row`, `.chat-msg`, …) as hooks next to the utilities.
 - Commands live once in `editor/src/actions.ts` (label, shortcut, icon, when it applies). Menus, the right-click menu, quick actions and the shortcuts sheet read it; key handling is in `App.tsx`. Write shortcuts as `Mod+Shift+K` and show them with `formatKeys`.
 - Give controls a `title`: `ui/Tooltip.tsx` shows it as the editor's own tooltip (a trailing "(Ctrl+K)" becomes a key cap), never the browser's. Show code with `Code` / `highlight` from `ui/highlight.tsx` (and `CodeEditor` for editable code), not plain `<code>`.
 - Use `ui/Menu.tsx` for menus, `ui/Tabs.tsx` for tabs, `dialogs/Dialog.tsx` for modals, and `confirmDialog` / `promptDialog` (`dialogs/ask.tsx`) instead of `confirm()` / `prompt()`. Toasts can carry one action: `notify(text, { label, run })`.

@@ -7,12 +7,15 @@
  */
 import { Fragment, memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
 import { Code, langOf } from "../../ui/highlight";
 
 type Align = "left" | "right" | "center" | undefined;
 type Block = { src?: string } & (
   | { t: "p"; text: string }
-  | { t: "h"; level: number; text: string }
+  /** `tag`: the HTML level, set per reply so its top heading sits right under the panel's h2. */
+  | { t: "h"; level: number; text: string; tag?: number }
   | { t: "code"; lang: string; code: string }
   | { t: "quote"; blocks: Block[] }
   | { t: "list"; ordered: boolean; start: number; tight: boolean; items: Block[][] }
@@ -201,7 +204,15 @@ function trimUrl(url: string): string {
 }
 
 const link = (href: string, key: number, children: ReactNode) => (
-  <a key={key} href={href} target="_blank" rel="noopener noreferrer">{children}</a>
+  <a
+    key={key}
+    href={href}
+    target="_blank"
+    rel="noopener noreferrer"
+    className="rounded-xs text-primary-text underline underline-offset-2 hover:decoration-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring"
+  >
+    {children}
+  </a>
 );
 
 /** Inline Markdown to React nodes. `partial`: the text may stop mid-construct (a streaming reply). */
@@ -232,7 +243,7 @@ function inline(src: string, partial: boolean, links = true): ReactNode[] {
       const close = findTicks(src, n, i + n);
       if (close >= 0 || (partial && i + n < src.length)) {
         const code = src.slice(i + n, close >= 0 ? close : undefined);
-        emit(<code>{/^ .* $/.test(code) ? code.slice(1, -1) : code}</code>);
+        emit(<code className="rounded-sm bg-muted px-1 py-px text-2xs">{/^ .* $/.test(code) ? code.slice(1, -1) : code}</code>);
         i = close >= 0 ? close + n : src.length;
       } else {
         if (!partial) buf += "`".repeat(n);
@@ -303,20 +314,44 @@ function inline(src: string, partial: boolean, links = true): ReactNode[] {
 }
 
 /** A copy-to-clipboard button that says "Copied" for a moment. */
-export function CopyButton({ text, label, className = "md-copy", showText = false }: { text: () => string; label: string; className?: string; showText?: boolean }) {
+export function CopyButton({ text, label, className, showText = false }: { text: () => string; label: string; className?: string; showText?: boolean }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
     const t = setTimeout(() => setCopied(false), 1500);
     return () => clearTimeout(t);
   }, [copied]);
+  const Icon = copied ? Check : Copy;
   return (
-    <button type="button" className={className} aria-label={copied ? "Copied" : label} title={copied ? "Copied" : label} onClick={() => {
-      void navigator.clipboard.writeText(text()).then(() => setCopied(true), () => {});
-    }}>
-      {copied ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />}
+    <Button
+      variant="ghost"
+      size={showText ? "sm" : "icon-sm"}
+      className={cn("text-muted-foreground", showText && "px-1.5 text-2xs", className)}
+      aria-label={copied ? "Copied" : label}
+      title={copied ? "Copied" : label}
+      onClick={() => void navigator.clipboard.writeText(text()).then(() => setCopied(true), () => {})}
+    >
+      <Icon className={cn("size-3.5", copied && "text-ok")} aria-hidden />
       {showText && <span aria-hidden>{copied ? "Copied" : "Copy"}</span>}
-    </button>
+    </Button>
+  );
+}
+
+/** Code block: a header with the language and Copy, then the highlighted code (scrolls both ways). */
+function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  return (
+    <div className="md-code overflow-hidden rounded-md border bg-muted">
+      <div className="md-code-head flex h-7 items-center justify-between gap-2 border-b pr-0.5 pl-2.5 text-2xs text-muted-foreground">
+        <span className="truncate font-mono">{lang || "text"}</span>
+        <CopyButton text={() => code} label="Copy code" showText className="md-copy h-6 hover:bg-background" />
+      </div>
+      <pre
+        tabIndex={0}
+        className="m-0 max-h-90 overflow-auto px-2.5 py-2 font-mono text-2xs/[1.6] whitespace-pre outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      >
+        <Code code={code} lang={langOf(lang)} />
+      </pre>
+    </div>
   );
 }
 
@@ -324,40 +359,46 @@ function renderBlocks(blocks: Block[], partial: boolean, tight = false): ReactNo
   return blocks.map((b, i) => <Fragment key={i}>{renderBlock(b, partial && i === blocks.length - 1, tight)}</Fragment>);
 }
 
+/** By the Markdown level: # and ## read as section titles, ### as a subhead, deeper ones quieter. */
+const HEADING_CLASS = ["", "mt-2 text-sm", "mt-2 text-sm", "mt-1.5 text-xs", "mt-1 text-xs text-muted-foreground"];
+
 function renderBlock(b: Block, partial: boolean, tight = false): ReactNode {
   switch (b.t) {
     case "p":
-      return tight ? <span className="md-line">{inline(b.text, partial)}</span> : <p>{inline(b.text, partial)}</p>;
+      return tight ? <span className="md-line block">{inline(b.text, partial)}</span> : <p className="m-0">{inline(b.text, partial)}</p>;
     case "h": {
-      // The panel's title is an h2; reply headings sit below it.
-      const Tag = `h${Math.min(6, b.level + 2)}` as "h3";
-      return <Tag>{inline(b.text, partial)}</Tag>;
+      const Tag = `h${b.tag ?? Math.min(6, b.level + 2)}` as "h3";
+      return <Tag className={cn("leading-snug font-semibold first:mt-0", HEADING_CLASS[Math.min(4, b.level)])}>{inline(b.text, partial)}</Tag>;
     }
     case "hr":
-      return <hr />;
+      return <hr className="my-1 border-0 border-t" />;
     case "code":
-      return (
-        <div className="md-code">
-          <div className="md-code-head">
-            <span>{b.lang}</span>
-            <CopyButton text={() => b.code} label="Copy code" showText />
-          </div>
-          <pre tabIndex={0}><Code code={b.code} lang={langOf(b.lang)} /></pre>
-        </div>
-      );
+      return <CodeBlock lang={b.lang} code={b.code} />;
     case "quote":
-      return <blockquote>{renderBlocks(b.blocks, partial)}</blockquote>;
+      return <blockquote className="m-0 flex flex-col gap-2 border-l-2 pl-2.5 text-muted-foreground">{renderBlocks(b.blocks, partial)}</blockquote>;
     case "list": {
-      const items = b.items.map((it, j) => <li key={j}>{renderBlocks(it, partial && j === b.items.length - 1, b.tight)}</li>);
-      return b.ordered ? <ol start={b.start === 1 ? undefined : b.start}>{items}</ol> : <ul>{items}</ul>;
+      // Tailwind's reset drops list markers: put them back, muted, with room for "10."
+      const items = b.items.map((it, j) => (
+        <li key={j} className={cn("pl-0.5 marker:text-muted-foreground", !b.tight && "[&>*+*]:mt-1.5")}>
+          {renderBlocks(it, partial && j === b.items.length - 1, b.tight)}
+        </li>
+      ));
+      const cls = cn("m-0 flex flex-col pl-5", b.tight ? "gap-0.5" : "gap-1.5", "[li_&]:mt-0.5");
+      return b.ordered
+        ? <ol start={b.start === 1 ? undefined : b.start} className={cn(cls, "list-decimal marker:tabular-nums")}>{items}</ol>
+        : <ul className={cn(cls, "list-disc [li_&]:list-[circle]")}>{items}</ul>;
     }
     case "table":
       return (
-        <div className="md-table" tabIndex={0}>
-          <table>
-            <thead><tr>{b.head.map((h, j) => <th key={j} style={{ textAlign: b.align[j] }}>{inline(h, false)}</th>)}</tr></thead>
+        <div className="md-table overflow-x-auto rounded-md border outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring" tabIndex={0}>
+          <table className="w-full border-collapse text-2xs">
+            <thead className="bg-muted">
+              <tr>{b.head.map((h, j) => <th key={j} className="border-b px-2 py-1 font-semibold not-last:border-r" style={{ textAlign: b.align[j] ?? "left" }}>{inline(h, false)}</th>)}</tr>
+            </thead>
             <tbody>{b.rows.map((r, j) => (
-              <tr key={j}>{b.head.map((_, k) => <td key={k} style={{ textAlign: b.align[k] }}>{inline(r[k] ?? "", false)}</td>)}</tr>
+              <tr key={j} className="not-last:border-b">
+                {b.head.map((_, k) => <td key={k} className="px-2 py-1 align-top not-last:border-r" style={{ textAlign: b.align[k] }}>{inline(r[k] ?? "", false)}</td>)}
+              </tr>
             ))}</tbody>
           </table>
         </div>
@@ -368,10 +409,26 @@ function renderBlock(b: Block, partial: boolean, tight = false): ReactNode {
 // Finished blocks keep their source text, so only the block still streaming re-renders.
 const BlockView = memo(
   ({ block, partial }: { block: Block; partial: boolean }) => <>{renderBlock(block, partial)}</>,
-  (a, b) => a.block.src === b.block.src && a.partial === b.partial,
+  (a, b) => a.block.src === b.block.src && a.partial === b.partial && tagOf(a.block) === tagOf(b.block),
 );
 
-export function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
-  const blocks = useMemo(() => parseMarkdown(text), [text]);
-  return <div className="md">{blocks.map((b, i) => <BlockView key={i} block={b} partial={streaming && i === blocks.length - 1} />)}</div>;
+const tagOf = (b: Block) => (b.t === "h" ? b.tag : undefined);
+
+export function Markdown({ text, streaming = false, className }: { text: string; streaming?: boolean; className?: string }) {
+  const blocks = useMemo(() => {
+    const parsed = parseMarkdown(text);
+    // The panel's title is an h2: the reply's biggest heading becomes an h3, and the rest follow from there.
+    const top = Math.min(...parsed.map((b) => (b.t === "h" ? b.level : 7)));
+    return parsed.map((b) => (b.t === "h" ? { ...b, tag: Math.min(6, 3 + b.level - top) } : b));
+  }, [text]);
+  return (
+    <div className={cn("md flex min-w-0 flex-col gap-2 text-xs leading-[1.6] wrap-anywhere", className)}>
+      {blocks.map((b, i) => <BlockView key={i} block={b} partial={streaming && i === blocks.length - 1} />)}
+    </div>
+  );
+}
+
+/** One line of Markdown without blocks (e.g. an error message that mentions `a command`). */
+export function InlineMarkdown({ text }: { text: string }) {
+  return <>{inline(text, false)}</>;
 }

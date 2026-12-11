@@ -2,7 +2,8 @@
 import { PanelRightClose } from "lucide-react";
 import { withKeys } from "../keys";
 import { setPanels, useEditor, type RightTab } from "../state";
-import { TabPanel, Tabs } from "../ui/Tabs";
+import { PanelTabs } from "../ui/Tabs";
+import { Button } from "@/ui/button";
 import { CodePanel } from "./CodePanel";
 import { CommentsPanel } from "./comments/CommentsPanel";
 import { DesignTab } from "./properties/PropertiesPanel";
@@ -19,24 +20,22 @@ export function RightPanel() {
   const comments = useEditor((s) => s.commentsOpen);
   if (comments) return <CommentsPanel />;
   return (
-    <aside className="panel panel-right" aria-label="Properties">
-      <Tabs
-        id="right"
+    <aside className="flex min-w-0 flex-1 flex-col overflow-hidden border-l bg-background" aria-label="Properties">
+      <PanelTabs
         label="Right panel"
         tabs={TABS}
         value={tab}
         onChange={(t) => useEditor.getState().set({ rightTab: t })}
         end={
-          <button className="icon-btn" aria-label="Hide right panel" title={withKeys("Hide right panel", "Mod+\\")} onClick={() => setPanels({ right: false })}>
-            <PanelRightClose size={14} />
-          </button>
+          <Button variant="ghost" size="icon-sm" className="[&_svg:not([class*='size-'])]:size-3.5" aria-label="Hide right panel" title={withKeys("Hide right panel", "Mod+\\")} onClick={() => setPanels({ right: false })}>
+            <PanelRightClose />
+          </Button>
         }
-      />
-      <TabPanel id="right" value={tab} title={TABS.find((t) => t.id === tab)!.label}>
+      >
         {tab === "design" && <DesignTab />}
         {tab === "prototype" && <PrototypePanel />}
         {tab === "code" && <CodePanel />}
-      </TabPanel>
+      </PanelTabs>
     </aside>
   );
 }

@@ -1,54 +1,48 @@
-/** Panel tabs: one tab stop, arrow keys (and Home/End) move between tabs, as in the ARIA tabs pattern. */
-import type { KeyboardEvent, ReactNode } from "react";
+/**
+ * Panel tabs (Base UI Tabs): one tab stop, arrow keys and Home/End move between
+ * tabs and select them, as in the ARIA tabs pattern. Wraps the selected tab's
+ * content, which gets a hidden heading so section headings inside (h3) sit
+ * under an h2.
+ */
+import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
+import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
 
-export function Tabs<T extends string>({ id, label, tabs, value, onChange, end }: {
-  id: string;
+export function PanelTabs<T extends string>({ label, tabs, value, onChange, end, children, className }: {
   label: string;
   tabs: { id: T; label: string }[];
   value: T;
   onChange: (t: T) => void;
   /** Extra controls at the end of the tab row (e.g. "hide panel"). */
   end?: ReactNode;
+  children: ReactNode;
+  className?: string;
 }) {
-  const onKeyDown = (e: KeyboardEvent) => {
-    const i = tabs.findIndex((t) => t.id === value);
-    const j = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : null;
-    if (j === null) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const next = tabs[(j + tabs.length) % tabs.length];
-    onChange(next.id);
-    requestAnimationFrame(() => document.getElementById(`${id}-tab-${next.id}`)?.focus());
-  };
   return (
-    <div className="tabs">
-      <div role="tablist" aria-label={label} className="tab-list" onKeyDown={onKeyDown}>
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            id={`${id}-tab-${t.id}`}
-            role="tab"
-            aria-selected={value === t.id}
-            aria-controls={`${id}-panel`}
-            tabIndex={value === t.id ? 0 : -1}
-            className={"tab" + (value === t.id ? " is-active" : "")}
-            onClick={() => onChange(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
+    <TabsPrimitive.Root value={value} onValueChange={(v) => onChange(v as T)} className={cn("flex min-h-0 flex-1 flex-col", className)}>
+      <div className="flex flex-none items-center gap-0.5 border-b pr-1.5 pl-2">
+        <TabsPrimitive.List aria-label={label} activateOnFocus className="flex h-9 min-w-0 flex-1 items-stretch gap-0.5">
+          {tabs.map((t) => (
+            <TabsPrimitive.Tab
+              key={t.id}
+              value={t.id}
+              className={cn(
+                "relative px-2 text-xs font-semibold text-muted-foreground outline-none hover:text-foreground",
+                "after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-transparent",
+                "data-active:text-foreground data-active:after:bg-primary",
+                "focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+              )}
+            >
+              {t.label}
+            </TabsPrimitive.Tab>
+          ))}
+        </TabsPrimitive.List>
+        {end && <span className="flex flex-none items-center">{end}</span>}
       </div>
-      {end && <span className="tabs-end">{end}</span>}
-    </div>
-  );
-}
-
-/** The selected tab's content. A hidden heading names it, so section headings inside (h3) sit under an h2. */
-export function TabPanel({ id, value, title, children }: { id: string; value: string; title: string; children: ReactNode }) {
-  return (
-    <div className="tab-body" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${value}`}>
-      <h2 className="sr-only">{title}</h2>
-      {children}
-    </div>
+      <TabsPrimitive.Panel value={value} className="min-h-0 flex-1 overflow-y-auto pb-4 outline-none">
+        <h2 className="sr-only">{tabs.find((t) => t.id === value)?.label}</h2>
+        {children}
+      </TabsPrimitive.Panel>
+    </TabsPrimitive.Root>
   );
 }

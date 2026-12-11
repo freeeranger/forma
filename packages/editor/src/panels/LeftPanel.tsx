@@ -1,15 +1,22 @@
-/** Left side: the design's pages, then Layers / Assets / Variables. */
-import { useRef, useState, type DragEvent } from "react";
-import { ChevronDown, ChevronRight, FileText, PanelLeftClose, Plus, Trash2 } from "lucide-react";
+/**
+ * Left side: the design's pages, then Layers / Assets / Variables. Docked as a
+ * panel, or collapsed to a narrow rail (`LeftRail`) whose icons open the same
+ * content as a flyout over the canvas.
+ */
+import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { ChevronDown, ChevronRight, FileText, Layers, PanelLeftClose, PanelLeftOpen, Pin, Plus, Shapes, SwatchBook, Trash2, X } from "lucide-react";
 import { createPage, deletePage, framesOnPage, listPages, movePage, renamePage } from "@design/core";
+import { cn } from "@/lib/utils";
 import { doc, LOCAL, undoManager } from "../doc";
 import { goToPage } from "../page";
 import { pageMenu } from "../contextMenus";
 import { confirmDialog } from "../dialogs/ask";
 import { withKeys } from "../keys";
 import { canEdit, setPanels, useEditor, type LeftTab } from "../state";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import { openContextMenu } from "../ui/Menu";
-import { TabPanel, Tabs } from "../ui/Tabs";
+import { PanelTabs } from "../ui/Tabs";
 import { AssetsPanel } from "./assets/AssetsPanel";
 import { LayersPanel } from "./Layers";
 import { VariablesPanel } from "./VariablesPanel";
@@ -53,7 +60,13 @@ function PageRow({ id, name, index }: { id: string; name: string; index: number 
 
   return (
     <li
-      className={"page-row" + (current ? " is-current" : "") + (drop ? ` drop-${drop}` : "")}
+      className={cn(
+        "page-row group/page relative flex h-7 items-center rounded-md pr-1",
+        current ? "is-current bg-primary-soft" : "hover:bg-muted",
+        // Drop line between pages (the row is the positioning box).
+        drop === "before" && "before:pointer-events-none before:absolute before:inset-x-2 before:-top-px before:h-0.5 before:rounded-full before:bg-primary",
+        drop === "after" && "after:pointer-events-none after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full after:bg-primary",
+      )}
       draggable={editable && !renaming}
       onDragStart={(e) => e.dataTransfer.setData(PAGE_TYPE, id)}
       onDragOver={(e) => {
@@ -82,21 +95,29 @@ function PageRow({ id, name, index }: { id: string; name: string; index: number 
       }}
     >
       {renaming ? (
-        <input
-          className="layer-rename"
-          autoFocus
-          defaultValue={name}
-          aria-label="Page name"
-          onBlur={(e) => commit(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (e.key === "Enter") commit(e.currentTarget.value);
-            if (e.key === "Escape") setRenaming(false);
-          }}
-        />
+        <span className="flex min-w-0 flex-1 items-center gap-1.5 pl-2">
+          <FileText aria-hidden className="size-3.5 flex-none text-muted-foreground" />
+          <Input
+            className="layer-rename h-6 border-ring bg-background px-1.5"
+            autoFocus
+            defaultValue={name}
+            aria-label="Page name"
+            onFocus={(e) => e.currentTarget.select()}
+            onBlur={(e) => commit(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Enter") commit(e.currentTarget.value);
+              if (e.key === "Escape") setRenaming(false);
+            }}
+          />
+        </span>
       ) : (
         <button
-          className="page-btn"
+          className={cn(
+            "page-btn flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md pr-1 pl-2 text-left outline-hidden",
+            "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+            current && "font-medium",
+          )}
           aria-current={current ? "page" : undefined}
           onClick={() => goToPage(id)}
           onDoubleClick={() => editable && setRenaming(true)}
@@ -116,20 +137,22 @@ function PageRow({ id, name, index }: { id: string; name: string; index: number 
           }}
           title={editable ? "Double-click to rename" : undefined}
         >
-          <FileText size={12} aria-hidden className="layer-icon" />
-          <span className="layer-name">{name}</span>
-          <span className="muted small">{count || ""}</span>
+          <FileText aria-hidden className={cn("size-3.5 flex-none", current ? "text-primary-text" : "text-muted-foreground")} />
+          <span className="layer-name min-w-0 truncate">{name}</span>
+          <span className="ml-auto text-2xs text-muted-foreground tabular-nums">{count || ""}</span>
         </button>
       )}
       {editable && !renaming && canDelete && (
-        <button
-          className="layer-action"
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="text-muted-foreground opacity-0 group-hover/page:opacity-100 hover:bg-foreground/8 focus-visible:opacity-100"
           aria-label={`Delete page ${name}`}
           title="Delete page"
           onClick={() => void remove()}
         >
-          <Trash2 size={12} />
-        </button>
+          <Trash2 className="size-3" />
+        </Button>
       )}
     </li>
   );
@@ -139,17 +162,21 @@ function Pages() {
   useEditor((s) => s.version);
   const [open, setOpen] = useState(true);
   const pages = listPages(doc);
-  const list = useRef<HTMLUListElement>(null);
   return (
-    <section className="pages" aria-label="Pages">
-      <header className="panel-head">
-        <button className="panel-title as-button" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
+    <section className="flex max-h-[30%] flex-none flex-col border-b" aria-label="Pages">
+      <header className="flex h-9 flex-none items-center justify-between pr-1.5 pl-1.5">
+        <button
+          className="flex h-7 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs font-semibold outline-hidden hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? <ChevronDown aria-hidden className="size-3 text-muted-foreground" /> : <ChevronRight aria-hidden className="size-3 text-muted-foreground" />}
           Pages
         </button>
         {canEdit() && (
-          <button
-            className="icon-btn"
+          <Button
+            variant="ghost"
+            size="icon-sm"
             aria-label="Add page"
             title="Add page"
             onClick={() => run(() => {
@@ -157,12 +184,12 @@ function Pages() {
               goToPage(id);
             })}
           >
-            <Plus size={14} />
-          </button>
+            <Plus className="size-3.5" />
+          </Button>
         )}
       </header>
       {open && (
-        <ul className="page-list" ref={list}>
+        <ul className="min-h-0 overflow-y-auto px-1.5 pb-1.5">
           {pages.map((p, i) => <PageRow key={p.id} id={p.id} name={p.name} index={i} />)}
         </ul>
       )}
@@ -170,34 +197,156 @@ function Pages() {
   );
 }
 
-const TABS: { id: LeftTab; label: string }[] = [
-  { id: "layers", label: "Layers" },
-  { id: "assets", label: "Assets" },
-  { id: "variables", label: "Variables" },
+const TABS: { id: LeftTab; label: string; icon: typeof Layers }[] = [
+  { id: "layers", label: "Layers", icon: Layers },
+  { id: "assets", label: "Assets", icon: Shapes },
+  { id: "variables", label: "Variables", icon: SwatchBook },
 ];
+
+/** One tab's content: the same components in the docked panel and in the rail's flyout. */
+function TabContent({ tab }: { tab: LeftTab }) {
+  if (tab === "assets") return <AssetsPanel />;
+  if (tab === "variables") return <VariablesPanel />;
+  return <LayersPanel />;
+}
 
 export function LeftPanel() {
   const tab = useEditor((s) => s.leftTab);
   return (
-    <aside className="panel panel-left" aria-label="Pages and layers">
+    <aside className="flex min-w-0 flex-1 flex-col overflow-hidden border-r bg-background" aria-label="Pages and layers">
       <Pages />
-      <Tabs
-        id="left"
+      <PanelTabs
         label="Left panel"
         tabs={TABS}
         value={tab}
         onChange={(t) => useEditor.getState().set({ leftTab: t })}
         end={
-          <button className="icon-btn" aria-label="Hide left panel" title={withKeys("Hide left panel", "Mod+\\")} onClick={() => setPanels({ left: false })}>
-            <PanelLeftClose size={14} />
-          </button>
+          <Button variant="ghost" size="icon-sm" aria-label="Hide left panel" title={withKeys("Hide left panel", "Mod+\\")} onClick={() => setPanels({ left: false })}>
+            <PanelLeftClose className="size-3.5" />
+          </Button>
         }
-      />
-      <TabPanel id="left" value={tab} title={TABS.find((t) => t.id === tab)!.label}>
-        {tab === "layers" && <LayersPanel />}
-        {tab === "assets" && <AssetsPanel />}
-        {tab === "variables" && <VariablesPanel />}
-      </TabPanel>
+      >
+        <TabContent tab={tab} />
+      </PanelTabs>
     </aside>
+  );
+}
+
+/** Pointer-downs on these stay with the flyout: menus and dialogs opened from inside it. */
+const KEEPS_FLYOUT = "[role=menu], [role=dialog], [role=alertdialog], .menu-root";
+
+/**
+ * The left panel collapsed to a narrow rail, to give the canvas room when the
+ * right side is busy. Each icon opens its tab as a flyout over the canvas
+ * (non-modal: Escape, the same icon, or a click elsewhere closes it; "Pin open"
+ * docks the panel again on that tab).
+ */
+export function LeftRail() {
+  const [open, setOpen] = useState<LeftTab | null>(null);
+  const width = useEditor((s) => s.panels.leftWidth);
+  const renaming = useEditor((s) => s.renaming);
+  const wrap = useRef<HTMLDivElement>(null);
+  const buttons = useRef(new Map<LeftTab, HTMLButtonElement>());
+  const flyoutId = useId();
+  const current = TABS.find((t) => t.id === open);
+
+  const close = (refocus: boolean) => {
+    if (refocus && open) buttons.current.get(open)?.focus();
+    setOpen(null);
+  };
+
+  // Clicking anywhere else (the canvas, other panels) closes it.
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Element | null;
+      if (!t || wrap.current?.contains(t) || t.closest?.(KEEPS_FLYOUT)) return;
+      setOpen(null);
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    return () => document.removeEventListener("pointerdown", onDown, true);
+  }, [open]);
+
+  // "Rename" (F2 on the canvas, a menu) needs the layer's row: show Layers.
+  useEffect(() => {
+    if (renaming) setOpen("layers");
+  }, [renaming]);
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || !open || e.isDefaultPrevented()) return;
+    // Escape in a field cancels the edit there, not the flyout.
+    if ((e.target as Element).closest("input, textarea, select, [contenteditable]")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    close(true);
+  };
+
+  const pin = () => {
+    if (!open) return;
+    useEditor.getState().set({ leftTab: open });
+    setPanels({ leftRail: false });
+  };
+
+  return (
+    <div ref={wrap} className="relative z-40 flex flex-none" onKeyDown={onKeyDown}>
+      <nav aria-label="Pages and layers" className="flex w-11 flex-col items-center gap-1 border-r bg-background py-2">
+        {TABS.map(({ id, label, icon: Icon }) => (
+          <Button
+            key={id}
+            ref={(el: HTMLButtonElement | null) => {
+              if (el) buttons.current.set(id, el);
+              else buttons.current.delete(id);
+            }}
+            variant="ghost"
+            size="icon-lg"
+            className="text-muted-foreground aria-expanded:bg-primary-soft aria-expanded:text-primary-text"
+            aria-label={label}
+            title={label}
+            data-tip-side="right"
+            aria-expanded={open === id}
+            aria-controls={open === id ? flyoutId : undefined}
+            onClick={() => setOpen(open === id ? null : id)}
+          >
+            <Icon />
+          </Button>
+        ))}
+        <Button
+          variant="ghost"
+          size="icon-lg"
+          className="mt-auto text-muted-foreground"
+          aria-label="Expand left panel"
+          title="Expand left panel"
+          data-tip-side="right"
+          onClick={() => {
+            if (open) useEditor.getState().set({ leftTab: open });
+            setPanels({ leftRail: false });
+          }}
+        >
+          <PanelLeftOpen />
+        </Button>
+      </nav>
+      {current && (
+        <section
+          id={flyoutId}
+          aria-label={current.label}
+          className="absolute inset-y-0 left-full flex flex-col overflow-hidden border-r bg-background shadow-overlay animate-in duration-150 fade-in-0 slide-in-from-left-2 motion-reduce:animate-none"
+          style={{ width: Math.min(width, innerWidth - 44 - 120) }}
+        >
+          <header className="flex h-9 flex-none items-center gap-0.5 border-b pr-1.5 pl-3">
+            <h2 className="flex-1 truncate text-xs font-semibold">{current.label}</h2>
+            <Button variant="ghost" size="icon-sm" aria-label="Pin open" title="Pin open" onClick={pin}>
+              <Pin className="size-3.5" />
+            </Button>
+            <Button variant="ghost" size="icon-sm" aria-label={`Close ${current.label}`} title="Close (Esc)" onClick={() => close(true)}>
+              <X className="size-3.5" />
+            </Button>
+          </header>
+          {current.id === "layers" && <Pages />}
+          <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+            <TabContent tab={current.id} />
+          </div>
+        </section>
+      )}
+    </div>
   );
 }

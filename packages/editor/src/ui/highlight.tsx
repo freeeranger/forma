@@ -2,9 +2,10 @@
  * Syntax highlighting for code shown in the editor (Code tab, CSS and
  * attribute fields, tokens.css, chat replies, commands). Small hand-written
  * tokenizers for the languages that appear here, building React elements
- * (never HTML strings), with colors from --hl-* tokens in styles.css.
+ * (never HTML strings), with colors from --hl-* tokens in styles/index.css.
  * Colors get a small swatch, so a value reads at a glance.
  */
+import { cn } from "@/lib/utils";
 import { useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 
 export type Lang = "html" | "css" | "css-value" | "css-decls" | "js" | "json" | "shell" | "text";
@@ -228,6 +229,8 @@ export function Code({ code, lang, className }: { code: string; lang: Lang; clas
   return <code className={"hl" + (className ? ` ${className}` : "")}>{highlight(code, lang)}</code>;
 }
 
+const TEXT = "m-0 px-2.5 py-2 font-mono text-2xs/normal tracking-normal whitespace-pre [tab-size:2]";
+
 /**
  * An editable, highlighted code box: a transparent textarea over the highlighted text,
  * kept scrolled together (the textarea stays the real control for typing, selection and screen readers).
@@ -242,11 +245,16 @@ export function CodeEditor({ value, onChange, lang, ariaLabel, readOnly, onKeyDo
 }) {
   const under = useRef<HTMLPreElement>(null);
   return (
-    <div className="code-editor">
+    // `code-editor*`: test hooks. Both layers must share every text metric, or the highlighting drifts from the caret.
+    <div className="code-editor relative rounded-md border border-transparent bg-muted focus-within:border-ring focus-within:bg-background">
       {/* The trailing newline keeps the last line's height when the text ends with one. */}
-      <pre ref={under} className="code-editor-under" aria-hidden><code className="hl">{highlight(value, lang, { swatches: false })}{"\n"}</code></pre>
+      <pre ref={under} className={cn(TEXT, "code-editor-under pointer-events-none absolute inset-0 overflow-hidden")} aria-hidden><code className="hl">{highlight(value, lang, { swatches: false })}{"\n"}</code></pre>
       <textarea
-        className="code-editor-input"
+        className={cn(
+          TEXT,
+          "code-editor-input relative block min-h-90 w-full resize-y overflow-auto border-0 bg-transparent text-transparent caret-foreground outline-none",
+          "selection:bg-primary/25 selection:text-transparent",
+        )}
         wrap="off"
         value={value}
         spellCheck={false}

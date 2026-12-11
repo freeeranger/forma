@@ -2,7 +2,24 @@ import { useEffect, useState, type RefObject } from "react";
 import { useEditor, useOverlay, type Guide, type Rect } from "../state";
 import { rectOf, unionRect } from "./geometry";
 import { elementFor, frameHosts } from "./renderer";
-import { HANDLES } from "./gestures";
+import { HANDLES, type Handle } from "./gestures";
+
+// Static class strings (the overlay re-renders often, so nothing is computed per box).
+// Class names before the utilities are hooks for tests and code.
+const LINE = { h: "h-0 border-t border-guide", v: "w-0 border-l border-guide" };
+const HANDLE_AT: Record<Handle, string> = {
+  nw: "left-0 top-0 cursor-nwse-resize",
+  n: "left-1/2 top-0 cursor-ns-resize",
+  ne: "left-full top-0 cursor-nesw-resize",
+  e: "left-full top-1/2 cursor-ew-resize",
+  se: "left-full top-full cursor-nwse-resize",
+  s: "left-1/2 top-full cursor-ns-resize",
+  sw: "left-0 top-full cursor-nesw-resize",
+  w: "left-0 top-1/2 cursor-ew-resize",
+};
+const HANDLE = "pointer-events-auto absolute -mt-1 -ml-1 size-2 rounded-xs border-[1.5px] border-primary bg-white";
+// Name tags on people's and the agent's boxes, sitting on the box's top edge.
+const TAG = "absolute -top-4.5 rounded-t-sm px-1 text-3xs leading-4 whitespace-nowrap text-white";
 
 type Labeled = Rect & { label: string; color?: string; fade?: number };
 type Arrow = { x1: number; y1: number; x2: number; y2: number };
@@ -68,8 +85,12 @@ function Line({ g, className }: { g: Guide; className: string }) {
     ? { left: Math.min(g.x1, g.x2), top: g.y1, width: Math.abs(g.x2 - g.x1) }
     : { left: g.x1, top: Math.min(g.y1, g.y2), height: Math.abs(g.y2 - g.y1) };
   return (
-    <div className={`${className} ${horizontal ? "is-h" : "is-v"}`} style={style}>
-      {g.label && <span className="guide-label">{g.label}</span>}
+    <div className={`${className} absolute ${horizontal ? LINE.h : LINE.v}`} style={style}>
+      {g.label && (
+        <span className="guide-label absolute top-1/2 left-1/2 -translate-1/2 rounded-sm bg-guide px-1 text-3xs leading-4 whitespace-nowrap text-white tabular-nums">
+          {g.label}
+        </span>
+      )}
     </div>
   );
 }
@@ -154,53 +175,57 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
   const sizeOf = m.single ?? (m.union ? { ...m.union, dw: m.union.w / useEditor.getState().camera.zoom, dh: m.union.h / useEditor.getState().camera.zoom } : null);
 
   return (
-    <div className="overlay">
+    <div className="overlay pointer-events-none absolute inset-0">
       {m.peers.map((r, i) => (
-        <div key={`p${i}`} className="peer-box" style={{ ...box(r), ["--peer" as string]: r.color }}>
-          <span className="peer-tag">{r.label}</span>
+        <div key={`p${i}`} className="peer-box absolute outline-[1.5px] outline-(--peer)" style={{ ...box(r), ["--peer" as string]: r.color }}>
+          <span className={`peer-tag ${TAG} left-[-1.5px] bg-(--peer)`}>{r.label}</span>
         </div>
       ))}
       {m.agent.map((r, i) => (
-        <div key={`a${i}`} className="agent-box" style={{ ...box(r), opacity: r.fade }}>
-          {i === 0 && <span className="agent-tag">{r.label}</span>}
+        <div key={`a${i}`} className="agent-box absolute rounded-xs bg-ai/8 outline-2 outline-ai transition-opacity duration-200" style={{ ...box(r), opacity: r.fade }}>
+          {/* Top right: the top left is where frame names and people's tags go. A fixed deep violet: --of-ai is too light for white text in dark mode. */}
+          {i === 0 && <span className={`agent-tag ${TAG} -right-0.5 bg-violet-700 px-1.5`}>{r.label}</span>}
         </div>
       ))}
       {m.arrows.length > 0 && (
-        <svg className="link-arrows" aria-hidden>
+        <svg className="link-arrows absolute inset-0 size-full overflow-visible" aria-hidden>
           <defs>
             <marker id="link-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0 0 L10 5 L0 10 z" />
+              <path d="M0 0 L10 5 L0 10 z" className="fill-primary" />
             </marker>
           </defs>
           {m.arrows.map((a, i) => {
             const dx = Math.max(40, Math.abs(a.x2 - a.x1) / 2);
-            return <path key={i} d={`M${a.x1} ${a.y1} C${a.x1 + dx} ${a.y1}, ${a.x2 - dx} ${a.y2}, ${a.x2} ${a.y2}`} markerEnd="url(#link-head)" />;
+            return <path key={i} className="fill-none stroke-primary stroke-[1.5px]" d={`M${a.x1} ${a.y1} C${a.x1 + dx} ${a.y1}, ${a.x2 - dx} ${a.y2}, ${a.x2} ${a.y2}`} markerEnd="url(#link-head)" />;
           })}
         </svg>
       )}
-      {m.hover && <div className="hover-box" style={box(m.hover)} />}
-      {m.drop && <div className="drop-box" style={box(m.drop)} />}
+      {m.hover && <div className="hover-box absolute inset-ring-[1.5px] inset-ring-primary" style={box(m.hover)} />}
+      {m.drop && <div className="drop-box absolute bg-primary/6 inset-ring-2 inset-ring-primary" style={box(m.drop)} />}
       {m.boxes.map((r, i) => (
-        <div key={i} className={"selection-box" + (m.union ? " is-member" : "")} style={box(r)} />
+        <div key={i} className={m.union ? "selection-box is-member absolute outline-1 outline-primary outline-dashed" : "selection-box absolute outline-[1.5px] outline-primary"} style={box(r)} />
       ))}
-      {m.union && <div className="selection-box" style={box(m.union)} />}
+      {m.union && <div className="selection-box absolute outline-[1.5px] outline-primary" style={box(m.union)} />}
       {m.single && !editing && editable && (
-        <div className="handles" style={box(m.single)}>
+        <div className="handles absolute" style={box(m.single)}>
           {HANDLES.map((h) => (
-            <div key={h} className={`handle handle-${h}`} data-handle={h} />
+            <div key={h} className={`handle handle-${h} ${HANDLE} ${HANDLE_AT[h]}`} data-handle={h} />
           ))}
         </div>
       )}
       {sizeOf && !editing && (
-        <div className="size-label" style={{ left: sizeOf.x + sizeOf.w / 2, top: sizeOf.y + sizeOf.h }}>
+        <div
+          className="size-label absolute -translate-x-1/2 translate-y-2 rounded-sm bg-primary px-1.5 text-2xs leading-4.5 whitespace-nowrap text-primary-foreground tabular-nums"
+          style={{ left: sizeOf.x + sizeOf.w / 2, top: sizeOf.y + sizeOf.h }}
+        >
           {Math.round(sizeOf.dw)} × {Math.round(sizeOf.dh)}
         </div>
       )}
       {guides.map((g, i) => <Line key={i} g={g} className="guide" />)}
       {m.measure.map((g, i) => <Line key={`m${i}`} g={g} className="measure" />)}
-      {insertion && <div className="insertion" style={box(insertion)} />}
-      {marquee && <div className="marquee" style={box(marquee)} />}
-      {draft && <div className="draft" style={box(draft)} />}
+      {insertion && <div className="insertion absolute min-h-0.5 min-w-0.5 rounded-full bg-primary" style={box(insertion)} />}
+      {marquee && <div className="marquee absolute border border-primary bg-primary/8" style={box(marquee)} />}
+      {draft && <div className="draft absolute bg-primary/4 outline-[1.5px] outline-primary" style={box(draft)} />}
     </div>
   );
 }

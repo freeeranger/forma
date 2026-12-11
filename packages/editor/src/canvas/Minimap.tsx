@@ -14,6 +14,7 @@ import { currentFrames } from "../page";
 import { setPanels, useEditor } from "../state";
 import { viewportEl } from "./geometry";
 import { hostOf } from "./renderer";
+import { Button } from "../ui/button";
 
 const W = 208;
 const MAX_H = 148;
@@ -85,10 +86,10 @@ export function Minimap() {
   };
 
   return (
-    <div className="minimap" role="group" aria-label="Minimap">
+    <div className="minimap group absolute right-3 bottom-3 z-20 max-[760px]:hidden" role="group" aria-label="Minimap">
       <div
         ref={map}
-        className="minimap-map"
+        className="minimap-map relative cursor-pointer touch-none overflow-hidden rounded-lg bg-[color-mix(in_srgb,var(--of-canvas)_85%,var(--of-text))] shadow-overlay"
         style={{ width: W, height }}
         onPointerDown={(e) => {
           if (e.button !== 0 || (e.target as Element).closest("button")) return;
@@ -107,7 +108,10 @@ export function Minimap() {
           return (
             <button
               key={b.id}
-              className={"minimap-frame" + (selection.includes(b.id) ? " is-selected" : "")}
+              className={
+                "minimap-frame absolute rounded-xs focus-visible:z-1 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring " +
+                (selection.includes(b.id) ? "is-selected ring-[1.5px] ring-primary" : "ring-1 ring-black/18 hover:ring-primary")
+              }
               style={{ ...toMap(b), background: /url\(|gradient/.test(bg) ? "var(--of-bg)" : bg }}
               title={name}
               aria-label={`Go to frame ${name}`}
@@ -118,11 +122,18 @@ export function Minimap() {
             />
           );
         })}
-        <div className="minimap-view" style={toMap(view)} aria-hidden />
+        <div className="minimap-view pointer-events-none absolute rounded-xs border-[1.5px] border-primary bg-primary/8" style={toMap(view)} aria-hidden />
       </div>
-      <button className="minimap-close" aria-label="Hide minimap" title="Hide minimap" onClick={() => setPanels({ minimap: false })}>
-        <X size={10} />
-      </button>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        className="minimap-close absolute -top-2 -right-2 rounded-full bg-background text-muted-foreground opacity-0 shadow-overlay group-hover:opacity-100 hover:bg-background focus-visible:opacity-100"
+        aria-label="Hide minimap"
+        title="Hide minimap"
+        onClick={() => setPanels({ minimap: false })}
+      >
+        <X />
+      </Button>
     </div>
   );
 }

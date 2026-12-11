@@ -5,7 +5,9 @@
  */
 import { useState } from "react";
 import { create } from "zustand";
-import { Dialog } from "./Dialog";
+import { Button } from "@/ui/button";
+import { Input } from "@/ui/input";
+import { Dialog, DialogActions, Field, FormError } from "./Dialog";
 
 type ConfirmOptions = {
   title: string;
@@ -47,14 +49,13 @@ function ConfirmView({ a }: { a: Extract<Ask, { kind: "confirm" }> }) {
     a.resolve(ok);
   };
   return (
-    <Dialog title={a.title} onClose={() => answer(false)} alert>
-      {a.message && <p className="dialog-message">{a.message}</p>}
-      <div className="row-end">
-        <button className="btn" onClick={() => answer(false)}>{a.cancel ?? "Cancel"}</button>
-        <button className={"btn " + (a.danger ? "btn-danger" : "btn-primary")} data-autofocus onClick={() => answer(true)}>
+    <Dialog title={a.title} description={a.message} onClose={() => answer(false)} alert>
+      <DialogActions>
+        <Button variant="outline" onClick={() => answer(false)}>{a.cancel ?? "Cancel"}</Button>
+        <Button variant={a.danger ? "destructive" : "default"} data-autofocus onClick={() => answer(true)}>
           {a.confirm ?? "OK"}
-        </button>
-      </div>
+        </Button>
+      </DialogActions>
     </Dialog>
   );
 }
@@ -68,15 +69,15 @@ function PromptView({ a }: { a: Extract<Ask, { kind: "prompt" }> }) {
   };
   return (
     <Dialog title={a.title} onClose={() => answer(null)}>
-      <form className="stack" onSubmit={(e) => {
+      <form className="flex flex-col gap-2.5" onSubmit={(e) => {
         e.preventDefault();
         const v = value.trim();
         const problem = !v ? `${a.label} can't be empty.` : a.validate?.(v) ?? null;
         if (problem) return setError(problem);
         answer(v);
       }}>
-        <label className="form-field">{a.label}
-          <input
+        <Field label={a.label}>
+          <Input
             value={value}
             placeholder={a.placeholder}
             data-autofocus
@@ -87,12 +88,12 @@ function PromptView({ a }: { a: Extract<Ask, { kind: "prompt" }> }) {
               setError(null);
             }}
           />
-        </label>
-        {error && <p className="form-error" role="alert">{error}</p>}
-        <div className="row-end">
-          <button type="button" className="btn" onClick={() => answer(null)}>Cancel</button>
-          <button className="btn btn-primary">{a.confirm ?? "OK"}</button>
-        </div>
+        </Field>
+        {error && <FormError>{error}</FormError>}
+        <DialogActions>
+          <Button type="button" variant="outline" onClick={() => answer(null)}>Cancel</Button>
+          <Button type="submit">{a.confirm ?? "OK"}</Button>
+        </DialogActions>
       </form>
     </Dialog>
   );

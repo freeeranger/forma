@@ -1,34 +1,61 @@
-/** A modal dialog: Escape or the close button closes it; focus starts inside and returns afterwards. */
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+/**
+ * A modal dialog (Base UI Dialog): Escape, the close button or a click on the
+ * backdrop closes it; focus starts inside, stays inside and returns afterwards.
+ * Also the small pieces dialogs share (fields, section titles, the button row),
+ * so every dialog lays out its content the same way.
+ */
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Dialog as Base } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
 
-/** Keep Tab inside a modal. */
-export function trapTab(e: KeyboardEvent, root: HTMLElement | null) {
-  if (e.key !== "Tab" || !root) return;
-  const items = [...root.querySelectorAll<HTMLElement>("button, input, select, textarea, a[href], iframe, [tabindex]:not([tabindex='-1'])")]
-    .filter((el) => !el.hasAttribute("disabled") && el.offsetParent !== null);
-  if (!items.length) return;
-  const first = items[0];
-  const last = items[items.length - 1];
-  if (e.shiftKey && document.activeElement === first) {
-    e.preventDefault();
-    last.focus();
-  } else if (!e.shiftKey && document.activeElement === last) {
-    e.preventDefault();
-    first.focus();
-  }
-}
-
-/** Open modals, innermost last: Escape closes only the top one. */
+/** Open modals, innermost last: Escape and backdrop clicks close only the top one. */
 const stack: object[] = [];
 /** Is a modal dialog open? (Editor shortcuts stay off while one is.) */
 export const modalOpen = () => stack.length > 0;
 
-export function Dialog({ title, onClose, children, wide, alert, className }: {
+/**
+ * Where focus goes when the dialog closes: what had it before, except for a menu item, which
+ * goes away with its menu: then the button that opened the menu (through any submenus).
+ */
+function returnTarget() {
+  let el = document.activeElement as HTMLElement | null;
+  for (let menu = el?.closest<HTMLElement>("[role=menu]"); menu; menu = el?.closest<HTMLElement>("[role=menu]")) {
+    const opener = (menu.id && document.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(menu.id)}"]`))
+      || document.querySelector<HTMLElement>("[aria-haspopup=menu][aria-expanded=true]:not([role=menu] *)");
+    if (!opener || opener === el) break;
+    el = opener;
+  }
+  return el;
+}
+
+const POPUP = {
+  default: "top-1/2 left-1/2 w-[min(480px,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] -translate-1/2 rounded-xl shadow-overlay",
+  wide: "top-1/2 left-1/2 w-[min(760px,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] -translate-1/2 rounded-xl shadow-overlay",
+  // Near the top, so the results grow downwards without the input jumping.
+  palette: "top-[12vh] left-1/2 w-[min(560px,calc(100vw-2rem))] max-h-[calc(88vh-1rem)] -translate-x-1/2 rounded-xl shadow-overlay",
+  fullscreen: "inset-0 bg-canvas",
+};
+const BODY = {
+  default: "gap-2.5 px-4 pt-2 pb-4",
+  wide: "gap-2.5 px-4 pt-2 pb-4",
+  palette: "gap-1.5 p-2.5",
+  fullscreen: "",
+};
+
+export function Dialog({ title, description, onClose, children, wide, variant = wide ? "wide" : "default", alert, className }: {
   title: string;
+  /** A sentence under the title, read out with it (aria-describedby). */
+  description?: ReactNode;
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
+  /**
+   * palette: near the top with no visible header (quick actions);
+   * fullscreen: covers the window, the content brings its own bar (preview).
+   */
+  variant?: "default" | "wide" | "palette" | "fullscreen";
   /** A question that needs an answer (confirmations): announced as an alert dialog. */
   alert?: boolean;
   className?: string;
@@ -37,15 +64,16 @@ export function Dialog({ title, onClose, children, wide, alert, className }: {
   // Callers often pass a new function each render; the effect below must run once, not on every keystroke.
   const close = useRef(onClose);
   close.current = onClose;
+  const [me] = useState(() => ({}));
+  // Where focus goes back to: read during the first render, before focus moves into the dialog.
+  const [previous] = useState(returnTarget);
+  const isTop = () => stack[stack.length - 1] === me;
   useEffect(() => {
-    const me = {};
     stack.push(me);
-    const previous = document.activeElement as HTMLElement | null;
-    const first = box.current?.querySelector<HTMLElement>("[data-autofocus]")
-      ?? box.current?.querySelector<HTMLElement>("input, select, textarea, button:not(.dialog-close)");
-    first?.focus();
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape" && stack[stack.length - 1] === me) {
+    // Our own Escape (capture, before anything else): dialogs opened from different places
+    // (a prompt over Version history) aren't nested in React, and only the top one may close.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && isTop()) {
         e.stopPropagation();
         close.current();
       }
@@ -54,28 +82,84 @@ export function Dialog({ title, onClose, children, wide, alert, className }: {
     return () => {
       stack.splice(stack.indexOf(me), 1);
       window.removeEventListener("keydown", onKey, true);
-      previous?.focus?.();
+      // Callers unmount the dialog instead of closing it, so Base UI never runs its own return.
+      if (previous?.isConnected) previous.focus();
     };
   }, []);
+
+  const bare = variant === "palette" || variant === "fullscreen";
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div
-        ref={box}
-        className={"dialog" + (wide ? " is-wide" : "") + (className ? ` ${className}` : "")}
-        role={alert ? "alertdialog" : "dialog"}
-        aria-modal="true"
-        aria-label={title}
-        onKeyDown={(e) => {
-          e.stopPropagation();
-          trapTab(e, box.current);
-        }}
-      >
-        <div className="dialog-head">
-          <h2>{title}</h2>
-          <button className="icon-btn dialog-close" aria-label="Close" onClick={onClose}><X size={16} /></button>
-        </div>
-        <div className="dialog-body">{children}</div>
-      </div>
-    </div>
+    <Base.Root open onOpenChange={(open) => !open && isTop() && close.current()}>
+      <Base.Portal>
+        <Base.Backdrop
+          className={cn(
+            "fixed inset-0 z-80 bg-black/35 dark:bg-black/55",
+            "duration-100 data-open:animate-in data-open:fade-in-0 motion-reduce:animate-none",
+            variant === "fullscreen" && "hidden",
+          )}
+        />
+        <Base.Popup
+          ref={box}
+          role={alert ? "alertdialog" : "dialog"}
+          initialFocus={() =>
+            box.current?.querySelector<HTMLElement>("[data-autofocus]")
+            ?? box.current?.querySelector<HTMLElement>("input, select, textarea, button:not(.dialog-close)")
+            ?? true}
+          finalFocus={false}
+          className={cn(
+            // .dialog / .is-wide: hooks for tests, no styles.
+            "dialog fixed z-80 flex flex-col overflow-hidden bg-background text-xs text-foreground outline-none",
+            variant !== "fullscreen" && "duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.98] motion-reduce:animate-none",
+            variant === "wide" && "is-wide",
+            POPUP[variant],
+            className,
+          )}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          {bare ? <Base.Title className="sr-only">{title}</Base.Title> : (
+            <div className="dialog-head flex flex-none items-center justify-between gap-2 pt-3 pr-2.5 pb-1 pl-4">
+              <Base.Title className="m-0 min-w-0 truncate text-base font-semibold">{title}</Base.Title>
+              <Base.Close render={<Button variant="ghost" size="icon-sm" className="dialog-close" aria-label="Close" />}>
+                <X className="size-4" />
+              </Base.Close>
+            </div>
+          )}
+          <div className={cn("dialog-body flex min-h-0 flex-1 flex-col overflow-y-auto", BODY[variant])}>
+            {description && <Base.Description className="m-0 text-sm/normal text-muted-foreground">{description}</Base.Description>}
+            {children}
+          </div>
+        </Base.Popup>
+      </Base.Portal>
+    </Base.Root>
   );
+}
+
+/** A labelled form control: the label on top, an optional note beside it, then the control. */
+export function Field({ label, note, children, className }: { label: ReactNode; note?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <label className={cn("flex min-w-0 flex-col gap-1.5", className)}>
+      <span className="flex min-h-4 items-center gap-1.5 font-medium">{label}{note}</span>
+      {children}
+    </label>
+  );
+}
+
+/** Muted help text under a field or a section title. */
+export function Hint({ children, className, small }: { children: ReactNode; className?: string; small?: boolean }) {
+  return <p className={cn("m-0 text-muted-foreground", small ? "text-2xs/relaxed" : "text-xs/relaxed", className)}>{children}</p>;
+}
+
+/** A form's error, announced when it appears. */
+export function FormError({ children }: { children: ReactNode }) {
+  return <p className="m-0 text-destructive" role="alert">{children}</p>;
+}
+
+/** A heading for a group of fields inside a dialog. */
+export function SectionTitle({ children, className }: { children: ReactNode; className?: string }) {
+  return <h3 className={cn("m-0 mt-2 text-xs font-semibold first:mt-0", className)}>{children}</h3>;
+}
+
+/** The dialog's buttons, at the end: secondary first, the main action last. */
+export function DialogActions({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn("flex flex-wrap items-center justify-end gap-2 pt-1", className)}>{children}</div>;
 }

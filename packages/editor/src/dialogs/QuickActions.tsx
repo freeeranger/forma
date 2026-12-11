@@ -11,6 +11,9 @@ import { doc } from "../doc";
 import { formatKeys } from "../keys";
 import { goToPage } from "../page";
 import { useEditor } from "../state";
+import { cn } from "@/lib/utils";
+import { Input } from "@/ui/input";
+import { Kbd } from "@/ui/kbd";
 import { Dialog } from "./Dialog";
 
 type Entry = { id: string; label: string; hint: string; keys?: string; icon?: ComponentType<{ size?: number }>; words: string; run: () => void };
@@ -67,9 +70,9 @@ export function QuickActions() {
   }, [active]);
 
   return (
-    <Dialog title="Quick actions" onClose={close} className="palette">
-      <input
-        className="dialog-search"
+    <Dialog title="Quick actions" onClose={close} variant="palette" className="palette">
+      <Input
+        className="h-8 rounded-lg px-2.5 text-sm"
         role="combobox"
         aria-expanded="true"
         aria-controls="palette-list"
@@ -88,7 +91,7 @@ export function QuickActions() {
           e.preventDefault();
         }}
       />
-      <ul id="palette-list" className="palette-list" role="listbox" aria-label="Results" ref={list}>
+      <ul id="palette-list" className="palette-list m-0 max-h-[min(52vh,420px)] list-none overflow-y-auto p-0" role="listbox" aria-label="Results" ref={list}>
         {results.map((e, i) => {
           const Icon = e.icon;
           return (
@@ -97,18 +100,21 @@ export function QuickActions() {
               id={`palette-${i}`}
               role="option"
               aria-selected={i === active}
-              className={"palette-item" + (i === active ? " is-active" : "")}
+              className={cn(
+                "palette-item flex h-8 cursor-pointer items-center gap-2 rounded-md px-2",
+                i === active && "is-active bg-primary-soft",
+              )}
               onPointerMove={() => setActive(i)}
               onClick={() => run(e)}
             >
-              <span className="menu-icon" aria-hidden>{Icon && <Icon size={14} />}</span>
-              <span className="palette-label">{e.label}</span>
-              <span className="muted small">{e.hint}</span>
-              {e.keys && <kbd>{formatKeys(e.keys)}</kbd>}
+              <span className="grid w-4 flex-none place-items-center text-muted-foreground" aria-hidden>{Icon && <Icon size={14} />}</span>
+              <span className="min-w-0 flex-1 truncate">{e.label}</span>
+              <span className="flex-none text-2xs text-muted-foreground">{e.hint}</span>
+              {e.keys && <Kbd className={cn("flex-none", i === active && "bg-background")}>{formatKeys(e.keys)}</Kbd>}
             </li>
           );
         })}
-        {!results.length && <li className="hint" role="presentation">Nothing matches “{query}”.</li>}
+        {!results.length && <li className="m-2 text-muted-foreground" role="presentation">Nothing matches “{query}”.</li>}
       </ul>
     </Dialog>
   );

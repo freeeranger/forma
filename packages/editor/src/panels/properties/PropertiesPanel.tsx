@@ -1,4 +1,5 @@
-import { useRef } from "react";
+/** The Design tab: the selected layers' properties, section by section (layout, appearance, text, attributes, raw CSS). */
+import { useRef, type ReactNode } from "react";
 import { Upload, X } from "lucide-react";
 import { attrsOf, getNode, isFrame, layerName, setAttributes, setTag, updateFrame } from "@design/core";
 import { doc, LOCAL, undoManager } from "../../doc";
@@ -7,6 +8,7 @@ import { isTextLayer, tagOf } from "../../canvas/selection";
 import { uploadImage } from "../../commands";
 import { ConnectCard } from "../EmptyState";
 import { IconButton, Row, Section, SelectField, TextField } from "./controls";
+import { cn } from "@/lib/utils";
 import { AppearanceSection, EffectsSection, FillSection, StrokeSection, styleProps } from "./appearance";
 import { AutoLayoutSection, FrameSection, PositionSection, SizeSection } from "./layout";
 import { TypographySection } from "./text";
@@ -27,21 +29,23 @@ const setAttrs = (id: string, attrs: Record<string, string | null>) => {
 };
 
 function LayerHeader({ ids }: { ids: string[] }) {
-  if (ids.length > 1) return <h2 className="panel-title">{ids.length} layers</h2>;
+  if (ids.length > 1) return <h2 className="panel-title flex h-12 items-center border-b px-3 text-xs font-semibold">{ids.length} layers</h2>;
   const id = ids[0];
   const frame = isFrame(getNode(doc, id));
   const tag = tagOf(id);
   return (
-    <div className="layer-header">
+    <div className="layer-header flex items-center gap-1.5 border-b px-3 py-2.5">
       <TextField
+        className="flex-1 [&_input]:font-semibold"
         value={layerName(doc, id)}
         title="Layer name"
         onCommit={(v) => (frame ? updateFrame(doc, id, { name: v ?? "Frame" }, LOCAL) : setAttrs(id, { "data-name": v }))}
       />
       {!frame && (FIXED_TAGS.has(tag) ? (
-        <code className="tag-badge" title="HTML tag"><span className="hl-punct">&lt;</span><span className="hl-tag">{tag}</span><span className="hl-punct">&gt;</span></code>
+        <code className="flex-none px-1 text-muted-foreground" title="HTML tag"><span className="hl-punct">&lt;</span><span className="hl-tag">{tag}</span><span className="hl-punct">&gt;</span></code>
       ) : (
         <SelectField
+          className="w-23 flex-none"
           title="HTML tag"
           value={tag}
           options={TAGS.map((t) => ({ value: t, label: `<${t}>` }))}
@@ -51,6 +55,19 @@ function LayerHeader({ ids }: { ids: string[] }) {
           }}
         />
       ))}
+    </div>
+  );
+}
+
+/** One attribute or CSS property: highlighted name, value field, remove. */
+function KvRow({ name, kind, onRemove, children }: { name: string; kind: string; onRemove: () => void; children: ReactNode }) {
+  return (
+    <div className="kv-row grid grid-cols-[88px_minmax(0,1fr)_24px] items-center gap-1">
+      <code className={cn("kv-key truncate font-mono text-2xs", kind)} title={name}>{name}</code>
+      {children}
+      <IconButton label={`Remove ${name}`} onClick={onRemove}>
+        <X className="size-3" />
+      </IconButton>
     </div>
   );
 }
@@ -72,10 +89,10 @@ function AttributesSection({ id }: { id: string }) {
       {tag === "img" && (
         <>
           <Row cols={1}>
-            <div className="field-with-action">
-              <TextField label="src" value={get("src")} mono onCommit={(v) => setAttrs(id, { src: v })} />
+            <div className="flex min-w-0 items-center gap-1">
+              <TextField className="flex-1" label="src" value={get("src")} mono onCommit={(v) => setAttrs(id, { src: v })} />
               <IconButton label="Upload image" onClick={() => file.current?.click()}>
-                <Upload size={14} />
+                <Upload />
               </IconButton>
               <input
                 ref={file}
@@ -115,13 +132,9 @@ function AttributesSection({ id }: { id: string }) {
         </Row>
       )}
       {others.map(([k, v]) => (
-        <div className="kv-row" key={k}>
-          <code className="kv-key hl-attr" title={k}>{k}</code>
+        <KvRow key={k} name={k} kind="hl-attr" onRemove={() => setAttrs(id, { [k]: null })}>
           <TextField value={v} mono title={k} lang={k === "style" ? "css-decls" : "text"} onCommit={(nv) => setAttrs(id, { [k]: nv ?? "" })} />
-          <IconButton label={`Remove ${k}`} onClick={() => setAttrs(id, { [k]: null })}>
-            <X size={12} />
-          </IconButton>
-        </div>
+        </KvRow>
       ))}
       <Row cols={1}>
         <TextField
@@ -146,13 +159,9 @@ function CssSection({ ids }: { ids: string[] }) {
   return (
     <Section title="CSS">
       {props.map((p) => (
-        <div className="kv-row" key={p}>
-          <code className={"kv-key " + (p.startsWith("--") ? "hl-var" : "hl-prop")} title={p}>{p}</code>
+        <KvRow key={p} name={p} kind={p.startsWith("--") ? "hl-var" : "hl-prop"} onRemove={() => apply(ids, { [p]: null })}>
           <TextField value={styleVal(ids, p)} mono title={p} lang="css-value" onCommit={(v) => apply(ids, { [p]: v })} />
-          <IconButton label={`Remove ${p}`} onClick={() => apply(ids, { [p]: null })}>
-            <X size={12} />
-          </IconButton>
-        </div>
+        </KvRow>
       ))}
       <Row cols={1}>
         <TextField
@@ -181,7 +190,7 @@ export function DesignTab() {
   if (ids.length === 0) {
     return (
       <>
-        <p className="hint">Select a layer to edit it. Double-click to go deeper or edit text.</p>
+        <p className="px-3 pt-3 pb-1 text-xs text-muted-foreground">Select a layer to edit it. Double-click to go deeper or edit text.</p>
         <ConnectCard compact />
       </>
     );
@@ -195,7 +204,7 @@ export function DesignTab() {
   const key = ids.join(",");
 
   return (
-    <fieldset className="props-panel" disabled={!editable}>
+    <fieldset className="props-panel group/props m-0 min-w-0 border-0 p-0" disabled={!editable}>
       <LayerHeader ids={ids} key={`h:${key}`} />
       {ids.length === 1 && <ComponentSection id={ids[0]} />}
       {allFrames && <FrameSection ids={ids} />}

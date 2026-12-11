@@ -1,9 +1,10 @@
 /** Prototype tab: link layers to frames ("on click, go to…") and play the result. */
-import { Play, X } from "lucide-react";
+import { Link2, Play, X } from "lucide-react";
+import { Button } from "@/ui/button";
 import { attrsOf, frameInfo, frameOf, framesOnPage, getNode, isFrame, layerName, listPages, nodesOf, setAttributes } from "@design/core";
 import { doc, LOCAL, undoManager } from "../doc";
 import { canEdit, useEditor } from "../state";
-import { Row, Section, SelectField } from "./properties/controls";
+import { IconButton, Note, Row, Section, SelectField } from "./properties/controls";
 import { openPreview } from "./preview/PreviewDialog";
 
 const TRANSITIONS = [
@@ -44,16 +45,17 @@ export function PrototypePanel() {
   ];
 
   return (
-    <div className="prototype-panel">
+    <div className="flex flex-col">
       <Section title="Preview">
-        <p className="prop-note">Play frames in a browser frame at real device widths. Linked layers navigate on click.</p>
-        <button className="btn btn-block" disabled={!startFrame} onClick={() => startFrame && openPreview(startFrame)}>
-          <Play size={14} aria-hidden /> Preview {startFrame ? `“${frameInfo(doc, startFrame).name}”` : ""}
-        </button>
+        <Note>Play frames in a browser frame at real device widths. Linked layers navigate on click.</Note>
+        <Button variant="outline" className="w-full min-w-0" disabled={!startFrame} onClick={() => startFrame && openPreview(startFrame)}>
+          <Play aria-hidden />
+          <span className="truncate">Preview {startFrame ? `“${frameInfo(doc, startFrame).name}”` : ""}</span>
+        </Button>
       </Section>
       {n && n.get("type") === "element" && !isFrame(n) && (
         <Section title="Interaction">
-          <p className="prop-note">On click, navigate to:</p>
+          <Note>On click, navigate to:</Note>
           <Row cols={1}>
             <SelectField
               title="Destination frame"
@@ -76,20 +78,23 @@ export function PrototypePanel() {
       )}
       {id && isFrame(n) && (
         <Section title="Links to this frame">
-          {incomingLinks(id).length === 0 && <p className="prop-note">None yet. Select a layer and choose this frame as its destination.</p>}
-          <ul className="link-list">
+          {incomingLinks(id).length === 0 && <Note>None yet. Select a layer and choose this frame as its destination.</Note>}
+          <ul className="-mx-1 flex flex-col">
             {incomingLinks(id).map((l) => (
-              <li key={l}>
-                <button className="link-btn" onClick={() => useEditor.getState().select(l)}>{layerName(doc, l)}</button>
+              <li key={l} className="flex items-center gap-0.5">
+                <Button variant="ghost" className="min-w-0 flex-1 justify-start font-normal" onClick={() => useEditor.getState().select(l)}>
+                  <Link2 className="text-muted-foreground" aria-hidden />
+                  <span className="truncate">{layerName(doc, l)}</span>
+                </Button>
                 {editable && (
-                  <button className="icon-btn" aria-label={`Remove link from ${layerName(doc, l)}`} onClick={() => setLink(l, null)}><X size={12} /></button>
+                  <IconButton label={`Remove link from ${layerName(doc, l)}`} onClick={() => setLink(l, null)}><X className="size-3" /></IconButton>
                 )}
               </li>
             ))}
           </ul>
         </Section>
       )}
-      {!id && <p className="hint">Select a layer to make it a link. Arrows on the canvas show where links go.</p>}
+      {!id && <p className="px-3 pt-3 text-xs text-muted-foreground">Select a layer to make it a link. Arrows on the canvas show where links go.</p>}
     </div>
   );
 }

@@ -5,17 +5,20 @@ import { createComponentFromSelection, detachSelection, goToMain, resetSelection
 import { doc } from "../../doc";
 import { insertAsset } from "../assets/drag";
 import { useEditor } from "../../state";
-import { Section } from "./controls";
+import { Button } from "@/ui/button";
+import { Note, Section } from "./controls";
+
+const NOTE = "flex items-center gap-1.5 text-foreground";
 
 export function ComponentSection({ id }: { id: string }) {
   if (isComponent(doc, id)) {
     const instances = directInstancesOf(doc, id);
     return (
       <Section title="Main component">
-        <p className="prop-note component-note"><Component size={12} aria-hidden /> Changes here update {instances.length} instance{instances.length === 1 ? "" : "s"}.</p>
-        <div className="button-row">
-          <button className="btn" onClick={() => insertAsset({ kind: "component", id })}>Insert instance</button>
-          {instances.length > 0 && <button className="btn" onClick={() => useEditor.getState().select(instances)}>Select instances</button>}
+        <Note className={NOTE}><Component className="size-3.5 flex-none text-component" aria-hidden /> Changes here update {instances.length} instance{instances.length === 1 ? "" : "s"}.</Note>
+        <div className="grid grid-cols-2 gap-1.5">
+          <Button variant="outline" onClick={() => insertAsset({ kind: "component", id })}>Insert instance</Button>
+          {instances.length > 0 && <Button variant="outline" onClick={() => useEditor.getState().select(instances)}>Select instances</Button>}
         </div>
       </Section>
     );
@@ -25,14 +28,19 @@ export function ComponentSection({ id }: { id: string }) {
     const exists = !!getNode(doc, main) && isComponent(doc, main);
     return (
       <Section title="Instance">
-        <p className="prop-note component-note">
-          <Diamond size={12} aria-hidden />
-          {exists ? <>Of <button className="link-btn" onClick={() => goToMain(main)}>{layerName(doc, main)}</button></> : "Its main component was deleted."}
-        </p>
-        <div className="button-row">
+        <Note className={NOTE}>
+          <Diamond className="size-3.5 flex-none text-component" aria-hidden />
+          {exists ? (
+            <span className="min-w-0 truncate">
+              Of{" "}
+              <Button variant="link" className="h-auto p-0 text-xs" onClick={() => goToMain(main)}>{layerName(doc, main)}</Button>
+            </span>
+          ) : "Its main component was deleted."}
+        </Note>
+        <div className="grid grid-cols-2 gap-1.5">
           {/* An instance inside another instance is reset through the outer one. */}
-          {exists && isDirectInstance(doc, id) && <button className="btn" onClick={resetSelection} title="Drop overrides: match the main again">Reset</button>}
-          <button className="btn" onClick={detachSelection} title="Ctrl+Alt+B">Detach</button>
+          {exists && isDirectInstance(doc, id) && <Button variant="outline" onClick={resetSelection} title="Drop overrides: match the main again">Reset</Button>}
+          <Button variant="outline" onClick={detachSelection} title="Ctrl+Alt+B">Detach</Button>
         </div>
       </Section>
     );
@@ -41,7 +49,7 @@ export function ComponentSection({ id }: { id: string }) {
   return (
     <Section
       title="Component"
-      actions={<button className="btn btn-small" onClick={createComponentFromSelection} title="Ctrl+Alt+K">Create component</button>}
+      actions={<Button variant="ghost" size="sm" className="text-primary-text" onClick={createComponentFromSelection} title="Ctrl+Alt+K">Create component</Button>}
     />
   );
 }

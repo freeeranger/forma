@@ -6,6 +6,16 @@ import { doc, LOCAL } from "../../doc";
 import { canEdit, useEditor, type DraftComment } from "../../state";
 import { askChat } from "../chat/store";
 import { markRead } from "./unread";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
+import { Textarea } from "@/ui/textarea";
+
+/** An @ai mention, in the AI's color. */
+export const Mention = ({ text = "@ai" }: { text?: string }) => (
+  <mark className="mention rounded-sm bg-ai-soft px-0.5 font-semibold text-ai">{text}</mark>
+);
+
+const ICON = "[&_svg:not([class*='size-'])]:size-3.5";
 
 const when = (at: number) => {
   const s = Math.round((Date.now() - at) / 1000);
@@ -18,7 +28,7 @@ const when = (at: number) => {
 /** Text with @ai mentions highlighted. */
 function Body({ text }: { text: string }) {
   const parts = text.split(/(@ai\b)/i);
-  return <p className="comment-text">{parts.map((p, i) => (/^@ai$/i.test(p) ? <mark key={i} className="mention">{p}</mark> : p))}</p>;
+  return <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{parts.map((p, i) => (/^@ai$/i.test(p) ? <Mention key={i} text={p} /> : p))}</p>;
 }
 
 function Composer({ placeholder, onSubmit, autoFocus }: { placeholder: string; onSubmit: (text: string) => void; autoFocus?: boolean }) {
@@ -42,9 +52,10 @@ function Composer({ placeholder, onSubmit, autoFocus }: { placeholder: string; o
     if (e.key === "Escape") useEditor.getState().set({ draftComment: null, activeComment: null });
   };
   return (
-    <div className="composer">
-      <textarea
+    <div className="flex flex-col gap-1.5">
+      <Textarea
         ref={box}
+        className="max-h-40 min-h-12 py-1.5"
         value={text}
         rows={2}
         placeholder={placeholder}
@@ -52,7 +63,7 @@ function Composer({ placeholder, onSubmit, autoFocus }: { placeholder: string; o
         onChange={(e) => setText(e.target.value)}
         onKeyDown={onKey}
       />
-      <button className="btn btn-primary" disabled={!text.trim()} onClick={submit}>Post</button>
+      <Button size="sm" className="self-end px-3" disabled={!text.trim()} onClick={submit} title="Post (Enter)">Post</Button>
     </div>
   );
 }
@@ -61,8 +72,8 @@ const author = () => useEditor.getState().me?.user.name ?? "You";
 
 export function NewComment({ draft }: { draft: DraftComment }) {
   return (
-    <div className="thread">
-      {draft.target && getNode(doc, draft.target) && <p className="thread-about">On {layerName(doc, draft.target)}</p>}
+    <div className="flex flex-col gap-1.5">
+      {draft.target && getNode(doc, draft.target) && <p className="truncate text-2xs text-muted-foreground">On {layerName(doc, draft.target)}</p>}
       <Composer
         autoFocus
         placeholder="Add a comment. Mention @ai to ask the AI"
@@ -94,45 +105,49 @@ export function CommentThread({ comment: c, compact = false }: { comment: Commen
   const messages = [{ id: c.id, author: c.author, text: c.text, at: c.at, ai: c.ai }, ...c.replies];
   const lastHuman = [...messages].reverse().find((m) => !m.ai);
   return (
-    <div className={"thread" + (compact ? " is-compact" : "")}>
-      <div className="thread-head">
+    <div className={cn("flex flex-col gap-2", compact && "is-compact")}>
+      <div className="-mr-1 flex min-h-6 items-center justify-between gap-2">
         {target ? (
-          <button className="link-btn" onClick={() => useEditor.getState().select(target)}>On {layerName(doc, target)}</button>
+          <Button variant="link" className="h-auto min-w-0 justify-start p-0 text-2xs font-normal" onClick={() => useEditor.getState().select(target)}>
+            <span className="truncate">On {layerName(doc, target)}</span>
+          </Button>
         ) : <span />}
-        <span className="thread-actions">
+        <span className="inline-flex flex-none gap-0.5">
           {editable && useEditor.getState().features.chat && lastHuman && (
-            <button className="icon-btn" title="Ask the built-in AI to handle this" aria-label="Ask AI" onClick={() => askAboutComment(c.id, lastHuman.text)}>
-              <Sparkles size={14} />
-            </button>
+            <Button variant="ghost" size="icon-sm" className={cn(ICON, "text-ai hover:text-ai")} title="Ask the built-in AI to handle this" aria-label="Ask AI" onClick={() => askAboutComment(c.id, lastHuman.text)}>
+              <Sparkles />
+            </Button>
           )}
           {editable && (
-            <button
-              className="icon-btn"
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className={ICON}
               title={c.resolved ? "Reopen" : "Resolve"}
               aria-label={c.resolved ? "Reopen" : "Resolve"}
               onClick={() => resolveComment(doc, c.id, !c.resolved, LOCAL)}
             >
-              {c.resolved ? <RotateCcw size={14} /> : <Check size={14} />}
-            </button>
+              {c.resolved ? <RotateCcw /> : <Check />}
+            </Button>
           )}
           {editable && (
-            <button className="icon-btn" title="Delete thread" aria-label="Delete thread" onClick={() => {
+            <Button variant="ghost" size="icon-sm" className={cn(ICON, "hover:text-destructive")} title="Delete thread" aria-label="Delete thread" onClick={() => {
               deleteComment(doc, c.id, LOCAL);
               useEditor.getState().set({ activeComment: null });
             }}>
-              <Trash2 size={14} />
-            </button>
+              <Trash2 />
+            </Button>
           )}
         </span>
       </div>
-      <ol className="thread-messages" aria-label="Messages">
+      <ol className="flex max-h-72 flex-col gap-2.5 overflow-y-auto" aria-label="Messages">
         {messages.map((m) => (
-          <li key={m.id} className={m.ai ? "is-ai" : ""}>
-            <div className="comment-meta">
-              {m.ai && <Bot size={12} aria-hidden />}
-              <strong>{m.author}</strong>
-              {m.ai && <span className="comment-sr">(AI)</span>}
-              <time className="muted" dateTime={new Date(m.at).toISOString()} title={new Date(m.at).toLocaleString()}>{when(m.at)}</time>
+          <li key={m.id} className={cn("flex flex-col gap-0.5", m.ai && "border-l-2 border-ai pl-2")}>
+            <div className="flex min-w-0 items-center gap-1.5">
+              {m.ai && <Bot className="size-3.5 flex-none text-ai" aria-hidden />}
+              <strong className="truncate font-semibold">{m.author}</strong>
+              {m.ai && <span className="sr-only">(AI)</span>}
+              <time className="flex-none text-2xs text-muted-foreground" dateTime={new Date(m.at).toISOString()} title={new Date(m.at).toLocaleString()}>{when(m.at)}</time>
             </div>
             <Body text={m.text} />
           </li>

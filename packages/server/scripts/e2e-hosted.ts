@@ -160,7 +160,7 @@ try {
   await b.goto(viewUrl);
   await b.waitForURL(/\/d\/\w+/);
   await b.waitForSelector(".status.is-on");
-  check(await b.locator(".badge", { hasText: "View only" }).isVisible(), "a view link opens the file read-only without an account");
+  check(await b.getByText("View only", { exact: true }).isVisible(), "a view link opens the file read-only without an account");
   check((await b.getByRole("button", { name: "Frame", exact: true }).count()) === 0, "viewers get no drawing tools");
 
   // Ada moves over the canvas; the guest sees her cursor, and she sees the guest.
@@ -194,7 +194,7 @@ try {
   await c.getByRole("button", { name: "Join and open" }).click();
   await c.waitForURL(/\/d\/\w+/);
   await c.waitForSelector(".status.is-on");
-  check((await c.locator(".badge", { hasText: "View only" }).count()) === 0, "after signing in, the edit link gives edit access");
+  check((await c.getByText("View only", { exact: true }).count()) === 0, "after signing in, the edit link gives edit access");
   await c.goto(base);
   await c.waitForSelector("text=Shared with you");
   check(await c.getByText("Landing page").isVisible(), "the shared file is listed under Shared with you");

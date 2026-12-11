@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type MutableRefObject } from "react";
+/** The layers tree of the current page: selection, rename, hide/lock, drag to reorder or nest (the ARIA tree pattern for keys). */
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type MutableRefObject } from "react";
 import { ChevronDown, ChevronRight, Component, Diamond, Eye, EyeOff, Frame, Image, Lock, Square, Spline, Type, Unlock } from "lucide-react";
 import {
   attrsOf, childrenOf, framesOf, getNode, instanceMain, isComponent, isFrame, isInside, moveFrame, moveNodes, parentOf,
@@ -10,9 +11,16 @@ import { doc, LOCAL, undoManager } from "../doc";
 import { selectionMenu } from "../contextMenus";
 import { canEdit, useEditor } from "../state";
 import { openContextMenu } from "../ui/Menu";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { cn } from "@/lib/utils";
 import { elementChildren, hasAttr, isContainer, isTextLayer, tagOf, topLevelOnly } from "../canvas/selection";
 
 const DRAG_TYPE = "application/x-design-layers";
+/** Layers opened or closed by hand (against the default), for this session. */
+let keptToggled = new Set<string>();
+/** Indent per tree level, in px. */
+const INDENT = 14;
 type Zone = "before" | "after" | "inside";
 type DropState = { id: string; zone: Zone } | null;
 
@@ -69,7 +77,7 @@ function LayerRow({ id, depth, ctx }: { id: string; depth: number; ctx: Ctx }) {
   const Icon = iconFor(id);
   const dropHere = ctx.drop?.id === id ? ctx.drop.zone : null;
   const editable = canEdit();
-  const kind = isComponent(doc, id) ? " is-component" : instanceMain(doc, id) !== undefined ? " is-instance" : "";
+  const kind = isComponent(doc, id) ? "component" : instanceMain(doc, id) !== undefined ? "instance" : null;
 
   const onClick = (e: ReactMouseEvent) => {
     const st = useEditor.getState();
@@ -150,6 +158,9 @@ function LayerRow({ id, depth, ctx }: { id: string; depth: number; ctx: Ctx }) {
     undoManager.stopCapturing();
   };
 
+  const indent = 6 + depth * INDENT;
+  const showTag = name && !frame && !renaming && !(editable && (hidden || locked));
+
   return (
     <>
       <div
@@ -161,16 +172,22 @@ function LayerRow({ id, depth, ctx }: { id: string; depth: number; ctx: Ctx }) {
         aria-level={depth + 1}
         aria-selected={selected}
         aria-expanded={kids.length ? open : undefined}
-        className={
-          "layer-row" +
-          (frame ? " is-frame" : "") +
-          kind +
-          (selected ? " is-selected" : "") +
-          (hover ? " is-hover" : "") +
-          (hidden ? " is-hidden" : "") +
-          (dropHere ? ` drop-${dropHere}` : "")
-        }
-        style={{ paddingLeft: 6 + depth * 14 }}
+        className={cn(
+          "layer-row group/row relative flex h-7 cursor-pointer items-center gap-1 rounded-md pr-1 whitespace-nowrap outline-hidden",
+          "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          frame && "is-frame font-semibold",
+          kind === "component" && "is-component text-component",
+          kind === "instance" && "is-instance text-component",
+          selected ? "is-selected bg-primary-soft" : hover ? "is-hover bg-muted" : "hover:bg-muted",
+          // Contiguous selected rows read as one block.
+          "[.is-selected+&.is-selected]:rounded-t-none [&.is-selected:has(+.is-selected)]:rounded-b-none",
+          hidden && "is-hidden",
+          // Drop targets: a line where the layers land (starting at the row's indent), or a ring to nest inside.
+          dropHere === "before" && "before:pointer-events-none before:absolute before:right-2 before:left-(--indent) before:-top-px before:h-0.5 before:rounded-full before:bg-primary",
+          dropHere === "after" && "after:pointer-events-none after:absolute after:right-2 after:left-(--indent) after:-bottom-px after:h-0.5 after:rounded-full after:bg-primary",
+          dropHere === "inside" && "ring-2 ring-primary ring-inset",
+        )}
+        style={{ paddingLeft: indent, "--indent": `${indent + 16}px` } as CSSProperties}
         draggable={editable && !renaming}
         onDragStart={onDragStart}
         onDragOver={onDragOver}
@@ -196,8 +213,20 @@ function LayerRow({ id, depth, ctx }: { id: string; depth: number; ctx: Ctx }) {
         onMouseEnter={() => useEditor.getState().setHover(id)}
         onMouseLeave={() => useEditor.getState().setHover(null)}
       >
+        {depth > 0 && (
+          // Indent guides, shown while the pointer is over the tree.
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-y-0 opacity-0 transition-opacity group-hover/tree:opacity-100 motion-reduce:transition-none"
+            style={{ left: 14, width: depth * INDENT, backgroundImage: "linear-gradient(to right, var(--color-border) 1px, transparent 1px)", backgroundSize: `${INDENT}px 100%` }}
+          />
+        )}
         <button
-          className={"layer-twisty" + (kids.length ? "" : " is-empty")}
+          className={cn(
+            "grid size-4 flex-none place-items-center rounded-sm text-muted-foreground outline-hidden hover:text-foreground",
+            "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring",
+            !kids.length && "pointer-events-none",
+          )}
           aria-label={open ? "Collapse" : "Expand"}
           tabIndex={kids.length ? 0 : -1}
           onClick={(e) => {
@@ -205,15 +234,17 @@ function LayerRow({ id, depth, ctx }: { id: string; depth: number; ctx: Ctx }) {
             ctx.toggle(id);
           }}
         >
-          {kids.length ? open ? <ChevronDown size={12} /> : <ChevronRight size={12} /> : null}
+          {kids.length ? open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" /> : null}
         </button>
-        <Icon size={12} className="layer-icon" aria-hidden />
+        <Icon aria-hidden className={cn("size-3.5 flex-none", kind ? "text-component" : "text-muted-foreground", hidden && "opacity-50")} />
         {renaming ? (
-          <input
-            className="layer-rename"
+          <Input
+            className="layer-rename h-6 flex-1 border-ring bg-background px-1.5 font-normal"
             autoFocus
             defaultValue={name ?? ""}
             placeholder={tagOf(id)}
+            aria-label="Layer name"
+            onFocus={(e) => e.currentTarget.select()}
             onClick={(e) => e.stopPropagation()}
             onBlur={(e) => commitRename(e.currentTarget.value)}
             onKeyDown={(e) => {
@@ -223,14 +254,16 @@ function LayerRow({ id, depth, ctx }: { id: string; depth: number; ctx: Ctx }) {
             }}
           />
         ) : (
-          <span className="layer-name" title="Double-click or F2 to rename">
+          <span className={cn("layer-name min-w-0 truncate", hidden && "opacity-50")} title="Double-click or F2 to rename">
             {label}
           </span>
         )}
-        {name && !frame && !renaming && <>{" "}<span className="layer-tag">{tagOf(id)}</span></>}
-        {editable && <span className={"layer-actions" + (hidden || locked ? " is-sticky" : "")}>
-          <button
-            className={"layer-action" + (locked ? " is-on" : "")}
+        {showTag && <>{" "}<span className={cn("ml-auto pl-1.5 font-mono text-3xs font-normal text-muted-foreground", editable && "group-hover/row:hidden")}>{tagOf(id)}</span></>}
+        {editable && !renaming && <span className={cn("ml-auto gap-px pl-1", hidden || locked ? "flex" : "hidden group-hover/row:flex focus-within:flex")}>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className={cn("hover:bg-foreground/8", locked ? "text-foreground" : "text-muted-foreground")}
             aria-label={locked ? "Unlock" : "Lock"}
             title={locked ? "Unlock (Shift+Cmd+L)" : "Lock (Shift+Cmd+L)"}
             onClick={(e) => {
@@ -238,10 +271,12 @@ function LayerRow({ id, depth, ctx }: { id: string; depth: number; ctx: Ctx }) {
               toggleAttr([id], "data-locked");
             }}
           >
-            {locked ? <Lock size={12} /> : <Unlock size={12} />}
-          </button>
-          <button
-            className={"layer-action" + (hidden ? " is-on" : "")}
+            {locked ? <Lock className="size-3" /> : <Unlock className="size-3" />}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className={cn("hover:bg-foreground/8", hidden ? "text-foreground" : "text-muted-foreground")}
             aria-label={hidden ? "Show" : "Hide"}
             title={hidden ? "Show (Shift+H)" : "Hide (Shift+H)"}
             onClick={(e) => {
@@ -249,8 +284,8 @@ function LayerRow({ id, depth, ctx }: { id: string; depth: number; ctx: Ctx }) {
               toggleAttr([id], "hidden");
             }}
           >
-            {hidden ? <EyeOff size={12} /> : <Eye size={12} />}
-          </button>
+            {hidden ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
+          </Button>
         </span>}
       </div>
       {open && kids.map((c) => <LayerRow key={c} id={c} depth={depth + 1} ctx={ctx} />)}
@@ -261,7 +296,9 @@ function LayerRow({ id, depth, ctx }: { id: string; depth: number; ctx: Ctx }) {
 export function LayersPanel() {
   useEditor((s) => s.version);
   const selection = useEditor((s) => s.selection);
-  const [toggled, setToggled] = useState<Set<string>>(() => new Set());
+  // Kept across mounts, so switching tabs or closing the rail's flyout doesn't collapse the tree.
+  const [toggled, setToggledState] = useState(() => keptToggled);
+  const setToggled = (fn: (prev: Set<string>) => Set<string>) => setToggledState((prev) => (keptToggled = fn(prev)));
   const [drop, setDrop] = useState<DropState>(null);
   const dragging = useRef<string[]>([]);
   const anchor = useRef<string | null>(null);
@@ -361,8 +398,8 @@ export function LayersPanel() {
   };
 
   return (
-    <div className="layer-list" role="tree" aria-label="Layers" aria-multiselectable ref={tree} onKeyDown={onKeyDown}>
-      {frames.length === 0 && <p className="panel-empty">No frames on this page yet.</p>}
+    <div className="group/tree px-1.5 pt-1 pb-3 text-xs" role="tree" aria-label="Layers" aria-multiselectable ref={tree} onKeyDown={onKeyDown}>
+      {frames.length === 0 && <p className="px-1.5 py-1 text-muted-foreground">No frames on this page yet.</p>}
       {frames.map((id) => (
         <LayerRow key={id} id={id} depth={0} ctx={ctx} />
       ))}

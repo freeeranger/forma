@@ -3,12 +3,35 @@
  * URL), optionally a model. Shown instead of the composer until the chat can
  * run, and again when the server rejects the key.
  */
-import { useEffect, useId, useRef, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { CircleAlert, RefreshCw } from "lucide-react";
+import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
+import { Input } from "@/ui/input";
+import { Label } from "@/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/ui/native-select";
 import { claudeCodeReady, modelLabel, modelOf, providerInfo, providersFor, useAiSettings, type ClaudeCodeStatus, type Provider, type Settings } from "./settings";
 import { Code } from "../../ui/highlight";
 
 const INSTALL_URL = "https://code.claude.com/docs/en/setup";
+
+const linkClass = "rounded-xs text-primary-text underline underline-offset-2 hover:decoration-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring";
+const ExtLink = ({ href, children }: { href: string; children: ReactNode }) => (
+  <a href={href} target="_blank" rel="noopener noreferrer" className={linkClass}>{children}</a>
+);
+
+/** A label over its control, the card's one field layout. */
+function Field({ id, label, extra, children }: { id: string; label: ReactNode; extra?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center gap-1.5">
+        <Label htmlFor={id}>{label}</Label>
+        {extra}
+      </div>
+      {children}
+    </div>
+  );
+}
 
 /** Where the person's Claude Code stands, and what to do next. */
 function ClaudeCodeState({ status, id }: { status: ClaudeCodeStatus | null; id: string }) {
@@ -19,20 +42,36 @@ function ClaudeCodeState({ status, id }: { status: ClaudeCodeStatus | null; id: 
     setChecking(false);
   };
   const again = (
-    <button type="button" className="btn btn-small" onClick={() => void check()} disabled={checking}>
-      <RefreshCw size={12} aria-hidden className={checking ? "spin" : ""} /> Check again
-    </button>
+    <Button type="button" variant="outline" size="sm" onClick={() => void check()} disabled={checking}>
+      <RefreshCw className={checking ? "spin animate-spin" : ""} aria-hidden /> Check again
+    </Button>
   );
   let body;
-  if (!status) body = <p>Looking for Claude Code on this computer…</p>;
+  if (!status) body = <p className="m-0">Looking for Claude Code on this computer…</p>;
   else if (!status.installed) {
-    body = <><p>Claude Code isn't installed on this computer. <a href={INSTALL_URL} target="_blank" rel="noopener noreferrer">Install it</a>, sign in, then check again.</p>{again}</>;
+    body = <><p className="m-0">Claude Code isn't installed on this computer. <ExtLink href={INSTALL_URL}>Install it</ExtLink>, sign in, then check again.</p>{again}</>;
   } else if (!status.loggedIn) {
-    body = <><p>Claude Code {status.version} is installed but not signed in. Run <Code code="claude auth login" lang="shell" /> in a terminal, then check again.</p>{again}</>;
+    body = (
+      <>
+        <p className="m-0">
+          Claude Code {status.version} is installed but not signed in. Run <Code code="claude auth login" lang="shell" className="rounded-sm bg-background px-1 py-px" /> in a terminal, then check again.
+        </p>
+        {again}
+      </>
+    );
   } else {
-    body = <p>Found Claude Code {status.version}, signed in {status.authMethod === "claude.ai" ? "with your Claude plan" : "with its own API key"}.</p>;
+    body = (
+      <p className="m-0 flex gap-1.5">
+        <span className="mt-1.5 size-1.5 flex-none rounded-full bg-ok" aria-hidden />
+        <span>Found Claude Code {status.version}, signed in {status.authMethod === "claude.ai" ? "with your Claude plan" : "with its own API key"}.</span>
+      </p>
+    );
   }
-  return <div className="chat-setup-status" id={`${id}-hint`} role="status">{body}</div>;
+  return (
+    <div className="chat-setup-status flex flex-col items-start gap-2 rounded-md bg-muted p-2.5 text-xs/[1.5]" id={`${id}-hint`} role="status">
+      {body}
+    </div>
+  );
 }
 
 export function SetupCard({ settings, hosted, fix, onDone }: {
@@ -92,37 +131,48 @@ export function SetupCard({ settings, hosted, fix, onDone }: {
   };
 
   return (
-    <form className="chat-setup" aria-labelledby={`${id}-title`} onSubmit={(e) => {
-      e.preventDefault();
-      if (canSave) void save();
-    }}>
-      <h3 id={`${id}-title`}>{fix && !cc ? "Update your API key" : "Connect a model"}</h3>
-      <p className="chat-setup-lead">
-        {cc ? info.keyHint
-          : fix ? "The provider didn't accept the saved key. Paste a new one."
-          : "Use Claude Code with your Claude plan, or your own API key. Keys stay on the server and are never saved in designs."}
-      </p>
-      <label className="form-field">Provider
-        <select value={provider} onChange={(e) => {
-          const p = e.target.value as Provider;
-          setProvider(p);
-          setKey("");
-          setModel(settings.ai.models[p] ?? "");
-        }}>
+    <form
+      className="chat-setup flex flex-col gap-3 rounded-lg border p-3"
+      aria-labelledby={`${id}-title`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (canSave) void save();
+      }}
+    >
+      <div className="flex flex-col gap-1">
+        <h3 id={`${id}-title`} className="m-0 text-sm font-semibold">{fix && !cc ? "Update your API key" : "Connect a model"}</h3>
+        <p className="m-0 text-xs/[1.5] text-muted-foreground">
+          {cc ? info.keyHint
+            : fix ? "The provider didn't accept the saved key. Paste a new one."
+            : "Use Claude Code with your Claude plan, or your own API key. Keys stay on the server and are never saved in designs."}
+        </p>
+      </div>
+      <Field id={`${id}-provider`} label="Provider">
+        <NativeSelect
+          id={`${id}-provider`}
+          className="w-full"
+          value={provider}
+          onChange={(e) => {
+            const p = e.target.value as Provider;
+            setProvider(p);
+            setKey("");
+            setModel(settings.ai.models[p] ?? "");
+          }}
+        >
           {/* A hosted server can't run things on your machine. */}
-          {offered.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-        </select>
-      </label>
+          {offered.map((x) => <NativeSelectOption key={x.id} value={x.id}>{x.label}</NativeSelectOption>)}
+        </NativeSelect>
+      </Field>
       {local && (
-        <label className="form-field">Server URL
-          <input ref={first} value={localUrl} onChange={(e) => setLocalUrl(e.target.value)} placeholder="http://localhost:11434/v1" spellCheck={false} />
-        </label>
+        <Field id={`${id}-url`} label="Server URL">
+          <Input id={`${id}-url`} ref={first} value={localUrl} onChange={(e) => setLocalUrl(e.target.value)} placeholder="http://localhost:11434/v1" spellCheck={false} />
+        </Field>
       )}
       {cc && <ClaudeCodeState status={claudeCode} id={id} />}
       {!cc && (!local || fix) && (
-        <label className="form-field">
-          <span>API key {saved && !fix && <span className="badge">saved</span>}</span>
-          <input
+        <Field id={`${id}-key`} label="API key" extra={saved && !fix && <Badge variant="secondary">saved</Badge>}>
+          <Input
+            id={`${id}-key`}
             ref={local ? undefined : first}
             type="password"
             autoComplete="off"
@@ -132,14 +182,17 @@ export function SetupCard({ settings, hosted, fix, onDone }: {
             aria-describedby={`${id}-hint`}
             onChange={(e) => setKey(e.target.value)}
           />
-        </label>
+          <p className="chat-setup-hint m-0 text-2xs text-muted-foreground" id={`${id}-hint`}>
+            {info.keyUrl ? <>Get one at <ExtLink href={info.keyUrl}>{new URL(info.keyUrl).host}</ExtLink></> : "An OpenAI-compatible server such as Ollama or LM Studio."}
+          </p>
+        </Field>
       )}
-      {!cc && <p className="chat-setup-hint" id={`${id}-hint`}>
-        {info.keyUrl ? <>Get one at <a href={info.keyUrl} target="_blank" rel="noopener noreferrer">{new URL(info.keyUrl).host}</a></> : "An OpenAI-compatible server such as Ollama or LM Studio."}
-      </p>}
-      <label className="form-field">
-        <span>Model {(!!fallback || cc) && <span className="muted">(optional)</span>}</span>
-        <input
+      {!cc && local && !fix && (
+        <p className="chat-setup-hint -mt-1.5 text-2xs text-muted-foreground" id={`${id}-hint`}>An OpenAI-compatible server such as Ollama or LM Studio.</p>
+      )}
+      <Field id={`${id}-model`} label={<>Model {(!!fallback || cc) && <span className="font-normal text-muted-foreground">(optional)</span>}</>}>
+        <Input
+          id={`${id}-model`}
           list={`${id}-models`}
           value={model}
           spellCheck={false}
@@ -147,11 +200,16 @@ export function SetupCard({ settings, hosted, fix, onDone }: {
           onChange={(e) => setModel(e.target.value)}
         />
         <datalist id={`${id}-models`}>{info.models.map((m) => <option key={m} value={m}>{modelLabel(m)}</option>)}</datalist>
-      </label>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="chat-setup-actions">
-        {fix && <button type="button" className="btn" onClick={onDone}>Cancel</button>}
-        <button className="btn btn-primary" disabled={!canSave}>{saving ? "Saving…" : "Save"}</button>
+      </Field>
+      {error && (
+        <p className="m-0 flex gap-1.5 text-xs" role="alert">
+          <CircleAlert className="mt-0.5 size-3.5 flex-none text-destructive" aria-hidden />
+          {error}
+        </p>
+      )}
+      <div className="flex justify-end gap-1.5">
+        {fix && <Button type="button" variant="outline" onClick={onDone}>Cancel</Button>}
+        <Button type="submit" disabled={!canSave}>{saving ? "Saving…" : "Save"}</Button>
       </div>
     </form>
   );

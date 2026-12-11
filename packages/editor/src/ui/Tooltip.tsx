@@ -6,8 +6,13 @@
  * A trailing "(Ctrl+K)" shows as a key cap.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
-type Tip = { text: string; keys?: string; rect: DOMRect };
+import { Kbd } from "./kbd";
+
+const LANDMARK = "header, main, nav, aside, section[aria-label], [role=region], [role=dialog]";
+
+type Tip = { text: string; keys?: string; rect: DOMRect; side: "below" | "right"; landmark: HTMLElement | null };
 
 const DELAY = 450;
 /** Moving from one tooltip to the next within this long shows the next at once. */
@@ -55,7 +60,7 @@ export function TooltipHost() {
         if (current !== el || !el.isConnected) return;
         const m = TRAILING.exec(text);
         const keys = m && isKeys(m[2]) ? m[2] : undefined;
-        setTip({ text: keys ? m![1] : text, keys, rect: el.getBoundingClientRect() });
+        setTip({ text: keys ? m![1] : text, keys, rect: el.getBoundingClientRect(), side: el.getAttribute("data-tip-side") === "right" ? "right" : "below", landmark: el.closest<HTMLElement>(LANDMARK) });
       };
       if (now || Date.now() - lastHidden < WARM) open();
       else timer = window.setTimeout(open, DELAY);
@@ -71,7 +76,8 @@ export function TooltipHost() {
       const el = target(e);
       if (el && el instanceof HTMLElement && el.matches(":focus-visible")) show(el, true);
     };
-    const focusOut = () => current && hide();
+    // Only when the element with the tooltip loses focus: focus moving elsewhere (a menu closing and handing it back) leaves a hover tooltip alone.
+    const focusOut = (e: FocusEvent) => current && e.target instanceof Node && current.contains(e.target) && hide();
     const key = (e: KeyboardEvent) => e.key === "Escape" && current && hide();
     document.addEventListener("pointerover", over, true);
     document.addEventListener("pointerdown", hide, true);
@@ -102,17 +108,30 @@ export function TooltipHost() {
     const gap = 6;
     let top = tip.rect.bottom + gap;
     if (top + r.height > innerHeight - 4) top = tip.rect.top - gap - r.height;
-    const left = Math.min(innerWidth - r.width - 6, Math.max(6, tip.rect.left + tip.rect.width / 2 - r.width / 2));
+    let left = Math.min(innerWidth - r.width - 6, Math.max(6, tip.rect.left + tip.rect.width / 2 - r.width / 2));
+    // data-tip-side="right": beside the element (rail buttons, where below would cover the next button).
+    if (tip.side === "right") {
+      top = Math.min(innerHeight - r.height - 4, tip.rect.top + tip.rect.height / 2 - r.height / 2);
+      left = tip.rect.right + gap;
+    }
     el.style.top = `${Math.max(4, top)}px`;
     el.style.left = `${left}px`;
     el.style.visibility = "visible";
   }, [tip]);
 
   if (!tip) return null;
-  return (
-    <div ref={box} className="tooltip" role="tooltip" style={{ visibility: "hidden" }}>
+  // In the landmark of the control it describes (like the menus), fixed to the window.
+  return createPortal(
+    <div
+      ref={box}
+      // `tooltip`: a test hook. Inverted colors; `pre-line` keeps line breaks in titles (agent status lists one per line).
+      className="tooltip pointer-events-none fixed z-200 flex max-w-70 items-center gap-2 rounded-lg bg-foreground px-2 py-1 text-2xs leading-snug font-medium whitespace-pre-line text-background shadow-overlay animate-in fade-in-0 duration-100 motion-reduce:animate-none"
+      role="tooltip"
+      style={{ visibility: "hidden" }}
+    >
       <span>{tip.text}</span>
-      {tip.keys && <kbd>{tip.keys}</kbd>}
-    </div>
+      {tip.keys && <Kbd className="h-4 min-w-4 flex-none rounded-sm bg-background/20 px-1 text-3xs text-current">{tip.keys}</Kbd>}
+    </div>,
+    tip.landmark ?? document.body,
   );
 }

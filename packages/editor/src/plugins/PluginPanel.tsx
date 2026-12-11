@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { apiUrl } from "../api";
+import { cn } from "../lib/utils";
+import { Button } from "../ui/button";
 import { useEditor } from "../state";
 import { handlePluginMessage } from "./bridge";
 
@@ -9,6 +11,7 @@ export function PluginPanel() {
   const plugin = useEditor((s) => s.plugin);
   const frame = useRef<HTMLIFrameElement>(null);
   const [size, setSize] = useState({ w: 320, h: 420 });
+  const revealShown = useEditor((s) => !s.panels.right && !s.commentsOpen);
 
   useEffect(() => {
     if (plugin) setSize({ w: plugin.width ?? 320, h: plugin.height ?? 420 });
@@ -47,13 +50,27 @@ export function PluginPanel() {
 
   if (!plugin) return null;
   return (
-    <section className="plugin-panel" aria-label={`Plugin: ${plugin.name}`} style={{ width: size.w }}>
-      <header className="panel-head">
-        <h2 className="panel-title">{plugin.name}</h2>
-        <button className="icon-btn" aria-label="Close plugin" onClick={() => useEditor.getState().set({ plugin: null })}><X size={14} /></button>
+    // `plugin-panel`: a test hook. Below the "Show right panel" button when that's there.
+    <section
+      className={cn("plugin-panel absolute right-3 z-30 flex flex-col overflow-hidden rounded-xl bg-background shadow-overlay", revealShown ? "top-13" : "top-3")}
+      aria-label={`Plugin: ${plugin.name}`}
+      style={{ width: size.w }}
+    >
+      <header className="flex h-9 flex-none items-center gap-1 border-b pr-1.5 pl-3">
+        <h2 className="flex-1 truncate text-xs font-semibold">{plugin.name}</h2>
+        <Button variant="ghost" size="icon-sm" aria-label="Close plugin" title="Close plugin" onClick={() => useEditor.getState().set({ plugin: null })}>
+          <X className="size-3.5" />
+        </Button>
       </header>
       {/* No allow-same-origin: the plugin can't touch the editor, cookies or the server, only the message API. */}
-      <iframe ref={frame} title={plugin.name} sandbox="allow-scripts allow-forms" src={apiUrl(`/plugins/${plugin.id}/${plugin.main}`)} style={{ height: size.h }} />
+      <iframe
+        ref={frame}
+        title={plugin.name}
+        sandbox="allow-scripts allow-forms"
+        src={apiUrl(`/plugins/${plugin.id}/${plugin.main}`)}
+        className="w-full border-0 bg-background scheme-normal"
+        style={{ height: size.h }}
+      />
     </section>
   );
 }

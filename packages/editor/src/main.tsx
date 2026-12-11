@@ -5,10 +5,14 @@ import { App } from "./App";
 import { Dashboard } from "./dashboard/Dashboard";
 import { connect } from "./doc";
 import { useEditor } from "./state";
-import "./styles.css";
+import "./styles/index.css";
 
 const root = createRoot(document.getElementById("root")!);
 const render = (node: ReactNode) => root.render(<StrictMode>{node}</StrictMode>);
+/** A full-page message when the editor can't open. */
+const BootError = ({ children }: { children: ReactNode }) => (
+  <p className="p-6 text-base leading-normal [&_a]:text-primary-text [&_a]:underline [&_a]:underline-offset-2">{children}</p>
+);
 
 async function boot() {
   installBase();
@@ -24,14 +28,14 @@ async function boot() {
       await api("/assets");
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
-        if (info.user) return render(<p className="boot-error">You don't have access to this file. <a href="/">Your files</a></p>);
+        if (info.user) return render(<BootError>You don't have access to this file. <a href="/">Your files</a></BootError>);
         return location.assign(`/login?next=${encodeURIComponent(location.pathname)}`);
       }
-      if (e instanceof ApiError && e.status === 404) return render(<p className="boot-error">This file doesn't exist or was deleted. <a href="/">Your files</a></p>);
+      if (e instanceof ApiError && e.status === 404) return render(<BootError>This file doesn't exist or was deleted. <a href="/">Your files</a></BootError>);
     }
   } else useEditor.getState().set({ features: info.features });
   connect();
   render(<App />);
 }
 
-boot().catch((e: Error) => render(<p className="boot-error">Couldn't start the editor: {e.message}</p>));
+boot().catch((e: Error) => render(<BootError>Couldn't start the editor: {e.message}</BootError>));
