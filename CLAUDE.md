@@ -1,0 +1,39 @@
+# design: notes for coding agents
+
+An HTML-based design canvas (like Figma) with an MCP server. Monorepo: `packages/core` (document model, shared by browser and server), `packages/server` (published as `designhtml`), `packages/editor` (React + Vite).
+
+## Architecture rules
+
+- Every change to a design goes through `packages/core` operations on the Yjs doc, in one `doc.transact(…, origin)`. Origins matter:
+  - editor: `LOCAL` (per-person undo), server: `DISK` (file reloads, never saved back), `COMPONENTS` (instance sync), `RESTORE` (versions),
+  - agents: an `AgentOrigin` instance (`server/src/agent.ts`) so edits are highlighted and land on the "Undo AI" stack.
+- Tools live once in `server/src/tools.ts` and serve MCP, the built-in chat and imports. Add capabilities there, not in `mcp.ts`.
+- Designs are plain files (`design.json` v2 with pages, `tokens.css`, `comments.json`, `frames/*.html`, `assets/`). Keep the format readable and diffable; never store secrets in a design folder.
+- Components are plain attributes (`data-component`, `data-instance`, `data-ref`); `ComponentSync` (server-side only) propagates main changes to instances with a three-way merge.
+- Anything fetched for a person or agent goes through `server/src/net.ts` (`assertPublicUrl` / `fetchPublic`); hosted mode never allows private addresses.
+- Local mode only accepts localhost Host/Origin; hosted mode checks Origin on cookie-authenticated writes and uses bearer tokens for MCP.
+
+## Style
+
+Concise TypeScript (strict, ESM). Each module starts with a short doc comment saying what it is for; comments explain why, not what. UI copy is plain and short. The editor supports light and dark (`--of-*` tokens in `styles.css`).
+
+## Verify changes
+
+```sh
+npm run typecheck && npm test && npm run build
+# end to end (fresh design dir per run; smoke first):
+npx tsx packages/server/scripts/smoke.ts <port>
+npx tsx packages/server/scripts/e2e-editor.ts <port> <design-dir> <out-dir>
+npx tsx packages/server/scripts/e2e-features.ts <port> <design-dir> <out-dir>
+npx tsx packages/server/scripts/e2e-ui.ts <port> <design-dir> <out-dir>      # fresh design, no smoke needed
+npx tsx packages/server/scripts/a11y.ts <port> <design-dir> <out-dir>        # fails on serious axe violations
+npx tsx packages/server/scripts/e2e-hosted.ts <port> <data-dir> <out-dir>
+```
+
+Set `DESIGN_CONFIG_DIR` to a scratch folder when running servers for tests, so they don't touch `~/.config/design`. `DESIGN_EDITOR_DIST` serves another editor build (e.g. `vite build --outDir <dir>`), so parallel work doesn't fight over `packages/editor/dist`.
+
+## Editor UI conventions
+
+- Commands live once in `editor/src/actions.ts` (label, shortcut, icon, when it applies). Menus, the right-click menu, quick actions and the shortcuts sheet read it; key handling is in `App.tsx`. Write shortcuts as `Mod+Shift+K` and show them with `formatKeys`.
+- Use `ui/Menu.tsx` for menus, `ui/Tabs.tsx` for tabs, `dialogs/Dialog.tsx` for modals, and `confirmDialog` / `promptDialog` (`dialogs/ask.tsx`) instead of `confirm()` / `prompt()`. Toasts can carry one action: `notify(text, { label, run })`.
+- Text colors must pass 4.5:1 in light and dark; use `--of-accent-text` (not `--of-accent`) for accent-colored text. `a11y.ts` checks this. The render tool needs `npx playwright install chromium`.

@@ -16,7 +16,7 @@ An agent designs on the canvas, you watch it live, you edit by hand, and the age
 - [x] Move frames and absolute layers, resize anything, delete, undo/redo (your edits only)
 - [x] Web fonts via `@import`, design tokens as CSS variables
 
-## Phase 1: Manual editing that feels like Figma
+## Phase 1: Manual editing that feels like Figma ✅
 
 - [x] Editable properties panel: auto layout (direction, wrap, gap, padding, 3×3 alignment, space between), size (fixed / hug / fill), position (in layout / absolute), fill, stroke, radius (per corner), typography (with one-click Google Fonts), effects (shadows, blurs), opacity, attributes, raw CSS
 - [x] Multi-select (Shift-click) and marquee selection: our own, because Selecto can't see into frame shadow roots
@@ -28,30 +28,39 @@ An agent designs on the canvas, you watch it live, you edit by hand, and the age
 - [x] Copy/paste (as HTML, so pasting into other tools works too), duplicate, group/ungroup, auto layout wrap (Shift+A), arrow-key nudge, reorder (Ctrl+[ / ])
 - [x] Tools: frame, rectangle, text, image (upload, paste or drop; saved to `assets/`)
 - [x] Compiled build: `npm pack` produces a package that runs on plain Node (`design my-app.design`)
-- [ ] Publish to npm: needs a package name (`design` is taken), then `npx <name>` works
+- [x] npm package name: `designhtml` (`npm publish -w designhtml`, then `npx designhtml` works). README and LICENSE ship in the package
 
-## Phase 2: Design systems and deeper AI
+## Phase 2: Design systems and deeper AI ✅
 
-- [ ] Variables panel for tokens (colors, spacing, radii, type scale)
-- [ ] Components and instances (with overrides)
-- [ ] Icon search (Iconify) and an `assets/` folder for images
-- [ ] Comments on the canvas addressed to the AI ("@ai tighten this spacing")
-- [ ] Built-in chat panel using your own API key (Anthropic, OpenAI, OpenRouter, local models)
-- [ ] Highlight AI edits; undo the agent's last change
-- [ ] Pages within a file; stdio MCP bridge for clients that need it
+- [x] Variables panel for tokens (colors, spacing, radii, type scale, shadows): in-place edits that keep the rest of `tokens.css` as written, rename-everywhere, usage counts, raw CSS mode. Tokens are a shared `Y.Text`, so edits merge live (`core/tokens.ts`, `editor/panels/VariablesPanel.tsx`)
+- [x] Components and instances (with overrides): `data-component` / `data-instance` / `data-ref` in plain HTML; a three-way merge pushes main changes to instances and keeps overrides; nested instances; reset and detach (`core/components.ts`)
+- [x] Icon search (Iconify) and an `assets/` folder for images: Assets panel with components, icons and images, click or drag to insert; `search_icons`, `insert_icon`, `list_assets`, `add_image` tools
+- [x] Comments on the canvas addressed to the AI ("@ai tighten this spacing"): pins on frames, threads, resolve, comments panel; agents use `get_comments` / `reply_to_comment`, and "Ask AI" hands a thread to the built-in chat (`core/comments.ts`, `comments.json`)
+- [x] Built-in chat panel using your own API key (Anthropic, OpenAI, OpenRouter, local models): same tools as MCP, streaming, thinking summaries, one undo step per turn; keys stay server-side (`server/chat/`)
+- [x] Highlight AI edits; undo the agent's last change: changes carry an agent origin, editors highlight what an agent touched, and **Undo AI / Redo** works on a separate stack (`server/agent.ts`)
+- [x] Pages within a file (`core/pages.ts`, `design.json` v2, older designs migrate); stdio MCP bridge for clients that need it (`design mcp-stdio`)
 
-## Phase 3: Cloud and collaboration (optional hosting)
+## Phase 3: Cloud and collaboration (optional hosting) ✅
 
-- [ ] Accounts and hosted files
-- [ ] Multiplayer: cursors and presence (Yjs is already in place)
-- [ ] Remote MCP with OAuth, so claude.ai and ChatGPT can connect as connectors
-- [ ] Version history and share links
+- [x] Accounts and hosted files: `design serve --data <dir>`, email/password accounts, files dashboard, members by email (`server/hosted/`)
+- [x] Multiplayer: cursors and presence: live cursors, selections, pages and avatars; view-only enforcement on the server
+- [x] Remote MCP with OAuth, so claude.ai and ChatGPT can connect as connectors: OAuth 2.1 with discovery, dynamic client registration, PKCE, consent, refresh rotation; account-level `/mcp` (works on your open file, can switch files) and per-file `/d/<id>/mcp`
+- [x] Version history and share links: named versions and autosaves with restore (local and hosted, `.history/`); view and edit share links
 
-## Phase 4: Things only an HTML canvas can do
+## Phase 4: Things only an HTML canvas can do ✅
 
-- [ ] Responsive preview at real breakpoints (iframe), media/container queries
-- [ ] Capture a URL into editable layers
-- [ ] Figma import
-- [ ] Prototype links between frames
-- [ ] Developer handoff: "copy as HTML/CSS", and coding agents reading designs over MCP
-- [ ] Plugin API
+- [x] Responsive preview at real breakpoints (iframe), media/container queries: preview at device widths with real `@media`; on the canvas, fixed-width frames are CSS containers and their width-based `@media` rules run as container queries
+- [x] Capture a URL into editable layers: headless Chromium, computed styles diffed against defaults, fonts, pseudo-elements, canvases; private networks blocked on hosted servers (`server/capture.ts`)
+- [x] Figma import: REST API with a personal access token; pages, auto layout, constraints-free absolute layout, text runs, fills, gradients, images, effects, vectors as SVG, components and instances (`core/figma.ts`, `server/figma.ts`)
+- [x] Prototype links between frames: `data-link` with transitions, arrows on the canvas, click-through in preview
+- [x] Developer handoff: "copy as HTML/CSS" (inline or classes, tokens included), HTML download, and coding agents reading designs over MCP (`export_code`, `design://frames/<id>.html` resources)
+- [x] Plugin API: sandboxed iframe plugins with a postMessage API and SDK; per-design `plugins/` and two built-ins ([docs/plugins.md](docs/plugins.md))
+
+## Next
+
+- Real-world checks: the chat against live provider keys, a real Figma file, claude.ai and Claude Desktop connectors, Firefox and Safari, and very large designs
+
+- Publish `designhtml` to npm (needs the maintainer's npm account)
+- Font proxying for URL capture (some sites block cross-origin font loads)
+- Component properties (variants, boolean/text props) on top of overrides
+- A real database backend for large hosted installs (the JSON store suits teams)
