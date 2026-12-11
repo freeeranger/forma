@@ -1,10 +1,15 @@
 import { useEffect, useState, type RefObject } from "react";
 import { useEditor, useOverlay, type Guide, type Rect } from "../state";
 import { rectOf, unionRect } from "./geometry";
-import { elementFor } from "./renderer";
+import { elementFor, frameHosts } from "./renderer";
 import { HANDLES } from "./gestures";
 
+type Labeled = Rect & { label: string; color?: string; fade?: number };
+type Arrow = { x1: number; y1: number; x2: number; y2: number };
 type Measured = {
+  agent: Labeled[];
+  peers: Labeled[];
+  arrows: Arrow[];
   boxes: Rect[];
   single: (Rect & { dw: number; dh: number }) | null;
   union: Rect | null;
@@ -12,7 +17,27 @@ type Measured = {
   drop: Rect | null;
   measure: Guide[];
 };
-const EMPTY: Measured = { boxes: [], single: null, union: null, hover: null, drop: null, measure: [] };
+const EMPTY: Measured = { agent: [], peers: [], arrows: [], boxes: [], single: null, union: null, hover: null, drop: null, measure: [] };
+
+/** Arrows from linked layers to their target frames (both on this page). */
+function linkArrows(vr: DOMRect): Arrow[] {
+  const out: Arrow[] = [];
+  for (const host of frameHosts()) {
+    for (const el of host.shadowRoot?.querySelectorAll("[data-link]") ?? []) {
+      const target = elementFor(el.getAttribute("data-link")!);
+      if (!target?.isConnected) continue;
+      const a = el.getBoundingClientRect();
+      const b = target.getBoundingClientRect();
+      const toLeft = b.left > a.right || b.right > a.right;
+      out.push({
+        x1: (toLeft ? a.right : a.left) - vr.left, y1: a.top + a.height / 2 - vr.top,
+        x2: (toLeft ? b.left : b.right) - vr.left, y2: b.top + Math.min(40, b.height / 2) - vr.top,
+      });
+      if (out.length > 200) return out;
+    }
+  }
+  return out;
+}
 
 /** Distances between two rects (Alt + hover), Figma-style. */
 function measureLines(a: Rect, b: Rect, scale: number): Guide[] {
@@ -59,6 +84,7 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
   const [alt, setAlt] = useState(false);
   const { guides, insertion, marquee, draft } = useOverlay();
   const editing = useEditor((s) => s.editing);
+  const editable = useEditor((s) => s.me?.role !== "view");
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => e.key === "Alt" && setAlt(true);
@@ -81,7 +107,7 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
       const vp = viewport.current;
       if (vp) {
         const vr = vp.getBoundingClientRect();
-        const { selection, hover, camera } = useEditor.getState();
+        const { selection, hover, camera, agentActivity, peers, page, rightTab } = useEditor.getState();
         const { dropTarget } = useOverlay.getState();
         const rect = (id: string | null) => {
           const el = id ? elementFor(id) : null;
@@ -93,7 +119,25 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
         const union = selection.length > 1 ? unionRect(boxes) : null;
         const hoverRect = hover && !selection.includes(hover) ? rect(hover) : null;
         const measure = alt && single && hoverRect ? measureLines(single, hoverRect, camera.zoom) : [];
-        const next: Measured = { boxes, single, union, hover: hoverRect, drop: rect(dropTarget), measure };
+        // Layers an agent just changed (fading out), others' selections, prototype links.
+        const now = Date.now();
+        const agent: Labeled[] = [];
+        for (const a of agentActivity) {
+          const age = now - a.at;
+          if (age > 2500) continue;
+          for (const id of a.ids.slice(0, 50)) {
+            const r = rect(id);
+            if (r) agent.push({ ...r, label: a.agent, fade: Math.round((1 - age / 2500) * 100) / 100 });
+          }
+        }
+        const me = useEditor.getState().me?.user.id;
+        const peerBoxes: Labeled[] = peers
+          .filter((p) => p.page === page && p.id !== me)
+          .flatMap((p) => p.selection.slice(0, 20).map((id) => ({ r: rect(id), p })))
+          .filter((x) => x.r)
+          .map(({ r, p }) => ({ ...r!, label: p.name, color: p.color }));
+        const arrows: Arrow[] = rightTab === "prototype" ? linkArrows(vr) : [];
+        const next: Measured = { agent, peers: peerBoxes, arrows, boxes, single, union, hover: hoverRect, drop: rect(dropTarget), measure };
         const key = JSON.stringify(next);
         if (key !== last) {
           last = key;
@@ -111,13 +155,36 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
 
   return (
     <div className="overlay">
+      {m.peers.map((r, i) => (
+        <div key={`p${i}`} className="peer-box" style={{ ...box(r), ["--peer" as string]: r.color }}>
+          <span className="peer-tag">{r.label}</span>
+        </div>
+      ))}
+      {m.agent.map((r, i) => (
+        <div key={`a${i}`} className="agent-box" style={{ ...box(r), opacity: r.fade }}>
+          {i === 0 && <span className="agent-tag">{r.label}</span>}
+        </div>
+      ))}
+      {m.arrows.length > 0 && (
+        <svg className="link-arrows" aria-hidden>
+          <defs>
+            <marker id="link-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 z" />
+            </marker>
+          </defs>
+          {m.arrows.map((a, i) => {
+            const dx = Math.max(40, Math.abs(a.x2 - a.x1) / 2);
+            return <path key={i} d={`M${a.x1} ${a.y1} C${a.x1 + dx} ${a.y1}, ${a.x2 - dx} ${a.y2}, ${a.x2} ${a.y2}`} markerEnd="url(#link-head)" />;
+          })}
+        </svg>
+      )}
       {m.hover && <div className="hover-box" style={box(m.hover)} />}
       {m.drop && <div className="drop-box" style={box(m.drop)} />}
       {m.boxes.map((r, i) => (
         <div key={i} className={"selection-box" + (m.union ? " is-member" : "")} style={box(r)} />
       ))}
       {m.union && <div className="selection-box" style={box(m.union)} />}
-      {m.single && !editing && (
+      {m.single && !editing && editable && (
         <div className="handles" style={box(m.single)}>
           {HANDLES.map((h) => (
             <div key={h} className={`handle handle-${h}`} data-handle={h} />

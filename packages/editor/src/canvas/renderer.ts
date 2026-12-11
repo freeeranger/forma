@@ -8,7 +8,7 @@
  */
 import type * as Y from "yjs";
 import {
-  frameOf, framesOf, frameShadowHTML, frameStyleText, getNode, nodesOf, reader, serialize, serializeStyle,
+  frameOf, framesOf, frameShadowHTML, isSafeAttribute, tokensOf, frameStyleText, getNode, nodesOf, reader, serialize, serializeStyle,
   type StyleEntry, type YNode,
 } from "@design/core";
 import { doc } from "../doc";
@@ -19,7 +19,7 @@ const hosts = new Map<string, HTMLElement>();
 /** Editor-only styles inside frames (never saved or exported). */
 const EDITOR_FRAME_CSS = `<style data-editor>
 .design-dragging { opacity: 0.35 !important; }
-[contenteditable] { outline: none; cursor: text; caret-color: #0d7cf2; user-select: text; -webkit-user-select: text; }
+[contenteditable] { outline: none; cursor: text; caret-color: #0969da; user-select: text; -webkit-user-select: text; }
 </style>`;
 /** The node instance each host last rendered, to detect frames replaced wholesale (reload from disk, replace_node). */
 const renderedNode = new Map<string, YNode>();
@@ -31,8 +31,20 @@ export function hostOf(frameId: string): HTMLElement | undefined {
   return hosts.get(frameId);
 }
 
+/** Designs are pictures of pages: links and forms inside frames must never navigate the editor. */
+const inertRoots = new WeakSet<ShadowRoot>();
+function inert(root: ShadowRoot) {
+  if (inertRoots.has(root)) return;
+  inertRoots.add(root);
+  root.addEventListener("click", (e) => {
+    if ((e.target as Element | null)?.closest?.("a[href], button, input, label, summary, select")) e.preventDefault();
+  });
+  root.addEventListener("submit", (e) => e.preventDefault());
+}
+
 export function attachFrame(frameId: string, host: HTMLElement) {
   hosts.set(frameId, host);
+  inert(host.shadowRoot ?? host.attachShadow({ mode: "open" }));
   renderFrame(frameId);
 }
 
@@ -64,7 +76,7 @@ const EDITOR_ATTRS = new Set(["contenteditable", "spellcheck"]);
 function syncAttributes(el: Element, id: string, n: YNode) {
   const want = new Map<string, string>([["data-id", id]]);
   if (n.get("frame") === true) want.set("data-frame", "");
-  for (const [k, v] of (n.get("attrs") as Y.Map<string>).entries()) want.set(k, v);
+  for (const [k, v] of (n.get("attrs") as Y.Map<string>).entries()) if (isSafeAttribute(k, v)) want.set(k, v);
   const style = serializeStyle([...(n.get("style") as Y.Map<string>).entries()] as StyleEntry[]);
   if (style) want.set("style", style);
   for (const a of [...el.attributes]) {
@@ -156,6 +168,14 @@ nodesOf(doc).observeDeep((events) => {
   }
   // Frames that were just added get a full render when their host mounts.
   if (d.attrs.size || d.children.size || d.outer.size || d.css.size) applyPatches(d);
+});
+
+// Tokens live in every frame's style: refresh them all when tokens.css changes.
+tokensOf(doc).observe(() => {
+  for (const [frameId, host] of hosts) {
+    const style = host.shadowRoot?.querySelector("style:not([data-editor])");
+    if (style) style.textContent = frameStyleText(doc, frameId);
+  }
 });
 
 framesOf(doc).observe(() => {

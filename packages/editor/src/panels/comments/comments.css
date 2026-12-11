@@ -1,0 +1,27 @@
+/* Comments: unread state (pins and list) and screen-reader text. Loaded by CommentsPanel.tsx. */
+
+/* Read by screen readers, not shown. */
+.comment-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* One color for "unread" everywhere, distinct from the blue and purple pins. */
+.comments-panel, .pin-anchor { --comment-unread: var(--of-danger); }
+
+.pin-unread {
+  position: absolute; top: -4px; left: -4px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--comment-unread); box-shadow: 0 0 0 2px #fff; pointer-events: none;
+}
+.comment-pin:focus-visible { outline-offset: 2px; }
+
+.comments-unread {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 0 10px 8px; padding: 6px 8px; border-radius: 6px; background: var(--of-hover);
+}
+.comments-unread > span { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.unread-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--comment-unread); }
+.unread-tag { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+
+.comment-jump { align-items: center; }
+.comment-jump-info { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.comment-jump .link-btn { margin-left: auto; flex: none; }
+.comment-list > li.is-unread:not(.is-active) { border-color: color-mix(in srgb, var(--comment-unread) 50%, var(--of-border)); }
+.comment-list > li:focus-within:not(.is-active) { border-color: var(--of-accent); }

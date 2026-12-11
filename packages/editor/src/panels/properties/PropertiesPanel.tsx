@@ -10,6 +10,7 @@ import { IconButton, Row, Section, SelectField, TextField } from "./controls";
 import { AppearanceSection, EffectsSection, FillSection, StrokeSection, styleProps } from "./appearance";
 import { AutoLayoutSection, FrameSection, PositionSection, SizeSection } from "./layout";
 import { TypographySection } from "./text";
+import { ComponentSection } from "./component";
 import { apply, styleVal } from "./model";
 
 const TAGS = [
@@ -170,18 +171,19 @@ function CssSection({ ids }: { ids: string[] }) {
   );
 }
 
-export function PropertiesPanel() {
+/** The Design tab: every property of the selected layers. Disabled (read-only) for viewers. */
+export function DesignTab() {
   useEditor((s) => s.version);
   const selection = useEditor((s) => s.selection);
+  const editable = useEditor((s) => s.me?.role !== "view");
   const ids = selection.filter((id) => getNode(doc, id)?.get("type") === "element");
 
   if (ids.length === 0) {
     return (
-      <aside className="panel panel-right" aria-label="Properties">
-        <h2 className="panel-title">Design</h2>
+      <>
         <p className="hint">Select a layer to edit it. Double-click to go deeper or edit text.</p>
         <ConnectCard compact />
-      </aside>
+      </>
     );
   }
 
@@ -193,8 +195,9 @@ export function PropertiesPanel() {
   const key = ids.join(",");
 
   return (
-    <aside className="panel panel-right props-panel" aria-label="Properties">
+    <fieldset className="props-panel" disabled={!editable}>
       <LayerHeader ids={ids} key={`h:${key}`} />
+      {ids.length === 1 && <ComponentSection id={ids[0]} />}
       {allFrames && <FrameSection ids={ids} />}
       {noFrames && <PositionSection ids={ids} />}
       {noFrames && <SizeSection ids={ids} />}
@@ -206,6 +209,6 @@ export function PropertiesPanel() {
       <EffectsSection ids={ids} />
       {ids.length === 1 && <AttributesSection id={ids[0]} key={`attr:${key}`} />}
       <CssSection ids={ids} />
-    </aside>
+    </fieldset>
   );
 }
