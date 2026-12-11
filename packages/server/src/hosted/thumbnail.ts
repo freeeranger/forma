@@ -1,0 +1,116 @@
+/**
+ * File thumbnails for the hosted dashboard: the first frame of the first page
+ * as a standalone, script-free HTML page scaled to the card's size.
+ *
+ * Open files render from their live doc. Closed files are read straight from
+ * disk into a throwaway doc (never through a Workspace), so a dashboard full
+ * of thumbnails doesn't open, watch or write any design.
+ */
+import { readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import * as Y from "yjs";
+import {
+  exportFramePage, frameInfo, framesOnPage, loadFrame, mediaToContainer, FRAME_CONTAINER, pagesOf, setTokensCss, tokensCss,
+} from "@design/core";
+
+const READ = "thumbnail";
+/** Frames that hug their content have no width; lay them out at a common desktop width. */
+const FALLBACK_WIDTH = 1280;
+/** Taller than this (height / width) is a long page: fit its width and show the top, instead of shrinking it whole. */
+const LONG_PAGE = 2.5;
+/** Canvas around frames that are shown whole, in card pixels. */
+const INSET = 10;
+
+/**
+ * Scripts can't run (no script-src, and a CSP sandbox even when opened
+ * directly). allow-same-origin keeps cookies on /d/<id>/assets/* requests.
+ */
+export const THUMBNAIL_CSP = [
+  "sandbox allow-same-origin",
+  "default-src 'none'",
+  "img-src 'self' data: https:",
+  "media-src 'self' https:",
+  "style-src 'unsafe-inline' https:",
+  "font-src https: data:",
+  "base-uri 'self'",
+  "form-action 'none'",
+  "frame-ancestors 'self'",
+].join("; ");
+
+/** The first frame on the first page, or null when there is none. */
+export function firstFrame(doc: Y.Doc): string | null {
+  const page = pagesOf(doc).get(0)?.get("id");
+  return (page ? framesOnPage(doc, page)[0] : undefined) ?? null;
+}
+
+type FrameEntry = { file?: unknown; page?: unknown };
+
+/**
+ * A doc holding just the first frame of a closed design (and its tokens).
+ * Null when the design has no frames yet. Throws if the folder is gone.
+ */
+export async function readFirstFrame(dir: string): Promise<{ doc: Y.Doc; frameId: string } | null> {
+  let meta: { pages?: { id?: unknown }[]; frames?: FrameEntry[] };
+  try {
+    meta = JSON.parse(await readFile(join(dir, "design.json"), "utf8"));
+  } catch (e) {
+    // A file nobody has opened yet has no folder: that's an empty file, not an error.
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+  const pages = Array.isArray(meta.pages) ? meta.pages.map((p) => p?.id).filter((id): id is string => typeof id === "string") : [];
+  const frames = Array.isArray(meta.frames) ? meta.frames : [];
+  // Frames without a known page belong to the first page (as in core's pageOf).
+  const entry = frames.find((f) => !pages.length || f.page === pages[0] || !pages.includes(String(f.page)));
+  if (!entry || typeof entry.file !== "string") return null;
+  const framesDir = resolve(dir, "frames");
+  const path = resolve(dir, entry.file);
+  if (!path.startsWith(framesDir + "/")) return null;
+  const doc = new Y.Doc();
+  setTokensCss(doc, await readFile(join(dir, "tokens.css"), "utf8").catch(() => ""), READ);
+  // loadFrame parses (and so sanitizes) the file like any other load.
+  const { ids: [frameId] } = loadFrame(doc, await readFile(path, "utf8"), { x: 0, y: 0 }, READ);
+  return { doc, frameId };
+}
+
+/** A page with nothing to show; the dashboard draws its own placeholder for it. */
+export const EMPTY_THUMBNAIL = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="design-thumbnail" content="empty"><title>Empty</title></head><body></body></html>
+`;
+
+/**
+ * The frame as a page `width` × `height` CSS px. Frames are laid out at their
+ * own width (so their responsive rules see that width, via container queries)
+ * and scaled down with a transform, on a bit of canvas. Short frames are shown
+ * whole; long pages (and frames that hug their content) fill the width and
+ * show their top.
+ */
+export function thumbnailPage(doc: Y.Doc, frameId: string, opts: { width: number; height: number; base: string }): string {
+  const info = frameInfo(doc, frameId);
+  const w = info.width ?? FALLBACK_WIDTH;
+  const h = info.height;
+  const room = { w: opts.width - 2 * INSET, h: opts.height - 2 * INSET };
+  const scale = Number((h !== undefined && h / w <= LONG_PAGE ? Math.min(room.w / w, room.h / h) : room.w / w).toFixed(5));
+  // Centered, or from the top when taller than the card. Percentages are of the unscaled body (the frame),
+  // so this also works for frames whose height is only known after layout.
+  const half = `${round(scale * 50)}%`;
+  const head = `<meta name="design-thumbnail" content="frame">
+<style>
+html { overflow: hidden; background: transparent; }
+body {
+  width: ${w}px; container: ${FRAME_CONTAINER} / inline-size; transform-origin: 0 0;
+  transform: translate(calc(50vw - ${half}), max(${INSET}px, calc(50vh - ${half}))) scale(${scale});
+}
+[data-frame] { box-shadow: 0 0 0 ${round(1 / scale)}px rgb(0 0 0 / 0.08), 0 ${round(2 / scale)}px ${round(8 / scale)}px rgb(0 0 0 / 0.08); }
+</style>`;
+  // <base> goes first so relative URLs in the design's CSS (../assets/…) resolve against it too.
+  const page = exportFramePage(doc, frameId, { tokens: tokensCss(doc), title: info.name, head })
+    .replace("<head>\n", `<head>\n<base href="${attr(opts.base)}">\n`);
+  // Width media queries would test the thumbnail's tiny viewport; make them test the frame's width instead.
+  // Only the first <style> (the design's CSS) is rewritten: safeCssText guarantees it holds no "</style".
+  const end = page.indexOf("</style>");
+  return mediaToContainer(page.slice(0, end)) + page.slice(end);
+}
+
+const round = (n: number) => Math.round(n * 100) / 100;
+const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
