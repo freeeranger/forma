@@ -1,8 +1,34 @@
 import { create } from "zustand";
+import type { Features } from "./api";
 
 export type Camera = { x: number; y: number; zoom: number };
-export type Tool = "move" | "hand" | "frame" | "rect" | "text" | "image";
+export type Tool = "move" | "hand" | "frame" | "rect" | "text" | "image" | "comment";
 export type Rect = { x: number; y: number; w: number; h: number };
+export type User = { id: string; name: string; color: string };
+export type Peer = User & { client: string; cursor: { x: number; y: number } | null; page: string | null; selection: string[] };
+export type AgentActivity = { ids: string[]; agent: string; label: string; at: number };
+export type LeftTab = "layers" | "assets" | "variables";
+export type RightTab = "design" | "prototype" | "code";
+export type Dialog = "preview" | "versions" | "import" | "settings" | "share" | "shortcuts" | "palette" | null;
+/** Which side panels show, and their widths (remembered per browser). */
+export type Panels = { left: boolean; right: boolean; leftWidth: number; rightWidth: number; chatWidth: number };
+export const PANEL_DEFAULTS: Panels = { left: true, right: true, leftWidth: 240, rightWidth: 268, chatWidth: 340 };
+export const PANEL_LIMITS = { left: [180, 480], right: [240, 480], chat: [280, 640] } as const;
+
+const PANELS_KEY = "design-panels";
+function loadPanels(): Panels {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PANELS_KEY) ?? "null") as Partial<Panels> | null;
+    if (saved && typeof saved === "object") return { ...PANEL_DEFAULTS, ...saved };
+  } catch {
+    // storage unavailable: defaults
+  }
+  return PANEL_DEFAULTS;
+}
+export type ToastAction = { label: string; run: () => void };
+export type Toast = { text: string; at: number; action?: ToastAction };
+/** A comment being written: where its pin goes. */
+export type DraftComment = { frame: string | null; target: string | null; x: number; y: number };
 
 type EditorState = {
   camera: Camera;
@@ -13,11 +39,36 @@ type EditorState = {
   editing: string | null;
   /** Bumped on every doc change so views re-read the doc. */
   version: number;
-  tokens: string;
   connected: boolean;
   loaded: boolean;
   server: { name: string; mcpUrl: string } | null;
-  toast: { text: string; at: number } | null;
+  toast: Toast | null;
+
+  /** The page on screen (per editor, not shared). */
+  page: string | null;
+  /** This editor's identity and rights, from the server's hello. */
+  me: { client: string; user: User; role: "edit" | "view" } | null;
+  features: Features;
+  /** Hosted mode details (null when running locally). */
+  hosted: { publicUrl: string; user: (User & { email: string }) | null } | null;
+  peers: Peer[];
+  agentHistory: { undo: string | null; redo: string | null };
+  agentActivity: AgentActivity[];
+
+  leftTab: LeftTab;
+  rightTab: RightTab;
+  panels: Panels;
+  /** Layer being renamed in the Layers panel (from a menu or F2). */
+  renaming: string | null;
+  chatOpen: boolean;
+  commentsOpen: boolean;
+  activeComment: string | null;
+  draftComment: DraftComment | null;
+  dialog: Dialog;
+  /** Frame shown by the preview dialog. */
+  previewFrame: string | null;
+  /** Plugin running in the floating plugin panel. */
+  plugin: { id: string; name: string; main: string; width?: number; height?: number } | null;
 
   setCamera: (c: Camera) => void;
   select: (ids: string[] | string | null) => void;
@@ -25,11 +76,12 @@ type EditorState = {
   setTool: (t: Tool) => void;
   setEditing: (id: string | null) => void;
   bumpVersion: () => void;
-  setTokens: (css: string) => void;
   setConnected: (v: boolean) => void;
   setLoaded: () => void;
   setServerInfo: (s: { name: string; mcpUrl: string }) => void;
-  notify: (text: string) => void;
+  /** Show a short message, optionally with one action button ("View", "Undo"). */
+  notify: (text: string, action?: ToastAction) => void;
+  set: (p: Partial<EditorState>) => void;
 };
 
 const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -41,11 +93,30 @@ export const useEditor = create<EditorState>((set) => ({
   tool: "move",
   editing: null,
   version: 0,
-  tokens: "",
   connected: false,
   loaded: false,
   server: null,
   toast: null,
+
+  page: null,
+  me: null,
+  features: { chat: true, hosted: false, figma: true },
+  hosted: null,
+  peers: [],
+  agentHistory: { undo: null, redo: null },
+  agentActivity: [],
+
+  leftTab: "layers",
+  rightTab: "design",
+  panels: loadPanels(),
+  renaming: null,
+  chatOpen: false,
+  commentsOpen: false,
+  activeComment: null,
+  draftComment: null,
+  dialog: null,
+  previewFrame: null,
+  plugin: null,
 
   setCamera: (camera) => set({ camera }),
   select: (ids) =>
@@ -57,12 +128,26 @@ export const useEditor = create<EditorState>((set) => ({
   setTool: (tool) => set({ tool }),
   setEditing: (editing) => set({ editing }),
   bumpVersion: () => set((s) => ({ version: s.version + 1 })),
-  setTokens: (tokens) => set({ tokens }),
   setConnected: (connected) => set({ connected }),
   setLoaded: () => set((s) => (s.loaded ? s : { loaded: true })),
   setServerInfo: (server) => set({ server }),
-  notify: (text) => set({ toast: { text, at: Date.now() } }),
+  notify: (text, action) => set({ toast: { text, at: Date.now(), action } }),
+  set: (p) => set(p),
 }));
+
+useEditor.subscribe((s, prev) => {
+  if (s.panels === prev.panels) return;
+  try {
+    localStorage.setItem(PANELS_KEY, JSON.stringify(s.panels));
+  } catch {
+    // not remembered: fine
+  }
+});
+
+export const setPanels = (p: Partial<Panels>) => useEditor.getState().set({ panels: { ...useEditor.getState().panels, ...p } });
+
+/** Can this editor change the design? (View-only share links can't.) */
+export const canEdit = () => useEditor.getState().me?.role !== "view";
 
 /** Transient visuals drawn during gestures, in viewport (screen) coordinates. */
 export type Guide = { x1: number; y1: number; x2: number; y2: number; label?: string };

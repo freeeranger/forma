@@ -11,7 +11,7 @@
  */
 import type { PointerEvent as ReactPointerEvent } from "react";
 import {
-  createFrame, frameInfo, framesOf, getNode, isFrame, moveNodes, pasteHTML, setStyles, styleOf, updateFrame,
+  createFrame, createInstance, frameInfo, getNode, instanceRootOf, layerName, parentOf, wouldNest, isFrame, moveNodes, pasteHTML, setStyles, styleOf, updateFrame,
 } from "@design/core";
 import { doc, LOCAL, undoManager } from "../doc";
 import { useEditor, useOverlay, type Rect } from "../state";
@@ -22,6 +22,8 @@ import {
 import { elementFor, frameHosts } from "./renderer";
 import { chainOf, elementChildren, isHidden, isLocked, topLevelOnly } from "./selection";
 import { startTextEdit } from "./textEdit";
+import { currentFrames } from "../page";
+import { revealSelection } from "../commands";
 
 const THRESHOLD = 3;
 type Point = { clientX: number; clientY: number };
@@ -235,7 +237,7 @@ export function startMarquee(e: ReactPointerEvent, scope: string | null, additiv
   const vr = viewportEl().getBoundingClientRect();
   const candidates = scope
     ? elementChildren(scope).filter((id) => !isLocked(id) && !isHidden(id))
-    : framesOf(doc).toArray().filter((id) => !isLocked(id));
+    : currentFrames().filter((id) => !isLocked(id));
   const rects = new Map(candidates.map((id) => [id, layerRect(id, vr)] as const));
 
   track(
@@ -353,21 +355,34 @@ function placeLayer(
       width: Math.max(1, Math.round(asFrame.width ?? screen.w / zoom)),
       ...(sized && !asFrame.html ? { height: Math.max(1, Math.round(screen.h / zoom)) } : {}),
       background: asFrame.background,
+      page: useEditor.getState().page ?? undefined,
     }, LOCAL);
     if (!asFrame.html) return frame;
     return elementChildren(frame)[0] ?? frame;
   }
 
+  const spot = spotIn(container, screen);
+  const W = Math.round(screen.w / spot.scale);
+  const H = Math.round(screen.h / spot.scale);
+  const size = sized ? `width: ${W}px; height: ${H}px` : "";
+  if (!spot.absolute) return pasteHTML(doc, html(size), { parentId: container, index: spot.index }, LOCAL).ids[0] ?? null;
+  const pos = `position: absolute; left: ${spot.absolute.left}px; top: ${spot.absolute.top}px${size ? "; " + size : ""}`;
+  return pasteHTML(doc, html(pos), { parentId: container }, LOCAL).ids[0] ?? null;
+}
+
+type Spot = { index?: number; absolute?: { left: number; top: number }; scale: number };
+
+/**
+ * Where something dropped at a screen point goes inside `container`: an
+ * index in its flow (auto layout / grid), or left/top for free placement
+ * (the container becomes position: relative if it was static).
+ */
+export function spotIn(container: string, screen: { x: number; y: number }): Spot {
   const cEl = elementFor(container)!;
   const scale = scaleOf(cEl);
-  const W = Math.round(screen.w / scale);
-  const H = Math.round(screen.h / scale);
-  const size = sized ? `width: ${W}px; height: ${H}px` : "";
   const cs = getComputedStyle(cEl);
-  const flow = cs.display.includes("flex") || cs.display.includes("grid");
-
-  if (flow) {
-    const vr = viewportEl().getBoundingClientRect();
+  const vr = viewportEl().getBoundingClientRect();
+  if (cs.display.includes("flex") || cs.display.includes("grid")) {
     const axis = layoutAxis(cEl);
     const kids = elementChildren(container);
     let index = kids.length;
@@ -380,19 +395,122 @@ function placeLayer(
       }
     }
     const order = (getNode(doc, container)!.get("children") as { toArray(): string[] }).toArray();
-    const at = index < kids.length ? order.indexOf(kids[index]) : order.length;
-    return pasteHTML(doc, html(size), { parentId: container, index: at }, LOCAL).ids[0] ?? null;
+    return { index: index < kids.length ? order.indexOf(kids[index]) : order.length, scale };
   }
-
   const cr = cEl.getBoundingClientRect();
-  const vr = viewportEl().getBoundingClientRect();
   const left = Math.round((screen.x + vr.left - cr.left) / scale - (parseFloat(cs.borderLeftWidth) || 0));
   const top = Math.round((screen.y + vr.top - cr.top) / scale - (parseFloat(cs.borderTopWidth) || 0));
-  doc.transact(() => {
-    if (cs.position === "static") setStyles(doc, [container], { position: "relative" }, LOCAL);
-  }, LOCAL);
-  const pos = `position: absolute; left: ${left}px; top: ${top}px${size ? "; " + size : ""}`;
-  return pasteHTML(doc, html(pos), { parentId: container }, LOCAL).ids[0] ?? null;
+  if (cs.position === "static") setStyles(doc, [container], { position: "relative" }, LOCAL);
+  return { absolute: { left, top }, scale };
 }
+
+/** Drop a component instance at a screen point (into the layer under it, or a new frame). */
+export function placeInstance(mainId: string, client: { x: number; y: number }, hit: string | null) {
+  const p = clientToViewport(client.x, client.y);
+  let container = containerOf(hit);
+  // Not inside another instance (it would never update): use the container around that instance.
+  const around = container ? instanceRootOf(doc, container) : undefined;
+  if (around) container = containerOf(parentOf(getNode(doc, around)!));
+  if (container && wouldNest(doc, container, mainId)) container = null; // can't nest a component in itself
+  const el = elementFor(mainId);
+  let id: string | null = null;
+  doc.transact(() => {
+    if (!container) {
+      const w = toWorld(p.x, p.y);
+      const { ids: [frame] } = createFrame(doc, {
+        name: layerName(doc, mainId), html: "", x: w.x, y: w.y,
+        width: Math.max(1, Math.round(el?.offsetWidth ?? 320)), background: "transparent",
+        page: useEditor.getState().page ?? undefined,
+      }, LOCAL);
+      container = frame;
+      id = createInstance(doc, mainId, frame, undefined, LOCAL, { style: PLACE_IN_FLOW }).ids[0];
+      return;
+    }
+    const spot = spotIn(container, p);
+    const style = spot.absolute
+      ? { ...PLACE_IN_FLOW, position: "absolute", left: `${spot.absolute.left}px`, top: `${spot.absolute.top}px` }
+      : PLACE_IN_FLOW;
+    id = createInstance(doc, mainId, container, spot.index, LOCAL, { style }).ids[0];
+  }, LOCAL);
+  finishCreate(id);
+}
+
+/**
+ * Click-to-insert an instance (no drop point): never on top of existing
+ * layers. Into the selected container (end of its auto layout, or below its
+ * content), else beside the selected layer, else as a new frame next to the
+ * page's frames. Selecting the main component itself puts the copy beside it.
+ */
+export function insertInstance(mainId: string) {
+  const sel = useEditor.getState().selection.find((id) => getNode(doc, id)) ?? null;
+  // A parent can't take the instance when it's (inside) the main itself or inside an instance.
+  const blocked = (id: string) => wouldNest(doc, id, mainId) || !!instanceRootOf(doc, id);
+  let parent: string | null = null;
+  let beside: string | null = null;
+  if (sel && isContainerId(sel) && !blocked(sel)) parent = sel;
+  else if (sel) {
+    beside = sel;
+    parent = isFrame(getNode(doc, sel)) ? null : parentOf(getNode(doc, sel)!);
+    while (parent && blocked(parent)) {
+      beside = parent;
+      parent = isFrame(getNode(doc, parent)) ? null : parentOf(getNode(doc, parent)!);
+    }
+  }
+  const main = elementFor(mainId);
+  let id: string | null = null;
+  doc.transact(() => {
+    if (!parent) {
+      // A new frame, placed after the page's frames (never over them).
+      const { ids: [frame] } = createFrame(doc, {
+        name: layerName(doc, mainId), html: "", width: Math.max(1, Math.round(main?.offsetWidth ?? 320)), background: "transparent",
+        page: useEditor.getState().page ?? undefined,
+      }, LOCAL);
+      id = createInstance(doc, mainId, frame, undefined, LOCAL, { style: PLACE_IN_FLOW }).ids[0];
+      return;
+    }
+    const pEl = elementFor(parent);
+    const cs = pEl ? getComputedStyle(pEl) : null;
+    const order = (getNode(doc, parent)!.get("children") as { toArray(): string[] }).toArray();
+    const index = beside ? order.indexOf(beside) + 1 : order.length;
+    if (cs && (cs.display.includes("flex") || cs.display.includes("grid"))) {
+      id = createInstance(doc, mainId, parent, index, LOCAL, { style: PLACE_IN_FLOW }).ids[0];
+      return;
+    }
+    // Free layout: to the right of the layer beside it, or below the container's content.
+    const bEl = beside ? elementFor(beside) : null;
+    let left = 16;
+    let top = 16;
+    if (bEl) {
+      left = bEl.offsetLeft + bEl.offsetWidth + 24;
+      top = bEl.offsetTop;
+    } else if (pEl) {
+      const kids = [...pEl.children].filter((c): c is HTMLElement => c instanceof HTMLElement && c.offsetParent === pEl);
+      if (kids.length) top = Math.max(...kids.map((k) => k.offsetTop + k.offsetHeight)) + 16;
+    }
+    if (cs?.position === "static") setStyles(doc, [parent], { position: "relative" }, LOCAL);
+    id = createInstance(doc, mainId, parent, index, LOCAL, {
+      style: { ...PLACE_IN_FLOW, position: "absolute", left: `${Math.round(left)}px`, top: `${Math.round(top)}px` },
+    }).ids[0];
+  }, LOCAL);
+  finishCreate(id);
+  requestAnimationFrame(() => revealSelection());
+}
+
+const isContainerId = (id: string) => containerOf(id) === id;
+
+/** Drop HTML (an icon, an image) at a screen point. */
+export function placeHTMLAt(html: string, client: { x: number; y: number }, hit: string | null, name: string) {
+  const p = clientToViewport(client.x, client.y);
+  // Placement goes in front of the element's own styles (one style attribute, not two).
+  const place = (pos: string) => !pos ? html : /^<\w+[^>]*\sstyle="/.test(html)
+    ? html.replace(/(^<\w+[^>]*\sstyle=")/, `$1${pos}; `)
+    : html.replace(/^<(\w+)/, `<$1 style="${pos}"`);
+  const id = placeLayer({ x: p.x, y: p.y, w: 0, h: 0 }, containerOf(hit), place,
+    { name, background: "transparent", width: 240, html }, { sized: false });
+  finishCreate(id);
+}
+
+/** Placement styles reset on new instances, so they flow in their new parent. */
+const PLACE_IN_FLOW: Record<string, string | null> = { position: null, left: null, top: null, right: null, bottom: null, margin: null };
 
 export { frameHosts };

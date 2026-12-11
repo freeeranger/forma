@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { HexAlphaColorPicker } from "react-colorful";
 import { Minus, Plus } from "lucide-react";
-import { undoManager } from "../../doc";
+import { tokensCss } from "@design/core";
+import { doc, undoManager } from "../../doc";
 import { useEditor } from "../../state";
 import { colorTokens, MIXED, round, toHex, type Val } from "./model";
 
@@ -63,7 +64,7 @@ function useDraft(display: string) {
 }
 
 export function TextField({
-  value, placeholder, onCommit, label, mono, list, title, clearOnCommit,
+  value, placeholder, onCommit, label, mono, list, title, clearOnCommit, ariaLabel,
 }: {
   value: Val;
   placeholder?: string;
@@ -74,6 +75,8 @@ export function TextField({
   title?: string;
   /** Empty the field after each commit (for "add" inputs). */
   clearOnCommit?: boolean;
+  /** Name for screen readers when the visible label is an icon or missing (defaults to the title). */
+  ariaLabel?: string;
 }) {
   const display = value === MIXED ? "" : value ?? "";
   const { draft, setDraft, focused } = useDraft(display);
@@ -89,6 +92,7 @@ export function TextField({
       <input
         value={draft}
         list={list}
+        aria-label={ariaLabel ?? (typeof label === "string" ? undefined : title)}
         placeholder={value === MIXED ? "Mixed" : placeholder}
         onFocus={() => (focused.current = true)}
         onChange={(e) => setDraft(e.target.value)}
@@ -287,7 +291,8 @@ export function ColorField({
   const [open, setOpen] = useState(false);
   const swatch = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
-  const tokens = colorTokens(useEditor((s) => s.tokens));
+  useEditor((s) => s.version);
+  const tokens = colorTokens(tokensCss(doc));
   const shown = value === MIXED ? undefined : value;
   const hex = (shown && toHex(shown)) || (computed && computed !== MIXED ? toHex(computed) : null) || "#000000";
 
@@ -313,7 +318,7 @@ export function ColorField({
         style={{ "--swatch": shown && shown !== "" ? shown : computed ?? "transparent" } as CSSProperties}
         onClick={() => setOpen((o) => !o)}
       />
-      <TextField value={value} placeholder={computed && computed !== MIXED ? toHex(computed) ?? computed : ""} onCommit={(v) => onChange(v, true)} mono />
+      <TextField value={value} placeholder={computed && computed !== MIXED ? toHex(computed) ?? computed : ""} onCommit={(v) => onChange(v, true)} mono ariaLabel={label ?? "Color"} />
       {open && r && (
         <div ref={pop} className="popover color-popover" style={{ top: Math.min(r.bottom + 6, window.innerHeight - 320), left: Math.max(8, r.right - 232) }}>
           <HexAlphaColorPicker color={hex} onChange={(c) => onChange(c, false)} />

@@ -1,9 +1,15 @@
 /** Editor commands behind shortcuts, menus and the clipboard. */
 import {
+  createComponent, detachInstance, frameOf, instanceMain, isDirectInstance, instanceRootOf, pageOf, resetInstance,
   childrenOf, deleteNodes, frameInfo, framesOf, getNode, groupNodes, isFrame, moveFrame, moveNodes, parentOf,
-  pasteHTML, serializeForClipboard, setAttributes, setStyles, styleOf, ungroupNode, updateFrame,
+  pasteHTML, serializeForClipboard, setAttributes, setStyles, styleOf, ungroupNode, updateFrame, exportCode, tokensCss,
+  moveFramesToPage,
 } from "@design/core";
+import { apiUrl, framesBase } from "./api";
 import { doc, LOCAL, undoManager } from "./doc";
+import { formatKeys } from "./keys";
+import { currentFrames, goToPage } from "./page";
+import { canEdit } from "./state";
 import { useEditor } from "./state";
 import { isAbsoluteEl, layerRect, layoutAxis, unionRect, viewportEl } from "./canvas/geometry";
 import { placeImage } from "./canvas/gestures";
@@ -15,6 +21,7 @@ const selected = () => state().selection.filter((id) => getNode(doc, id));
 const px = (n: number) => `${Math.round(n)}px`;
 
 function run(fn: () => void) {
+  if (!canEdit()) return state().notify("You can only view this file.");
   try {
     fn();
     undoManager.stopCapturing();
@@ -58,6 +65,37 @@ export function cut(e: ClipboardEvent) {
   deleteSelection();
 }
 
+/** Copy from a menu (no clipboard event): the async clipboard API. */
+export async function copySelection(andDelete = false) {
+  const ids = selectionInOrder();
+  if (!ids.length) return;
+  const html = serializeForClipboard(doc, ids);
+  try {
+    if (typeof ClipboardItem !== "undefined") {
+      await navigator.clipboard.write([new ClipboardItem({
+        "text/html": new Blob([html], { type: "text/html" }),
+        "text/plain": new Blob([html], { type: "text/plain" }),
+      })]);
+    } else await navigator.clipboard.writeText(html);
+    if (andDelete) deleteSelection();
+  } catch {
+    state().notify(`Your browser blocked the clipboard. Use ${formatKeys(andDelete ? "Mod+X" : "Mod+C")} instead.`);
+  }
+}
+
+/** Copy the selection as clean HTML with inline styles, for pasting into code. */
+export async function copyAsCode() {
+  const id = selectionInOrder()[0];
+  if (!id) return;
+  const { html, css } = exportCode(doc, id, "inline", tokensCss(doc));
+  try {
+    await navigator.clipboard.writeText(css ? `<style>\n${css}\n</style>\n${html}` : html);
+    state().notify("Copied as HTML");
+  } catch {
+    state().notify("Your browser blocked the clipboard. The Code tab has the same HTML.");
+  }
+}
+
 /** Where pasted / duplicated layers go relative to the selection. */
 function pasteTarget(): { parentId: string; index?: number } | null {
   const sel = selectionInOrder();
@@ -71,19 +109,39 @@ function pasteTarget(): { parentId: string; index?: number } | null {
 const looksLikeHTML = (s: string) => /^\s*</.test(s);
 const escapeHTML = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export async function paste(e: ClipboardEvent) {
-  const data = e.clipboardData;
-  if (!data) return;
-  const file = [...data.files].find((f) => f.type.startsWith("image/"));
-  e.preventDefault();
+function pasteContent(html: string, file: File | null) {
   if (file) return void insertImageFile(file, null);
-  const html = data.getData("text/html") || data.getData("text/plain");
   if (!html.trim()) return;
   const content = looksLikeHTML(html) ? html : `<p style="font-size: 16px">${escapeHTML(html)}</p>`;
   run(() => {
-    const { ids } = pasteHTML(doc, content, pasteTarget(), LOCAL);
+    const { ids } = pasteHTML(doc, content, pasteTarget(), LOCAL, { page: state().page ?? undefined });
     if (ids.length) state().select(ids);
   });
+}
+
+export async function paste(e: ClipboardEvent) {
+  const data = e.clipboardData;
+  if (!data) return;
+  e.preventDefault();
+  pasteContent(data.getData("text/html") || data.getData("text/plain"), [...data.files].find((f) => f.type.startsWith("image/")) ?? null);
+}
+
+/** Paste from a menu: reads the clipboard (the browser may ask for permission). */
+export async function pasteFromClipboard() {
+  try {
+    if (navigator.clipboard.read) {
+      for (const item of await navigator.clipboard.read()) {
+        const image = item.types.find((t) => t.startsWith("image/"));
+        if (image) return pasteContent("", new File([await item.getType(image)], "Pasted image", { type: image }));
+        const type = item.types.includes("text/html") ? "text/html" : item.types.includes("text/plain") ? "text/plain" : null;
+        if (type) return pasteContent(await (await item.getType(type)).text(), null);
+      }
+      return;
+    }
+    pasteContent(await navigator.clipboard.readText(), null);
+  } catch {
+    state().notify(`Your browser blocked reading the clipboard. Use ${formatKeys("Mod+V")} instead.`);
+  }
 }
 
 export function duplicate() {
@@ -93,7 +151,7 @@ export function duplicate() {
     const html = serializeForClipboard(doc, ids);
     const frames = ids.filter((id) => isFrame(getNode(doc, id)));
     let newIds: string[];
-    if (frames.length === ids.length) newIds = pasteHTML(doc, html, null, LOCAL).ids;
+    if (frames.length === ids.length) newIds = pasteHTML(doc, html, null, LOCAL, { page: state().page ?? undefined }).ids;
     else {
       const last = ids[ids.length - 1];
       const parent = parentOf(getNode(doc, last)!)!;
@@ -226,8 +284,10 @@ export function nudge(dx: number, dy: number) {
 export function reorderBy(id: string, step: number) {
   const n = getNode(doc, id)!;
   if (isFrame(n)) {
-    const frames = framesOf(doc).toArray();
-    moveFrame(doc, id, Math.max(0, frames.indexOf(id) + step), LOCAL);
+    // Frames reorder among the frames on this page.
+    const frames = currentFrames();
+    const j = Math.max(0, Math.min(frames.length - 1, frames.indexOf(id) + step));
+    if (frames[j] !== id) moveFrame(doc, id, framesOf(doc).toArray().indexOf(frames[j]), LOCAL);
     return;
   }
   const parent = parentOf(n)!;
@@ -244,6 +304,24 @@ export function reorderSelection(step: number) {
   run(() => (step > 0 ? [...ids].reverse() : ids).forEach((id) => reorderBy(id, step)));
 }
 
+/** Bring to front / send to back: as far as the layer can go among its siblings. */
+export const reorderToEnd = (front: boolean) => reorderSelection(front ? 1e6 : -1e6);
+
+/** Move the selected frames to another page (and follow them there). */
+export function moveSelectionToPage(pageId: string) {
+  const frames = topLevelOnly(selected()).filter((id) => isFrame(getNode(doc, id)));
+  if (!frames.length) return;
+  run(() => moveFramesToPage(doc, frames, pageId, LOCAL));
+  goToPage(pageId, { select: frames });
+}
+
+/** Rename the selected layer in the Layers panel. */
+export function renameSelection() {
+  const id = selected()[0];
+  if (!id || !canEdit()) return;
+  state().set({ leftTab: "layers", renaming: id, panels: { ...state().panels, left: true } });
+}
+
 export function toggleAttr(ids: string[], attr: "hidden" | "data-locked") {
   if (!ids.length) return;
   const on = !ids.every((id) => hasAttr(id, attr));
@@ -252,9 +330,23 @@ export function toggleAttr(ids: string[], attr: "hidden" | "data-locked") {
 
 export function selectAll() {
   const sel = selected();
-  if (!sel.length) return state().select(framesOf(doc).toArray());
+  if (!sel.length) return state().select(currentFrames());
   const parent = parentOf(getNode(doc, sel[0])!);
-  state().select(parent ? elementChildren(parent) : framesOf(doc).toArray());
+  state().select(parent ? elementChildren(parent) : currentFrames());
+}
+
+/** Tab / Shift+Tab: select the next or previous layer at the same level (wrapping around). */
+export function selectSibling(step: number) {
+  const id = selected()[0];
+  if (!id) return;
+  const n = getNode(doc, id)!;
+  const parent = isFrame(n) ? null : parentOf(n);
+  const list = parent ? elementChildren(parent) : currentFrames();
+  const i = list.indexOf(id);
+  if (i < 0 || list.length < 2) return;
+  const next = list[(i + step + list.length) % list.length];
+  state().select(next);
+  requestAnimationFrame(() => revealSelection());
 }
 
 /** Enter: edit text, or select the children of a container. */
@@ -283,7 +375,7 @@ export function zoomToRects(rects: { x: number; y: number; w: number; h: number 
 
 export function zoomToFit() {
   const vr = viewportEl().getBoundingClientRect();
-  const rects = framesOf(doc).toArray().map((id) => layerRect(id, vr)).filter((r): r is NonNullable<typeof r> => !!r);
+  const rects = currentFrames().map((id) => layerRect(id, vr)).filter((r): r is NonNullable<typeof r> => !!r);
   zoomToRects(rects.map((r) => ({ ...r, y: r.y - 24, h: r.h + 24 })));
 }
 
@@ -291,6 +383,18 @@ export function zoomToSelection() {
   const vr = viewportEl().getBoundingClientRect();
   const rects = selected().map((id) => layerRect(id, vr)).filter((r): r is NonNullable<typeof r> => !!r);
   if (rects.length) zoomToRects(rects, 4);
+}
+
+/** Pan (without zooming) so the selection is in view, if it isn't already. */
+export function revealSelection() {
+  const vp = viewportEl();
+  const vr = vp.getBoundingClientRect();
+  const u = unionRect(selected().map((id) => layerRect(id, vr)).filter((r): r is NonNullable<typeof r> => !!r));
+  if (!u) return;
+  const pad = 40;
+  if (u.x >= pad && u.y >= pad && u.x + u.w <= vr.width - pad && u.y + u.h <= vr.height - pad) return;
+  const { camera, setCamera } = state();
+  setCamera({ ...camera, x: camera.x + vr.width / 2 - (u.x + u.w / 2), y: camera.y + vr.height / 2 - (u.y + u.h / 2) });
 }
 
 export function zoomBy(factor: number) {
@@ -305,10 +409,10 @@ export function zoomBy(factor: number) {
 // ---------- images ----------
 
 export async function uploadImage(file: File): Promise<{ src: string; w: number; h: number }> {
-  const res = await fetch("/assets", { method: "POST", headers: { "content-type": file.type }, body: file });
-  if (!res.ok) throw new Error(await res.text());
+  const res = await fetch(apiUrl("/assets"), { method: "POST", headers: { "content-type": file.type }, body: file });
+  if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? res.statusText);
   const { src } = (await res.json()) as { src: string };
-  const url = new URL(src, location.origin + "/frames/").href;
+  const url = new URL(src, framesBase()).href;
   const size = await new Promise<{ w: number; h: number }>((resolve) => {
     const img = new Image();
     img.onload = () => resolve({ w: img.naturalWidth || 400, h: img.naturalHeight || 300 });
@@ -337,4 +441,34 @@ export async function insertImageFile(file: File, at: { x: number; y: number; hi
   } catch (e) {
     state().notify(`Couldn't add image: ${(e as Error).message}`);
   }
+}
+
+// ---------- components ----------
+
+/** Ctrl+Alt+K: make the selected layer a main component. */
+export function createComponentFromSelection() {
+  const ids = topLevelOnly(selected());
+  if (ids.length !== 1) return state().notify("Select one layer to make a component.");
+  run(() => createComponent(doc, ids[0], LOCAL));
+}
+
+/** Ctrl+Alt+B: detach the selected instances. */
+export function detachSelection() {
+  const ids = selected().map((id) => (instanceMain(doc, id) !== undefined ? id : instanceRootOf(doc, id))).filter((id): id is string => !!id);
+  if (!ids.length) return state().notify("Select an instance to detach.");
+  run(() => doc.transact(() => [...new Set(ids)].forEach((id) => detachInstance(doc, id, LOCAL)), LOCAL));
+}
+
+export function resetSelection() {
+  const ids = selected().filter((id) => instanceMain(doc, id) !== undefined && isDirectInstance(doc, id));
+  run(() => doc.transact(() => ids.forEach((id) => resetInstance(doc, id, LOCAL)), LOCAL));
+}
+
+/** Select a main component, switching pages if needed. */
+export function goToMain(mainId: string) {
+  const frame = frameOf(doc, mainId);
+  const page = frame ? pageOf(doc, frame) : undefined;
+  if (page) goToPage(page, { select: [mainId] });
+  else state().select(mainId);
+  requestAnimationFrame(() => zoomToSelection());
 }

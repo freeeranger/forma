@@ -1,17 +1,46 @@
-import { useEffect, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { framesOf, getNode, globalFrameCss, isFrame } from "@design/core";
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { frameInfo, frameOf, getNode, globalFrameCss, isFrame } from "@design/core";
 import { insertImageFile, zoomToFit } from "../commands";
-import { doc } from "../doc";
+import { doc, sendPresence } from "../doc";
+import { currentFrames } from "../page";
 import { EmptyState } from "../panels/EmptyState";
-import { isTyping, useEditor } from "../state";
+import { canEdit, isTyping, useEditor } from "../state";
+import { ASSET_TYPE, dropAsset } from "../panels/assets/drag";
+import { CommentPins } from "./CommentPins";
 import { FrameHost } from "./FrameHost";
 import { createTextAt, startDrawShape, startMarquee, startMove, startPan, startResize, type Handle } from "./gestures";
+import { clientToViewport, toWorld } from "./geometry";
 import { Overlay } from "./Overlay";
+import { PeerCursors } from "./PeerCursors";
 import { elementFor, frameHosts } from "./renderer";
 import { deeper, hitAtPoint, hitFromEvent, isTextEditable, resolveClick } from "./selection";
 import { startTextEdit, stopTextEdit } from "./textEdit";
+import { canvasMenu, selectionMenu } from "../contextMenus";
+import { isMac } from "../keys";
+import { openContextMenu } from "../ui/Menu";
+import { layerRect } from "./geometry";
+import { SelectionAnnouncer } from "./SelectionAnnouncer";
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+// The canvas shows a focus ring only when reached with Tab. (:focus-visible would also light up
+// after every shortcut pressed on it, framing the whole canvas in blue while you work.)
+let lastKeyWasTab = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("keydown", (e) => (lastKeyWasTab = e.key === "Tab"), true);
+  window.addEventListener("pointerdown", () => (lastKeyWasTab = false), true);
+}
+
+/** Where a comment pin goes: a frame and an offset in it, or canvas coordinates. */
+function commentSpot(e: ReactPointerEvent) {
+  const hit = hitFromEvent(e.nativeEvent);
+  const p = clientToViewport(e.clientX, e.clientY);
+  const world = toWorld(p.x, p.y);
+  const frame = hit ? frameOf(doc, hit.id) ?? null : null;
+  if (!frame) return { frame: null, target: null, x: world.x, y: world.y };
+  const f = frameInfo(doc, frame);
+  return { frame, target: hit && hit.id !== frame && !hit.label ? hit.id : null, x: world.x - f.x, y: world.y - f.y };
+}
 
 export function Canvas() {
   const viewport = useRef<HTMLDivElement>(null);
@@ -19,12 +48,12 @@ export function Canvas() {
   const pendingImage = useRef<{ x: number; y: number; hit: string | null } | null>(null);
   const camera = useEditor((s) => s.camera);
   const loaded = useEditor((s) => s.loaded);
-  const tokens = useEditor((s) => s.tokens);
   const tool = useEditor((s) => s.tool);
+  const page = useEditor((s) => s.page);
   useEditor((s) => s.version);
   const [spaceDown, setSpaceDown] = useState(false);
-  const fitted = useRef(false);
-  const frames = framesOf(doc).toArray();
+  const fitted = useRef(new Set<string>());
+  const frames = currentFrames();
 
   // Scroll pans; pinch or Ctrl/Cmd+scroll zooms around the cursor.
   useEffect(() => {
@@ -67,34 +96,40 @@ export function Canvas() {
     };
   }, []);
 
-  // Fit everything into view the first time a design with frames loads.
+  // Fit a page's frames into view the first time it's shown with frames.
   useEffect(() => {
-    if (!loaded || fitted.current || frames.length === 0) return;
-    fitted.current = true;
+    if (!loaded || !page || fitted.current.has(page) || frames.length === 0) return;
+    fitted.current.add(page);
     requestAnimationFrame(() => zoomToFit());
-  }, [loaded, frames.length]);
+  }, [loaded, page, frames.length]);
 
   const onPointerDown = (e: ReactPointerEvent) => {
     const st = useEditor.getState();
     if (e.button === 1 || (e.button === 0 && (spaceDown || st.tool === "hand"))) return startPan(e);
-    if (e.button !== 0) return;
+    if (e.button !== 0 || (isMac && e.ctrlKey)) return; // Ctrl+click on a Mac is a right-click: the context menu handles it
 
     if (st.editing) {
       const editingEl = elementFor(st.editing);
       if (editingEl && e.nativeEvent.composedPath().includes(editingEl)) return; // clicks inside the text being edited
       stopTextEdit();
     }
-    (document.activeElement as HTMLElement | null)?.blur?.(); // leave panel inputs so shortcuts work
+    viewport.current?.focus({ preventScroll: true }); // leave panel inputs; keys (Tab, arrows, shortcuts) now go to the canvas
     window.getSelection()?.removeAllRanges(); // a leftover text selection would hijack the drag
 
+    if (st.tool === "comment") {
+      e.preventDefault(); // keep focus in the comment box that's about to open
+      st.set({ draftComment: commentSpot(e), activeComment: null, commentsOpen: true });
+      return;
+    }
+    const editable = canEdit();
     const handle = (e.target as Element).closest?.("[data-handle]")?.getAttribute("data-handle") as Handle | null;
-    if (handle && st.selection.length === 1) return startResize(e, st.selection[0], handle);
+    if (handle && st.selection.length === 1 && editable) return startResize(e, st.selection[0], handle);
 
     const hit = hitFromEvent(e.nativeEvent);
     const hitId = hit?.id ?? null;
-    if (st.tool === "frame" || st.tool === "rect") return startDrawShape(e, st.tool, hitId);
-    if (st.tool === "text") return createTextAt(e, hitId);
-    if (st.tool === "image") {
+    if (editable && (st.tool === "frame" || st.tool === "rect")) return startDrawShape(e, st.tool, hitId);
+    if (editable && st.tool === "text") return createTextAt(e, hitId);
+    if (editable && st.tool === "image") {
       pendingImage.current = { x: e.clientX, y: e.clientY, hit: hitId };
       fileInput.current?.click();
       st.setTool("move");
@@ -116,7 +151,7 @@ export function Canvas() {
       return;
     }
     if (!st.selection.includes(target)) st.select(target);
-    startMove(e, useEditor.getState().selection);
+    if (editable) startMove(e, useEditor.getState().selection);
   };
 
   const onDoubleClick = (e: ReactMouseEvent) => {
@@ -124,25 +159,71 @@ export function Canvas() {
     if (!hit || hit.label) return;
     const st = useEditor.getState();
     const next = deeper(hit.id, st.selection);
-    if (isTextEditable(next)) startTextEdit(next);
+    if (isTextEditable(next) && canEdit()) startTextEdit(next);
     else st.select(next);
   };
 
   const onPointerMove = (e: ReactPointerEvent) => {
+    const p = clientToViewport(e.clientX, e.clientY);
+    sendPresence(toWorld(p.x, p.y));
     if (e.buttons) return;
     const st = useEditor.getState();
     const hit = hitFromEvent(e.nativeEvent);
     st.setHover(!hit ? null : hit.label || e.metaKey || e.ctrlKey ? hit.id : resolveClick(hit.id, st.selection));
   };
 
+  /** The right-click menu; from the keyboard (Shift+F10, the Menu key) it opens at the selection. */
+  const openMenu = (pointer: { x: number; y: number; event: Event } | null) => {
+    const st = useEditor.getState();
+    if (st.editing) return;
+    let at: { x: number; y: number };
+    let hit: string | null = null;
+    if (!pointer) {
+      const vr = viewport.current!.getBoundingClientRect();
+      const r = st.selection[0] ? layerRect(st.selection[0], vr) : null;
+      at = r ? { x: vr.left + r.x + Math.min(r.w / 2, 24), y: vr.top + r.y + Math.min(r.h / 2, 24) } : { x: vr.left + 24, y: vr.top + 24 };
+      hit = st.selection[0] ?? null;
+    } else {
+      at = { x: pointer.x, y: pointer.y };
+      const h = hitFromEvent(pointer.event);
+      hit = h?.id ?? null;
+      if (h) {
+        const target = h.label ? h.id : resolveClick(h.id, st.selection);
+        if (!st.selection.includes(target)) st.select(target);
+      } else st.select([]); // empty canvas: the canvas menu, as for a click there
+    }
+    if (st.tool !== "move" && st.tool !== "hand") st.setTool("move");
+    const items = useEditor.getState().selection.length ? selectionMenu({ at, hit }) : canvasMenu(at);
+    openContextMenu(at, items, "Canvas menu", !pointer);
+  };
+  const onContextMenu = (e: ReactMouseEvent) => {
+    e.preventDefault();
+    // Chromium sends a contextmenu event at 0,0 for Shift+F10 when the key isn't handled first.
+    openMenu(e.clientX === 0 && e.clientY === 0 ? null : { x: e.clientX, y: e.clientY, event: e.nativeEvent });
+  };
+  // Firefox and Safari send no contextmenu event for these keys, so handle them here (for all browsers).
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget || !(e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) return;
+    e.preventDefault();
+    openMenu(null);
+  };
+
   const onDragOver = (e: DragEvent) => {
-    if ([...e.dataTransfer.items].some((i) => i.kind === "file")) e.preventDefault();
+    if (!canEdit()) return;
+    const types = e.dataTransfer.types;
+    if (types.includes(ASSET_TYPE) || [...e.dataTransfer.items].some((i) => i.kind === "file")) e.preventDefault();
   };
   const onDrop = (e: DragEvent) => {
+    if (!canEdit()) return;
+    const hit = hitAtPoint(e.clientX, e.clientY, frameHosts());
+    const asset = e.dataTransfer.getData(ASSET_TYPE);
+    if (asset) {
+      e.preventDefault();
+      return void dropAsset(JSON.parse(asset), { x: e.clientX, y: e.clientY }, hit);
+    }
     const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("image/"));
     if (!files.length) return;
     e.preventDefault();
-    const hit = hitAtPoint(e.clientX, e.clientY, frameHosts());
     files.forEach((f, i) => insertImageFile(f, { x: e.clientX + i * 24, y: e.clientY + i * 24, hit }));
   };
 
@@ -150,21 +231,40 @@ export function Canvas() {
     <div
       ref={viewport}
       className={`viewport tool-${tool}` + (spaceDown ? " is-hand" : "")}
+      tabIndex={0}
+      role="application"
+      aria-roledescription="design canvas"
+      aria-label="Canvas"
+      aria-describedby="canvas-help"
+      onContextMenu={onContextMenu}
+      onKeyDown={onKeyDown}
+      onFocus={(e) => e.target === e.currentTarget && lastKeyWasTab && e.currentTarget.setAttribute("data-tabbed", "")}
+      onBlur={(e) => e.currentTarget.removeAttribute("data-tabbed")}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerLeave={() => useEditor.getState().setHover(null)}
+      onPointerLeave={() => {
+        useEditor.getState().setHover(null);
+        sendPresence(null);
+      }}
       onDoubleClick={onDoubleClick}
       onDragOver={onDragOver}
       onDrop={onDrop}
     >
-      {/* Page-level CSS: design tokens + web fonts used by frames. */}
-      <style>{`${globalFrameCss(doc, frames)}\n${tokens}`}</style>
+      {/* Page-level CSS: only web fonts (tokens and frame CSS stay inside each frame's shadow root). */}
+      <style>{globalFrameCss(doc, frames)}</style>
       <div className="world" style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})` }}>
         {frames.map((id) => (
           <FrameHost key={id} id={id} />
         ))}
+        <CommentPins />
+        <PeerCursors />
       </div>
       <Overlay viewport={viewport} />
+      <p id="canvas-help" className="sr-only">
+        Tab and Shift+Tab move between layers, Enter goes inside a layer or edits its text, Escape goes to the parent.
+        Arrow keys nudge. Shift+F10 opens the layer menu. Press ? for all shortcuts.
+      </p>
+      <SelectionAnnouncer />
       {loaded && frames.length === 0 && <EmptyState />}
       <input
         ref={fileInput}

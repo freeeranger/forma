@@ -1,0 +1,119 @@
+/**
+ * Accessibility audit of the editor chrome with axe-core, in light and dark,
+ * across its panels, menus and dialogs (design content on the canvas is the
+ * user's and is left out). Fresh design, running server:
+ *   npx tsx packages/server/scripts/a11y.ts <port> <design-dir> <out-dir>
+ * Fails on serious or critical violations; lists everything it finds.
+ */
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import { chromium, type Page } from "playwright";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+
+const [port = "7777"] = process.argv.slice(2);
+const base = `http://localhost:${port}`;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const axeSource = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
+
+const mcp = new Client({ name: "a11y", version: "0" });
+await mcp.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
+const tool = (name: string, args = {}) => mcp.callTool({ name, arguments: args });
+await tool("create_frame", {
+  name: "Home", width: 600, html: `<section data-name="Hero" style="display: flex; flex-direction: column; gap: 12px; padding: 32px">
+    <h1 data-name="Title" style="margin: 0">Hello</h1><a data-name="Link" href="https://example.com/">Link</a>
+    <img data-name="Photo" alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="width: 80px; height: 60px"></section>`,
+});
+
+type Violation = { id: string; impact: string | null; help: string; nodes: { target: string[] }[] };
+const found = new Map<string, { v: Violation; states: Set<string> }>();
+
+async function audit(page: Page, state: string) {
+  await sleep(250);
+  const result = await page.evaluate(async (src) => {
+    if (!(window as unknown as { axe?: unknown }).axe) new Function(src)();
+    const axe = (window as unknown as { axe: { run: (ctx: unknown, opts: unknown) => Promise<{ violations: Violation[] }> } }).axe;
+    return axe.run({ exclude: [[".frame-host"], [".world"]] }, { resultTypes: ["violations"] });
+  }, axeSource);
+  for (const v of result.violations) {
+    const key = `${v.id}|${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`;
+    const entry = found.get(key) ?? { v, states: new Set<string>() };
+    entry.states.add(state);
+    found.set(key, entry);
+  }
+}
+
+const browser = await chromium.launch();
+for (const scheme of ["light", "dark"] as const) {
+  // bypassCSP: axe is injected with new Function, which the editor's CSP rightly forbids.
+  const ctx = await browser.newContext({ viewport: { width: 1400, height: 860 }, colorScheme: scheme, bypassCSP: true });
+  const page = await ctx.newPage();
+  await page.goto(base);
+  await page.waitForSelector(".status.is-on");
+  await sleep(500);
+  const s = (name: string) => `${scheme}: ${name}`;
+  const esc = () => page.keyboard.press("Escape");
+
+  await audit(page, s("nothing selected"));
+  await page.locator(".layer-row", { hasText: "Title" }).first().click().catch(async () => {
+    await page.locator(".layer-row", { hasText: "Home" }).first().click();
+  });
+  await audit(page, s("layer selected"));
+  await page.locator(".layer-row", { hasText: "Home" }).first().click();
+  await audit(page, s("frame selected"));
+  for (const tab of ["Prototype", "Code", "Design"]) {
+    await page.getByRole("tab", { name: tab }).click();
+    await audit(page, s(`${tab} tab`));
+  }
+  for (const tab of ["Assets", "Variables", "Layers"]) {
+    await page.getByRole("tab", { name: tab }).click();
+    await audit(page, s(`${tab} tab`));
+  }
+  await page.getByRole("button", { name: "Main menu" }).click();
+  await audit(page, s("main menu"));
+  await esc();
+  await page.getByRole("button", { name: /^Zoom/ }).click();
+  await audit(page, s("zoom menu"));
+  await esc();
+  const vp = (await page.locator(".viewport").boundingBox())!;
+  await page.mouse.click(vp.x + vp.width - 30, vp.y + vp.height - 30, { button: "right" });
+  await audit(page, s("canvas menu"));
+  await esc();
+  for (const [key, name] of [["?", "shortcuts"], ["Control+k", "quick actions"]] as const) {
+    await page.locator(".viewport").click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press(key);
+    await audit(page, s(name));
+    await esc();
+  }
+  for (const item of ["Version history…", "Settings…", "Import web page or Figma…"]) {
+    await page.getByRole("button", { name: "Main menu" }).click();
+    await page.getByRole("menuitem", { name: item }).click();
+    await audit(page, s(item));
+    await esc();
+  }
+  await page.getByRole("button", { name: /^Comments/ }).click();
+  await audit(page, s("comments"));
+  await page.getByRole("button", { name: /^Comments/ }).click();
+  if (await page.getByRole("button", { name: "AI chat" }).count()) {
+    await page.getByRole("button", { name: "AI chat" }).click();
+    await audit(page, s("chat"));
+    await page.getByRole("button", { name: "AI chat" }).click();
+  }
+  await page.getByRole("button", { name: "Preview" }).click();
+  await audit(page, s("preview"));
+  await esc();
+  await ctx.close();
+}
+await browser.close();
+await mcp.close();
+
+let serious = 0;
+for (const { v, states } of found.values()) {
+  const bad = v.impact === "serious" || v.impact === "critical";
+  if (bad) serious++;
+  console.log(`${bad ? "✘" : "·"} [${v.impact}] ${v.id}: ${v.help}`);
+  console.log(`    ${v.nodes.slice(0, 4).map((n) => n.target.join(" ")).join("\n    ")}`);
+  console.log(`    in: ${[...states].slice(0, 4).join("; ")}${states.size > 4 ? ` (+${states.size - 4})` : ""}`);
+}
+console.log(found.size ? `\n${found.size} issue(s), ${serious} serious or critical` : "no accessibility violations found");
+process.exit(serious ? 1 : 0);
