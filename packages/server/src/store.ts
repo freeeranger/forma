@@ -2,9 +2,11 @@
  * A design on disk: a folder of plain HTML/CSS files, git-friendly.
  *
  *   my-app.design/
- *     design.json      frame order + canvas positions
+ *     design.json      pages, frame order and canvas positions
  *     tokens.css       design tokens (CSS variables), shared by all frames
+ *     comments.json    canvas comments (only once there are any)
  *     frames/*.html    one file per frame
+ *     assets/          images
  *
  * The folder is loaded into a Yjs doc. Edits from any source save back
  * (debounced). Files changed outside the app (git pull, a text editor, a
@@ -12,40 +14,30 @@
  */
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
-import { basename, join, relative } from "node:path";
+import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { basename, dirname, join, relative } from "node:path";
 import { watch, type FSWatcher } from "chokidar";
 import * as Y from "yjs";
-import { deleteNodes, frameInfo, framesOf, getNode, loadFrame, reader, serialize, updateFrame } from "@design/core";
+import {
+  commentsOf, commentsToJSON, DEFAULT_TOKENS, deleteNodes, ensurePage, frameInfo, framesOf, getNode, listPages,
+  loadComments, loadFrame, pageOf, safeCssText, pagesOf, reader, serialize, setTokensCss, tokensCss, updateFrame,
+  type Comment, type PageInfo,
+} from "@design/core";
 
 export const DISK = "disk";
 
-type DesignJson = { version: 1; frames: { id: string; file: string; x: number; y: number }[] };
-
-const DEFAULT_TOKENS = `/* Design tokens: CSS variables available in every frame. Edit freely. */
-:root {
-  --color-bg: #ffffff;
-  --color-surface: #f8fafc;
-  --color-text: #0f172a;
-  --color-muted: #64748b;
-  --color-border: #e2e8f0;
-  --color-primary: #4f46e5;
-  --color-on-primary: #ffffff;
-  --radius-sm: 6px;
-  --radius-md: 12px;
-  --radius-lg: 20px;
-}
-`;
+type FrameEntry = { id: string; file: string; x: number; y: number; page?: string };
+type DesignJson = { version: 2; pages: PageInfo[]; frames: FrameEntry[] };
 
 const slug = (s: string) =>
   s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "frame";
 
-export class DesignStore extends EventEmitter<{ tokens: [css: string]; saved: [] }> {
+export class DesignStore extends EventEmitter<{ saved: []; error: [Error] }> {
   readonly doc = new Y.Doc();
-  tokens = "";
   private fileFor = new Map<string, string>(); // frame id → relative path
   private lastWritten = new Map<string, string>(); // relative path → content
   private saveTimer: NodeJS.Timeout | null = null;
+  private saving: Promise<void> | null = null;
   private watcher: FSWatcher | null = null;
 
   constructor(readonly dir: string) {
@@ -56,36 +48,56 @@ export class DesignStore extends EventEmitter<{ tokens: [css: string]; saved: []
     return basename(this.dir).replace(/\.design$/, "");
   }
 
-  async open() {
+  async open(opts: { watch?: boolean } = {}) {
     await mkdir(join(this.dir, "frames"), { recursive: true });
     if (!existsSync(join(this.dir, "tokens.css"))) await this.write("tokens.css", DEFAULT_TOKENS);
-    if (!existsSync(join(this.dir, "design.json"))) await this.write("design.json", this.designJson({ version: 1, frames: [] }));
+    if (!existsSync(join(this.dir, "design.json"))) await this.write("design.json", designJson({ version: 2, pages: [], frames: [] }));
 
-    this.tokens = await readFile(join(this.dir, "tokens.css"), "utf8");
-    this.lastWritten.set("tokens.css", this.tokens);
+    const tokens = await readFile(join(this.dir, "tokens.css"), "utf8");
+    this.lastWritten.set("tokens.css", tokens);
+    setTokensCss(this.doc, tokens, DISK);
+
     const meta = await this.readDesignJson();
+    this.applyPages(meta.pages);
     for (const entry of meta.frames) await this.loadFrameFile(entry);
+    ensurePage(this.doc, DISK);
+    await this.loadCommentsFile();
 
     this.doc.on("update", (_u, origin) => {
       if (origin !== DISK) this.scheduleSave();
     });
-    this.watch();
-  }
-
-  setTokens(css: string) {
-    this.tokens = css;
-    this.emit("tokens", css);
-    void this.write("tokens.css", css);
+    if (opts.watch !== false) this.watch();
   }
 
   private async readDesignJson(): Promise<DesignJson> {
     const raw = await readFile(join(this.dir, "design.json"), "utf8");
     this.lastWritten.set("design.json", raw);
-    const json = JSON.parse(raw) as DesignJson;
-    return { version: 1, frames: Array.isArray(json.frames) ? json.frames : [] };
+    const json = JSON.parse(raw) as Partial<DesignJson> & { version?: number };
+    return {
+      version: 2,
+      pages: Array.isArray(json.pages) ? json.pages.filter((p) => p && typeof p.id === "string") : [],
+      frames: Array.isArray(json.frames) ? json.frames : [],
+    };
   }
 
-  private async loadFrameFile(entry: DesignJson["frames"][number], index?: number) {
+  /** Make the doc's page list match design.json (ids and names, in order). */
+  private applyPages(pages: PageInfo[]) {
+    if (!pages.length) return;
+    const current = listPages(this.doc);
+    if (JSON.stringify(current) === JSON.stringify(pages.map(({ id, name }) => ({ id, name: name ?? "Page" })))) return;
+    this.doc.transact(() => {
+      const list = pagesOf(this.doc);
+      list.delete(0, list.length);
+      list.push(pages.map((p) => {
+        const m = new Y.Map<string>();
+        m.set("id", p.id);
+        m.set("name", p.name ?? "Page");
+        return m;
+      }));
+    }, DISK);
+  }
+
+  private async loadFrameFile(entry: FrameEntry, index?: number) {
     const path = join(this.dir, entry.file);
     if (!existsSync(path)) {
       console.warn(`[design] missing frame file ${entry.file}, skipping`);
@@ -94,10 +106,23 @@ export class DesignStore extends EventEmitter<{ tokens: [css: string]; saved: []
     const html = await readFile(path, "utf8");
     this.lastWritten.set(entry.file, html);
     try {
-      const { ids: [id] } = loadFrame(this.doc, html, { x: entry.x, y: entry.y }, DISK, index);
+      const { ids: [id] } = loadFrame(this.doc, html, { x: entry.x, y: entry.y }, DISK, index, entry.page);
       this.fileFor.set(id, entry.file);
     } catch (e) {
       console.warn(`[design] could not load ${entry.file}: ${(e as Error).message}`);
+    }
+  }
+
+  private async loadCommentsFile() {
+    const path = join(this.dir, "comments.json");
+    if (!existsSync(path)) return;
+    const raw = await readFile(path, "utf8");
+    this.lastWritten.set("comments.json", raw);
+    try {
+      const data = JSON.parse(raw) as { comments?: Comment[] };
+      loadComments(this.doc, Array.isArray(data.comments) ? data.comments : [], DISK);
+    } catch (e) {
+      console.warn(`[design] could not read comments.json: ${(e as Error).message}`);
     }
   }
 
@@ -109,15 +134,31 @@ export class DesignStore extends EventEmitter<{ tokens: [css: string]; saved: []
   frameFileHTML(id: string): string {
     const { css } = frameInfo(this.doc, id);
     const body = serialize(reader(this.doc), id);
-    return (css ? `<style>\n${css}\n</style>\n` : "") + body + "\n";
+    return (css ? `<style>\n${safeCssText(css)}\n</style>\n` : "") + body + "\n";
   }
 
-  async save() {
+  /** Write everything that changed. Saves never overlap. */
+  async save(): Promise<void> {
+    if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = null;
+    while (this.saving) await this.saving;
+    this.saving = this.writeAll().catch((e: Error) => {
+      console.error(`[design] save failed: ${e.message}`);
+      this.emit("error", e);
+    });
+    try {
+      await this.saving;
+    } finally {
+      this.saving = null;
+    }
+  }
+
+  private async writeAll() {
     const frames = framesOf(this.doc).toArray();
-    const entries: DesignJson["frames"] = [];
+    const entries: FrameEntry[] = [];
     const usedFiles = new Set(this.fileFor.values());
     for (const id of frames) {
+      if (!getNode(this.doc, id)) continue;
       let file = this.fileFor.get(id);
       if (!file) {
         const base = `frames/${slug(frameInfo(this.doc, id).name)}`;
@@ -127,7 +168,7 @@ export class DesignStore extends EventEmitter<{ tokens: [css: string]; saved: []
         this.fileFor.set(id, file);
       }
       const { x, y } = frameInfo(this.doc, id);
-      entries.push({ id, file, x, y });
+      entries.push({ id, file, x, y, page: pageOf(this.doc, id) });
       await this.write(file, this.frameFileHTML(id));
     }
     for (const [id, file] of [...this.fileFor]) {
@@ -136,25 +177,38 @@ export class DesignStore extends EventEmitter<{ tokens: [css: string]; saved: []
       this.lastWritten.delete(file);
       await unlink(join(this.dir, file)).catch(() => {});
     }
-    await this.write("design.json", this.designJson({ version: 1, frames: entries }));
+    await this.write("design.json", designJson({ version: 2, pages: listPages(this.doc), frames: entries }));
+    await this.write("tokens.css", tokensCss(this.doc));
+    if (commentsOf(this.doc).size || this.lastWritten.has("comments.json")) {
+      await this.write("comments.json", JSON.stringify({ comments: commentsToJSON(this.doc) }, null, 2) + "\n");
+    }
     this.emit("saved");
   }
 
-  private designJson(d: DesignJson) {
-    return JSON.stringify(d, null, 2) + "\n";
-  }
-
+  /** Write a file atomically (temp file + rename), so a crash never leaves half a frame. */
   private async write(rel: string, content: string) {
-    if (this.lastWritten.get(rel) === content) return;
+    const previous = this.lastWritten.get(rel);
+    if (previous === content) return;
     this.lastWritten.set(rel, content); // before writing, so the watcher ignores our own change
-    await writeFile(join(this.dir, rel), content);
+    const target = join(this.dir, rel);
+    const tmp = join(dirname(target), `.${basename(target)}.${process.pid}.tmp`); // dotfiles are ignored by the watcher
+    try {
+      await writeFile(tmp, content);
+      await rename(tmp, target);
+    } catch (e) {
+      // Not written: forget it, so the next save tries again.
+      if (previous === undefined) this.lastWritten.delete(rel);
+      else this.lastWritten.set(rel, previous);
+      await unlink(tmp).catch(() => {});
+      throw e;
+    }
   }
 
   private watch() {
     this.watcher = watch(this.dir, {
       ignoreInitial: true,
       awaitWriteFinish: { stabilityThreshold: 120, pollInterval: 40 },
-      ignored: (p: string) => /(^|[/\\])\.|node_modules/.test(relative(this.dir, p)),
+      ignored: (p: string) => /(^|[/\\])\.|node_modules|(^|[/\\])assets([/\\]|$)/.test(relative(this.dir, p)),
     });
     const onChange = (abs: string) => void this.onExternalChange(relative(this.dir, abs).split("\\").join("/"));
     this.watcher.on("add", onChange).on("change", onChange).on("unlink", onChange);
@@ -167,8 +221,9 @@ export class DesignStore extends EventEmitter<{ tokens: [css: string]; saved: []
     try {
       if (rel === "tokens.css" && content !== null) {
         this.lastWritten.set(rel, content);
-        this.tokens = content;
-        this.emit("tokens", content);
+        setTokensCss(this.doc, content, DISK);
+      } else if (rel === "comments.json" && content !== null) {
+        await this.loadCommentsFile();
       } else if (rel === "design.json" && content !== null) {
         await this.reconcileDesignJson();
       } else if (rel.startsWith("frames/") && rel.endsWith(".html")) {
@@ -180,9 +235,10 @@ export class DesignStore extends EventEmitter<{ tokens: [css: string]; saved: []
           return;
         }
         const { x, y } = frameInfo(this.doc, id);
+        const page = pageOf(this.doc, id);
         const index = framesOf(this.doc).toArray().indexOf(id);
         this.fileFor.delete(id);
-        await this.loadFrameFile({ id, file: rel, x, y }, index);
+        await this.loadFrameFile({ id, file: rel, x, y, page }, index);
         console.log(`[design] reloaded ${rel} (changed on disk)`);
       }
     } catch (e) {
@@ -192,11 +248,14 @@ export class DesignStore extends EventEmitter<{ tokens: [css: string]; saved: []
 
   private async reconcileDesignJson() {
     const meta = await this.readDesignJson();
+    this.applyPages(meta.pages);
     const listed = new Set<string>();
     for (const entry of meta.frames) {
       listed.add(entry.id);
-      if (getNode(this.doc, entry.id)) {
+      const n = getNode(this.doc, entry.id);
+      if (n) {
         updateFrame(this.doc, entry.id, { x: entry.x, y: entry.y }, DISK);
+        if (entry.page && n.get("page") !== entry.page) this.doc.transact(() => n.set("page", entry.page), DISK);
       } else {
         await this.loadFrameFile(entry);
       }
@@ -204,13 +263,14 @@ export class DesignStore extends EventEmitter<{ tokens: [css: string]; saved: []
     const gone = framesOf(this.doc).toArray().filter((id) => !listed.has(id));
     if (gone.length) deleteNodes(this.doc, gone, DISK);
     for (const id of gone) this.fileFor.delete(id);
+    ensurePage(this.doc, DISK);
   }
 
   async close() {
-    if (this.saveTimer) {
-      clearTimeout(this.saveTimer);
-      await this.save();
-    }
+    if (this.saveTimer || this.saving) await this.save();
     await this.watcher?.close();
+    this.watcher = null;
   }
 }
+
+const designJson = (d: DesignJson) => JSON.stringify(d, null, 2) + "\n";

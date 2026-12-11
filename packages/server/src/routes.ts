@@ -1,0 +1,129 @@
+/**
+ * HTTP routes for one design, mounted at "/" in local mode and at
+ * "/d/<file id>" in hosted mode. Who may do what is decided by `access`.
+ */
+import { extname } from "node:path";
+import express, { type Request, type Response, type NextFunction, type Router } from "express";
+import { serveMcp } from "./mcp";
+import { ICON_SETS, iconSvg, searchIcons } from "./icons";
+import { listPlugins, pluginFile } from "./plugins";
+import type { Role, User } from "./sync";
+import type { ToolContext } from "./tools";
+import { IMAGE_EXT, MAX_UPLOAD, type Workspace } from "./workspace";
+
+export type Access = { user: User; role: Role };
+
+export type RouteOptions = {
+  /** Who is asking, or null to refuse (the router answers 401). */
+  access: (req: Request) => Access | null;
+  /** Tool context for an MCP request, or null after answering it (e.g. 401 with OAuth metadata). */
+  mcpContext: (req: Request, res: Response) => ToolContext | null;
+  allowedHosts?: string[];
+  /** Extra routes (chat, capture, Figma) added by the caller. */
+  extend?: (router: Router, need: (role: Role) => express.RequestHandler) => void;
+};
+
+const MIME: Record<string, string> = {
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+  ".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml",
+};
+
+/** Wrap an async handler so errors become JSON 400s instead of crashes. */
+export const handle = (fn: (req: Request, res: Response) => Promise<unknown> | unknown) =>
+  async (req: Request, res: Response) => {
+    try {
+      await fn(req, res);
+    } catch (e) {
+      if (!res.headersSent) res.status(400).json({ error: (e as Error).message });
+    }
+  };
+
+/** Last handler: errors become a JSON 500 (logged), never a stack trace sent to the client. */
+export function jsonErrors(err: unknown, _req: Request, res: Response, _next: NextFunction) {
+  console.error("[design] request failed:", err);
+  if (!res.headersSent) res.status(500).json({ error: "Something went wrong on the server." });
+}
+
+export function workspaceRouter(ws: Workspace, opts: RouteOptions): Router {
+  const router = express.Router();
+  const need = (role: Role) => (req: Request, res: Response, next: NextFunction) => {
+    const a = opts.access(req);
+    if (!a) return void res.status(401).json({ error: "Sign in to open this file." });
+    if (role === "edit" && a.role !== "edit") return void res.status(403).json({ error: "You can only view this file." });
+    res.locals.access = a;
+    next();
+  };
+
+  router.all("/mcp", (req, res) => {
+    const ctx = opts.mcpContext(req, res);
+    if (ctx) void serveMcp(ctx, req, res, opts.allowedHosts);
+  });
+
+  // Images live in <design>/assets/ and frames reference them as ../assets/<file>.
+  router.post("/assets", need("edit"), handle(async (req, res) => {
+    const type = (req.headers["content-type"] ?? "").split(";")[0];
+    if (!IMAGE_EXT[type]) return res.status(415).json({ error: "Only images can be uploaded." });
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > MAX_UPLOAD) return res.status(413).json({ error: "Image is larger than 25 MB." });
+      chunks.push(chunk);
+    }
+    res.json({ src: await ws.saveAsset(Buffer.concat(chunks), type) });
+  }));
+  router.get("/assets", need("view"), handle(async (_req, res) => res.json({ assets: await ws.listAssets() })));
+  router.get("/assets/:name", need("view"), handle(async (req, res) => {
+    const name = String(req.params.name);
+    const data = await ws.readAsset(name);
+    if (!data) return res.status(404).end();
+    res.set({
+      "content-type": MIME[extname(name).toLowerCase()] ?? "application/octet-stream",
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'", // SVGs can't run scripts
+      "cache-control": "private, max-age=31536000, immutable", // names are content hashes
+    }).send(data);
+  }));
+
+  router.get("/api/icons/search", need("view"), handle(async (req, res) => {
+    const prefix = typeof req.query.prefix === "string" && req.query.prefix ? [req.query.prefix] : ICON_SETS;
+    res.json(await searchIcons(String(req.query.q ?? ""), { limit: 96, prefixes: prefix }));
+  }));
+  router.get("/api/icons/svg", need("view"), handle(async (req, res) => {
+    res.type("text/plain").send(await iconSvg(String(req.query.name ?? ""), Number(req.query.size) || 24));
+  }));
+
+  router.get("/api/versions", need("view"), handle(async (_req, res) => res.json({ versions: await ws.versions.list() })));
+  router.post("/api/versions", need("edit"), express.json(), handle(async (req, res) => {
+    const a = res.locals.access as Access;
+    res.json({ version: await ws.versions.create({ name: String(req.body?.name ?? ""), author: a.user.name }) });
+  }));
+  router.patch("/api/versions/:id", need("edit"), express.json(), handle(async (req, res) => {
+    await ws.versions.rename(String(req.params.id), String(req.body?.name ?? ""));
+    res.json({ ok: true });
+  }));
+  router.delete("/api/versions/:id", need("edit"), handle(async (req, res) => {
+    await ws.versions.remove(String(req.params.id));
+    res.json({ ok: true });
+  }));
+  router.post("/api/versions/:id/restore", need("edit"), handle(async (req, res) => {
+    const a = res.locals.access as Access;
+    await ws.versions.restore(String(req.params.id), a.user.name);
+    res.json({ ok: true });
+  }));
+
+  router.get("/api/plugins", need("view"), handle(async (_req, res) => res.json({ plugins: await listPlugins(ws.dir) })));
+  router.get("/plugins/:name/{*path}", need("view"), handle(async (req, res) => {
+    const rel = ([] as string[]).concat((req.params as Record<string, string | string[]>).path ?? []).join("/");
+    const file = await pluginFile(ws.dir, String(req.params.name), rel);
+    if (!file) return res.status(404).end();
+    // Plugin UIs run in a sandboxed iframe (no same-origin); this keeps them off the network too.
+    res.set({
+      "content-type": file.type,
+      // sandbox: even opened directly (not in the editor's iframe), a plugin page gets an opaque origin.
+      "content-security-policy": "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline' 'self'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'",
+    }).send(file.data);
+  }));
+
+  opts.extend?.(router, need);
+  return router;
+}

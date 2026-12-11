@@ -2,6 +2,8 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 const server = `http://127.0.0.1:${process.env.DESIGN_PORT ?? 7777}`;
+// Everything except the editor's own files belongs to the design server (local or hosted mode).
+const proxied = ["/api", "/mcp", "/assets", "/plugins", "/s", "/login", "/signup", "/logout", "/oauth", "/.well-known", "/authorize", "/token", "/register", "/revoke"];
 
 export default defineConfig({
   plugins: [react()],
@@ -11,8 +13,9 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/ws": { target: server, ws: true },
-      "/mcp": server,
-      "/assets": server,
+      // Hosted files: their API and live sync; the editor page itself (/d/<id>) is served by Vite.
+      "^/d/[^/]+/.+": { target: server, ws: true },
+      ...Object.fromEntries(proxied.map((p) => [p, server])),
     },
   },
 });

@@ -1,15 +1,38 @@
 {
-  "name": "@design/server",
-  "version": "0.0.1",
-  "description": "Local-first, HTML-based design canvas with an MCP server for AI agents.",
+  "name": "designhtml",
+  "version": "0.1.0",
+  "description": "Local-first design canvas built on HTML. Design by hand or let AI agents design over MCP, with your own AI subscription.",
+  "keywords": [
+    "design",
+    "canvas",
+    "figma",
+    "mcp",
+    "ai",
+    "html",
+    "css",
+    "prototype",
+    "design-tokens",
+    "collaboration"
+  ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/freeeranger/design.git",
+    "directory": "packages/server"
+  },
+  "homepage": "https://github.com/freeeranger/design#readme",
+  "bugs": {
+    "url": "https://github.com/freeeranger/design/issues"
+  },
   "type": "module",
   "bin": {
     "design": "./bin/design.js"
   },
   "files": [
     "bin",
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=20"
@@ -19,12 +42,16 @@
     "start": "tsx src/cli.ts",
     "build": "tsx scripts/build.ts",
     "prepack": "npm run build",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "test": "tsx --test src/*.test.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "chokidar": "^6.0.1",
     "domhandler": "^6.0.1",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
     "htmlparser2": "^12.0.0",
     "playwright": "^1.65.2",
     "ws": "^8.23.2",
@@ -33,8 +60,10 @@
   },
   "devDependencies": {
     "@design/core": "*",
+    "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
+    "axe-core": "^4.14.1",
     "esbuild": "^0.28.2",
     "tsx": "^4.23.15"
   }
