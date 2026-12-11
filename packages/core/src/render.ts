@@ -5,19 +5,20 @@
  * Each frame renders inside its own shadow root: frame CSS can't leak out
  * and editor CSS can't leak in. Design tokens (CSS variables) live in the
  * page and inherit into every frame.
+ *
+ * On the canvas many frames share one browser window, so media queries
+ * would all see the editor's width. A frame with a fixed width is therefore
+ * a CSS container, and its width-only @media rules run as @container rules:
+ * a 390px frame gets its mobile styles. Exports keep the original @media.
  */
 import type * as Y from "yjs";
 import { frameInfo, reader } from "./doc";
-import { serialize } from "./html";
+import { tokensCss } from "./tokens";
+import { safeCssText, serialize } from "./html";
 
-export const FRAME_BASE_CSS = `
-:host { all: initial; display: block; }
+/** Defaults shared by the canvas, the renderer and exported pages. */
+export const RESET_CSS = `
 *, *::before, *::after { box-sizing: border-box; }
-[data-frame] {
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  font-size: 16px; line-height: 1.5; color: #0f172a;
-  -webkit-font-smoothing: antialiased;
-}
 h1, h2, h3, h4, h5, h6, p, figure, blockquote, dl, dd, pre { margin: 0; }
 h1, h2, h3, h4, h5, h6 { font-size: inherit; font-weight: inherit; }
 img, svg, video, canvas { display: block; max-width: 100%; }
@@ -27,33 +28,96 @@ a { color: inherit; text-decoration: inherit; }
 [hidden] { display: none !important; }
 `;
 
+const TEXT_DEFAULTS = `font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 16px; line-height: 1.5; color: #0f172a;
+  -webkit-font-smoothing: antialiased;`;
+
+export const FRAME_BASE_CSS = `
+:host { all: initial; display: block; }
+[data-frame] {
+  ${TEXT_DEFAULTS}
+}
+${RESET_CSS}`;
+
+/** Base CSS for a standalone HTML page made from a frame. */
+export const PAGE_BASE_CSS = `
+html, body { margin: 0; }
+body {
+  ${TEXT_DEFAULTS}
+}
+${RESET_CSS}`;
+
+export const FRAME_CONTAINER = "design-frame";
+
+/** Hosts whose stylesheets only declare web fonts: safe to load at page level. */
+const FONT_HOSTS = /^https:\/\/(fonts\.googleapis\.com|fonts\.bunny\.net|use\.typekit\.net|fonts\.cdnfonts\.com|api\.fontshare\.com|rsms\.me)\//i;
+
 /**
  * Split frame CSS into rules that must live at page level (web fonts don't
- * load from inside shadow roots) and the rest, which stays scoped.
+ * load from inside shadow roots) and the rest, which stays scoped. Only
+ * @font-face rules and font-host stylesheets go to the page: anything else
+ * there could style the editor itself.
  */
 export function splitFrameCss(css: string): { global: string; scoped: string } {
   const global: string[] = [];
   const scoped = css
-    .replace(/@import\s+(?:url\([^)]*\)|"[^"]*"|'[^']*')[^;]*;/g, (m) => (global.push(m), ""))
+    .replace(/@import\s+(?:url\(\s*(["']?)([^)]*?)\1\s*\)|(["'])([^"']*)\3)[^;]*;/g, (m, _q, a, _q2, b) =>
+      FONT_HOSTS.test(String(a ?? b ?? "")) ? (global.push(m), "") : m)
     .replace(/@font-face\s*\{[^}]*\}/g, (m) => (global.push(m), ""));
   return { global: global.join("\n"), scoped: scoped.trim() };
 }
 
-/** Text of the <style> element inside a frame's shadow root. */
+/**
+ * tokens.css for use inside a frame's shadow root: `:root` becomes `:host`,
+ * so variables (and anything else in the file) apply to the frame only.
+ */
+export function scopedTokens(tokens: string): string {
+  return splitFrameCss(tokens).scoped.replace(/:root\b/g, ":host");
+}
+
+const WIDTH_FEATURE = /^\(\s*(min-width|max-width|width)\s*:[^()]*\)$|^\(\s*[^()]*\bwidth\b\s*[<>=]{1,2}[^()]*\)$/i;
+
+/**
+ * `@media (max-width: 600px) {` → `@container design-frame (max-width: 600px) {`
+ * for media queries that only test the viewport width. Others are left alone.
+ */
+export function mediaToContainer(css: string, name = FRAME_CONTAINER): string {
+  return css.replace(/@media\s+([^{;]+)\{/gi, (whole, query: string) => {
+    const alternatives = query.split(",").map((q) =>
+      q.trim().replace(/^(only\s+)?(screen|all)\s+and\s+/i, "").trim(),
+    );
+    const converted: string[] = [];
+    for (const alt of alternatives) {
+      const parts = alt.split(/\s+and\s+/i).map((p) => p.trim());
+      if (!parts.length || !parts.every((p) => WIDTH_FEATURE.test(p))) return whole;
+      converted.push(parts.join(" and "));
+    }
+    const cond = converted.length === 1 ? converted[0] : converted.map((c) => (c.includes(" and ") ? `(${c})` : c)).join(" or ");
+    return `@container ${name} ${cond} {`;
+  });
+}
+
+/** Text of the <style> element inside a frame's shadow root (base CSS, tokens, frame CSS). */
 export function frameStyleText(doc: Y.Doc, frameId: string): string {
-  return FRAME_BASE_CSS + splitFrameCss(frameInfo(doc, frameId).css).scoped;
+  const info = frameInfo(doc, frameId);
+  const scoped = splitFrameCss(info.css).scoped;
+  const tokens = scopedTokens(tokensCss(doc));
+  if (info.width === undefined) return `${FRAME_BASE_CSS}\n${tokens}\n${scoped}`;
+  // The host is the frame's container, so it needs the frame's width (containment ignores content size).
+  const host = `\n:host { container: ${FRAME_CONTAINER} / inline-size; width: ${info.width}px; }\n`;
+  return `${FRAME_BASE_CSS}${host}\n${mediaToContainer(tokens)}\n${mediaToContainer(scoped)}`;
 }
 
 /** HTML to put inside a frame's shadow root. */
 export function frameShadowHTML(doc: Y.Doc, frameId: string): string {
-  return `<style>${frameStyleText(doc, frameId)}</style>${serialize(reader(doc), frameId, { pretty: false })}`;
+  return `<style>${safeCssText(frameStyleText(doc, frameId))}</style>${serialize(reader(doc), frameId, { pretty: false })}`;
 }
 
-/** Page-level CSS needed by a set of frames (font imports etc.). */
+/** Page-level CSS needed by a set of frames and the tokens (web fonts only). */
 export function globalFrameCss(doc: Y.Doc, frameIds: string[]): string {
   const seen = new Set<string>();
-  for (const id of frameIds) {
-    const { global } = splitFrameCss(frameInfo(doc, id).css);
+  for (const css of [tokensCss(doc), ...frameIds.map((id) => frameInfo(doc, id).css)]) {
+    const { global } = splitFrameCss(css);
     for (const rule of global.split("\n")) if (rule.trim()) seen.add(rule.trim());
   }
   // @import must come first in a stylesheet.

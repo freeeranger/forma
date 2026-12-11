@@ -5,9 +5,10 @@
  * and live sync work.
  */
 import * as Y from "yjs";
-import { parseHTML, serialize, type ParsedElement, type ParsedNode } from "./html";
+import { isSafeAttribute, isSafeTag, safeCssText, parseHTML, serialize, type ParsedElement, type ParsedNode } from "./html";
 import { isValidId, newId } from "./ids";
 import { longhandsOf } from "./styles";
+import { ensurePage, framesOnPage, hasPage } from "./pages";
 import {
   attrsOf, childrenOf, frameOf, framesOf, frameInfo, getNode, isFrame, isInside,
   nodesOf, parentOf, reader, requireNode, styleOf, type YNode,
@@ -15,7 +16,8 @@ import {
 
 export type OpResult = { ids: string[]; warnings: string[] };
 
-function insertParsed(doc: Y.Doc, p: ParsedNode, parent: string | null): string {
+/** Add a parsed tree under `parent` (not yet listed in its children). Call inside a transaction. */
+export function insertParsed(doc: Y.Doc, p: ParsedNode, parent: string | null): string {
   const nodes = nodesOf(doc);
   const n = new Y.Map<unknown>();
   if (p.type === "text") {
@@ -46,7 +48,8 @@ function insertParsed(doc: Y.Doc, p: ParsedNode, parent: string | null): string 
   return id;
 }
 
-function deleteSubtree(doc: Y.Doc, id: string) {
+/** Remove a node and everything inside it from the node map. Call inside a transaction. */
+export function deleteSubtree(doc: Y.Doc, id: string) {
   const nodes = nodesOf(doc);
   const n = nodes.get(id);
   if (!n) return;
@@ -93,15 +96,27 @@ export type CreateFrameInput = {
   x?: number;
   y?: number;
   background?: string;
+  /** Page to put the frame on (default: the first page). */
+  page?: string;
 };
 
+/** The page new frames go to: `page` when it exists, else the first page. */
+function targetPage(doc: Y.Doc, page: string | undefined, origin: unknown): string {
+  if (page && hasPage(doc, page)) return page;
+  if (page) throw new Error(`Unknown page "${page}". Call list_pages to see pages.`);
+  return ensurePage(doc, origin);
+}
+
 /** Insert a parsed element as a top-level frame. Call inside a transaction. */
-function addFrame(doc: Y.Doc, root: ParsedElement, pos: { x: number; y: number }, css: string, index?: number): string {
+function addFrame(
+  doc: Y.Doc, root: ParsedElement, pos: { x: number; y: number }, css: string, page: string, index?: number,
+): string {
   root.frame = true;
   if (!root.attrs.some(([k]) => k === "data-name")) root.attrs.push(["data-name", "Frame"]);
   const id = insertParsed(doc, root, null);
   const f = getNode(doc, id)!;
   f.set("frame", true);
+  f.set("page", page);
   f.set("x", Math.round(pos.x));
   f.set("y", Math.round(pos.y));
   f.set("css", css);
@@ -110,10 +125,11 @@ function addFrame(doc: Y.Doc, root: ParsedElement, pos: { x: number; y: number }
   return id;
 }
 
-/** Default spot for a new frame: to the right of everything else. */
-export function nextFramePosition(doc: Y.Doc, gap = 120): { x: number; y: number } {
+/** Default spot for a new frame: to the right of everything else on its page. */
+export function nextFramePosition(doc: Y.Doc, page?: string, gap = 120): { x: number; y: number } {
   let right = -gap;
-  for (const id of framesOf(doc).toArray()) {
+  const frames = page ? framesOnPage(doc, page) : framesOf(doc).toArray();
+  for (const id of frames) {
     const f = frameInfo(doc, id);
     right = Math.max(right, f.x + (f.width ?? 1440));
   }
@@ -124,7 +140,8 @@ export function createFrame(doc: Y.Doc, input: CreateFrameInput, origin: unknown
   const parsed = parseHTML(input.html);
   let id = "";
   doc.transact(() => {
-    const pos = input.x === undefined || input.y === undefined ? nextFramePosition(doc) : { x: input.x, y: input.y };
+    const page = targetPage(doc, input.page, origin);
+    const pos = input.x === undefined || input.y === undefined ? nextFramePosition(doc, page) : { x: input.x, y: input.y };
     const style: [string, string][] = [
       ["position", "relative"],
       ["overflow", "hidden"],
@@ -137,6 +154,7 @@ export function createFrame(doc: Y.Doc, input: CreateFrameInput, origin: unknown
       { type: "element", tag: "div", frame: true, attrs: [["data-name", input.name]], style, children: parsed.nodes },
       pos,
       parsed.css,
+      page,
     );
   }, origin);
   return { ids: [id], warnings: parsed.warnings };
@@ -149,6 +167,7 @@ export function loadFrame(
   pos: { x: number; y: number },
   origin: unknown,
   index?: number,
+  page?: string,
 ): OpResult {
   const parsed = parseHTML(html);
   const root = parsed.nodes.find((n): n is ParsedElement => n.type === "element");
@@ -156,8 +175,9 @@ export function loadFrame(
   root.frame = true;
   let id = "";
   doc.transact(() => {
+    const pageId = page && hasPage(doc, page) ? page : ensurePage(doc, origin);
     if (root.id && getNode(doc, root.id)) deleteFrame(doc, root.id);
-    id = addFrame(doc, root, pos, parsed.css, index);
+    id = addFrame(doc, root, pos, parsed.css, pageId, index);
   }, origin);
   return { ids: [id], warnings: parsed.warnings };
 }
@@ -193,7 +213,7 @@ export function replaceNode(doc: Y.Doc, id: string, html: string, origin: unknow
     if (isFrame(old)) {
       // Keep canvas position and frame-ness; take everything else from the new HTML.
       const style = styleOf(old)!;
-      const keep = { x: old.get("x"), y: old.get("y"), css: String(old.get("css") ?? "") };
+      const keep = { x: old.get("x"), y: old.get("y"), css: String(old.get("css") ?? ""), page: old.get("page") };
       const hasW = root.style.some(([p]) => p === "width");
       if (!hasW && style.get("width")) root.style.push(["width", style.get("width")!]);
       const frames = framesOf(doc);
@@ -205,6 +225,7 @@ export function replaceNode(doc: Y.Doc, id: string, html: string, origin: unknow
       newId = insertParsed(doc, root, null);
       const f = getNode(doc, newId)!;
       f.set("frame", true);
+      if (keep.page !== undefined) f.set("page", keep.page);
       f.set("x", keep.x);
       f.set("y", keep.y);
       f.set("css", [keep.css, parsed.css].filter(Boolean).join("\n"));
@@ -254,8 +275,8 @@ export function setAttributes(doc: Y.Doc, id: string, attrs: Record<string, stri
         warnings.push(`Ignored ${key}: use set_styles for styles; ids can't be changed`);
         continue;
       }
-      if (lower.startsWith("on") || (/^(href|src)$/.test(lower) && /^\s*javascript:/i.test(value ?? ""))) {
-        warnings.push(`Ignored ${key}: designs can't contain JavaScript`);
+      if (!isSafeAttribute(key, value ?? "")) {
+        warnings.push(`Ignored ${key}: not an allowed attribute (designs can't contain JavaScript)`);
         continue;
       }
       if (value === null) map.delete(key);
@@ -340,7 +361,7 @@ export function moveFrame(doc: Y.Doc, id: string, index: number, origin: unknown
 export function setTag(doc: Y.Doc, id: string, tag: string, origin: unknown): OpResult {
   const n = requireElement(doc, id);
   const clean = tag.trim().toLowerCase();
-  if (!/^[a-z][a-z0-9-]*$/.test(clean) || ["script", "iframe", "object", "embed", "style"].includes(clean)) {
+  if (!/^[a-z][a-z0-9-]*$/.test(clean) || !isSafeTag(clean)) {
     throw new Error(`"${tag}" is not an allowed tag.`);
   }
   doc.transact(() => n.set("tag", clean), origin);
@@ -355,7 +376,7 @@ export function serializeForClipboard(doc: Y.Doc, ids: string[]): string {
     .map((id) => {
       const html = serialize(read, id);
       const css = isFrame(getNode(doc, id)) ? frameInfo(doc, id).css : "";
-      return css ? `<style>\n${css}\n</style>\n${html}` : html;
+      return css ? `<style>\n${safeCssText(css)}\n</style>\n${html}` : html;
     })
     .join("\n");
 }
@@ -370,15 +391,16 @@ export function pasteHTML(
   html: string,
   target: { parentId: string; index?: number } | null,
   origin: unknown,
-  opts: { frameName?: string; framePosition?: { x: number; y: number } } = {},
+  opts: { frameName?: string; framePosition?: { x: number; y: number }; page?: string } = {},
 ): OpResult {
   const parsed = parseHTML(html);
   const ids: string[] = [];
   doc.transact(() => {
+    const page = targetPage(doc, opts.page, origin);
     const loose: ParsedNode[] = [];
     for (const p of parsed.nodes) {
       if (p.type === "element" && p.frame) {
-        ids.push(addFrame(doc, p, opts.framePosition ?? nextFramePosition(doc), parsed.css));
+        ids.push(addFrame(doc, p, opts.framePosition ?? nextFramePosition(doc, page), parsed.css, page));
       } else loose.push(p);
     }
     if (!loose.length) return;
@@ -398,8 +420,9 @@ export function pasteHTML(
           style: [["position", "relative"], ["overflow", "hidden"], ["width", "800px"], ["background", "#ffffff"]],
           children: loose,
         },
-        opts.framePosition ?? nextFramePosition(doc),
+        opts.framePosition ?? nextFramePosition(doc, page),
         parsed.css,
+        page,
       ));
     }
   }, origin);

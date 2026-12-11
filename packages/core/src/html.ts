@@ -30,9 +30,36 @@ export type ParseResult = {
 const BLOCKED = new Set([
   "script", "iframe", "object", "embed", "meta", "base", "noscript",
   "template", "frame", "frameset", "applet", "portal",
+  // Raw-text elements: their content isn't parsed as HTML, which makes escaping unreliable.
+  "noembed", "noframes", "xmp", "plaintext", "title",
 ]);
 const UNWRAP = new Set(["html", "head", "body"]);
 const URL_ATTRS = new Set(["href", "src", "xlink:href", "action", "formaction", "poster", "srcset"]);
+const SAFE_NAME = /^[a-zA-Z_:][\w:.-]*$/;
+const SAFE_TAG = /^[a-zA-Z][\w:-]*$/;
+
+/**
+ * Can this tag be written out? The doc can be changed by anyone with edit
+ * access (raw sync updates, tools, files on disk), so output is checked
+ * again here, not only when HTML is parsed.
+ */
+export function isSafeTag(tag: string): boolean {
+  return SAFE_TAG.test(tag) && !BLOCKED.has(tag.toLowerCase()) && tag.toLowerCase() !== "style" && tag.toLowerCase() !== "link";
+}
+
+/** Can this attribute be written out as-is? No odd names, no event handlers, no script URLs. */
+export function isSafeAttribute(name: string, value: string): boolean {
+  if (!SAFE_NAME.test(name)) return false;
+  const lower = name.toLowerCase();
+  if (lower.startsWith("on") || lower === "style" || lower === "srcdoc") return false;
+  return !(URL_ATTRS.has(lower) && isScriptUrl(value));
+}
+
+/** javascript:/vbscript:/data:text/html URLs, including ones hidden with whitespace or control characters. */
+const isScriptUrl = (value: string) => /^(javascript|vbscript|data:text\/html)/i.test(value.replace(/[\x00-\x20\x7f]+/g, ""));
+
+/** CSS that can sit inside a <style> element without closing it. */
+export const safeCssText = (css: string) => css.replace(/<\/(style)/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
 export const VOID_TAGS = new Set([
   "area", "br", "col", "hr", "img", "input", "source", "track", "wbr",
 ]);
@@ -65,8 +92,9 @@ export function parseHTML(html: string): ParseResult {
     if (node.type === "text") {
       let text = node.data;
       if (!inPre) {
-        if (/^\s*$/.test(text)) return [];
-        text = text.replace(/\s+/g, " ");
+        // HTML whitespace only: non-breaking spaces are content.
+        if (/^[ \t\n\r\f]*$/.test(text)) return [];
+        text = text.replace(/[ \t\n\r\f]+/g, " ");
       }
       return [{ type: "text", text }];
     }
@@ -95,7 +123,7 @@ export function parseHTML(html: string): ParseResult {
       warnings.add(`Removed <${lower}>: not allowed in designs`);
       return [];
     }
-    if (UNWRAP.has(lower)) return convertChildren(el.children, inSvg, inPre);
+    if (UNWRAP.has(lower) || !SAFE_TAG.test(el.name)) return convertChildren(el.children, inSvg, inPre);
     if (lower === "title" && !inSvg) return [];
 
     const out: ParsedElement = { type: "element", tag, attrs: [], style: [], children: [] };
@@ -111,8 +139,10 @@ export function parseHTML(html: string): ParseResult {
         out.frame = true;
       } else if (lname === "srcdoc") {
         // never
-      } else if (URL_ATTRS.has(lname) && /^\s*(javascript|vbscript|data:text\/html)/i.test(value)) {
+      } else if (URL_ATTRS.has(lname) && isScriptUrl(value)) {
         warnings.add(`Removed unsafe ${lname}`);
+      } else if (!SAFE_NAME.test(name)) {
+        warnings.add(`Removed attribute with an invalid name`);
       } else {
         out.attrs.push([svg ? name : lname, value]);
       }
@@ -138,7 +168,7 @@ export interface NodeView {
 export type Reader = (id: string) => NodeView | undefined;
 
 const escText = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const escAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+const escAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export type SerializeOptions = {
   /** Emit data-id attributes (default true). */
@@ -155,12 +185,16 @@ export function serialize(read: Reader, id: string, opts: SerializeOptions = {})
     const n = read(nid);
     if (!n) return "";
     if (n.type === "text") return escText(n.text);
+    if (!isSafeTag(n.tag)) return "";
 
     const svg = inSvg || n.tag === "svg";
     let open = `<${n.tag}`;
     if (ids) open += ` data-id="${escAttr(nid)}"`;
     if (n.frame) open += " data-frame";
-    for (const [k, v] of n.attrs) open += v === "" ? ` ${k}` : ` ${k}="${escAttr(v)}"`;
+    for (const [k, v] of n.attrs) {
+      if (!isSafeAttribute(k, v)) continue;
+      open += v === "" ? ` ${k}` : ` ${k}="${escAttr(v)}"`;
+    }
     const style = serializeStyle(n.style);
     if (style) open += ` style="${escAttr(style)}"`;
 

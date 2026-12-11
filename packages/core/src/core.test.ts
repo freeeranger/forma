@@ -4,6 +4,7 @@ import * as Y from "yjs";
 import {
   createFrame, deleteNodes, frameOf, framesOf, insertHTML, loadFrame, moveNode, nodesOf, outline, parseHTML,
   parseStyle, reader, replaceNode, serialize, serializeStyle, setStyles, setText, splitFrameCss, updateFrame,
+  setAttributes, frameShadowHTML, serializeForClipboard,
 } from "./index";
 
 test("parseStyle handles semicolons inside url() and quotes", () => {
@@ -40,7 +41,7 @@ test("frame round-trips through HTML", () => {
   const { ids: [f] } = createFrame(doc, {
     name: "Home",
     width: 390,
-    html: `<style>@import url('https://x/y.css');</style><main data-name="Main" style="display:flex; gap: 8px"><h1 style="font-size:32px">Hello &amp; welcome</h1><img src="a.png" alt=""></main>`,
+    html: `<style>@import url('https://fonts.googleapis.com/css2?family=Inter');</style><main data-name="Main" style="display:flex; gap: 8px"><h1 style="font-size:32px">Hello &amp; welcome</h1><img src="a.png" alt=""></main>`,
   }, "test");
   const html = serialize(reader(doc), f);
   assert.match(html, /data-frame/);
@@ -50,7 +51,9 @@ test("frame round-trips through HTML", () => {
   const doc2 = new Y.Doc();
   loadFrame(doc2, html, { x: 10, y: 20 }, "disk");
   assert.equal(serialize(reader(doc2), f), html, "same ids and output after reload");
-  assert.equal(splitFrameCss(String(nodesOf(doc).get(f)!.get("css"))).global, "@import url('https://x/y.css');");
+  assert.equal(splitFrameCss(String(nodesOf(doc).get(f)!.get("css"))).global, "@import url('https://fonts.googleapis.com/css2?family=Inter');");
+  // Only font stylesheets go to page level; anything else could style the editor itself.
+  assert.deepEqual(splitFrameCss("@import url('https://evil.example/x.css'); p{}"), { global: "", scoped: "@import url('https://evil.example/x.css'); p{}" });
 });
 
 test("ops: insert, style, text, move, replace, delete", () => {
@@ -108,3 +111,27 @@ test("ops: paste, group, ungroup, insertion-point moves, tags", async () => {
   assert.match(serialize(reader(doc), b), /^<h2 /);
   assert.throws(() => setTag(doc, b, "script", "t"));
 });
+
+test("output never carries script: odd attribute names, handlers, blocked tags, </style> in CSS", () => {
+  const doc = new Y.Doc();
+  const { ids: [f] } = createFrame(doc, { name: "A", html: `<div data-name="Box">x</div>` }, "t");
+  const box = (nodesOf(doc).get(f)!.get("children") as Y.Array<string>).get(0);
+  const r = setAttributesFor(doc, box);
+  assert.ok(r.warnings.length >= 2, "unsafe names are refused by the operation");
+  // Someone with edit access can bypass operations with raw sync updates: serialize must still refuse.
+  const attrs = nodesOf(doc).get(box)!.get("attrs") as Y.Map<string>;
+  doc.transact(() => {
+    attrs.set("x onerror", "alert(1)");
+    attrs.set("onclick", "alert(1)");
+    attrs.set("href", "javascript:alert(1)");
+    nodesOf(doc).get(box)!.set("tag", "script");
+    nodesOf(doc).get(f)!.set("css", "p{} </style><img src=x onerror=alert(1)>");
+  });
+  const html = frameShadowHTML(doc, f);
+  assert.doesNotMatch(html, /onerror="|onclick|javascript:|<script|<\/style><img/);
+  assert.doesNotMatch(serializeForClipboard(doc, [f]), /<\/style><img/);
+});
+
+function setAttributesFor(doc: Y.Doc, id: string) {
+  return setAttributes(doc, id, { "x onerror": "alert(1)", onclick: "alert(1)", "data-ok": "yes" }, "t");
+}
