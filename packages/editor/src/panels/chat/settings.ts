@@ -6,7 +6,9 @@
 import { create } from "zustand";
 import { api } from "../../api";
 
-export type Provider = "anthropic" | "openai" | "openrouter" | "local";
+export type Provider = "anthropic" | "openai" | "openrouter" | "local" | "claude-code";
+/** The person's own Claude Code CLI, as the server finds it (local mode only). */
+export type ClaudeCodeStatus = { installed: boolean; version?: string; loggedIn?: boolean; authMethod?: string; hosted?: boolean };
 export type Settings = {
   ai: { provider: Provider; models: Partial<Record<Provider, string>>; keys: Partial<Record<Provider, boolean>>; localUrl: string };
   figmaToken: boolean;
@@ -19,24 +21,41 @@ export type SettingsPatch = {
 };
 
 /** The first model listed is the server's default for that provider (server/src/chat/agent.ts). */
-export const PROVIDERS: { id: Provider; label: string; short: string; models: string[]; keyHint: string; keyUrl?: string }[] = [
+/** `localOnly`: runs on this computer, so a hosted server never offers it. */
+export const PROVIDERS: { id: Provider; label: string; short: string; models: string[]; keyHint: string; keyUrl?: string; localOnly?: boolean }[] = [
+  { id: "claude-code", label: "Claude Code (your Claude plan)", short: "Claude Code", models: ["opus", "sonnet", "haiku", "fable"], localOnly: true,
+    keyHint: "Runs the Claude Code installed on this computer, with its own sign-in. Uses your Claude plan; design never sees your credentials." },
   { id: "anthropic", label: "Anthropic (Claude)", short: "Anthropic", models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"], keyHint: "console.anthropic.com → API keys", keyUrl: "https://console.anthropic.com/settings/keys" },
   { id: "openai", label: "OpenAI", short: "OpenAI", models: ["gpt-5", "gpt-5-mini"], keyHint: "platform.openai.com → API keys", keyUrl: "https://platform.openai.com/api-keys" },
   { id: "openrouter", label: "OpenRouter", short: "OpenRouter", models: [], keyHint: "openrouter.ai → Keys. Model ids look like vendor/model.", keyUrl: "https://openrouter.ai/keys" },
-  { id: "local", label: "Local model (Ollama, LM Studio…)", short: "Local", models: [], keyHint: "Optional: most local servers need no key." },
+  { id: "local", label: "Local model (Ollama, LM Studio…)", short: "Local", models: [], keyHint: "Optional: most local servers need no key.", localOnly: true },
 ];
 export const providerInfo = (p: Provider) => PROVIDERS.find((x) => x.id === p)!;
 
-/** The model the server will use: the saved one, else the provider's default. */
+/** Providers this server can offer. */
+export const providersFor = (hosted: boolean) => PROVIDERS.filter((p) => !hosted || !p.localOnly);
+
+/** The model the server will use: the saved one, else the provider's default ("" = Claude Code picks). */
 export const modelOf = (s: Settings, p: Provider = s.ai.provider) => s.ai.models[p] || (p === "anthropic" || p === "openai" ? providerInfo(p).models[0] : "");
 
-/** Can the chat run with these settings? A local server needs no key but isn't allowed when hosted. */
+/** Claude Code is usable: installed and signed in (in its own way; we only ask it). */
+export const claudeCodeReady = (st: ClaudeCodeStatus | null) => !!st?.installed && !!st.loggedIn;
+
+/** Can the chat run with these settings? Local servers need no key; nothing local runs when hosted. */
 export function isReady(s: Settings, hosted: boolean, p: Provider = s.ai.provider) {
+  if (p === "claude-code") return !hosted && claudeCodeReady(useAiSettings.getState().claudeCode);
   if (p === "local") return !hosted && !!modelOf(s, p);
   return !!s.ai.keys[p] && !!modelOf(s, p);
 }
 
-const NAMES: Record<string, string> = { "gpt-5": "GPT-5", "gpt-5-mini": "GPT-5 mini" };
+const NAMES: Record<string, string> = { "gpt-5": "GPT-5", "gpt-5-mini": "GPT-5 mini", opus: "Opus", sonnet: "Sonnet", haiku: "Haiku", fable: "Fable" };
+
+/** What the chat header shows for the current choice. */
+export function currentLabel(s: Settings): string {
+  const m = modelOf(s);
+  if (s.ai.provider === "claude-code") return m ? `Claude Code · ${modelLabel(m)}` : "Claude Code";
+  return modelLabel(m);
+}
 
 /** "claude-opus-5-5" → "Claude Opus 5.5"; ids we don't know are shown as they are. */
 export function modelLabel(id: string): string {
@@ -48,6 +67,10 @@ export function modelLabel(id: string): string {
 
 type AiSettingsState = {
   settings: Settings | null;
+  /** null until checked. */
+  claudeCode: ClaudeCodeStatus | null;
+  /** Ask the server whether Claude Code is installed and signed in (`fresh` skips its short cache). */
+  checkClaudeCode: (fresh?: boolean) => Promise<void>;
   /** Set when loading failed; the chat then works as before and shows server errors. */
   error: string | null;
   load: () => Promise<void>;
@@ -56,14 +79,23 @@ type AiSettingsState = {
   set: (settings: Settings) => void;
 };
 
-export const useAiSettings = create<AiSettingsState>((set) => ({
+export const useAiSettings = create<AiSettingsState>((set, get) => ({
   settings: null,
+  claudeCode: null,
   error: null,
   async load() {
     try {
-      set({ settings: await api<Settings>("/api/settings", { global: true }), error: null });
+      const [settings] = await Promise.all([api<Settings>("/api/settings", { global: true }), get().checkClaudeCode()]);
+      set({ settings, error: null });
     } catch (e) {
       set({ error: (e as Error).message });
+    }
+  },
+  async checkClaudeCode(fresh = false) {
+    try {
+      set({ claudeCode: await api<ClaudeCodeStatus>(`/api/chat/claude-code${fresh ? "?fresh=1" : ""}`) });
+    } catch {
+      set({ claudeCode: { installed: false } });
     }
   },
   async save(patch) {

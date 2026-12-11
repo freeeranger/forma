@@ -10,7 +10,8 @@ import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-export const PROVIDERS = ["anthropic", "openai", "openrouter", "local"] as const;
+/** "claude-code" runs the person's own Claude Code CLI (local mode only; it has no key here). */
+export const PROVIDERS = ["anthropic", "openai", "openrouter", "local", "claude-code"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 
 export type Settings = {
@@ -89,7 +90,7 @@ export class SettingsStore {
       if (PROVIDERS.includes(p as Provider) && typeof m === "string") ai.models[p as Provider] = m.trim().slice(0, 200);
     }
     for (const [p, k] of Object.entries(patch.ai?.keys ?? {})) {
-      if (!PROVIDERS.includes(p as Provider) || typeof k !== "string") continue;
+      if (!PROVIDERS.includes(p as Provider) || p === "claude-code" || typeof k !== "string") continue;
       if (k.trim()) ai.keys[p as Provider] = k.trim();
       else delete ai.keys[p as Provider];
     }

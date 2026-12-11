@@ -8,6 +8,7 @@ import type { SettingsStore } from "../settings";
 import type { ToolContext } from "../tools";
 import type { Workspace } from "../workspace";
 import { Conversations, runChat, type ChatEvent } from "./agent";
+import { claudeCodeStatus } from "./claudeCode";
 import { describeError } from "./shared";
 
 export type ChatMount = {
@@ -46,6 +47,12 @@ export function mountChat(router: Router, need: (role: Role) => RequestHandler, 
       if (!abort.signal.aborted) send({ type: "error", ...describeError(e) });
     }
     res.end();
+  });
+
+  // Is the person's Claude Code installed and signed in? Only ever true when running locally.
+  router.get("/api/chat/claude-code", need("edit"), async (req, res) => {
+    if (!opts.context(req).allowPrivateUrls) return void res.json({ installed: false, hosted: true });
+    res.json(await claudeCodeStatus(req.query.fresh === "1"));
   });
 
   router.delete("/api/chat/:id", need("edit"), (req, res) => {

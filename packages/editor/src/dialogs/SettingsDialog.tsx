@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useEditor } from "../state";
-import { PROVIDERS, providerInfo, useAiSettings, type Provider, type Settings } from "../panels/chat/settings";
+import { providerInfo, providersFor, useAiSettings, type Provider, type Settings } from "../panels/chat/settings";
 import { Dialog } from "./Dialog";
 
 export function SettingsDialog() {
@@ -62,21 +62,21 @@ export function SettingsDialog() {
             </label>
           )}
           <h3 className="form-section">AI chat</h3>
-          <p className="hint small">The built-in chat runs on your own API key. Keys stay on the server and are never sent back to the browser or saved in designs.</p>
+          <p className="hint small">The built-in chat runs on Claude Code with your Claude plan{hosted ? " (when you run design on your own computer)" : ""}, or on your own API key. Keys stay on the server and are never sent back to the browser or saved in designs.</p>
           <label className="form-field">Provider
             <select value={provider} onChange={(e) => {
               setProvider(e.target.value as Provider);
               setKey("");
             }}>
-              {/* A hosted server can't reach models on your machine. */}
-              {PROVIDERS.filter((x) => !hosted || x.id !== "local").map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+              {/* A hosted server can't run things on your machine. */}
+              {providersFor(hosted).map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
             </select>
           </label>
           <label className="form-field">Model
             <input
               list="model-suggestions"
               value={models[provider] ?? ""}
-              placeholder={p.models[0] ?? (provider === "local" ? "e.g. qwen3:32b" : "vendor/model")}
+              placeholder={provider === "claude-code" ? "Claude Code's default" : p.models[0] ?? (provider === "local" ? "e.g. qwen3:32b" : "vendor/model")}
               onChange={(e) => setModels({ ...models, [provider]: e.target.value })}
             />
             <datalist id="model-suggestions">{p.models.map((m) => <option key={m} value={m} />)}</datalist>
@@ -86,9 +86,11 @@ export function SettingsDialog() {
               <input value={localUrl} onChange={(e) => setLocalUrl(e.target.value)} placeholder="http://localhost:11434/v1" />
             </label>
           )}
-          <label className="form-field">API key {s.ai.keys[provider] && <span className="badge">saved</span>}
-            <input type="password" autoComplete="off" value={key} placeholder={s.ai.keys[provider] ? "Leave empty to keep the saved key" : "Paste your key"} onChange={(e) => setKey(e.target.value)} />
-          </label>
+          {provider !== "claude-code" && (
+            <label className="form-field">API key {s.ai.keys[provider] && <span className="badge">saved</span>}
+              <input type="password" autoComplete="off" value={key} placeholder={s.ai.keys[provider] ? "Leave empty to keep the saved key" : "Paste your key"} onChange={(e) => setKey(e.target.value)} />
+            </label>
+          )}
           <p className="hint small">{p.keyHint}{s.ai.keys[provider] && <> · <button type="button" className="link-btn" onClick={() => void removeKey("ai")}>Remove saved key</button></>}</p>
           <h3 className="form-section">Figma import</h3>
           <label className="form-field">Personal access token {s.figmaToken && <span className="badge">saved</span>}

@@ -14,6 +14,7 @@ import { AgentOrigin } from "../agent";
 import type { Provider, Settings } from "../settings";
 import { allTools, callTool, type ToolContext, type ToolOutput } from "../tools";
 import { anthropicTurn } from "./anthropic";
+import { claudeCodeTurn } from "./claudeCode";
 import { openaiTurn } from "./openai";
 import { ChatError } from "./shared";
 
@@ -51,13 +52,16 @@ export const DEFAULT_MODELS: Partial<Record<Provider, string>> = {
   openai: "gpt-5",
 };
 
-export const SYSTEM_PROMPT = `${AGENT_GUIDE}
-## You are the built-in assistant
+/** The chat's own instructions on top of the agent guide (Claude Code gets the guide from MCP). */
+export const CHAT_ROLE = `## You are the built-in assistant
 You run inside the design editor's chat panel. The person sees every change live on the canvas as you make it, and can undo your whole turn with one click.
 - Act, don't ask: make reasonable design decisions and build. Ask only when the request is truly ambiguous.
 - Each message starts with a [Context: …] line saying which page the person is viewing and what they have selected. "This", "it", "the selected" mean the selection.
-- Render frames you change and fix what's off before you finish.
+- Your draws and edits come back with a picture and a list of problems: fix what's off before you finish. You don't need context, done, finish or show here: the chat already shows your work and makes the whole turn one undo step.
 - Finish with one or two short sentences on what you did. No lists of every property you set.`;
+
+export const SYSTEM_PROMPT = `${AGENT_GUIDE}
+${CHAT_ROLE}`;
 
 let toolCache: ChatTool[] | null = null;
 export function chatTools(): ChatTool[] {
@@ -124,11 +128,14 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
   const provider = settings.ai.provider;
   const model = settings.ai.models[provider] || DEFAULT_MODELS[provider] || "";
   const apiKey = settings.ai.keys[provider] ?? (provider === "local" ? "local" : "");
-  if (!model) throw new ChatError(`Choose a model for ${provider} in chat settings.`, "setup");
-  // A local model means "a server on this machine": fine locally, but on a hosted server it would
-  // let people make the server call into its own network.
+  // A local model or Claude Code means "a program on this machine": fine locally. On a hosted server the
+  // first would let people make the server call into its own network, the second would run Claude for others.
   if (provider === "local" && !opts.ctx.allowPrivateUrls) throw new ChatError("Local models aren't available on hosted servers. Choose Anthropic, OpenAI or OpenRouter.", "setup");
-  if (!apiKey) throw new ChatError(`Add your ${provider === "openrouter" ? "OpenRouter" : provider === "openai" ? "OpenAI" : "Anthropic"} API key in chat settings.`, "setup");
+  if (provider === "claude-code" && !opts.ctx.allowPrivateUrls) throw new ChatError("Claude Code works only when you run design on your own computer.", "setup");
+  if (provider !== "claude-code") {
+    if (!model) throw new ChatError(`Choose a model for ${provider} in chat settings.`, "setup");
+    if (!apiKey) throw new ChatError(`Add your ${provider === "openrouter" ? "OpenRouter" : provider === "openai" ? "OpenAI" : "Anthropic"} API key in chat settings.`, "setup");
+  }
 
   const { conv, restarted } = opts.conversations.get(opts.chatId, provider, model);
   if (restarted) emit({ type: "notice", text: "Started a new conversation (the model changed or the server restarted)." });
@@ -140,6 +147,23 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
   const ctx: ToolContext = { ...opts.ctx, origin };
   ws.agents.begin();
   try {
+    if (provider === "claude-code") {
+      // Claude Code keeps the conversation itself; we keep its session id.
+      const { sessionId, stop } = await claudeCodeTurn({
+        model,
+        sessionId: conv.history[0] as string | undefined,
+        system: CHAT_ROLE,
+        userText: `${contextLine(ctx)}\n\n${opts.message}`,
+        // The server listens on 127.0.0.1; "localhost" may resolve to ::1 first.
+        mcpUrl: ws.opts.mcpUrl.replace("//localhost:", "//127.0.0.1:"),
+        ctx,
+        emit,
+        signal: opts.signal,
+      });
+      if (sessionId) conv.history = [sessionId];
+      emit({ type: "done", stop });
+      return conv.id;
+    }
     const input: TurnInput = {
       apiKey,
       model,

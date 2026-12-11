@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, Load
 import { useEditor } from "../../state";
 import { MenuButton, tidy, type MenuEntry } from "../../ui/Menu";
 import { CopyButton, Markdown } from "./markdown";
-import { isReady, modelLabel, modelOf, PROVIDERS, useAiSettings, type Settings as AiSettings } from "./settings";
+import { currentLabel, isReady, modelLabel, modelOf, PROVIDERS, providersFor, useAiSettings, type Settings as AiSettings } from "./settings";
 import { SetupCard } from "./SetupCard";
 import { useChat, type Item, type Part } from "./store";
 import "./chat.css";
@@ -128,14 +128,15 @@ function ModelMenu({ settings, hosted }: { settings: AiSettings; hosted: boolean
   const current = settings.ai.provider;
   const model = modelOf(settings);
   const ready = isReady(settings, hosted);
-  const name = ready ? modelLabel(model) : "Not set up";
+  const name = ready ? currentLabel(settings) : "Not set up";
 
   const items = (): MenuEntry[] => [
-    ...PROVIDERS.filter((p) => isReady(settings, hosted, p.id)).flatMap((p): MenuEntry[] => [
+    ...providersFor(hosted).filter((p) => isReady(settings, hosted, p.id)).flatMap((p): MenuEntry[] => [
       { heading: p.short },
-      ...[...new Set([...p.models, modelOf(settings, p.id)].filter(Boolean))].map((m) => ({
-        label: modelLabel(m),
-        title: m,
+      // Claude Code can also be left on its own default model ("").
+      ...[...new Set([...(p.id === "claude-code" ? [""] : []), ...p.models, modelOf(settings, p.id)].filter((m) => m || p.id === "claude-code"))].map((m) => ({
+        label: m ? modelLabel(m) : "Default model",
+        title: m || "Claude Code's default",
         checked: p.id === current && m === model,
         run: () => void useAiSettings.getState().save({ ai: { provider: p.id, models: { [p.id]: m } } })
           .catch((e: Error) => useEditor.getState().notify(e.message)),
@@ -150,7 +151,7 @@ function ModelMenu({ settings, hosted }: { settings: AiSettings; hosted: boolean
       <MenuButton
         className="chat-model-btn"
         label={`Model: ${name}`}
-        title={ready ? `${PROVIDERS.find((p) => p.id === current)!.short}: ${model}` : "Set up a model"}
+        title={ready ? `${PROVIDERS.find((p) => p.id === current)!.short}: ${model || "default model"}` : "Set up a model"}
         items={() => tidy(items())}
       >
         <span className="chat-model-name">{name}</span>
@@ -191,6 +192,12 @@ export function ChatPanel() {
   useEffect(() => {
     void useAiSettings.getState().load().finally(() => setFresh(true));
   }, []);
+
+  // A "not set up" error (e.g. Claude Code signed out meanwhile): look again, so the setup card can say what to do.
+  const lastError = items[items.length - 1]?.role === "error" && (items[items.length - 1] as { code?: string }).code === "setup";
+  useEffect(() => {
+    if (lastError && settings?.ai.provider === "claude-code") void useAiSettings.getState().checkClaudeCode(true);
+  }, [lastError]);
 
   // null while settings load; a failed load falls back to the plain chat (the server will say what's wrong).
   const ready = settingsError ? true : fresh && settings ? isReady(settings, hosted) : null;

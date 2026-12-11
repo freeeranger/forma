@@ -7,8 +7,10 @@
  * a local one (other websites can't drive the server from your browser).
  */
 import { createServer } from "node:http";
+import { appendFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import express, { type Request, type Response, type NextFunction } from "express";
+import { chatTurnContext } from "./chat/claudeCode";
 import { mountChat } from "./chat/routes";
 import { mountImports } from "./imports";
 import { agentName } from "./mcp";
@@ -23,6 +25,14 @@ import { Workspace } from "./workspace";
 export type LocalOptions = { dir: string; port: number; host?: string; dev?: boolean };
 
 const isLocalOrigin = (origin: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
+
+/** What agents said they needed and couldn't do (report_gap): a log next to the settings. */
+function reportGap(line: string) {
+  console.log(`[design] agent reported a gap: ${line}`);
+  void mkdir(configDir(), { recursive: true })
+    .then(() => appendFile(join(configDir(), "agent-gaps.log"), line.replace(/\n/g, " ") + "\n"))
+    .catch(() => {});
+}
 
 export async function startLocal(opts: LocalOptions) {
   const port = opts.port;
@@ -43,6 +53,7 @@ export async function startLocal(opts: LocalOptions) {
     agent: agent ?? agentName(req.headers["user-agent"]),
     allowPrivateUrls: true,
     figmaToken: () => settings.get().figmaToken,
+    reportGap: (line) => reportGap(line),
   });
 
   const app = express();
@@ -70,7 +81,8 @@ export async function startLocal(opts: LocalOptions) {
 
   app.use(workspaceRouter(ws, {
     access: () => ({ user: localUser(), role: "edit" }),
-    mcpContext: (req) => toolContext(req),
+    // Requests from a Claude Code chat turn act as that turn (one undo step, chat highlights).
+    mcpContext: (req) => chatTurnContext(req) ?? toolContext(req),
     allowedHosts,
     extend: (router, need) => {
       mountChat(router, need, { ws, settings: () => settings, context: (req) => toolContext(req, "Chat") });
