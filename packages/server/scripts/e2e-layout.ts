@@ -1,9 +1,11 @@
 /**
- * Workspace layout, in local mode on a fresh design:
+ * Workspace layout and Follow AI, in local mode on a fresh design:
  *   npx tsx packages/server/scripts/e2e-layout.ts <port> <design-dir> <out-dir>
  * The properties panel and the AI chat stay open together; when the canvas gets
  * tight the left panel collapses to a rail (whose tabs open as flyouts) and comes
- * back when there's room; Mod+L opens the chat at its message box.
+ * back when there's room; Mod+L opens the chat at its message box. Follow AI moves
+ * the view to what agents change (other pages too), pauses while you move the view,
+ * never touches the selection, and is remembered.
  */
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -79,6 +81,60 @@ await sleep(400);
 check((await rail.count()) === 0, "on a wide window, left panel, canvas, properties and chat all fit");
 await page.setViewportSize({ width: 1280, height: 800 });
 await eventually(async () => (await rail.count()) === 1, "narrowing the window collapses it again");
+
+// ---------- Follow AI ----------
+const camera = () => page.evaluate(() => (document.querySelector(".world") as HTMLElement).style.transform);
+// A frame is in view when its name label is inside the canvas viewport.
+const inView = (name: string) =>
+  page.evaluate((n) => {
+    const label = [...document.querySelectorAll<HTMLElement>(".frame-label")].find((l) => l.textContent?.trim() === n);
+    const vp = document.querySelector(".viewport")!.getBoundingClientRect();
+    const r = label?.getBoundingClientRect();
+    return !!r && r.left >= vp.left && r.right <= vp.right && r.top >= vp.top && r.bottom <= vp.bottom;
+  }, name);
+const follow = page.getByRole("button", { name: "Follow AI" });
+check((await follow.getAttribute("aria-pressed")) === "false", "Follow AI starts off");
+let before = await camera();
+await call("draw", { look: false, x: 9000, y: 6000, context: "Off-screen work", html: `<div data-name="Far away" style="width: 400px; height: 300px; background: #dbeafe"></div>` });
+await sleep(900);
+check((await camera()) === before && !(await inView("Far away")), "with Follow AI off, agent edits elsewhere don't move the view");
+
+await follow.click();
+check((await follow.getAttribute("aria-pressed")) === "true", "the chat header toggles Follow AI");
+await call("draw", { look: false, x: 14000, y: -3000, context: "Off-screen work", html: `<div data-name="Further" style="width: 400px; height: 300px; background: #dcfce7"></div>` });
+await eventually(() => inView("Further"), "with Follow AI on, the view glides to what the agent drew");
+check((await page.locator(".layer-header input").first().inputValue()) === "Hello", "…without changing the selection");
+await eventually(async () => (await page.locator(".follow-indicator").count()) === 1, "the canvas shows it's following the AI");
+await page.screenshot({ path: join(out, "layout-following.png") });
+
+// Moving the view yourself pauses following for a few seconds.
+await page.mouse.move(500, 400);
+await page.mouse.wheel(0, 400);
+await sleep(900); // the wheel glide settles
+await eventually(async () => /paused/.test((await page.locator(".follow-indicator").textContent()) ?? ""), "moving the view yourself pauses following");
+before = await camera();
+await call("draw", { look: false, x: -9000, y: 9000, context: "Off-screen work", html: `<div data-name="Paused one" style="width: 400px; height: 300px; background: #fee2e2"></div>` });
+await sleep(800);
+check((await camera()) === before, "…so agent edits don't pull the view away meanwhile");
+await sleep(4000);
+await call("edit", { context: "Off-screen work", changes: [{ id: /"Paused one" #(\w+)/.exec(await call("search", { query: "Paused one" }))?.[1] ?? "", style: { background: "#fecaca" } }], look: false });
+await eventually(() => inView("Paused one"), "…and it resumes after a moment");
+
+// Other pages: follow switches to the page the agent works on.
+const created = await call("edit_pages", { create: ["Second"] });
+const second = /Created "Second" #(\w+)/.exec(created)![1];
+await call("draw", { look: false, page: second, context: "Off-screen work", html: `<div data-name="On page two" style="width: 300px; height: 200px; background: #ede9fe"></div>` });
+await eventually(async () => (await page.locator(".frame-label", { hasText: "On page two" }).count()) === 1, "following switches to the page the agent is drawing on");
+
+await page.getByRole("button", { name: "Stop", exact: true }).click();
+check((await follow.getAttribute("aria-pressed")) === "false", "Stop on the canvas indicator turns Follow AI off");
+await follow.click();
+await page.reload();
+await page.waitForSelector(".status.is-on");
+await page.keyboard.press("Control+l");
+await eventually(async () => (await page.getByRole("button", { name: "Follow AI" }).getAttribute("aria-pressed")) === "true", "Follow AI is remembered after a reload");
+await call("finish", { summary: "Done" });
+await eventually(async () => (await page.locator(".follow-indicator").count()) === 0, "the indicator goes away when the agent is done");
 
 check(errors.length === 0, `no page errors${errors.length ? `: ${errors[0]}` : ""}`);
 await browser.close();

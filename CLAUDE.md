@@ -30,7 +30,7 @@ npx tsx packages/server/scripts/e2e-features.ts <port> <design-dir> <out-dir>
 npx tsx packages/server/scripts/e2e-ui.ts <port> <design-dir> <out-dir>      # fresh design, no smoke needed
 npx tsx packages/server/scripts/a11y.ts <port> <design-dir> <out-dir>        # fails on serious axe violations
 npx tsx packages/server/scripts/e2e-details.ts <port> <design-dir> <out-dir>  # minimap, tooltips, highlighting, smooth scroll
-npx tsx packages/server/scripts/e2e-layout.ts <port> <design-dir> <out-dir>   # chat + properties together, left rail
+npx tsx packages/server/scripts/e2e-layout.ts <port> <design-dir> <out-dir>   # chat + properties together, left rail, Follow AI
 npx tsx packages/server/scripts/e2e-claude-code.ts <port> <scratch> <out>   # starts its own servers, fake `claude`
 npx tsx packages/server/scripts/e2e-sync.ts <port> <scratch> <out>          # starts and restarts its own server
 npx tsx packages/server/scripts/e2e-agents.ts <port> <design-dir> <out-dir>  # fresh design; server with DESIGN_CONFIG_DIR

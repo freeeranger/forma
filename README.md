@@ -72,7 +72,7 @@ Selection works like Figma: a click selects the top-level layer, double-click go
 
 Right-click a layer, a frame, a page or the empty canvas for what applies there (arrange, components, "Select layer" for what's under the pointer, "Move to page", "Copy as HTML", comments). Everything else is in the main menu behind the file name, and **Cmd/Ctrl+K** finds any command, page or frame by name. Press **?** for every shortcut. Side panels resize by dragging their edge and hide with **Cmd/Ctrl+\\**; sizes are remembered.
 
-The AI chat (**Cmd/Ctrl+L**) opens as its own column next to the properties panel, so you can prompt and tweak side by side; when the canvas gets tight, the left panel collapses to a rail of icons whose tabs open as flyouts (View → Collapse left panel does it by hand).
+The AI chat (**Cmd/Ctrl+L**) opens as its own column next to the properties panel, so you can prompt and tweak side by side; when the canvas gets tight, the left panel collapses to a rail of icons whose tabs open as flyouts (View → Collapse left panel does it by hand). Turn on **Follow AI** (in the chat header, the top bar while an agent works, or the View menu) and the view follows whatever the AI is changing, on any page; move the view yourself and it pauses for a moment.
 
 The minimap (bottom right; View menu to hide it) shows every frame on the page and where you are: click or drag on it to move, click a frame to zoom to it. Code shows syntax-highlighted everywhere: the Code tab, CSS and attribute fields, tokens.css and chat replies.
 
@@ -147,7 +147,7 @@ npx tsx packages/server/scripts/e2e-editor.ts 7777 <design-dir> <out-dir>     # 
 npx tsx packages/server/scripts/e2e-features.ts 7777 <design-dir> <out-dir>   # pages, variables, components, comments, chat, preview, versions, plugins
 npx tsx packages/server/scripts/e2e-ui.ts 7777 <design-dir> <out-dir>         # menus, right-click, panels, shortcuts, quick actions, keyboard use
 npx tsx packages/server/scripts/e2e-details.ts 7777 <design-dir> <out-dir>      # minimap, tooltips, syntax highlighting, smooth scroll (fresh design)
-npx tsx packages/server/scripts/e2e-layout.ts 7777 <design-dir> <out-dir>       # chat + properties together, left rail (fresh design)
+npx tsx packages/server/scripts/e2e-layout.ts 7777 <design-dir> <out-dir>       # chat + properties together, left rail, Follow AI (fresh design)
 npx tsx packages/server/scripts/a11y.ts 7777 <design-dir> <out-dir>           # axe-core audit of the editor chrome, light and dark
 npx tsx packages/server/scripts/e2e-agents.ts 7777 <design-dir> <out-dir>       # agent tasks, review, show, brief, token modes (fresh design)
 npx tsx packages/server/scripts/eval-agent.ts <out-dir> [task …]              # real Claude Code on design tasks, measured (uses your plan)

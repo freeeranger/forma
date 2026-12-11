@@ -5,6 +5,8 @@ import { ACTIONS, available, item, preview, runAction, toggleChat, togglePanels 
 import { api, fileId } from "./api";
 import { Canvas } from "./canvas/Canvas";
 import { Minimap } from "./canvas/Minimap";
+import { FollowIndicator, FollowToggle } from "./canvas/FollowAI";
+import { installFollowAI } from "./canvas/follow";
 import { isTextEditable } from "./canvas/selection";
 import { startTextEdit } from "./canvas/textEdit";
 import {
@@ -186,6 +188,7 @@ function viewItems(withIcons: boolean): MenuEntry[] {
     panels.left && item("view.leftRail", { checked: panels.leftRail, ...icon }),
     item("view.right", { checked: panels.right, ...icon }),
     item("view.minimap", { checked: panels.minimap, ...icon }),
+    item("view.followAI", { checked: useEditor.getState().followAI, ...icon }),
     item("view.panels"),
     withIcons && "separator",
     withIcons && item("view.preview"),
@@ -295,6 +298,13 @@ function AgentStatus() {
   );
 }
 
+function AgentFollowToggle() {
+  const working = useEditor((s) => s.agentStatus.length > 0);
+  const chatOpen = useEditor((s) => s.chatOpen);
+  // The chat header has its own toggle.
+  return working && !chatOpen ? <FollowToggle className="flex-none" /> : null;
+}
+
 function TopBar() {
   const role = useEditor((s) => s.me?.role);
   const history = useEditor((s) => s.agentHistory);
@@ -315,6 +325,8 @@ function TopBar() {
       <Tools />
       <div className="flex min-w-0 items-center justify-end gap-1">
         <AgentStatus />
+        {/* Follow AI is offered where agents show up: here while one works, and in the chat. */}
+        <AgentFollowToggle />
         <Avatars />
         {editable && (history.undo || history.redo) && (
           // `agent-undo`: a test hook.
@@ -590,6 +602,7 @@ function pasteRecovered(html: string) {
 
 export function App() {
   useShortcuts();
+  useEffect(() => installFollowAI(), []);
   useRoomForCanvas();
   const chatOpen = useEditor((s) => s.chatOpen);
   const panels = useEditor((s) => s.panels);
@@ -638,6 +651,7 @@ export function App() {
         <main className="canvas-area relative flex min-w-0 flex-1" aria-label="Canvas">
           <Canvas />
           <PanelReveal />
+          <FollowIndicator />
           {panels.minimap && <Minimap />}
           <PluginPanel />
           <ContextMenuHost />

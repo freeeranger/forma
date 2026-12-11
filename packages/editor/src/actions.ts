@@ -10,7 +10,7 @@ import {
   ArrowDownToLine, ArrowUpToLine, BringToFront, ClipboardCopy, ClipboardPaste, Code, Component, Copy, Crosshair, Eye,
   Frame, Group, Hand, History, Image, Import, Keyboard, LayoutGrid, Lock, Maximize, MessageSquare, MousePointer2, PanelLeft, PanelLeftClose,
   PanelRight, Pencil, Play, Redo2, Scissors, SendToBack, Settings, Sparkles, Square, Trash2, Type, Undo2, Ungroup, Unlink,
-  RotateCcw, ZoomIn, ZoomOut, Search, FileText, Map as MapIcon,
+  RotateCcw, ZoomIn, ZoomOut, Search, FileText, Map as MapIcon, LocateFixed,
 } from "lucide-react";
 import { frameOf, getNode, instanceMain, instanceRootOf, isComponent, isDirectInstance } from "@design/core";
 import {
@@ -21,7 +21,7 @@ import {
 import { doc, undoManager } from "./doc";
 import { currentFrames } from "./page";
 import { openPreview } from "./panels/preview/PreviewDialog";
-import { canEdit, setPanels, useEditor, type Tool } from "./state";
+import { canEdit, setFollowAI, setPanels, useEditor, type Tool } from "./state";
 import type { MenuItem } from "./ui/Menu";
 
 export type ActionGroup = "Tools" | "Edit" | "Arrange" | "Components" | "View" | "File";
@@ -119,6 +119,8 @@ export const ACTIONS: Action[] = [
   { id: "view.left", label: "Left panel", group: "View", icon: PanelLeft, run: () => setPanels({ left: !st().panels.left }), aliases: "layers sidebar" },
   { id: "view.right", label: "Right panel", group: "View", icon: PanelRight, run: () => setPanels({ right: !st().panels.right }), aliases: "properties sidebar" },
   { id: "view.minimap", label: "Minimap", group: "View", icon: MapIcon, run: () => setPanels({ minimap: !st().panels.minimap }), aliases: "overview navigate map" },
+  { id: "view.followAI", label: "Follow AI", group: "View", icon: LocateFixed, run: () => setFollowAI(!st().followAI),
+    aliases: "follow agent camera watch track" },
   { id: "view.preview", label: "Preview", group: "View", keys: "Mod+Alt+Enter", icon: Play, run: preview, aliases: "play prototype present" },
   { id: "view.comments", label: "Comments", group: "View", icon: MessageSquare, run: () => st().set({ commentsOpen: !st().commentsOpen, draftComment: null }) },
   { id: "view.leftRail", label: "Collapse left panel", group: "View", icon: PanelLeftClose, run: () => toggleLeftRail(), when: () => st().panels.left,

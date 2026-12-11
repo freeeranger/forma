@@ -25,6 +25,23 @@ export const PANEL_DEFAULTS: Panels = {
 };
 export const PANEL_LIMITS = { left: [180, 480], right: [240, 480], chat: [280, 640] } as const;
 
+const FOLLOW_KEY = "design-follow-ai";
+function loadFollowAI(): boolean {
+  try {
+    return localStorage.getItem(FOLLOW_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+export function setFollowAI(on: boolean) {
+  useEditor.getState().set({ followAI: on });
+  try {
+    localStorage.setItem(FOLLOW_KEY, on ? "1" : "0");
+  } catch {
+    // storage unavailable: for this session only
+  }
+}
+
 const PANELS_KEY = "design-panels";
 function loadPanels(): Panels {
   try {
@@ -74,6 +91,10 @@ type EditorState = {
   chatOpen: boolean;
   /** Bumped to ask the chat panel to focus its message box (opening it first). */
   chatFocusRequest: number;
+  /** Follow AI: the view follows the layers agents change (canvas/follow.ts). Remembered per browser. */
+  followAI: boolean;
+  /** Following is paused for a moment because the person moved the view. */
+  followPaused: boolean;
   commentsOpen: boolean;
   activeComment: string | null;
   draftComment: DraftComment | null;
@@ -126,6 +147,8 @@ export const useEditor = create<EditorState>((set) => ({
   renaming: null,
   chatOpen: false,
   chatFocusRequest: 0,
+  followAI: loadFollowAI(),
+  followPaused: false,
   commentsOpen: false,
   activeComment: null,
   draftComment: null,

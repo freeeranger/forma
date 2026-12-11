@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, CircleAlert, FileText, Gauge, KeyRound, MousePointer2, Settings, Sparkles, SquarePen, X } from "lucide-react";
 import { getNode, layerName, listPages } from "@design/core";
 import { Button } from "@/ui/button";
+import { FollowToggle } from "../../canvas/FollowAI";
 import { doc } from "../../doc";
 import { useEditor } from "../../state";
 import { MenuButton, tidy, type MenuEntry } from "../../ui/Menu";
@@ -227,6 +228,7 @@ export function ChatPanel() {
           <Sparkles className="size-3.5 text-ai" aria-hidden />
           AI
         </h2>
+        <FollowToggle className="size-6 [&_svg]:size-3.5" />
         <Button variant="ghost" size="icon-sm" aria-label="New chat" title="New chat" disabled={!items.length && !busy} onClick={reset}>
           <SquarePen className="size-3.5" />
         </Button>
