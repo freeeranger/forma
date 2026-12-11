@@ -58,7 +58,7 @@ export function deleteSubtree(doc: Y.Doc, id: string) {
 }
 
 /** Remove a node from its parent's child list (or the frame list). */
-function detach(doc: Y.Doc, id: string): { parent: string | null; index: number } {
+export function detach(doc: Y.Doc, id: string): { parent: string | null; index: number } {
   const n = requireNode(doc, id);
   const parent = parentOf(n);
   const list = parent ? childrenOf(requireNode(doc, parent))! : framesOf(doc);
@@ -67,14 +67,15 @@ function detach(doc: Y.Doc, id: string): { parent: string | null; index: number 
   return { parent, index };
 }
 
-function appendCss(doc: Y.Doc, frameId: string | undefined, css: string) {
+/** Add CSS to a frame's stylesheet unless it's already there. Call inside a transaction. */
+export function appendCss(doc: Y.Doc, frameId: string | undefined, css: string) {
   if (!css || !frameId) return;
   const f = getNode(doc, frameId)!;
   const prev = String(f.get("css") ?? "");
   if (!prev.includes(css)) f.set("css", prev ? `${prev}\n${css}` : css);
 }
 
-function requireElement(doc: Y.Doc, id: string): YNode {
+export function requireElement(doc: Y.Doc, id: string): YNode {
   const n = requireNode(doc, id);
   if (n.get("type") === "text") throw new Error(`"${id}" is a text node; edit its parent element instead.`);
   return n;
@@ -101,14 +102,14 @@ export type CreateFrameInput = {
 };
 
 /** The page new frames go to: `page` when it exists, else the first page. */
-function targetPage(doc: Y.Doc, page: string | undefined, origin: unknown): string {
+export function targetPage(doc: Y.Doc, page: string | undefined, origin: unknown): string {
   if (page && hasPage(doc, page)) return page;
-  if (page) throw new Error(`Unknown page "${page}". Call list_pages to see pages.`);
+  if (page) throw new Error(`Unknown page "${page}". Call pages to see them.`);
   return ensurePage(doc, origin);
 }
 
 /** Insert a parsed element as a top-level frame. Call inside a transaction. */
-function addFrame(
+export function addFrame(
   doc: Y.Doc, root: ParsedElement, pos: { x: number; y: number }, css: string, page: string, index?: number,
 ): string {
   root.frame = true;
@@ -182,7 +183,143 @@ export function loadFrame(
   return { ids: [id], warnings: parsed.warnings };
 }
 
-function deleteFrame(doc: Y.Doc, id: string) {
+/**
+ * Bring an existing frame in line with new HTML (its file was edited outside
+ * the app), changing as little as possible. With `base` (the file as we last
+ * wrote it) it's a three-way merge: only what the outside edit changed is
+ * applied, so edits made meanwhile in the editor or by agents survive, even on
+ * the same layers. Layers keep their identity either way. Returns null when
+ * the root doesn't match (another frame's file, a different tag): the caller
+ * then loads the frame whole.
+ */
+export function reloadFrame(doc: Y.Doc, id: string, html: string, origin: unknown, base?: string): (OpResult & { changes: number }) | null {
+  const parsed = parseHTML(html);
+  const root = parsed.nodes.find((n): n is ParsedElement => n.type === "element");
+  const frame = getNode(doc, id);
+  if (!root || !isFrame(frame) || (root.id && root.id !== id) || root.tag !== frame!.get("tag")) return null;
+  const baseParsed = base !== undefined ? parseHTML(base) : null;
+  const baseRoot = baseParsed?.nodes.find((n): n is ParsedElement => n.type === "element");
+  const baseById = new Map<string, ParsedElement>();
+  const index = (e: ParsedElement) => {
+    if (e.id) baseById.set(e.id, e);
+    for (const c of e.children) if (c.type === "element") index(c);
+  };
+  if (baseRoot) {
+    baseRoot.id ??= id;
+    index(baseRoot);
+  }
+  let changes = 0;
+  doc.transact(() => {
+    changes = syncElement(doc, id, root, baseById);
+    const css = String(frame!.get("css") ?? "");
+    if (css !== parsed.css && (!baseParsed || baseParsed.css !== parsed.css)) {
+      frame!.set("css", parsed.css);
+      changes++;
+    }
+  }, origin);
+  return { ids: [id], warnings: parsed.warnings, changes };
+}
+
+/**
+ * Make a Y.Map hold these entries, touching only what differs. With `base`, only keys the
+ * outside edit changed (base → want) are applied; everything else is left as it is now.
+ */
+function syncMap(m: Y.Map<string>, entries: [string, string][], base?: [string, string][]): number {
+  let changes = 0;
+  const want = new Map(entries);
+  const was = base ? new Map(base) : null;
+  const keys = new Set([...m.keys(), ...want.keys(), ...(was?.keys() ?? [])]);
+  for (const k of keys) {
+    if (was && was.get(k) === want.get(k)) continue; // not changed on disk: keep ours
+    const v = want.get(k);
+    if (v === undefined ? m.has(k) : m.get(k) !== v) {
+      if (v === undefined) m.delete(k);
+      else m.set(k, v);
+      changes++;
+    }
+  }
+  return changes;
+}
+
+/** The same children in the same order (element ids, and text in between)? */
+function sameShape(a: ParsedNode[], b: ParsedNode[]): boolean {
+  return a.length === b.length && a.every((c, i) => c.type === b[i].type && (c.type === "text" || (c as ParsedElement).id === (b[i] as ParsedElement).id));
+}
+
+function syncElement(doc: Y.Doc, id: string, p: ParsedElement, base: Map<string, ParsedElement>): number {
+  const n = getNode(doc, id)!;
+  const was = base.get(id);
+  let changes = syncMap(attrsOf(n)!, p.attrs, was?.attrs) + syncMap(styleOf(n)!, p.style, was?.style);
+  const kids = childrenOf(n)!;
+  const current = kids.toArray();
+
+  // Three-way, when the outside edit kept this layer's structure: recurse, and change only the text it changed.
+  if (was && sameShape(was.children, p.children)) {
+    const docText = current.filter((c) => getNode(doc, c)?.get("type") === "text");
+    let t = 0;
+    p.children.forEach((c, i) => {
+      if (c.type === "text") {
+        const before = (was.children[i] as { text: string }).text;
+        const node = docText[t++] ? getNode(doc, docText[t - 1]) : undefined;
+        if (before !== c.text && node && node.get("text") !== c.text) {
+          node.set("text", c.text);
+          changes++;
+        }
+      } else if (c.id && current.includes(c.id) && getNode(doc, c.id)?.get("tag") === c.tag) {
+        changes += syncElement(doc, c.id, c, base);
+      }
+    });
+    return changes;
+  }
+
+  // The structure changed on disk (or there's no base): take the file's children, reusing what we can.
+  const kept = new Set<string>();
+  const next: string[] = [];
+  p.children.forEach((c, i) => {
+    if (c.type === "text") {
+      // Text has no id: reuse the text node in the same place.
+      const at = current[i];
+      const t = at && !kept.has(at) ? getNode(doc, at) : undefined;
+      if (t?.get("type") === "text") {
+        if (t.get("text") !== c.text) {
+          t.set("text", c.text);
+          changes++;
+        }
+        kept.add(at);
+        next.push(at);
+      } else {
+        next.push(insertParsed(doc, c, id));
+        changes++;
+      }
+      return;
+    }
+    const same = c.id && current.includes(c.id) && !kept.has(c.id) ? getNode(doc, c.id) : undefined;
+    if (same?.get("type") === "element" && same.get("tag") === c.tag) {
+      kept.add(c.id!);
+      changes += syncElement(doc, c.id!, c, base);
+      next.push(c.id!);
+      return;
+    }
+    // New, moved in from elsewhere, or its tag changed: (re)create it, keeping its id when it was ours.
+    if (same) deleteSubtree(doc, c.id!);
+    next.push(insertParsed(doc, c, id));
+    changes++;
+  });
+  for (const c of current) {
+    if (!kept.has(c) && !next.includes(c) && getNode(doc, c)) {
+      deleteSubtree(doc, c);
+      changes++;
+    }
+  }
+  if (current.length !== next.length || current.some((c, i) => c !== next[i])) {
+    kids.delete(0, kids.length);
+    kids.insert(0, next);
+    changes++;
+  }
+  return changes;
+}
+
+export function deleteFrame(doc: Y.Doc, id: string) {
   const frames = framesOf(doc);
   const i = frames.toArray().indexOf(id);
   if (i >= 0) frames.delete(i, 1);
@@ -207,7 +344,7 @@ export function insertHTML(doc: Y.Doc, parentId: string, html: string, index: nu
 export function replaceNode(doc: Y.Doc, id: string, html: string, origin: unknown): OpResult {
   const old = requireElement(doc, id);
   const parsed = parseHTML(html);
-  const root = onlyElement(parsed.nodes, "replace_node html");
+  const root = onlyElement(parsed.nodes, "The HTML");
   let newId = id;
   doc.transact(() => {
     if (isFrame(old)) {
@@ -272,7 +409,7 @@ export function setAttributes(doc: Y.Doc, id: string, attrs: Record<string, stri
       const key = rawKey.trim();
       const lower = key.toLowerCase();
       if (lower === "style" || lower === "data-id" || lower === "data-frame") {
-        warnings.push(`Ignored ${key}: use set_styles for styles; ids can't be changed`);
+        warnings.push(`Ignored ${key}: styles go in style (edit), and ids can't be changed`);
         continue;
       }
       if (!isSafeAttribute(key, value ?? "")) {
@@ -326,7 +463,7 @@ export function moveNodes(
   const target = requireElement(doc, parentId);
   for (const id of ids) {
     const n = requireElement(doc, id);
-    if (isFrame(n)) throw new Error("Frames can't be moved into other layers; use update_frame to reposition.");
+    if (isFrame(n)) throw new Error("Frames can't be moved into other layers; move a frame with x/y or page (edit).");
     if (isInside(doc, parentId, id)) throw new Error("Can't move a layer into itself.");
   }
   doc.transact(() => {

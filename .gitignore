@@ -8,3 +8,4 @@ examples/*.design
 # copied in by the server build for the npm package
 packages/server/README.md
 packages/server/LICENSE
+.design-lock.json

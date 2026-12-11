@@ -9,7 +9,8 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { ComponentSync } from "@design/core";
-import { AgentHistory } from "./agent";
+import { AgentHistory, AgentTasks } from "./agent";
+import { acquireLock } from "./lock";
 import { DesignStore } from "./store";
 import { SyncHub, type Features } from "./sync";
 import { VersionStore } from "./versions";
@@ -26,10 +27,14 @@ export type WorkspaceOptions = {
 };
 
 export class Workspace {
+  private releaseLock: () => void = () => {};
   readonly store: DesignStore;
   readonly sync: SyncHub;
   readonly agents: AgentHistory;
+  readonly tasks: AgentTasks;
   readonly versions: VersionStore;
+  /** Goes up with every change to the design (caches of rendered layout key on it). */
+  version = 0;
   private stopComponents: () => void = () => {};
   private autosave: NodeJS.Timeout | null = null;
   private changedSinceVersion = false;
@@ -37,19 +42,25 @@ export class Workspace {
   constructor(readonly dir: string, readonly opts: WorkspaceOptions) {
     this.store = new DesignStore(dir);
     this.agents = new AgentHistory(this.store.doc);
+    this.tasks = new AgentTasks(this.agents);
     this.versions = new VersionStore(dir, this.store.doc);
     this.sync = new SyncHub(this.store.doc, {
       name: () => this.name,
       mcpUrl: opts.mcpUrl,
       features: opts.features,
       history: () => this.agents.state,
+      statuses: () => this.tasks.statuses,
       onAgentUndo: () => this.agents.undo(),
       onAgentRedo: () => this.agents.redo(),
     });
     // Save failures are logged by the store and retried on the next change; they must never throw.
     this.store.on("error", () => {});
+    // Say so when a file edited outside the app changed the design, so nobody is surprised by it.
+    this.store.on("reloaded", (rel) => this.sync.broadcast({ type: "notice", text: `${rel.replace(/^frames\//, "")} was changed outside the editor and reloaded.` }));
     this.agents.on("activity", (activity) => this.sync.broadcast({ type: "agent-activity", activity }));
     this.agents.on("change", (history) => this.sync.broadcast({ type: "agent-history", history }));
+    this.tasks.on("status", (statuses) => this.sync.broadcast({ type: "agent-status", statuses }));
+    this.store.doc.on("update", () => this.version++);
   }
 
   get doc() {
@@ -61,7 +72,14 @@ export class Workspace {
   }
 
   async open() {
-    await this.store.open();
+    // Before reading anything: a second server on the same folder would fight this one over every save.
+    this.releaseLock = await acquireLock(this.dir, this.opts.mcpUrl.replace(/\/mcp$/, ""));
+    try {
+      await this.store.open();
+    } catch (e) {
+      this.releaseLock();
+      throw e;
+    }
     // Created after loading, so component snapshots start from the design as saved.
     this.stopComponents = new ComponentSync(this.store.doc, COMPONENTS).track();
     this.store.doc.on("update", () => {
@@ -120,8 +138,10 @@ export class Workspace {
     await this.autoVersion();
     this.stopComponents();
     this.sync.closeAll();
+    this.tasks.destroy();
     this.agents.destroy();
     await this.store.close();
+    this.releaseLock();
   }
 }
 

@@ -12,6 +12,8 @@ type ConfirmOptions = {
   message?: string;
   /** Label of the button that goes ahead, e.g. "Delete". */
   confirm?: string;
+  /** Label of the other button (default "Cancel"). */
+  cancel?: string;
   danger?: boolean;
 };
 type PromptOptions = {
@@ -48,7 +50,7 @@ function ConfirmView({ a }: { a: Extract<Ask, { kind: "confirm" }> }) {
     <Dialog title={a.title} onClose={() => answer(false)} alert>
       {a.message && <p className="dialog-message">{a.message}</p>}
       <div className="row-end">
-        <button className="btn" onClick={() => answer(false)}>Cancel</button>
+        <button className="btn" onClick={() => answer(false)}>{a.cancel ?? "Cancel"}</button>
         <button className={"btn " + (a.danger ? "btn-danger" : "btn-primary")} data-autofocus onClick={() => answer(true)}>
           {a.confirm ?? "OK"}
         </button>

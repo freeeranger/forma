@@ -13,12 +13,14 @@
  * Run it behind HTTPS and set --public-url; cookies are Secure then.
  */
 import { createServer, type IncomingMessage } from "node:http";
-import { rm } from "node:fs/promises";
+import { appendFile, rm } from "node:fs/promises";
+import { join } from "node:path";
 import express, { type NextFunction, type Request, type Response, type Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js";
 import { mountChat } from "../chat/routes";
+import { acquireLock } from "../lock";
 import { mountImports } from "../imports";
 import { agentName, serveMcp } from "../mcp";
 import { closeRenderer } from "../render";
@@ -132,6 +134,8 @@ export async function startHosted(opts: HostedOptions) {
   const publicUrl = opts.publicUrl.replace(/\/+$/, "");
   const base = new URL(publicUrl);
   const secure = base.protocol === "https:";
+  // One server per data folder, for the same reason as one per design (see lock.ts).
+  await acquireLock(opts.dataDir, opts.publicUrl);
   const db = await HostedDb.open(opts.dataDir);
   const oauth = new DesignOAuth(opts.dataDir);
   const allowSignup = opts.allowSignup !== false;
@@ -198,6 +202,7 @@ export async function startHosted(opts: HostedOptions) {
   const toolContext = (ws: Workspace, user: UserRecord, agent: string, files?: FileAccess): ToolContext => ({
     ws, agent, user: toUser(user), allowPrivateUrls: false, files,
     figmaToken: () => settingsFor(user.id).get().figmaToken,
+    reportGap: (line) => void appendFile(join(opts.dataDir, "agent-gaps.log"), line.replace(/\n/g, " ") + "\n").catch(() => {}),
   });
 
   const pool = new WorkspacePool(db, publicUrl, (ws, file) => workspaceRouter(ws, {
