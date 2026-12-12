@@ -124,13 +124,13 @@ export function TooltipHost() {
   return createPortal(
     <div
       ref={box}
-      // `tooltip`: a test hook. Inverted colors; `pre-line` keeps line breaks in titles (agent status lists one per line).
-      className="tooltip pointer-events-none fixed z-200 flex max-w-70 items-center gap-2 rounded-lg bg-foreground px-2 py-1 text-2xs leading-snug font-medium whitespace-pre-line text-background shadow-overlay animate-in fade-in-0 duration-100 motion-reduce:animate-none"
+      // `tooltip`: a test hook. Same surface as menus and popovers in either theme; `pre-line` keeps line breaks in titles (agent status lists one per line).
+      className="tooltip pointer-events-none fixed z-200 flex max-w-70 items-center gap-2 rounded-lg bg-popover px-2 py-1 text-2xs leading-snug font-medium whitespace-pre-line text-popover-foreground shadow-overlay animate-in fade-in-0 duration-100 motion-reduce:animate-none"
       role="tooltip"
       style={{ visibility: "hidden" }}
     >
       <span>{tip.text}</span>
-      {tip.keys && <Kbd className="h-4 min-w-4 flex-none rounded-sm bg-background/20 px-1 text-3xs text-current">{tip.keys}</Kbd>}
+      {tip.keys && <Kbd className="h-4 min-w-4 flex-none rounded-sm bg-muted px-1 text-3xs text-muted-foreground">{tip.keys}</Kbd>}
     </div>,
     tip.landmark ?? document.body,
   );
