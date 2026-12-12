@@ -2,10 +2,12 @@
  * The minimap, bottom right of the canvas: every frame on the page as a small
  * block in its own background color, and a rectangle for what's in view.
  * Click or drag anywhere to move the view there; click a frame (or Tab to it
- * and press Enter) to zoom to it. It always shows both the content and the
- * view, so it also finds the way back after panning far away.
+ * and press Enter) to zoom to it. It shows both the content and the view,
+ * so it also finds the way back after panning far away. While everything is
+ * already in view there's nothing to navigate to, so it fades away, and comes
+ * back as soon as something is off-screen (zoomed in, panned, a frame added).
  */
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { X } from "lucide-react";
 import { frameInfo, getNode, layerName, styleOf } from "@design/core";
 import { zoomToRects } from "../commands";
@@ -20,6 +22,7 @@ const W = 208;
 const MAX_H = 148;
 const PAD = 8;
 type Box = { x: number; y: number; w: number; h: number };
+type FrameBox = Box & { id: string; name: string; bg: string };
 
 /** A frame's place and size on the canvas (its rendered height when it grows with its content). */
 function frameBox(id: string): Box {
@@ -27,6 +30,20 @@ function frameBox(id: string): Box {
   const host = hostOf(id);
   return { x: f.x, y: f.y, w: host?.offsetWidth || f.width || 1440, h: host?.offsetHeight || f.height || 900 };
 }
+
+/** Every frame's box, name and color; measured again only when the doc, the page or the sizes may have changed. */
+function measureFrames(): FrameBox[] {
+  return currentFrames().map((id) => {
+    const style = styleOf(getNode(doc, id)!);
+    const bg = style?.get("background") ?? style?.get("background-color") ?? "#ffffff";
+    return { id, ...frameBox(id), name: layerName(doc, id), bg: /url\(|gradient/.test(bg) ? "var(--of-bg)" : bg };
+  });
+}
+const sameBoxes = (a: FrameBox[], b: FrameBox[]) =>
+  a.length === b.length && a.every((f, i) => {
+    const g = b[i];
+    return f.id === g.id && f.x === g.x && f.y === g.y && f.w === g.w && f.h === g.h && f.name === g.name && f.bg === g.bg;
+  });
 
 const union = (boxes: Box[]): Box => {
   const x = Math.min(...boxes.map((b) => b.x));
@@ -37,10 +54,11 @@ const union = (boxes: Box[]): Box => {
 export function Minimap() {
   const camera = useEditor((s) => s.camera);
   const selection = useEditor((s) => s.selection);
-  useEditor((s) => s.version);
-  useEditor((s) => s.page);
-  const [, setTick] = useState(0);
+  const version = useEditor((s) => s.version);
+  const page = useEditor((s) => s.page);
+  const [tick, setTick] = useState(0);
   const dragging = useRef(false);
+  const [held, setHeld] = useState(false);
   const map = useRef<HTMLDivElement>(null);
 
   // Frames grow and shrink as they render; the viewport resizes with the window and panels.
@@ -54,11 +72,18 @@ export function Minimap() {
     };
   }, []);
 
-  const frames = currentFrames();
-  if (!frames.length) return null;
+  // Not on camera moves: reading every frame's size then would cost a layout per frame of a pan.
+  const measured = useRef<{ key: string; boxes: FrameBox[] }>({ key: "", boxes: [] });
+  const key = `${version} ${tick} ${page}`;
+  if (measured.current.key !== key) {
+    const next = measureFrames();
+    measured.current = { key, boxes: sameBoxes(next, measured.current.boxes) ? measured.current.boxes : next };
+  }
+  const boxes = measured.current.boxes;
+
+  if (!boxes.length) return null;
   const vp = viewportEl();
   const view: Box = { x: -camera.x / camera.zoom, y: -camera.y / camera.zoom, w: vp.clientWidth / camera.zoom, h: vp.clientHeight / camera.zoom };
-  const boxes = frames.map((id) => ({ id, ...frameBox(id) }));
   const content = union(boxes);
   const world = union([content, view]);
   const scale = Math.min((W - PAD * 2) / world.w, (MAX_H - PAD * 2) / world.h);
@@ -70,6 +95,10 @@ export function Minimap() {
     height: Math.max(2, b.h * scale),
   });
   const offsetX = ((W - PAD * 2) - world.w * scale) / 2;
+  // Everything in view (a pixel of slack for rounding): nothing to navigate. Never mid-drag on the map.
+  const slack = 1 / camera.zoom;
+  const fits = !held && view.x <= content.x + slack && view.y <= content.y + slack &&
+    view.x + view.w >= content.x + content.w - slack && view.y + view.h >= content.y + content.h - slack;
 
   /** Center the view on the point of the canvas under the pointer. */
   const moveTo = (e: ReactPointerEvent) => {
@@ -79,14 +108,17 @@ export function Minimap() {
     const st = useEditor.getState();
     st.setCamera({ ...st.camera, x: vp.clientWidth / 2 - wx * st.camera.zoom, y: vp.clientHeight / 2 - wy * st.camera.zoom });
   };
-  const zoomTo = (b: Box) => {
-    const c = useEditor.getState().camera;
-    // zoomToRects takes rects in viewport pixels.
-    zoomToRects([{ x: b.x * c.zoom + c.x, y: b.y * c.zoom + c.y, w: b.w * c.zoom, h: b.h * c.zoom }], 1);
-  };
 
   return (
-    <div className="minimap group absolute right-3 bottom-3 z-20 max-[760px]:hidden" role="group" aria-label="Minimap">
+    // `is-idle`: a test hook. Invisible (not just transparent) once faded, so it leaves the tab order.
+    <div
+      className={
+        "minimap group absolute right-3 bottom-3 z-20 transition-[opacity,visibility] duration-200 motion-reduce:transition-none max-[760px]:hidden " +
+        (fits ? "is-idle invisible opacity-0" : "visible opacity-100")
+      }
+      role="group"
+      aria-label="Minimap"
+    >
       <div
         ref={map}
         className="minimap-map relative cursor-pointer touch-none overflow-hidden rounded-lg bg-[color-mix(in_srgb,var(--of-canvas)_85%,var(--of-text))] shadow-overlay"
@@ -96,32 +128,26 @@ export function Minimap() {
           e.preventDefault();
           e.currentTarget.setPointerCapture(e.pointerId);
           dragging.current = true;
+          setHeld(true);
           moveTo(e);
         }}
         onPointerMove={(e) => dragging.current && moveTo(e)}
-        onPointerUp={() => (dragging.current = false)}
-        onPointerCancel={() => (dragging.current = false)}
+        onPointerUp={() => {
+          dragging.current = false;
+          setHeld(false);
+        }}
+        onPointerCancel={() => {
+          dragging.current = false;
+          setHeld(false);
+        }}
       >
-        {boxes.map((b) => {
-          const bg = styleOf(getNode(doc, b.id)!)?.get("background") ?? styleOf(getNode(doc, b.id)!)?.get("background-color") ?? "#ffffff";
-          const name = layerName(doc, b.id);
-          return (
-            <button
-              key={b.id}
-              className={
-                "minimap-frame absolute rounded-xs focus-visible:z-1 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring " +
-                (selection.includes(b.id) ? "is-selected ring-[1.5px] ring-primary" : "ring-1 ring-black/18 hover:ring-primary")
-              }
-              style={{ ...toMap(b), background: /url\(|gradient/.test(bg) ? "var(--of-bg)" : bg }}
-              title={name}
-              aria-label={`Go to frame ${name}`}
-              onClick={() => {
-                useEditor.getState().select(b.id);
-                zoomTo(b);
-              }}
-            />
-          );
-        })}
+        {/* The frames move as one layer (only re-rendered when the scale changes): panning moves just this transform. */}
+        <div
+          className="absolute top-0 left-0"
+          style={{ transform: `translate(${PAD + (content.x - world.x) * scale + offsetX}px, ${PAD + (content.y - world.y) * scale}px)` }}
+        >
+          <MapFrames boxes={boxes} originX={content.x} originY={content.y} scale={scale} selection={selection} />
+        </div>
         <div className="minimap-view pointer-events-none absolute rounded-xs border-[1.5px] border-primary bg-primary/8" style={toMap(view)} aria-hidden />
       </div>
       <Button
@@ -137,3 +163,33 @@ export function Minimap() {
     </div>
   );
 }
+
+const zoomTo = (b: Box) => {
+  const c = useEditor.getState().camera;
+  // zoomToRects takes rects in viewport pixels.
+  zoomToRects([{ x: b.x * c.zoom + c.x, y: b.y * c.zoom + c.y, w: b.w * c.zoom, h: b.h * c.zoom }], 1);
+};
+
+/** The frames' blocks, placed relative to the content's top left (the parent moves them all). */
+const MapFrames = memo(function MapFrames({ boxes, originX, originY, scale, selection }: {
+  boxes: FrameBox[]; originX: number; originY: number; scale: number; selection: string[];
+}) {
+  return boxes.map((b) => (
+    <button
+      key={b.id}
+      className={
+        "minimap-frame absolute rounded-xs focus-visible:z-1 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring " +
+        (selection.includes(b.id) ? "is-selected ring-[1.5px] ring-primary" : "ring-1 ring-black/18 hover:ring-primary")
+      }
+      style={{
+        left: (b.x - originX) * scale, top: (b.y - originY) * scale, width: Math.max(2, b.w * scale), height: Math.max(2, b.h * scale), background: b.bg,
+      }}
+      title={b.name}
+      aria-label={`Go to frame ${b.name}`}
+      onClick={() => {
+        useEditor.getState().select(b.id);
+        zoomTo(b);
+      }}
+    />
+  ));
+});

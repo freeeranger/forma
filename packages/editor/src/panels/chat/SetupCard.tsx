@@ -1,10 +1,12 @@
 /**
  * The chat's inline setup: pick a provider, paste a key (or a local server's
  * URL), optionally a model. Shown instead of the composer until the chat can
- * run, and again when the server rejects the key.
+ * run, and again when the server rejects the key. When Claude Code is on this
+ * computer and signed in, it's one button ("Use Claude Code"); the form is
+ * behind "Other providers…".
  */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { CircleAlert, RefreshCw } from "lucide-react";
+import { CircleAlert, RefreshCw, Sparkles } from "lucide-react";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
@@ -74,6 +76,51 @@ function ClaudeCodeState({ status, id }: { status: ClaudeCodeStatus | null; id: 
   );
 }
 
+/** Claude Code is ready: one click uses it. */
+function QuickStart({ status, onOthers, onDone }: { status: ClaudeCodeStatus; onOthers: () => void; onDone?: () => void }) {
+  const id = useId();
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const use = async () => {
+    setError("");
+    setSaving(true);
+    try {
+      await useAiSettings.getState().save({ ai: { provider: "claude-code" } });
+      onDone?.();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <section className="chat-setup flex flex-col gap-3 rounded-lg border p-3" aria-labelledby={`${id}-title`}>
+      <div className="flex flex-col gap-1">
+        <h3 id={`${id}-title`} className="m-0 text-sm font-semibold">Connect a model</h3>
+        <p className="m-0 flex gap-1.5 text-xs/[1.5] text-muted-foreground" role="status">
+          <span className="mt-1.5 size-1.5 flex-none rounded-full bg-ok" aria-hidden />
+          <span>
+            Found Claude Code {status.version}, signed in {status.authMethod === "claude.ai" ? "with your Claude plan" : "with its own API key"}.
+            {" "}It runs on this computer; design never sees your credentials.
+          </span>
+        </p>
+      </div>
+      {error && (
+        <p className="m-0 flex gap-1.5 text-xs" role="alert">
+          <CircleAlert className="mt-0.5 size-3.5 flex-none text-destructive-text" aria-hidden />
+          {error}
+        </p>
+      )}
+      <div className="flex flex-col gap-1.5">
+        <Button className="chat-setup-use w-full" data-autofocus disabled={saving} onClick={() => void use()}>
+          <Sparkles aria-hidden /> {saving ? "Connecting…" : "Use Claude Code"}
+        </Button>
+        <Button variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={onOthers}>Other providers…</Button>
+      </div>
+    </section>
+  );
+}
+
 export function SetupCard({ settings, hosted, fix, onDone }: {
   settings: Settings;
   hosted: boolean;
@@ -96,9 +143,16 @@ export function SetupCard({ settings, hosted, fix, onDone }: {
   const [saving, setSaving] = useState(false);
   const id = useId();
   const first = useRef<HTMLInputElement>(null);
+  const providerField = useRef<HTMLSelectElement>(null);
   useEffect(() => {
     if (fix) first.current?.focus();
   }, [fix]);
+  // Claude Code ready and nothing else chosen: offer it as one click, the form behind "Other providers…".
+  const [others, setOthers] = useState(false);
+  const quick = !hosted && !fix && !others && claudeCodeReady(claudeCode) && (fresh || settings.ai.provider === "claude-code");
+  useEffect(() => {
+    if (others) providerField.current?.focus();
+  }, [others]);
 
   const info = providerInfo(provider);
   const local = provider === "local";
@@ -130,6 +184,21 @@ export function SetupCard({ settings, hosted, fix, onDone }: {
     }
   };
 
+  if (quick) {
+    return (
+      <QuickStart
+        status={claudeCode!}
+        onDone={onDone}
+        onOthers={() => {
+          const p = provider === "claude-code" ? "anthropic" : provider;
+          setProvider(p);
+          setModel(settings.ai.models[p] ?? "");
+          setOthers(true);
+        }}
+      />
+    );
+  }
+
   return (
     <form
       className="chat-setup flex flex-col gap-3 rounded-lg border p-3"
@@ -149,6 +218,8 @@ export function SetupCard({ settings, hosted, fix, onDone }: {
       </div>
       <Field id={`${id}-provider`} label="Provider">
         <NativeSelect
+          ref={providerField}
+          data-autofocus
           id={`${id}-provider`}
           className="w-full"
           value={provider}
@@ -203,7 +274,7 @@ export function SetupCard({ settings, hosted, fix, onDone }: {
       </Field>
       {error && (
         <p className="m-0 flex gap-1.5 text-xs" role="alert">
-          <CircleAlert className="mt-0.5 size-3.5 flex-none text-destructive" aria-hidden />
+          <CircleAlert className="mt-0.5 size-3.5 flex-none text-destructive-text" aria-hidden />
           {error}
         </p>
       )}

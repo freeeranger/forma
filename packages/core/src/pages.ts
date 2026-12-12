@@ -56,7 +56,14 @@ export function pageOf(doc: Y.Doc, frameId: string): string | undefined {
 
 /** Frames on a page, in canvas (layers panel) order. */
 export function framesOnPage(doc: Y.Doc, pageId: string): string[] {
-  return framesOf(doc).toArray().filter((f) => pageOf(doc, f) === pageId);
+  // The page ids once, not per frame (pageOf looks the page up): designs can have hundreds of frames.
+  const pages = pagesOf(doc).toArray().map((p) => p.get("id"));
+  if (!pages.includes(pageId)) return [];
+  const first = pages[0];
+  return framesOf(doc).toArray().filter((f) => {
+    const page = getNode(doc, f)?.get("page");
+    return (typeof page === "string" && pages.includes(page) ? page : first) === pageId;
+  });
 }
 
 export function createPage(doc: Y.Doc, name: string, origin: unknown, index?: number): OpResult {

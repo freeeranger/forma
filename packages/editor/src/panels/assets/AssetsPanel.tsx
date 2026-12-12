@@ -1,7 +1,7 @@
 /** Components, icons (Iconify search) and images (the design's assets folder). Drag onto the canvas or click to insert. */
-import { useEffect, useRef, useState, type DragEvent } from "react";
-import { Component, Search, Upload } from "lucide-react";
-import { frameOf, listComponents } from "@design/core";
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { ChevronDown, ChevronRight, Component, Search, Upload } from "lucide-react";
+import { frameOf, listComponents, listComponentSets } from "@design/core";
 import { api, apiUrl } from "../../api";
 import { uploadImage } from "../../commands";
 import { doc } from "../../doc";
@@ -26,46 +26,91 @@ const dragProps = (asset: Asset) => ({
   },
 });
 
+/** Select a main or set on its page. */
+function goTo(id: string) {
+  const frame = frameOf(doc, id);
+  const page = frame ? pageOf(doc, frame) : undefined;
+  if (page) goToPage(page, { select: [id] });
+  else useEditor.getState().select(id);
+}
+
+/** One insertable component: click inserts it, drag places it; "Main" goes to it. */
+function ComponentRow({ main, label, count, goToId, nested, children }: {
+  main: string; label: string; count: number; goToId?: string; nested?: boolean; children?: ReactNode;
+}) {
+  return (
+    <li className="flex items-center gap-1 pr-1.5">
+      {children}
+      <button
+        className={cn(
+          "asset-row flex h-7 min-w-0 flex-1 cursor-grab items-center gap-1.5 rounded-md px-2 text-left outline-hidden hover:bg-muted",
+          "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:hover:bg-transparent",
+          nested && "ml-5 text-muted-foreground hover:text-foreground",
+        )}
+        title={`Insert ${label} (or drag it onto the canvas)`}
+        disabled={!canEdit()}
+        onClick={() => insertAsset({ kind: "component", id: main })}
+        {...dragProps({ kind: "component", id: main })}
+      >
+        <Component aria-hidden className={cn("flex-none text-component", nested ? "size-3" : "size-3.5")} />
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <span className="text-2xs text-muted-foreground tabular-nums" title={`${count} instance${count === 1 ? "" : "s"}`}>{count}</span>
+      </button>
+      {goToId && (
+        <Button variant="link" size="xs" className="text-2xs" title="Go to the main component" onClick={() => goTo(goToId)}>
+          Main
+        </Button>
+      )}
+    </li>
+  );
+}
+
 function Components() {
   useEditor((s) => s.version);
+  const [open, setOpen] = useState<Set<string>>(new Set());
   const components = listComponents(doc);
   if (!components.length) {
     return <p className={NOTE}>No components yet. Select a layer and press Ctrl+Alt+K (or use “Create component”).</p>;
   }
+  // Sets (variants grouped under their name) and lone mains, by name.
+  const items = [
+    ...listComponentSets(doc).filter((s) => s.variants.length).map((s) => ({ name: s.name, set: s })),
+    ...components.filter((c) => !c.set).map((c) => ({ name: c.name, main: c })),
+  ].sort((a, b) => a.name.localeCompare(b.name));
+  const hasSets = items.some((it) => "set" in it);
+  const toggle = (id: string) => setOpen((o) => {
+    const n = new Set(o);
+    if (!n.delete(id)) n.add(id);
+    return n;
+  });
   return (
     <ul className="px-1.5">
-      {components.map((c) => (
-        <li key={c.id} className="flex items-center gap-1 pr-1.5">
-          <button
-            className={cn(
-              "asset-row flex h-7 min-w-0 flex-1 cursor-grab items-center gap-1.5 rounded-md px-2 text-left outline-hidden hover:bg-muted",
-              "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:hover:bg-transparent",
-            )}
-            title={`Insert ${c.name} (or drag it onto the canvas)`}
-            disabled={!canEdit()}
-            onClick={() => insertAsset({ kind: "component", id: c.id })}
-            {...dragProps({ kind: "component", id: c.id })}
-          >
-            <Component aria-hidden className="size-3.5 flex-none text-component" />
-            <span className="min-w-0 flex-1 truncate">{c.name}</span>
-            <span className="text-2xs text-muted-foreground tabular-nums" title={`${c.instances} instance${c.instances === 1 ? "" : "s"}`}>{c.instances}</span>
-          </button>
-          <Button
-            variant="link"
-            size="xs"
-            className="text-2xs"
-            title="Go to the main component"
-            onClick={() => {
-              const frame = frameOf(doc, c.id);
-              const page = frame ? pageOf(doc, frame) : undefined;
-              if (page) goToPage(page, { select: [c.id] });
-              else useEditor.getState().select(c.id);
-            }}
-          >
-            Main
-          </Button>
-        </li>
-      ))}
+      {items.map((it) => {
+        if ("main" in it) {
+          return (
+            <ComponentRow key={it.main.id} main={it.main.id} label={it.name} count={it.main.instances} goToId={it.main.id}>
+              {/* Lines up with the sets' names. */}
+              {hasSets && <span className="-mr-1 size-5 flex-none" aria-hidden />}
+            </ComponentRow>
+          );
+        }
+        const s = it.set;
+        const expanded = open.has(s.id);
+        return [
+          <ComponentRow key={s.id} main={s.variants[0].id} label={s.name} count={s.instances} goToId={s.id}>
+            <button
+              className="asset-set-toggle -mr-1 grid size-5 flex-none cursor-pointer place-items-center rounded-sm text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring"
+              aria-expanded={expanded}
+              aria-label={`${expanded ? "Hide" : "Show"} ${s.name} variants`}
+              title={`${s.variants.length} variant${s.variants.length === 1 ? "" : "s"}: ${s.props.map((p) => p.name).join(", ")}`}
+              onClick={() => toggle(s.id)}
+            >
+              {expanded ? <ChevronDown className="size-3" aria-hidden /> : <ChevronRight className="size-3" aria-hidden />}
+            </button>
+          </ComponentRow>,
+          ...(expanded ? s.variants.map((v) => <ComponentRow key={v.id} main={v.id} label={v.name} count={v.instances} nested />) : []),
+        ];
+      })}
     </ul>
   );
 }

@@ -20,7 +20,8 @@ import { join } from "node:path";
 import type { IncomingMessage } from "node:http";
 import { configDir } from "../settings";
 import type { ToolContext } from "../tools";
-import { ChatError, MAX_STEPS, toolTitle } from "./shared";
+import { ChatError, MAX_STEPS, type ChatImage } from "./shared";
+import { describeStep, type Step } from "./steps";
 
 const CLI = process.env.DESIGN_CLAUDE_BIN || "claude";
 export const TURN_HEADER = "x-design-chat-turn";
@@ -111,12 +112,14 @@ export type ClaudeCodeTurn = {
   sessionId?: string;
   system: string;
   userText: string;
+  /** Images the person attached: sent as image blocks in a stream-json user message. */
+  images?: ChatImage[];
   mcpUrl: string;
   /** Tool calls in this turn run with this context (origin = the chat turn). */
   ctx: ToolContext;
   emit: (e:
     | { type: "text" | "thinking"; delta: string }
-    | { type: "tool"; id: string; name: string; title: string }
+    | ({ type: "tool"; id: string; name: string } & Step)
     | { type: "tool-result"; id: string; ok: boolean; summary: string }
     | { type: "notice"; text: string }) => void;
   signal: AbortSignal;
@@ -137,6 +140,15 @@ function resultText(content: unknown): string {
   return "";
 }
 
+/** One user message in Claude Code's stream-json input: the images as base64 image blocks, then the text. */
+export function userMessage(text: string, images: ChatImage[]): string {
+  const content = [
+    ...images.map((img) => ({ type: "image", source: { type: "base64", media_type: img.mediaType, data: img.data } })),
+    { type: "text", text },
+  ];
+  return JSON.stringify({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, session_id: "" }) + "\n";
+}
+
 /** Claude Code's own wording for "not signed in" varies by version; match the usual ones. */
 const looksSignedOut = (s: string) => /log ?in|sign ?in|not authenticated|invalid api key|oauth|credentials/i.test(s);
 
@@ -150,10 +162,12 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
   await mkdir(cwd, { recursive: true });
 
   const mcpConfig = { mcpServers: { design: { type: "http", url: t.mcpUrl, headers: { [TURN_HEADER]: token } } } };
+  // With images the message goes in as one stream-json user message (text otherwise, as plain as it gets).
+  const images = t.images ?? [];
   const args = [
     "-p",
     "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-    "--input-format", "text",
+    "--input-format", images.length ? "stream-json" : "text",
     "--mcp-config", JSON.stringify(mcpConfig), "--strict-mcp-config",
     // Only the design's tools: no shell, no file access, no web.
     "--tools", "", "--allowedTools", "mcp__design",
@@ -211,7 +225,7 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
             for (const b of line.message?.content ?? []) {
               if (b.type !== "tool_use" || !b.id || !b.name) continue;
               const name = b.name.startsWith(PREFIX) ? b.name.slice(PREFIX.length) : b.name;
-              t.emit({ type: "tool", id: b.id, name, title: toolTitle(name, b.input) });
+              t.emit({ type: "tool", id: b.id, name, ...describeStep(name, b.input, t.ctx.ws.doc) });
             }
             return;
           case "user":
@@ -273,7 +287,7 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
           reject(looksSignedOut(stderr) ? new ChatError("Claude Code isn't signed in. Run `claude auth login` in a terminal, then try again.", "setup") : new Error(detail));
         });
       });
-      child.stdin.end(t.userText);
+      child.stdin.end(images.length ? userMessage(t.userText, images) : t.userText);
     });
   } finally {
     turns.delete(token);

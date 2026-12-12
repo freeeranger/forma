@@ -6,7 +6,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { ToolOutput } from "../tools";
 import type { TurnInput } from "./agent";
-import { MAX_STEPS, summarize, toolTitle } from "./shared";
+import { MAX_STEPS, summarize } from "./shared";
 
 type Params = Anthropic.Beta.MessageCreateParamsStreaming;
 
@@ -44,7 +44,13 @@ function toolResult(id: string, out: ToolOutput): Anthropic.Beta.BetaToolResultB
 export async function anthropicTurn(t: TurnInput): Promise<string> {
   const client = new Anthropic({ apiKey: t.apiKey });
   const history = t.history as Anthropic.Beta.BetaMessageParam[];
-  history.push({ role: "user", content: t.userText });
+  // The person's images first, then the text (Claude reads images best before the question).
+  history.push({
+    role: "user",
+    content: t.images.length
+      ? [...t.images.map((img) => ({ type: "image" as const, source: { type: "base64" as const, media_type: img.mediaType, data: img.data } })), { type: "text" as const, text: t.userText }]
+      : t.userText,
+  });
   const tools: Anthropic.Beta.BetaTool[] = t.tools.map((tool, i) => ({
     name: tool.name,
     description: tool.description,
@@ -98,7 +104,7 @@ export async function anthropicTurn(t: TurnInput): Promise<string> {
 
     const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
     for (const use of uses) {
-      t.emit({ type: "tool", id: use.id, name: use.name, title: toolTitle(use.name, use.input) });
+      t.emit({ type: "tool", id: use.id, name: use.name, ...t.describe(use.name, use.input) });
       const out = t.signal.aborted
         ? { isError: true, content: [{ type: "text" as const, text: "Stopped by the person." }] }
         : await t.runTool(use.name, use.input);

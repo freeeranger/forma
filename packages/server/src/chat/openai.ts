@@ -5,7 +5,7 @@
  */
 import type { ToolOutput } from "../tools";
 import type { TurnInput } from "./agent";
-import { MAX_STEPS, ProviderError, summarize, toolTitle } from "./shared";
+import { MAX_STEPS, ProviderError, summarize } from "./shared";
 
 type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 type Message =
@@ -60,7 +60,12 @@ const textOf = (out: ToolOutput) =>
 
 export async function openaiTurn(t: TurnInput, opts: { images: boolean }): Promise<string> {
   const history = t.history as Message[];
-  history.push({ role: "user", content: t.userText });
+  history.push({
+    role: "user",
+    content: t.images.length
+      ? [{ type: "text", text: t.userText }, ...t.images.map((img) => ({ type: "image_url" as const, image_url: { url: `data:${img.mediaType};base64,${img.data}` } }))]
+      : t.userText,
+  });
   const tools = t.tools.map((tool) => ({
     type: "function",
     function: { name: tool.name, description: tool.description, parameters: tool.schema },
@@ -118,7 +123,7 @@ export async function openaiTurn(t: TurnInput, opts: { images: boolean }): Promi
 
     const images: string[] = [];
     for (const call of toolCalls) {
-      t.emit({ type: "tool", id: call.id, name: call.function.name, title: toolTitle(call.function.name, safeJson(call.function.arguments)) });
+      t.emit({ type: "tool", id: call.id, name: call.function.name, ...t.describe(call.function.name, safeJson(call.function.arguments)) });
       let out: ToolOutput;
       const args = safeJson(call.function.arguments);
       if (finish === "length") out = { isError: true, content: [{ type: "text", text: "Not run: the response was cut off." }] };

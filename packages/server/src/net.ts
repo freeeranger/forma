@@ -86,7 +86,7 @@ function guardedLookup(allowPrivate: boolean): LookupFunction {
 /** GET a URL (following redirects safely) with a size limit. */
 export async function fetchPublic(
   raw: string,
-  opts: { allowPrivate?: boolean; maxBytes?: number; accept?: string; timeoutMs?: number } = {},
+  opts: { allowPrivate?: boolean; maxBytes?: number; accept?: string; timeoutMs?: number; referer?: string } = {},
 ): Promise<{ data: Buffer; contentType: string; url: string }> {
   const max = opts.maxBytes ?? 25 * 1024 * 1024;
   const allowPrivate = !!opts.allowPrivate;
@@ -95,7 +95,8 @@ export async function fetchPublic(
     const url = await assertPublicUrl(current, allowPrivate);
     const res = await new Promise<IncomingMessage>((resolve, reject) => {
       const req = (url.protocol === "https:" ? httpsRequest : httpRequest)(url, {
-        headers: { accept: opts.accept ?? "*/*", "user-agent": "design-canvas" },
+        // Referer: some sites serve fonts and images only to their own pages.
+        headers: { accept: opts.accept ?? "*/*", "user-agent": "design-canvas", ...(opts.referer ? { referer: opts.referer } : {}) },
         lookup: guardedLookup(allowPrivate),
         timeout: opts.timeoutMs ?? 20_000,
       }, resolve);

@@ -22,10 +22,12 @@ Ask it to design something ("design a pricing page for a note-taking app") and w
 
 ## What's in it
 
-- **Canvas editing that feels like Figma**: frames, auto layout (flexbox), absolute layers, smart guides, snapping, multi-select, drag to reorder and reparent, inline text editing, a full properties panel, copy/paste as HTML, undo.
+- **Canvas editing that feels like Figma**: frames, auto layout (flexbox), absolute layers, smart guides, snapping, align and distribute, multi-select, drag to reorder and reparent, inline text editing, a full properties panel, copy/paste as HTML, undo.
+- **Export**: frames and layers as PNG, JPG (0.5x to 4x) or PDF from the Design tab (`Mod+Shift+E`), rendered exactly like agents see them; several at once come as a zip.
 - **Pages**: group frames into pages; each page keeps its own view.
 - **Variables**: design tokens (colors, spacing, radii, type scale, shadows) in `tokens.css`, edited in the Variables panel. Renaming a variable updates every layer that uses it. **Modes** (dark, or any theme) give variables other values; a frame picks its mode under Theme.
 - **Components and instances**: make any layer a component, drop instances from the Assets panel. Changing the main updates every instance; edits inside an instance are overrides that survive. Reset or detach instances.
+- **Variants and component properties**: "Add variant" turns a component into a set (Size = Small / Large, State = Default / Hover…); an instance switches variant from one select per property and keeps its overrides. Layers inside a main can drive properties (show/hide a layer, a text) that instances set in the properties panel. Plain HTML: `<div data-component-set>` around mains with `data-variant="Size=Large"`, layers with `data-prop-visible` / `data-prop-text`.
 - **Assets**: components, 200,000+ open-source icons (Iconify), and the design's images folder.
 - **AI, your way**:
   - Any MCP client designs on the canvas live, with tools built for fast, good iteration (see [How agents work](#how-agents-work)).
@@ -34,7 +36,7 @@ Ask it to design something ("design a pricing page for a note-taking app") and w
   - **You see what agents do**: their edits are highlighted, the top bar shows what each agent is working on, and **Undo AI** undoes an agent's whole task (or a chat turn) in one step without touching your edits. Write a **design brief** (`design.md`) and every agent follows it.
 - **Prototypes and preview**: link layers to frames; preview frames in a real browser frame at device widths, where `@media` rules apply. On the canvas, a frame's `@media (max-width)` rules respond to the frame's own width.
 - **Developer handoff**: the Code tab gives clean HTML with inline styles or with CSS classes; download a frame as an HTML page. Coding agents get the same through `export_code` and MCP resources (`design://frames/<id>.html`).
-- **Import**: capture a live web page into editable layers, or import a Figma file (pages, auto layout, text, images, vectors, components).
+- **Import**: capture a live web page into editable layers (its web fonts are copied into the design, so they keep working), or import a Figma file (pages, auto layout, text, images, vectors, components).
 - **Version history**: named versions and autosaves; restore any of them.
 - **Plugins**: small web apps that extend the editor through a sandboxed API. Two come built in (contrast checker, placeholder content); see [docs/plugins.md](docs/plugins.md).
 - **Hosting for teams (optional)**: `design serve` adds accounts, shared files, share links, live cursors and selections, and a remote MCP endpoint with OAuth so claude.ai and ChatGPT can connect as connectors. See [docs/hosting.md](docs/hosting.md).
@@ -55,6 +57,7 @@ The tools are a few big verbs over HTML, designed so an agent can design and ite
 - **`draw`** creates from HTML with inline styles: whole screens (each top-level element is a frame) or layers inside or instead of one. Placeholders reuse what exists: `data-icon="lucide:star"` (icons), `data-instance="<id>"` (components), `data-copy`, `data-move`. Any Google font works by name; it's imported automatically.
 - **`edit`** makes many changes to many layers in one call (styles, text, attributes, moves, visibility, component swaps), and `swap` re-brands colors, fonts or radii across a frame or the file.
 - **Every change answers with a picture and a design review**: text cut off or spilling out, layers outside the frame or their parent, overlapping text, low contrast, small text and click targets, broken images, fonts that don't load. `inspect` gives the same for any frame, with real layer sizes; `outline` and `search` find what's there.
+- **Variations**: asked for options, `variations` copies a frame (or a layer) side by side as a set; the agent makes each one different, and the person compares them with a bar above the set and keeps one (it takes the original's place) or discards them. "Try 3 variations" in the right-click menu asks the chat for them.
 - **Tasks**: calls carry `context` (what the person asked for) and `done`. The editor shows what the agent is working on, a task is one Undo AI step, and `show` brings the result into view.
 - **Everything else**: the design brief, tokens with modes, components, pages, comments, photo/icon/font search, versions, export, web and Figma import, and a `guide` with topics (layout, typography, color, components, responsive…). Claude Code also gets prompts: `/mcp__design__design_screen`, `/mcp__design__review`, `/mcp__design__responsive`.
 
@@ -72,11 +75,11 @@ Selection works like Figma: a click selects the top-level layer, double-click go
 
 Right-click a layer, a frame, a page or the empty canvas for what applies there (arrange, components, "Select layer" for what's under the pointer, "Move to page", "Copy as HTML", comments). Everything else is in the main menu behind the file name, and **Cmd/Ctrl+K** finds any command, page or frame by name. Press **?** for every shortcut. Side panels resize by dragging their edge and hide with **Cmd/Ctrl+\\**; sizes are remembered.
 
-Working with the AI: start from the empty canvas's prompt (it goes to the chat), or open the chat with **Cmd/Ctrl+L**. To change one part, select it and click **Ask AI** under it (or right-click → Ask AI): the message box then shows that the AI will see your selection. Under each reply, **Changed N layers · Show · Undo** lets you review or revert that turn. The design brief (in the Design tab when nothing is selected) is what steers the AI most: what it's for, the brand, the rules.
+Working with the AI: start from the empty canvas's prompt (it goes to the chat), or open the chat with **Cmd/Ctrl+L**. To change one part, select it and click **Ask AI** under it (or right-click → Ask AI): the message box then shows that the AI will see your selection. Under each reply, what it did (**Made Landing**, **Changed CTA**) with **Show · Undo** lets you review or revert that turn; **Try again** on the latest reply undoes it and asks again, and a few follow-ups ("Make a mobile version", "Try 3 variations") are one click away. Paste, drop or attach images (screenshots, references) to a message. **New chat** keeps the last conversation under **Past chats** (the clock in the chat header). If Claude Code is installed and signed in, setting up the chat is one click: **Use Claude Code**. The design brief (in the Design tab when nothing is selected) is what steers the AI most: what it's for, the brand, the rules.
 
 The AI chat opens as its own column next to the properties panel, so you can prompt and tweak side by side; when the canvas gets tight, the left panel collapses to a rail of icons whose tabs open as flyouts (View → Collapse left panel does it by hand). **Follow AI** (on by default; toggle it in the chat header, the top bar while an agent works, or the View menu) moves the view to whatever the AI is changing, on any page; move the view yourself and it pauses for a moment.
 
-The minimap (bottom right; View menu to hide it) shows every frame on the page and where you are: click or drag on it to move, click a frame to zoom to it. Code shows syntax-highlighted everywhere: the Code tab, CSS and attribute fields, tokens.css and chat replies.
+The minimap (bottom right; View menu to hide it) shows every frame on the page and where you are: click or drag on it to move, click a frame to zoom to it. It fades away while everything is already in view. Code shows syntax-highlighted everywhere: the Code tab, CSS and attribute fields, tokens.css and chat replies.
 
 The editor works from the keyboard too: Tab moves between layers on the canvas, the Layers panel is an arrow-key tree (F2 renames), menus and tabs follow the usual arrow-key patterns, and Shift+F10 opens the right-click menu for the selection.
 
@@ -150,13 +153,17 @@ npx tsx packages/server/scripts/e2e-features.ts 7777 <design-dir> <out-dir>   # 
 npx tsx packages/server/scripts/e2e-ui.ts 7777 <design-dir> <out-dir>         # menus, right-click, panels, shortcuts, quick actions, keyboard use
 npx tsx packages/server/scripts/e2e-details.ts 7777 <design-dir> <out-dir>      # minimap, tooltips, syntax highlighting, smooth scroll (fresh design)
 npx tsx packages/server/scripts/e2e-layout.ts 7777 <design-dir> <out-dir>       # chat + properties together, left rail, Follow AI (fresh design)
+npx tsx packages/server/scripts/e2e-canvas.ts 7777 <design-dir> <out-dir>       # align and distribute, export (fresh design, server from source)
 npx tsx packages/server/scripts/a11y.ts 7777 <design-dir> <out-dir>           # axe-core audit of the editor chrome, light and dark
 npx tsx packages/server/scripts/e2e-agents.ts 7777 <design-dir> <out-dir>       # agent tasks, review, show, brief, token modes (fresh design)
+npx tsx packages/server/scripts/e2e-components.ts 7777 <design-dir> <out-dir>   # component sets, variants and properties, editor and MCP (fresh design)
+npx tsx packages/server/scripts/e2e-variations.ts 7777 <design-dir> <out-dir>   # AI options side by side, compare bar, keep one, undo (fresh design)
 npx tsx packages/server/scripts/eval-agent.ts <out-dir> [task …]              # real Claude Code on design tasks, measured (uses your plan)
 npx tsx packages/server/scripts/e2e-sync.ts 7795 <scratch-dir> <out-dir>      # one server per folder, outside file edits, restarts with unsent edits
 npx tsx packages/server/scripts/e2e-claude-code.ts 7790 <scratch-dir> <out-dir>  # Claude Code chat provider with a fake CLI (REAL=1: one turn on your own Claude Code)
 npx tsx packages/server/scripts/e2e-hosted.ts 7900 <data-dir> <out-dir>       # starts its own hosted server: accounts, sharing, dashboard, OAuth
 npx tsx packages/server/scripts/capture-test.ts <out-dir>                    # URL capture fidelity
+npx tsx packages/server/scripts/e2e-capture.ts 7890 <scratch> <out-dir>     # starts its own server: captured fonts copied into the design
 npx tsx packages/server/scripts/figma-test.ts                                # Figma import pipeline (mocked API)
 ```
 

@@ -4,6 +4,7 @@
  */
 import { extname } from "node:path";
 import express, { type Request, type Response, type NextFunction, type Router } from "express";
+import { exportHandler } from "./export";
 import { serveMcp } from "./mcp";
 import { ICON_SETS, iconSvg, searchIcons } from "./icons";
 import { listPlugins, pluginFile } from "./plugins";
@@ -26,6 +27,7 @@ export type RouteOptions = {
 const MIME: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
   ".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml",
+  ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".otf": "font/otf",
 };
 
 /** Wrap an async handler so errors become JSON 400s instead of crashes. */
@@ -73,8 +75,9 @@ export function workspaceRouter(ws: Workspace, opts: RouteOptions): Router {
     res.json({ src: await ws.saveAsset(Buffer.concat(chunks), type) });
   }));
   router.get("/assets", need("view"), handle(async (_req, res) => res.json({ assets: await ws.listAssets() })));
-  router.get("/assets/:name", need("view"), handle(async (req, res) => {
-    const name = String(req.params.name);
+  // Fonts copied from captured pages live in assets/fonts/.
+  router.get(["/assets/:name", "/assets/fonts/:font"], need("view"), handle(async (req, res) => {
+    const name = req.params.font ? `fonts/${req.params.font}` : String(req.params.name);
     const data = await ws.readAsset(name);
     if (!data) return res.status(404).end();
     res.set({
@@ -91,6 +94,11 @@ export function workspaceRouter(ws: Workspace, opts: RouteOptions): Router {
   router.get("/api/icons/svg", need("view"), handle(async (req, res) => {
     res.type("text/plain").send(await iconSvg(String(req.query.name ?? ""), Number(req.query.size) || 24));
   }));
+
+  // Export layers as PNG / JPG / PDF, rendered like agents' pictures. Viewers can export what they can see.
+  router.get("/api/export", need("view"), handle(exportHandler(() => ({
+    doc: ws.doc, assets: (name) => ws.readAsset(name), allowPrivate: !ws.opts.features.hosted,
+  }))));
 
   router.get("/api/versions", need("view"), handle(async (_req, res) => res.json({ versions: await ws.versions.list() })));
   router.post("/api/versions", need("edit"), express.json(), handle(async (req, res) => {

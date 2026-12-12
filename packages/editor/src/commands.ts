@@ -1,6 +1,7 @@
 /** Editor commands behind shortcuts, menus and the clipboard. */
 import {
   createComponent, detachInstance, frameOf, instanceMain, isDirectInstance, instanceRootOf, pageOf, resetInstance,
+  addVariant, createComponentSet, isComponent, isComponentSet, variantsOf,
   childrenOf, deleteNodes, frameInfo, framesOf, getNode, groupNodes, isFrame, moveFrame, moveNodes, parentOf,
   pasteHTML, serializeForClipboard, setAttributes, setStyles, styleOf, ungroupNode, updateFrame, exportCode, tokensCss,
   moveFramesToPage,
@@ -462,6 +463,38 @@ export function detachSelection() {
 export function resetSelection() {
   const ids = selected().filter((id) => instanceMain(doc, id) !== undefined && isDirectInstance(doc, id));
   run(() => doc.transact(() => ids.forEach((id) => resetInstance(doc, id, LOCAL)), LOCAL));
+}
+
+/** The main "Add variant" copies: the selected main, or a selected set's last variant. */
+export function variantSource(): string | undefined {
+  const id = selected().length === 1 ? selected()[0] : undefined;
+  if (!id) return undefined;
+  if (isComponent(doc, id)) return id;
+  return isComponentSet(doc, id) ? variantsOf(doc, id).at(-1) : undefined;
+}
+
+/** Copy the selected main as a new variant (making a set around it first), select it and go to its value. */
+export function addVariantToSelection() {
+  const main = variantSource();
+  if (!main) return state().notify("Select a main component to add a variant.");
+  run(() => {
+    const { ids: [v], warnings } = addVariant(doc, main, LOCAL);
+    state().select(v);
+    if (warnings[0]) state().notify(warnings[0]);
+    // The new variant's first value is a placeholder ("Variant 2"): put the cursor there.
+    setTimeout(() => document.querySelector<HTMLInputElement>(".variant-value input")?.select(), 50);
+  });
+}
+
+/** Combine the selected layers into one component set (each becomes a variant). */
+export function combineAsVariants() {
+  const ids = selectionInOrder();
+  if (ids.length < 2) return state().notify("Select two or more layers to combine as variants.");
+  run(() => {
+    const r = createComponentSet(doc, ids, LOCAL);
+    state().select(r.set);
+    if (r.warnings[0]) state().notify(r.warnings[0]);
+  });
 }
 
 /** Select a main component, switching pages if needed. */

@@ -9,7 +9,7 @@ An HTML-based design canvas (like Figma) with an MCP server. Monorepo: `packages
   - agents: an `AgentOrigin` instance (`server/src/agent.ts`) so edits are highlighted and land on the "Undo AI" stack.
 - Tools live once in `server/src/tools.ts` and serve MCP, the built-in chat and imports. Add capabilities there, not in `mcp.ts`. The tool surface is a few big verbs (`draw`, `edit`) whose answers include a picture and the design review (`view.ts` + `inspector.ts`); prefer extending those over adding small tools, and keep answers short and actionable (ids, problems, next step). Agent guidance lives in `core/src/guide.ts` (short guide + topics). Measure changes with `scripts/eval-agent.ts`.
 - Designs are plain files (`design.json` v2 with pages, `tokens.css`, `comments.json`, `frames/*.html`, `assets/`). Keep the format readable and diffable; never store secrets in a design folder.
-- Components are plain attributes (`data-component`, `data-instance`, `data-ref`); `ComponentSync` (server-side only) propagates main changes to instances with a three-way merge.
+- Components are plain attributes (`data-component`, `data-instance`, `data-ref`); `ComponentSync` (server-side only) propagates main changes to instances with a three-way merge. Variants are mains inside a `data-component-set` container with `data-variant="Size=Large"`; component properties are `data-prop-visible` / `data-prop-text` on the layers they drive (`core/src/variants.ts`).
 - Anything fetched for a person or agent goes through `server/src/net.ts` (`assertPublicUrl` / `fetchPublic`); hosted mode never allows private addresses.
 - The "Claude Code" chat provider runs the person's own `claude` CLI and must never read, store or pass Claude credentials (Anthropic's terms allow the unmodified binary on the person's own login, not apps handling subscription credentials). Local mode only. Its MCP calls carry a per-turn header so they count as the chat turn.
 - Sync safety: one server per design folder (`lock.ts`). Files changed on disk are merged three-way against what the store last wrote (`reloadFrame` with a base), never by replacing whole frames, and the store checks for such changes before each save. The editor never merges its doc into a restarted server's (new session): it reloads, and offers edits it couldn't send on the clipboard.
@@ -31,13 +31,19 @@ npx tsx packages/server/scripts/e2e-ui.ts <port> <design-dir> <out-dir>      # f
 npx tsx packages/server/scripts/a11y.ts <port> <design-dir> <out-dir>        # fails on serious axe violations
 npx tsx packages/server/scripts/e2e-details.ts <port> <design-dir> <out-dir>  # minimap, tooltips, highlighting, smooth scroll
 npx tsx packages/server/scripts/e2e-layout.ts <port> <design-dir> <out-dir>   # chat + properties together, left rail, Follow AI
+npx tsx packages/server/scripts/e2e-canvas.ts <port> <design-dir> <out-dir>   # fresh design: align/distribute, export (PNG/JPG/PDF)
 npx tsx packages/server/scripts/e2e-claude-code.ts <port> <scratch> <out>   # starts its own servers, fake `claude`
 npx tsx packages/server/scripts/e2e-sync.ts <port> <scratch> <out>          # starts and restarts its own server
 npx tsx packages/server/scripts/e2e-agents.ts <port> <design-dir> <out-dir>  # fresh design; server with DESIGN_CONFIG_DIR
+npx tsx packages/server/scripts/e2e-components.ts <port> <design-dir> <out-dir>  # fresh design: variants and component properties
+npx tsx packages/server/scripts/e2e-variations.ts <port> <design-dir> <out-dir>  # fresh design: options side by side, compare bar, keep / discard
 npx tsx packages/server/scripts/e2e-hosted.ts <port> <data-dir> <out-dir>
+npx tsx packages/server/scripts/e2e-capture.ts <port> <scratch> <out>     # starts its own server + fixture site (port+1): capture copies fonts
+npx tsx packages/server/scripts/perf-large.ts <port> <scratch> [out]      # not pass/fail e2e: timings on a generated 200-frame, 10k-layer design (gen-large.ts), generous budgets
 ```
 
 Set `DESIGN_CONFIG_DIR` to a scratch folder when running servers for tests, so they don't touch `~/.config/design`. `DESIGN_EDITOR_DIST` serves another editor build (e.g. `vite build --outDir <dir>`), so parallel work doesn't fight over `packages/editor/dist`.
+`BROWSER=firefox` or `BROWSER=webkit` (Safari's engine) runs e2e-ui, -editor, -details, -layout, -canvas, -components, -variations and -features in that engine instead of Chromium (`npx playwright install firefox webkit`).
 
 ## Editor UI conventions
 
@@ -45,6 +51,6 @@ Set `DESIGN_CONFIG_DIR` to a scratch folder when running servers for tests, so t
 - Components are shadcn (style base-mira, on Base UI `@base-ui/react`) copied into `editor/src/ui/` (lowercase files: button, input, textarea, native-select, checkbox, popover, collapsible, badge, kbd, label, segmented); add more with `npx shadcn@latest add <name>` from `packages/editor` and keep them compact. Keep class names that tests or code select on (`.layer-row`, `.chat-msg`, …) as hooks next to the utilities.
 - Commands live once in `editor/src/actions.ts` (label, shortcut, icon, when it applies). Menus, the right-click menu, quick actions and the shortcuts sheet read it; key handling is in `App.tsx`. Write shortcuts as `Mod+Shift+K` and show them with `formatKeys`.
 - Give controls a `title`: `ui/Tooltip.tsx` shows it as the editor's own tooltip (a trailing "(Ctrl+K)" becomes a key cap), never the browser's. Show code with `Code` / `highlight` from `ui/highlight.tsx` (and `CodeEditor` for editable code), not plain `<code>`.
-- The AI chat (`panels/chat/`, lazy-loaded) follows Vercel AI Elements patterns on our own store: replies render with Streamdown (`markdown.tsx`; code blocks use our `Code` highlighter), the transcript scrolls with use-stick-to-bottom, thinking and tool steps fold themselves away when done (`elements/`).
+- The AI chat (`panels/chat/`, lazy-loaded) follows Vercel AI Elements patterns on our own store: replies render with Streamdown (`markdown.tsx`; code blocks use our `Code` highlighter), the transcript scrolls with use-stick-to-bottom, thinking and tool steps fold themselves away when done (`elements/`). Tool steps are named in plain words on the server (`server/src/chat/steps.ts`, the same for every provider; give a new tool a case there); what a turn changed and its follow-ups come from `panels/chat/turn.ts`.
 - Use `ui/Menu.tsx` for menus, `ui/Tabs.tsx` for tabs, `dialogs/Dialog.tsx` for modals, and `confirmDialog` / `promptDialog` (`dialogs/ask.tsx`) instead of `confirm()` / `prompt()`. Toasts can carry one action: `notify(text, { label, run })`.
-- Text colors must pass 4.5:1 in light and dark; use `--of-accent-text` (not `--of-accent`) for accent-colored text. `a11y.ts` checks this. The render tool needs `npx playwright install chromium`.
+- Text colors must pass 4.5:1 in light and dark; use `--of-accent-text` (not `--of-accent`) for accent-colored text and `text-destructive-text` (not `text-destructive`) for red text. `a11y.ts` checks this. The render tool needs `npx playwright install chromium`.

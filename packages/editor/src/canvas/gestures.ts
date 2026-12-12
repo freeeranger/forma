@@ -13,7 +13,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import {
   createFrame, createInstance, frameInfo, getNode, instanceRootOf, layerName, parentOf, wouldNest, isFrame, moveNodes, pasteHTML, setStyles, styleOf, updateFrame,
 } from "@design/core";
-import { doc, LOCAL, undoManager } from "../doc";
+import { doc, LOCAL, sendPresence, undoManager } from "../doc";
 import { useEditor, useOverlay, type Rect } from "../state";
 import {
   clientToViewport, containerOf, dropAt, intersects, isAbsoluteEl, layoutAxis, layerRect, rectOf, scaleOf,
@@ -24,6 +24,7 @@ import { chainOf, elementChildren, isHidden, isLocked, topLevelOnly } from "./se
 import { startTextEdit } from "./textEdit";
 import { currentFrames } from "../page";
 import { revealSelection } from "../commands";
+import { setGesture } from "./shield";
 
 const THRESHOLD = 3;
 type Point = { clientX: number; clientY: number };
@@ -37,6 +38,9 @@ export function track(
   const sy = e.clientY;
   let moved = false;
   const move = (ev: PointerEvent) => {
+    // The canvas doesn't see the pointer under a drag's shield (shield.ts): share it from here.
+    const p = clientToViewport(ev.clientX, ev.clientY);
+    sendPresence(toWorld(p.x, p.y));
     if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < THRESHOLD) return;
     moved = true;
     onMove(ev.clientX - sx, ev.clientY - sy, ev);
@@ -59,9 +63,13 @@ const noSnap = (ev: PointerEvent) => ev.ctrlKey || ev.metaKey;
 
 export function startPan(e: ReactPointerEvent) {
   const { camera, setCamera } = useEditor.getState();
-  document.body.classList.add("is-panning");
-  track(e, (dx, dy) => setCamera({ ...camera, x: camera.x + dx, y: camera.y + dy }), () =>
-    document.body.classList.remove("is-panning"),
+  track(
+    e,
+    (dx, dy) => {
+      setGesture("is-panning", true);
+      setCamera({ ...camera, x: camera.x + dx, y: camera.y + dy });
+    },
+    () => setGesture("is-panning", false),
   );
 }
 
@@ -132,16 +140,16 @@ function startReorder(e: ReactPointerEvent, ids: string[]) {
   const moving = new Set(ids);
   const isMoving = (id: string) => chainOf(id).some((a) => moving.has(a));
   let drop: ReturnType<typeof dropAt> = null;
-  document.body.classList.add("is-dragging");
   for (const id of ids) elementFor(id)?.classList.add("design-dragging");
   track(
     e,
     (_dx, _dy, ev) => {
+      setGesture("is-dragging", true);
       drop = dropAt(ev.clientX, ev.clientY, moving, isMoving);
       useOverlay.getState().set({ insertion: drop?.line ?? null, dropTarget: drop?.parent ?? null });
     },
     () => {
-      document.body.classList.remove("is-dragging");
+      setGesture("is-dragging", false);
       for (const id of ids) elementFor(id)?.classList.remove("design-dragging");
       if (!drop) return;
       try {

@@ -7,7 +7,7 @@
  * highlighting wherever code shows (Code tab, CSS fields, tokens.css, commands).
  */
 import { join } from "node:path";
-import { chromium } from "playwright";
+import { clipboardPermissions, engine, isChromium } from "./browser";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
@@ -27,7 +27,7 @@ async function eventually(pred: () => boolean | Promise<boolean>, what: string, 
   check(false, what);
 }
 
-const browser = await chromium.launch();
+const browser = await engine.launch();
 const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
 const errors: string[] = [];
 page.on("pageerror", (e) => errors.push(e.message));
@@ -52,8 +52,14 @@ await sleep(800);
 
 // ---------- minimap ----------
 const minimap = page.locator(".minimap");
-await eventually(async () => (await minimap.locator(".minimap-frame").count()) === 2, "the minimap shows the page's frames");
-check(await minimap.locator(".minimap-view").isVisible(), "…and the part of the canvas in view");
+// Everything fits in view after drawing: nothing to navigate, so the minimap stays out of the way.
+await eventually(async () => (await minimap.locator(".minimap-frame").count()) === 2 && (await minimap.evaluate((el) => el.classList.contains("is-idle"))), "the minimap fades away while everything is in view");
+check(!(await minimap.locator(".minimap-view").isVisible()) && (await minimap.getByRole("button", { name: "Go to frame Home" }).isHidden()), "…invisible, so it's out of the tab order too");
+await page.mouse.move(600, 400);
+await page.keyboard.press("Control+=");
+await page.keyboard.press("Control+=");
+await eventually(async () => await minimap.locator(".minimap-view").isVisible(), "zoomed in (part of the content off-screen), the minimap comes back");
+check((await minimap.locator(".minimap-frame").count()) === 2, "it shows the page's frames");
 const colors = await minimap.locator(".minimap-frame").evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor));
 check(colors.includes("rgb(254, 243, 199)") && colors.includes("rgb(30, 41, 59)"), "frames show in their own background colors");
 const camera = () => page.evaluate(() => (document.querySelector(".world") as HTMLElement).style.transform);

@@ -67,7 +67,7 @@ function Row({ entry }: { entry: MenuItem }) {
 }
 
 function Item({ entry }: { entry: MenuItem }) {
-  const danger = entry.danger && "text-destructive data-highlighted:bg-destructive/10 dark:data-highlighted:bg-destructive/20";
+  const danger = entry.danger && "text-destructive-text data-highlighted:bg-destructive/10 dark:data-highlighted:bg-destructive/20";
   if (entry.submenu) {
     return (
       <M.SubmenuRoot>
@@ -118,6 +118,22 @@ function Entries({ items }: { items: MenuEntry[] }) {
   return out;
 }
 
+/**
+ * Open menus render into one labelled region at the end of the page (not loose in <body>),
+ * so all content sits in a landmark and screen readers can find an open menu by it.
+ */
+function popupLayer(): HTMLElement {
+  let el = document.getElementById("popup-layer");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "popup-layer";
+    el.setAttribute("role", "region");
+    el.setAttribute("aria-label", "Menus");
+    document.body.append(el);
+  }
+  return el;
+}
+
 type PopupProps = {
   label: string;
   items: MenuEntry[];
@@ -134,7 +150,7 @@ const BESIDE = { side: "flip", align: "shift", fallbackAxisSide: "none" } as con
 function Popup({ label, items, anchor, side = "bottom", align = "start", sideOffset = 4, alignOffset = 0, popupRef }: PopupProps) {
   const beside = side === "inline-end";
   return (
-    <M.Portal>
+    <M.Portal container={popupLayer()}>
       <M.Positioner className="isolate z-100 outline-none" anchor={anchor} side={side} align={align} sideOffset={sideOffset} alignOffset={alignOffset}
         collisionPadding={8}
         collisionAvoidance={beside ? BESIDE : undefined}

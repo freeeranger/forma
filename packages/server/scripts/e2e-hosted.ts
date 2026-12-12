@@ -137,7 +137,8 @@ try {
   const call = async (name: string, args = {}) => ((await mcp.callTool({ name, arguments: args })) as { content: { text?: string }[] }).content.map((c) => c.text ?? "").join("\n");
   const files = await call("list_files");
   check(files.includes(`#${fileId}`) && files.includes("[active]"), "the connector sees the person's files, with the open one active");
-  await call("draw", { look: false, html: `<div data-name="From connector" style="width: 600px"><h1 data-name="Title">Hello from claude.ai</h1></div>` });
+  const drawn = await call("draw", { look: false, html: `<div data-name="From connector" style="width: 600px"><h1 data-name="Title">Hello from claude.ai</h1></div>` });
+  const frameId = /#(\w+)/.exec(drawn)?.[1] ?? "";
   await eventually(async () => (await a.locator(".layer-row", { hasText: "From connector" }).count()) > 0, "connector edits show live in the open editor");
   await eventually(() => readdirSync(join(fileDir, "frames")).length === 1, "…and are saved in the file's folder");
 
@@ -180,6 +181,12 @@ try {
   const after = readdirSync(join(fileDir, "frames")).map((f) => readFileSync(join(fileDir, "frames", f), "utf8")).join();
   check(before === after, "viewers can't edit the file");
   check((await b.request.post(`${base}/d/${fileId}/api/versions`, { data: { name: "x" }, headers: { origin: base } })).status() === 403, "viewers can't use edit APIs");
+  // Export renders server-side: the same access rules as the file's other APIs.
+  const exportUrl = `${base}/d/${fileId}/api/export?ids=${frameId}&format=png&scale=1`;
+  const owned = await a.request.get(exportUrl);
+  check(owned.ok() && (await owned.body()).subarray(1, 4).toString() === "PNG", "the owner can export a frame as PNG");
+  const viewed = await b.request.get(exportUrl);
+  check(viewed.ok() && (await viewed.body()).subarray(1, 4).toString() === "PNG", "viewers can export what they can see");
   await b.screenshot({ path: join(out, "hosted-viewer.png") });
 
   // An edit link makes a signed-in person an editor.
@@ -211,6 +218,7 @@ try {
   await eventually(async () => (await c.getByText("You don't have access to this file").count()) > 0, "removing a member ends their live session in the file", 8000);
   const revoked = await c.request.get(`${base}/d/${fileId}/assets`);
   check(revoked.status() === 401, "a removed member no longer has access");
+  check((await c.request.get(exportUrl)).status() === 401, "…nor can export from the file");
   await a.screenshot({ path: join(out, "hosted-editor.png") });
 
   // Hostile input must not take the server down.
@@ -251,6 +259,8 @@ try {
   await eve.waitForSelector("text=No files yet");
   check(true, "a new account sees the empty state");
   check((await eve.request.get(thumbUrl)).status() === 401, "thumbnails need access (signed-in stranger)");
+  check((await fetch(exportUrl)).status === 401, "export needs access (signed out)");
+  check((await eve.request.get(exportUrl)).status() === 401, "export needs access (signed-in stranger)");
   check((await eve.request.get(`${base}/d/nope/thumbnail`)).status() === 404, "thumbnails of unknown files are 404");
 
   // A second file with no frames, and one to delete.

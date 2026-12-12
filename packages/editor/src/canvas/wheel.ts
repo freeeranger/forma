@@ -15,9 +15,18 @@ const TAU = 55;
 
 const reduceMotion = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** A wheel notch rather than a trackpad: lines or pages, or a big whole-number step on one axis. */
-const isNotch = (e: WheelEvent) =>
-  e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY));
+/**
+ * A wheel notch rather than a trackpad: lines or pages (Firefox reads deltaMode first and gets
+ * lines), or a big step on one axis that's a whole number of pixels (Chromium: 100 per notch) or
+ * whole notches in the legacy wheelDelta (120 each; keeps zoomed pages, where 100px becomes
+ * 111.1, gliding). Safari reports mouse wheels much like trackpads; they apply right away.
+ */
+const isNotch = (e: WheelEvent) => {
+  if (e.deltaMode !== 0) return true;
+  if (e.deltaX !== 0 || Math.abs(e.deltaY) < 50) return false;
+  const legacy = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY;
+  return Number.isInteger(e.deltaY) || (!!legacy && legacy % 120 === 0);
+};
 
 type Glide =
   | { kind: "pan"; x: number; y: number }
@@ -40,7 +49,8 @@ function step(now: number) {
   const { camera, setCamera } = useEditor.getState();
   if (!glide || camera !== mine) return stop();
   // The first frame counts as one frame long (its timestamp can come before the wheel event's).
-  const k = 1 - Math.exp(-(last ? clamp(now - last, 1, 64) : 16) / TAU);
+  // Real time between frames (not capped), so a glide lands on time even when frames are slow.
+  const k = 1 - Math.exp(-(last ? Math.max(1, now - last) : 16) / TAU);
   last = now;
   let next: Camera;
   let done: boolean;
@@ -95,7 +105,8 @@ export function onCanvasWheel(e: WheelEvent, el: HTMLElement) {
     }
     // A notch zooms by 1.25× (a fast spin adds up), from where the zoom is heading.
     const from = gliding?.kind === "zoom" ? gliding.zoom : camera.zoom;
-    const notches = clamp((e.deltaY * unit) / 100, -4, 4);
+    // Lines come three to a notch (Firefox); pixels 100.
+    const notches = clamp(e.deltaMode === 1 ? e.deltaY / 3 : (e.deltaY * unit) / 100, -4, 4);
     const zoom = clamp(from * Math.pow(1.25, -notches), MIN_ZOOM, MAX_ZOOM);
     // Restarting from the current camera: a pan in flight lands where it is.
     return start({ kind: "zoom", zoom, px, py });

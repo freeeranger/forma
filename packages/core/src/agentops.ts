@@ -19,7 +19,8 @@ import {
 import {
   attrsOf, childrenOf, frameOf, framesOf, getNode, isFrame, isInside, layerName, nodesOf, parentOf, reader, styleOf, textContent,
 } from "./doc";
-import { createInstance, detachInstance, instanceMain, instanceRootOf, isComponent, resetInstance, wouldNest } from "./components";
+import { createInstance, detachInstance, instanceMain, instanceRootOf, isComponent, resetInstance, resolveMain, wouldNest } from "./components";
+import { bindProperty, parseVariant, setInstanceProps, setVariantValues } from "./variants";
 import { moveFramesToPage, pageOf } from "./pages";
 
 const elementsOf = (nodes: ParsedNode[]) => nodes.filter((n): n is ParsedElement => n.type === "element");
@@ -179,10 +180,11 @@ function resolvePlaceholders(doc: Y.Doc, roots: string[], origin: unknown, warni
         placed = source;
       }
     } else if (kind === "data-instance" || isComponent(doc, source)) {
-      // A copy of a main component is an instance of it: that's what reusing a component means.
-      if (!isComponent(doc, source)) warnings.push(`data-instance="${source}": that layer isn't a component (make_component first).`);
+      // A copy of a main component is an instance of it: that's what reusing a component means. A set places its default variant.
+      const main = resolveMain(doc, source);
+      if (!isComponent(doc, main)) warnings.push(`data-instance="${source}": that layer isn't a component (make_component first).`);
       else if (instanceRootOf(doc, parent)) warnings.push(`Instances can't go inside another instance; "${source}" was left out.`);
-      else if (wouldNest(doc, parent, source)) warnings.push(`A component can't contain an instance of itself; "${source}" was left out.`);
+      else if (wouldNest(doc, parent, main)) warnings.push(`A component can't contain an instance of itself; "${source}" was left out.`);
       else placed = createInstance(doc, source, parent, index, origin, { style: placement(style) }).ids[0];
     } else {
       const copy = elementsOf(parseHTML(serialize(reader(doc), source)).nodes)[0];
@@ -263,6 +265,12 @@ export type LayerChange = {
   instance_of?: string;
   detach?: boolean;
   reset?: boolean;
+  /** Instances: set properties by name (variant properties switch variant; booleans show/hide; texts). */
+  props?: Record<string, string | boolean>;
+  /** Layers inside a main: bind visibility (boolean) and/or text to a named property; null unbinds. */
+  bind?: { visible?: string | null; text?: string | null };
+  /** Variant mains: their values, e.g. "Size=Large, State=Hover". */
+  variant?: string;
 };
 
 export type EditResult = OpResult & { frames: string[]; changed: string[] };
@@ -291,6 +299,10 @@ export function editLayers(doc: Y.Doc, changes: LayerChange[], origin: unknown):
         if (c.instance_of) id = swapInstance(doc, id, c.instance_of, origin);
         if (c.detach) detachInstance(doc, id, origin);
         if (c.reset) resetInstance(doc, id, origin);
+        if (c.variant !== undefined) warnings.push(...setVariantValues(doc, id, Object.fromEntries(parseVariant(c.variant)), origin).warnings.map((w) => `${label}: ${w}`));
+        if (c.bind?.visible !== undefined) bindProperty(doc, id, "boolean", c.bind.visible, origin);
+        if (c.bind?.text !== undefined) bindProperty(doc, id, "text", c.bind.text, origin);
+        if (c.props) warnings.push(...setInstanceProps(doc, id, c.props, origin).warnings.map((w) => `${label}: ${w}`));
         const n = getNode(doc, id)!;
         const frame = isFrame(n);
         if (c.parent !== undefined || c.index !== undefined) {
@@ -349,6 +361,7 @@ export function editLayers(doc: Y.Doc, changes: LayerChange[], origin: unknown):
 function swapInstance(doc: Y.Doc, id: string, mainId: string, origin: unknown): string {
   const n = getNode(doc, id)!;
   if (isFrame(n)) throw new Error("a whole frame can't become an instance; swap a layer inside it.");
+  mainId = resolveMain(doc, mainId);
   if (!isComponent(doc, mainId)) throw new Error(`#${mainId} isn't a component (make_component first).`);
   const parent = parentOf(n)!;
   const style = Object.fromEntries(styleOf(n)!.entries()) as Record<string, string>;

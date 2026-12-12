@@ -36,11 +36,8 @@ export function startTextEdit(id: string) {
   el.setAttribute("contenteditable", "plaintext-only");
   el.setAttribute("spellcheck", "false");
   el.focus({ preventScroll: true });
-  const range = document.createRange();
-  range.selectNodeContents(el);
-  const sel = window.getSelection();
-  sel?.removeAllRanges();
-  sel?.addRange(range);
+  // Select all of it. Not addRange: Safari ignores ranges inside a shadow root (the frame's).
+  window.getSelection()?.selectAllChildren(el);
 
   const onKey = (e: KeyboardEvent) => {
     e.stopPropagation(); // typing must not trigger canvas shortcuts

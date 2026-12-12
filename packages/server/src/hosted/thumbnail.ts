@@ -31,7 +31,7 @@ export const THUMBNAIL_CSP = [
   "img-src 'self' data: https:",
   "media-src 'self' https:",
   "style-src 'unsafe-inline' https:",
-  "font-src https: data:",
+  "font-src 'self' https: data:",
   "base-uri 'self'",
   "form-action 'none'",
   "frame-ancestors 'self'",

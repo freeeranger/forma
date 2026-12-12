@@ -10,7 +10,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { chromium } from "playwright";
+import { clipboardPermissions, engine, isChromium } from "./browser";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
@@ -44,7 +44,8 @@ const idOf = (text: string) => /Drew \d+ frames?: "[^"]*" #(\w+)/.exec(text)![1]
 
 // A fake OpenAI-compatible model: first it calls draw (after a pause, so the chat shows it's
 // working), then it answers in Markdown, streamed in pieces that split a bold run and a code fence.
-// The key "bad-key" is rejected like a provider would.
+// The key "bad-key" is rejected like a provider would. A message with images gets "Got N images."
+// (or, with NOVISION in it, the refusal of a model without vision); a retried one "Trying again.".
 const ANSWER = ["Done: added a frame.\n\n- one\n- **t", "wo**\n\n```html\n<p>Made", " in chat</p>\n```\n\n[unsafe link](javascript:alert(1)) and [a safe one](https://example.com)"];
 const fake = createServer(async (req, res) => {
   let body = "";
@@ -53,10 +54,20 @@ const fake = createServer(async (req, res) => {
     res.writeHead(401, { "content-type": "application/json" });
     return void res.end(JSON.stringify({ error: { message: "Invalid API key" } }));
   }
-  const { messages } = JSON.parse(body) as { messages: { role: string }[] };
+  const { messages } = JSON.parse(body) as { messages: { role: string; content?: unknown }[] };
+  const last = messages[messages.length - 1];
+  const parts = last.role === "user" && Array.isArray(last.content) ? (last.content as { type: string; text?: string; image_url?: { url: string } }[]) : null;
+  if (parts?.some((p) => p.text?.includes("NOVISION"))) {
+    res.writeHead(400, { "content-type": "application/json" });
+    return void res.end(JSON.stringify({ error: { message: "This model does not support image input." } }));
+  }
   res.writeHead(200, { "content-type": "text/event-stream" });
   const send = (delta: object, finish: string | null = null) => res.write(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: finish }] })}\n\n`);
-  if (!messages.some((m) => m.role === "tool")) {
+  if (parts) {
+    send({ content: `Got ${parts.filter((p) => p.type === "image_url" && p.image_url?.url.startsWith("data:image/")).length} images.` }, "stop");
+  } else if (last.role === "user" && String(last.content).includes("discarded your previous reply")) {
+    send({ content: "Trying again." }, "stop");
+  } else if (!messages.some((m) => m.role === "tool")) {
     await sleep(600);
     send({ content: "Creating it. " });
     send({ tool_calls: [{ index: 0, id: "call_1", function: { name: "draw", arguments: "" } }] });
@@ -72,8 +83,8 @@ const fake = createServer(async (req, res) => {
 await new Promise<void>((r) => fake.listen(0, "127.0.0.1", () => r()));
 const fakePort = (fake.address() as { port: number }).port;
 
-const browser = await chromium.launch();
-const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ["clipboard-read", "clipboard-write"] });
+const browser = await engine.launch();
+const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: clipboardPermissions });
 const page = await ctx.newPage();
 const errors: string[] = [];
 page.on("pageerror", (e) => errors.push(e.message));
@@ -234,14 +245,15 @@ await chat.getByLabel("Message").press("Enter");
 await eventually(async () => (await chat.locator(".chat-working").count()) === 1, "the chat shows it's working before the first token", 2000);
 await eventually(async () => (await page.locator(".chat-msg.is-assistant", { hasText: "Done: added a frame." }).count()) > 0, "chat streams the model's answer", 8000);
 await eventually(() => /Made in chat/.test(frameFiles()), "chat tool call created a frame");
-check((await page.locator(".chat-tool.is-ok", { hasText: "Draw" }).count()) > 0, "tool calls show in the transcript");
+check((await page.locator(".chat-tool.is-ok", { hasText: "Drew Chat frame" }).count()) > 0, "tool calls show in the transcript, in plain words");
 await eventually(async () => /Chat: Make a frame/.test((await page.getByRole("button", { name: /Undo AI/ }).evaluate((el) => el.getAttribute("title") ?? el.getAttribute("data-tip"))) ?? ""), "the whole chat turn is one AI undo step");
 // Markdown replies
 const reply = chat.locator(".chat-msg.is-assistant").last();
 await eventually(async () => (await reply.locator(".md ul > li").count()) === 2 && (await reply.locator(".md li strong", { hasText: "two" }).count()) === 1, "replies render Markdown lists and bold text");
 check((await reply.locator(".md-code pre code").textContent()) === "<p>Made in chat</p>", "replies render fenced code blocks as code, not HTML");
 await reply.getByRole("button", { name: "Copy code" }).click();
-check((await page.evaluate(() => navigator.clipboard.readText())) === "<p>Made in chat</p>", "code blocks have a copy button");
+// Reading the clipboard back needs Chromium's permission.
+if (isChromium) check((await page.evaluate(() => navigator.clipboard.readText())) === "<p>Made in chat</p>", "code blocks have a copy button");
 check((await chat.locator('a[href^="javascript" i]').count()) === 0 && (await reply.getByText("unsafe link").count()) === 1, "a javascript: link renders as plain text, not a link");
 const safe = reply.locator('a[href="https://example.com/"]');
 check((await safe.getAttribute("target")) === "_blank" && (await safe.getAttribute("rel")) === "noopener noreferrer", "safe links open in a new tab without an opener");
@@ -263,6 +275,32 @@ await eventually(async () => (await chat.locator(".chat-setup").count()) === 0, 
 await chat.getByRole("button", { name: "Try again" }).click();
 await eventually(async () => (await chat.locator(".chat-msg.is-error").count()) === 0 && (await chat.locator(".chat-msg.is-assistant", { hasText: "Done: added a frame." }).count()) === 2, "trying again after the fix gets an answer", 8000);
 await page.request.put(`${base}/api/settings`, { data: { ai: { keys: { local: "" } } } });
+// Images go to OpenAI-compatible models as image_url parts; a model without vision says so plainly.
+const tinyPng = { name: "dot.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") };
+await chat.locator(".chat-input input[type=file]").setInputFiles([tinyPng, { ...tinyPng, name: "dot2.png" }]);
+await eventually(async () => (await chat.locator(".chat-attachment").count()) === 2, "images attach to the message box");
+await chat.getByLabel("Message").fill("What do you see");
+await chat.getByLabel("Message").press("Enter");
+await eventually(async () => (await chat.locator(".chat-msg.is-assistant").last().textContent())?.includes("Got 2 images.") === true, "the model gets the images as image_url parts");
+await eventually(async () => (await chat.getByRole("button", { name: "Stop" }).count()) === 0, "the turn ends");
+await chat.locator(".chat-input input[type=file]").setInputFiles([tinyPng]);
+await eventually(async () => (await chat.locator(".chat-attachment").count()) === 1, "another image attaches");
+await chat.getByLabel("Message").fill("NOVISION look");
+await chat.getByLabel("Message").press("Enter");
+await eventually(async () => /can't read images/.test((await chat.locator(".chat-msg.is-error").last().textContent()) ?? ""), "a model without vision says it can't read images");
+await chat.getByRole("button", { name: "Send without images" }).click();
+await eventually(async () => (await chat.locator(".chat-msg.is-error").count()) === 0 && (await chat.locator(".chat-msg.is-user").last().locator("img").count()) === 0 && (await chat.locator(".chat-msg.is-assistant").last().textContent())?.includes("Done: added a frame.") === true, "…and the message can go without them", 8000);
+// Try again on the latest reply: the same message again, flagged as a retry, replacing the reply.
+const replies = await chat.locator(".chat-msg.is-assistant").count();
+await chat.getByRole("button", { name: "Try again" }).click();
+await eventually(async () => (await chat.locator(".chat-msg.is-assistant").last().textContent())?.includes("Trying again.") === true && (await chat.locator(".chat-msg.is-assistant").count()) === replies, "“Try again” asks again and replaces the reply");
+await eventually(async () => (await chat.getByRole("button", { name: "Stop" }).count()) === 0, "the turn ends");
+// New chat keeps this conversation in History.
+await chat.getByRole("button", { name: "New chat" }).click();
+await chat.getByRole("button", { name: "Chat history" }).click();
+await eventually(async () => (await page.locator(".chat-history-row").count()) === 1 && /^Make a frame/.test((await page.locator(".chat-history-row").first().textContent()) ?? ""), "New chat keeps the previous conversation in History");
+await page.locator(".chat-history-row").first().getByRole("button", { name: /^Make a frame/ }).click();
+await eventually(async () => (await chat.locator(".chat-msg.is-user").first().textContent())?.includes("Make a frame") === true, "…and it opens again");
 await page.getByRole("button", { name: "Close chat" }).click();
 
 // ---------- prototype + preview ----------

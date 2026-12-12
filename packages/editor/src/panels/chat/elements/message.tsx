@@ -20,12 +20,22 @@ export function MessageActions({ shown, className, children }: { shown?: boolean
   );
 }
 
-export function UserMessage({ text, actions }: { text: string; actions?: ReactNode }) {
+/** `images`: thumbnails of the images sent with it, above the bubble. */
+export function UserMessage({ text, images, actions }: { text: string; images?: string[]; actions?: ReactNode }) {
   return (
-    <div className="chat-msg is-user group/msg flex min-w-0 flex-row-reverse items-end gap-1 pl-8 animate-in fade-in-0 slide-in-from-bottom-1 duration-200">
+    <div className="chat-msg is-user group/msg flex min-w-0 flex-col items-end gap-1 pl-8 animate-in fade-in-0 slide-in-from-bottom-1 duration-200">
       <span className="sr-only">You:</span>
-      <div className="chat-bubble min-w-0 rounded-xl rounded-br-sm bg-muted px-3 py-2 text-sm/relaxed whitespace-pre-wrap wrap-anywhere">{text}</div>
-      {actions}
+      {!!images?.length && (
+        <div className="chat-msg-images flex flex-wrap justify-end gap-1">
+          {images.map((src, i) => (
+            <img key={i} src={src} alt={`Attached image ${i + 1}`} className="size-16 rounded-md border bg-muted object-cover" />
+          ))}
+        </div>
+      )}
+      <div className="flex min-w-0 max-w-full flex-row-reverse items-end gap-1">
+        <div className="chat-bubble min-w-0 rounded-xl rounded-br-sm bg-muted px-3 py-2 text-sm/relaxed whitespace-pre-wrap wrap-anywhere">{text}</div>
+        {actions}
+      </div>
     </div>
   );
 }
@@ -64,7 +74,7 @@ export function Alert({ icon: Icon, tone, title, children, actions }: {
       )}
       role="alert"
     >
-      <Icon className={cn("mt-0.5 size-4 flex-none", tone === "error" ? "text-destructive" : "text-muted-foreground")} aria-hidden />
+      <Icon className={cn("mt-0.5 size-4 flex-none", tone === "error" ? "text-destructive-text" : "text-muted-foreground")} aria-hidden />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <p className="m-0 text-sm font-semibold">{title}</p>
         {children && <div className="chat-error-detail text-xs/relaxed text-muted-foreground wrap-anywhere">{children}</div>}

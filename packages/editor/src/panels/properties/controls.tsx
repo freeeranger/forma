@@ -16,6 +16,7 @@ import { Segmented as SegmentedBase } from "@/ui/segmented";
 import { highlight, type Lang } from "../../ui/highlight";
 import { doc, undoManager } from "../../doc";
 import { useEditor } from "../../state";
+import { setGesture } from "../../canvas/shield";
 import { colorTokens, MIXED, round, toHex, type Val } from "./model";
 
 /** Viewers see the panel but can't change anything (controls that aren't native form elements need telling). */
@@ -211,8 +212,8 @@ export function NumberField({
     const start = e.clientX;
     const base = current();
     undoManager.stopCapturing();
-    document.body.classList.add("is-scrubbing");
     const move = (ev: PointerEvent) => {
+      setGesture("is-scrubbing", true);
       const n = base + Math.round((ev.clientX - start) / 2) * step * (ev.shiftKey ? 10 : 1);
       setDraft(String(round(clamp(n))));
       onChange(make(n), false);
@@ -220,7 +221,7 @@ export function NumberField({
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      document.body.classList.remove("is-scrubbing");
+      setGesture("is-scrubbing", false);
       undoManager.stopCapturing();
     };
     window.addEventListener("pointermove", move);

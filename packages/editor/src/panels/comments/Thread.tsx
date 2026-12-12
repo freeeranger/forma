@@ -131,7 +131,7 @@ export function CommentThread({ comment: c, compact = false }: { comment: Commen
             </Button>
           )}
           {editable && (
-            <Button variant="ghost" size="icon-sm" className={cn(ICON, "hover:text-destructive")} title="Delete thread" aria-label="Delete thread" onClick={() => {
+            <Button variant="ghost" size="icon-sm" className={cn(ICON, "hover:text-destructive-text")} title="Delete thread" aria-label="Delete thread" onClick={() => {
               deleteComment(doc, c.id, LOCAL);
               useEditor.getState().set({ activeComment: null });
             }}>

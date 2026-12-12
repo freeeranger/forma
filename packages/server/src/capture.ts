@@ -9,7 +9,8 @@
  * repeat(3, 1fr)) and inherited text styles appear only where they change.
  * Fixed elements become absolute (relative to the frame), sticky ones
  * relative; scripts, hidden content, classes and ids are dropped; the web
- * fonts the page uses come along as @font-face rules in a leading <style>.
+ * fonts the page uses come along as @font-face rules in a leading <style>
+ * (with local copies of the files when `saveFont` is given: see fontcopy.ts).
  *
  * This also runs on hosted servers, so the URL and every request the page
  * makes are refused when they resolve to a private or local address, unless
@@ -18,6 +19,7 @@
 import type { BrowserContext, Page, Response } from "playwright";
 import { FRAME_BASE_CSS } from "@design/core";
 import { getBrowser } from "./render";
+import { copyFonts, type SaveFont } from "./fontcopy";
 import { assertPublicUrl, isPublicHost } from "./net";
 
 export type Capture = {
@@ -39,6 +41,10 @@ export type CaptureOptions = {
   timeoutMs?: number;
   /** Allow private, loopback and link-local addresses (local use only). */
   allowPrivate?: boolean;
+  /** Copy the font files the page uses into the design (see fontcopy.ts); otherwise they stay linked. */
+  saveFont?: SaveFont;
+  /** Font source URL → saved copy, shared between captures into the same design. */
+  fontCache?: Map<string, string>;
 };
 
 const VIEWPORT_HEIGHT = 900;
@@ -76,6 +82,11 @@ export async function captureUrl(url: string, opts: CaptureOptions = {}): Promis
     page.on("response", (r) => {
       if (r.request().resourceType() === "stylesheet") sheets.set(r.url(), r);
     });
+    // The font files the page asked for: the ones worth copying (other subsets and formats weren't needed).
+    const fontRequests = new Set<string>();
+    page.on("request", (r) => {
+      if (r.resourceType() === "font") fontRequests.add(r.url());
+    });
 
     const res = await page.goto(target.href, { waitUntil: "domcontentloaded", timeout: left(Infinity) });
     if (res && res.status() >= 400) warnings.push(`The page answered HTTP ${res.status()}`);
@@ -105,7 +116,15 @@ export async function captureUrl(url: string, opts: CaptureOptions = {}): Promis
       const data = await screenshotOf(page, i, box).catch(() => (warnings.push("Couldn't capture some canvases or video frames"), ""));
       html = html.replaceAll(`"capture-shot:${i}"`, `"${data}"`);
     }
-    const css = [...new Set(imports), ...faces].join("\n");
+    let fontFaces = [...faces];
+    if (opts.saveFont && fontFaces.length) {
+      const copy = await copyFonts(fontFaces, {
+        loaded: fontRequests, save: opts.saveFont, allowPrivate, referer: page.url(), cache: opts.fontCache,
+      });
+      fontFaces = copy.faces;
+      if (copy.failed) warnings.push(`Couldn't copy ${copy.failed} font file${copy.failed === 1 ? "" : "s"} into the design: linked to the site instead, which may not serve fonts to other sites`);
+    }
+    const css = [...new Set(imports), ...fontFaces].join("\n");
     return {
       title: snap.title,
       url: page.url(),

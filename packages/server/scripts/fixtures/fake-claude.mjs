@@ -5,7 +5,8 @@
  * it calls the design's MCP server from --mcp-config (with its headers, like
  * the real one) and streams text, a tool call and a result.
  *   FAKE_CLAUDE_SIGNED_OUT=1   auth status says signed out; -p fails to authenticate
- * A prompt containing "LIMIT" ends in a usage-limit error.
+ * A prompt containing "LIMIT" ends in a usage-limit error. With --input-format stream-json it reads one
+ * user message (text and image blocks) and says how many images it got; a retried message says so too.
  */
 import { randomUUID } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -28,6 +29,14 @@ if (!args.includes("-p")) process.exit(2);
 
 let prompt = "";
 for await (const c of process.stdin) prompt += c;
+let images = 0;
+if (flag("--input-format") === "stream-json") {
+  const msg = JSON.parse(prompt.trim().split("\n")[0]);
+  const content = msg.message.content;
+  images = content.filter((b) => b.type === "image" && b.source?.type === "base64" && b.source.data).length;
+  prompt = content.filter((b) => b.type === "text").map((b) => b.text).join("\n");
+}
+const retried = /discarded your previous reply/.test(prompt);
 const session = flag("--resume") ?? randomUUID();
 const base = { session_id: session, parent_tool_use_id: null };
 const config = JSON.parse(flag("--mcp-config"));
@@ -45,7 +54,7 @@ if (prompt.includes("LIMIT")) {
 }
 
 const delta = (text) => out({ type: "stream_event", ...base, event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } } });
-delta("On it. ");
+delta(`On it. ${images ? `Got ${images} image${images === 1 ? "" : "s"}. ` : ""}${retried ? "Trying again. " : ""}`);
 const input = { html: `<div data-name="Claude Code frame" style="width: 400px"><p>Resumed: ${flag("--resume") ? "yes" : "no"}</p></div>` };
 out({ type: "assistant", ...base, message: { content: [{ type: "tool_use", id: "toolu_1", name: "mcp__design__draw", input }] } });
 

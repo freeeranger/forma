@@ -61,7 +61,10 @@ export async function startLocal(opts: LocalOptions) {
   app.use((req: Request, res: Response, next: NextFunction) => {
     const host = req.headers.host ?? "";
     const origin = req.headers.origin;
-    if (!allowedHosts.includes(host) || (origin && !isLocalOrigin(origin))) {
+    // Plugin frames are sandboxed (opaque origin) and Firefox sends `Origin: null` when they load
+    // their own scripts; those are static files, so reads there are fine.
+    const pluginRead = origin === "null" && req.method === "GET" && req.path.startsWith("/plugins/");
+    if (!allowedHosts.includes(host) || (origin && !pluginRead && !isLocalOrigin(origin))) {
       return void res.status(403).json({ error: "Only local pages can use this server." });
     }
     next();

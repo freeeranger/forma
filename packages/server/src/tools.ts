@@ -15,6 +15,9 @@ import {
   frameInfo, frameOf, framesOnPage, getNode, GUIDE_TOPICS, hasPage, isFrame, isInside, layerName, listComments, listComponents, listPages,
   normColor, outline, parentOf, parseTokenModes, reader, renamePage, replyToComment, resolveComment, searchLayers, serialize, setBrief,
   setToken, setTokensCss, styleOf, childrenOf, pageOf, pasteHTML, serializeForClipboard, swapStyles, tokensCss,
+  addVariant, componentProps, createComponentSet, formatVariant, isComponent, listComponentSets, parseVariant, setOfMain,
+  variantOf, variantProps, variantsOf,
+  attrsOf, discardVariations, keepVariation, makeVariations, variationOf, variationSetOf,
   type Comment, type LayerChange, type OpResult,
 } from "@design/core";
 import { AgentOrigin } from "./agent";
@@ -513,6 +516,11 @@ const changeSchema = z.object({
   instance_of: z.string().optional().describe("Make this layer an instance of a component (keeps its placement)"),
   detach: z.boolean().optional().describe("Turn an instance into ordinary layers"),
   reset: z.boolean().optional().describe("Drop an instance's overrides"),
+  props: z.record(z.string(), z.union([z.string(), z.boolean()])).optional()
+    .describe("Instances: set properties by name, e.g. { Size: \"Large\", \"Show icon\": false, Label: \"Buy\" } (variant properties switch variant)"),
+  bind: z.object({ visible: z.string().nullable().optional(), text: z.string().nullable().optional() }).optional()
+    .describe("A layer inside a main: make its visibility (boolean) or its text a component property with this name; null unbinds"),
+  variant: z.string().optional().describe("A variant main's values, e.g. \"Size=Large, State=Hover\""),
 });
 
 tool({
@@ -520,7 +528,7 @@ tool({
   title: "Edit",
   description:
     "Change many layers in one call (one undo step): style, text, attrs, name, visible, locked, theme, link, position and size, page, " +
-    "moving (parent/index), and components (instance_of, detach, reset). swap re-brands everywhere at once: colors (any spelling, also " +
+    "moving (parent/index), and components (instance_of, detach, reset, props, bind, variant). swap re-brands everywhere at once: colors (any spelling, also " +
     "in backgrounds, borders and SVGs), fonts and corner radii, in a frame or the whole file. Answers with a picture and problems.",
   input: {
     changes: z.array(changeSchema).max(500).optional(),
@@ -579,7 +587,7 @@ tool({
   title: "Duplicate",
   description:
     "Copy layers (placed right after each original) or whole frames (beside the page's frames, or onto page) in one step; count makes " +
-    "several copies (variations to compare). Answers with the new ids.",
+    "several copies. For options to compare and pick from, use variations. Answers with the new ids.",
   input: {
     ids: z.array(z.string()).min(1),
     count: z.number().int().min(1).max(10).optional(),
@@ -608,18 +616,100 @@ tool({
   },
 });
 
+/** Named layers inside a layer, as "Name #id", for editing an option's copy. */
+function namedInside(doc: ToolContext["ws"]["doc"], id: string, max: number): string {
+  const out: { id: string; name: string }[] = [];
+  const walk = (nid: string) => {
+    for (const c of childrenOf(getNode(doc, nid)!)?.toArray() ?? []) {
+      const n = getNode(doc, c);
+      if (n?.get("type") !== "element") continue;
+      if (attrsOf(n)?.get("data-name")) out.push({ id: c, name: layerName(doc, c) });
+      walk(c);
+    }
+  };
+  walk(id);
+  return out.length ? fmtIds(out, max) : "no named layers (outline it for ids)";
+}
+
+tool({
+  name: "variations",
+  title: "Variations",
+  description:
+    "Options to compare: copies of a frame (or of a layer, each in its own frame) side by side to the right of it, marked as a set the " +
+    "person compares in the editor and keeps one of. Then make each option genuinely different. keep: an option's id replaces the " +
+    "original (its place, id and name); discard: an original's id removes its options.",
+  input: {
+    id: z.string().optional().describe("Make options of this frame or layer"),
+    count: z.number().int().min(1).max(6).optional().describe("How many options (default 3)"),
+    keep: z.string().optional().describe("An option's id: it replaces the original; the other options go"),
+    discard: z.string().optional().describe("An original's (or option's) id: remove its options, keep the original"),
+  },
+  run: async ({ id, count, keep, discard }, ctx, origin) => {
+    const doc = ctx.ws.doc;
+    if ([id, keep, discard].filter(Boolean).length !== 1) throw new Error("Give one of id (make options), keep or discard.");
+    if (keep) {
+      requireLayer(ctx, keep);
+      const set = variationSetOf(doc, keep);
+      const letter = set?.options.find((o) => o.id === keep)?.letter;
+      if (!set) throw new Error(`#${keep} isn't an option. Option frames are named "… — Option A".`);
+      const [kept] = keepVariation(doc, keep, origin).ids;
+      return text(`Kept option ${letter}: "${layerName(doc, kept)}" #${kept} now has it (same place${kept === set.original ? ", id" : ""} and name); the other options are gone.`);
+    }
+    if (discard) {
+      requireLayer(ctx, discard);
+      const r = discardVariations(doc, discard, origin);
+      const set = variationOf(doc, discard) ?? discard;
+      return text(`Removed ${r.ids.length} option${r.ids.length === 1 ? "" : "s"}${getNode(doc, set) ? `; "${layerName(doc, set)}" #${set} stays as it was` : ""}.`);
+    }
+    const src = requireLayer(ctx, id!);
+    const original = variationOf(doc, id!) ?? id!;
+    const anchor = getNode(doc, original) ? frameOf(doc, original)! : id!;
+    // Real sizes (frames that hug their content, the layer's rendered box) for placing the options clear of other frames.
+    const page = pageOf(doc, anchor);
+    const onPage = page ? framesOnPage(doc, page) : [anchor];
+    const layout = await layoutOf(ctx, [anchor, ...onPage.filter((f) => f !== anchor)].slice(0, 16));
+    const boxes = new Map([...(layout?.values() ?? [])].flatMap((i) => [...i.boxes]));
+    const r = makeVariations(doc, id!, count ?? 3, origin, {
+      sizeOf: (lid) => boxes.get(lid),
+      layerTop: isFrame(src) ? undefined : boxes.get(id!)?.y,
+    });
+    if (!ctx.origin) ctx.ws.tasks.noteFrames(ctx.agent, r.ids);
+    const what = isFrame(getNode(doc, original)) || !getNode(doc, original) ? "" : `layer `;
+    return lines(
+      `Made ${r.ids.length} option${r.ids.length === 1 ? "" : "s"} of ${what}"${layerName(doc, original)}" #${original}, side by side${what ? " (each in its own frame)" : ""}. Each starts as a copy with new layer ids:`,
+      ...r.ids.map((f) => `- "${layerName(doc, f)}" #${f}: ${namedInside(doc, f, 12)}`),
+      ...r.warnings.map((w) => `Note: ${w}`),
+      "Next: make each option genuinely different (layout, type, color, imagery; not small tweaks) with edit, or draw { replace } to redo one, " +
+        "then say in a sentence or two how they differ. The person compares them and keeps one in the editor; if they tell you which, variations { keep: \"<option id>\" }.",
+    );
+  },
+});
+
 // ---------- components ----------
 
 tool({
   name: "components",
   title: "Components",
-  description: "Main components with their ids, where they are and how many instances use them.",
+  description: "Main components and component sets (variants) with their ids, properties, where they are and how many instances use them.",
   input: {},
   readOnly: true,
   run: (_args, { ws }) => {
-    const list = listComponents(ws.doc);
+    const doc = ws.doc;
+    const list = listComponents(doc);
     if (!list.length) return text("No components yet. make_component turns a layer into one.");
-    return text(list.map((c) => `component "${c.name}" #${c.id}: ${c.instances} instance${c.instances === 1 ? "" : "s"}${c.frame ? `, in frame "${layerName(ws.doc, c.frame)}"` : ""}`).join("\n"));
+    const count = (n: number) => `${n} instance${n === 1 ? "" : "s"}`;
+    const where = (f: string | undefined) => (f ? `, in frame "${layerName(doc, f)}"` : "");
+    const props = (id: string) => {
+      const p = componentProps(doc, id);
+      return p.length ? `; props: ${p.map((x) => `${x.name} (${x.type})`).join(", ")}` : "";
+    };
+    const out: string[] = [];
+    for (const s of listComponentSets(doc)) {
+      out.push(`set "${s.name}" #${s.id} (${s.props.map((p) => `${p.name}: ${p.values.join("|")}`).join("; ")}): ${count(s.instances)}${where(s.frame)}${s.variants[0] ? props(s.variants[0].id) : ""}`);
+      s.variants.forEach((v, i) => out.push(`  variant "${formatVariant(v.values)}" #${v.id}${i ? "" : " (default)"}: ${count(v.instances)}`));
+    }
+    for (const c of list) if (!c.set) out.push(`component "${c.name}" #${c.id}: ${count(c.instances)}${where(c.frame)}${props(c.id)}`);
+    return text(out.join("\n"));
   },
 });
 
@@ -628,12 +718,42 @@ tool({
   title: "Make component",
   description:
     "Turn a layer into a main component. Place instances with <div data-instance=\"<id>\"></div> in draw, or turn existing " +
-    "layers into instances with edit { id, instance_of }. Editing the main updates every instance; edits inside an instance are overrides.",
-  input: { id: z.string(), name: z.string().optional() },
-  run: ({ id, name }, ctx, origin) => {
-    requireLayer(ctx, id);
-    createComponent(ctx.ws.doc, id, origin, name);
-    return text(`"${layerName(ctx.ws.doc, id)}" #${id} is now a component.`);
+    "layers into instances with edit { id, instance_of }. Editing the main updates every instance; edits inside an instance are overrides. " +
+    "Variants: variants combines layers into one component set ({ \"<id>\": \"Size=Small\", \"<id2>\": \"Size=Large\" }); add_variants " +
+    "duplicates main id as new variants. A set's id places its default (first) variant.",
+  input: {
+    id: z.string().optional().describe("The layer to make a main; with add_variants, the main to copy"),
+    name: z.string().optional().describe("Component (or set) name"),
+    variants: z.record(z.string(), z.string()).optional().describe("Layer id → its variant values, e.g. \"Size=Small, State=Default\": combined into one set"),
+    add_variants: z.array(z.string()).min(1).max(20).optional().describe("New variants copied from main id, one per values string, e.g. [\"Size=Large\"]"),
+  },
+  run: ({ id, name, variants, add_variants }, ctx, origin) => {
+    const doc = ctx.ws.doc;
+    if (!id && !variants) throw new Error("Give id (a layer to make a component) or variants (layers to combine into a set).");
+    const notes: string[] = [];
+    let main = id;
+    if (variants) {
+      const ids = Object.keys(variants);
+      ids.forEach((v) => requireLayer(ctx, v));
+      const r = createComponentSet(doc, ids, origin, { name, values: variants });
+      notes.push(...r.warnings.map((w) => `Note: ${w}`));
+      main = main ?? ids[0];
+    } else if (id) {
+      requireLayer(ctx, id);
+      if (!isComponent(doc, id) || !add_variants) createComponent(doc, id, origin, name);
+    }
+    if (add_variants && main) {
+      for (const v of add_variants) notes.push(...addVariant(doc, main, origin, Object.fromEntries(parseVariant(v))).warnings.map((w) => `Note: ${w}`));
+    }
+    const set = main ? setOfMain(doc, main) : undefined;
+    if (!set) return lines(`"${layerName(doc, main!)}" #${main} is now a component.`, ...notes);
+    const props = variantProps(doc, set).map((p) => `${p.name}: ${p.values.join("|")}`).join("; ");
+    return lines(
+      `Component set "${layerName(doc, set)}" #${set} (${props}):`,
+      ...variantsOf(doc, set).map((m, i) => `  variant "${formatVariant(variantOf(doc, m))}" #${m}${i ? "" : " (default)"}`),
+      ...notes,
+      `Place it with <div data-instance="${set}"></div>; switch with edit { id: <instance>, props: { ${variantProps(doc, set)[0]?.name ?? "Size"}: "…" } }.`,
+    );
   },
 });
 

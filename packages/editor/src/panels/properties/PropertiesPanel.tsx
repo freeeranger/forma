@@ -16,6 +16,8 @@ import { AutoLayoutSection, FrameSection, PositionSection, SizeSection } from ".
 import { TypographySection } from "./text";
 import { ComponentSection } from "./component";
 import { apply, styleVal } from "./model";
+import { AlignRow } from "./align";
+import { ExportSection } from "./export";
 
 const TAGS = [
   "div", "section", "header", "footer", "nav", "main", "article", "aside",
@@ -208,8 +210,10 @@ export function DesignTab() {
   const key = ids.join(",");
 
   return (
+    <>
     <fieldset className="props-panel group/props m-0 min-w-0 border-0 p-0" disabled={!editable}>
       <LayerHeader ids={ids} key={`h:${key}`} />
+      {editable && <AlignRow />}
       {ids.length === 1 && <ComponentSection id={ids[0]} />}
       {allFrames && <FrameSection ids={ids} />}
       {noFrames && <PositionSection ids={ids} />}
@@ -223,5 +227,8 @@ export function DesignTab() {
       {ids.length === 1 && <AttributesSection id={ids[0]} key={`attr:${key}`} />}
       <CssSection ids={ids} />
     </fieldset>
+    {/* Outside the fieldset: viewers can export too. */}
+    <ExportSection ids={ids} />
+    </>
   );
 }

@@ -1,6 +1,6 @@
 /** The built-in AI chat: talks to the model of your choice with your own key, and edits the design live. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, CircleAlert, FileText, Gauge, KeyRound, MousePointer2, Settings, Sparkles, SquarePen, X } from "lucide-react";
+import { ChevronDown, CircleAlert, FileText, Gauge, ImageOff, ImagePlus, KeyRound, MousePointer2, RotateCcw, Settings, Sparkles, SquarePen, X } from "lucide-react";
 import { getNode, layerName, listPages } from "@design/core";
 import { Button } from "@/ui/button";
 import { FollowToggle } from "../../canvas/FollowAI";
@@ -12,6 +12,9 @@ import { currentLabel, isReady, modelLabel, modelOf, PROVIDERS, providersFor, us
 import { IDEAS, IDEAS_SELECTED } from "./ideas";
 import { SetupCard } from "./SetupCard";
 import { useChat, type Item, type Part } from "./store";
+import { MAX_IMAGES, pickImages, prepareImage, type Attachment } from "./images";
+import { followUps, type FollowUp } from "./turn";
+import { ChatHistory } from "./elements/history";
 import { Conversation, type ConversationHandle } from "./elements/conversation";
 import { Alert, AssistantMessage, MessageActions, Notice, UserMessage } from "./elements/message";
 import { PromptInput } from "./elements/prompt-input";
@@ -22,7 +25,17 @@ import { ToolGroup, type ToolPart } from "./elements/tool";
 import { TurnChanges } from "./elements/turn-changes";
 
 /** Text parts in order, thinking as Reasoning, each run of tool calls as one group. */
-function AssistantView({ item, live, latest, latestChange }: { item: Extract<Item, { role: "assistant" }>; live: boolean; latest: boolean; latestChange: boolean }) {
+function AssistantView({ item, live, latest, latestChange, onRetry, suggestions, onPick }: {
+  item: Extract<Item, { role: "assistant" }>;
+  live: boolean;
+  latest: boolean;
+  latestChange: boolean;
+  /** "Try again" (the latest reply only). */
+  onRetry?: () => void;
+  /** Follow-ups to offer under it (the latest finished reply only). */
+  suggestions?: FollowUp[];
+  onPick: (prompt: string) => void;
+}) {
   const { parts } = item;
   const out: ReactNode[] = [];
   for (let i = 0; i < parts.length; i++) {
@@ -45,25 +58,34 @@ function AssistantView({ item, live, latest, latestChange }: { item: Extract<Ite
     <AssistantMessage>
       {out}
       {waiting && <Working />}
-      {/* After the reply: Copy, and what the turn changed (Show / Undo) on the same line. */}
-      {!live && (text || !!item.changed?.length) && (
-        <div className="-ml-1 flex min-w-0 items-center gap-1">
-          {text && (
-            <MessageActions shown={latest || !!item.changed?.length}>
-              <CopyButton text={() => text} label="Copy reply" />
-            </MessageActions>
+      {/* After the reply: Copy and Try again, then what the turn changed (Show / Undo), then follow-ups. */}
+      {!live && (text || onRetry) && (
+        <MessageActions shown={latest} className="-mt-1 -ml-1">
+          {text && <CopyButton text={() => text} label="Copy reply" />}
+          {onRetry && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="chat-retry text-muted-foreground"
+              aria-label="Try again"
+              title={item.changed?.length && !item.undone ? "Try again (undoes this reply's changes first)" : "Try again"}
+              onClick={onRetry}
+            >
+              <RotateCcw className="size-3.5" aria-hidden />
+            </Button>
           )}
-          {!!item.changed?.length && <div className="min-w-0 flex-1"><TurnChanges id={item.id} changed={item.changed} undone={item.undone} latest={latestChange} /></div>}
-        </div>
+        </MessageActions>
       )}
+      {!live && !!item.changed?.length && <TurnChanges item={item} latest={latestChange} />}
+      {!live && !!suggestions?.length && <div className="chat-followups pt-0.5"><Suggestions items={suggestions} onPick={onPick} align="start" label="Suggestions" /></div>}
     </AssistantMessage>
   );
 }
 
 /** What went wrong, in plain words, with the next step. */
-function ErrorView({ item, busy, onFixKey, onRetry }: { item: Extract<Item, { role: "error" }>; busy: boolean; onFixKey: () => void; onRetry?: () => void }) {
+function ErrorView({ item, busy, onFixKey, onRetry }: { item: Extract<Item, { role: "error" }>; busy: boolean; onFixKey: () => void; onRetry?: (withoutImages?: boolean) => void }) {
   const limit = /usage limit/i.test(item.text);
-  const retry = onRetry && <Button variant="outline" size="sm" disabled={busy} onClick={onRetry}>Try again</Button>;
+  const retry = onRetry && <Button variant="outline" size="sm" disabled={busy} onClick={() => onRetry()}>Try again</Button>;
   if (item.code === "auth") {
     return (
       <Alert icon={KeyRound} tone="error" title="Your API key didn't work." actions={<><Button variant="outline" size="sm" onClick={onFixKey}>Update key</Button>{retry}</>}>
@@ -78,6 +100,18 @@ function ErrorView({ item, busy, onFixKey, onRetry }: { item: Extract<Item, { ro
         tone="info"
         title="The chat isn't set up yet."
         actions={<><Button variant="outline" size="sm" onClick={() => useEditor.getState().set({ dialog: "settings" })}>Providers and keys</Button>{retry}</>}
+      >
+        <InlineMarkdown text={item.text} />
+      </Alert>
+    );
+  }
+  if (item.code === "images") {
+    return (
+      <Alert
+        icon={ImageOff}
+        tone="info"
+        title="This model can't read images."
+        actions={onRetry && <Button variant="outline" size="sm" disabled={busy} onClick={() => onRetry(true)}>Send without images</Button>}
       >
         <InlineMarkdown text={item.text} />
       </Alert>
@@ -170,7 +204,7 @@ function EmptyState({ hasSelection, ready, onPick }: { hasSelection: boolean; re
 }
 
 export function ChatPanel() {
-  const { items, busy, send, stop, reset, retry } = useChat();
+  const { items, busy, send, stop, reset, retry, regenerate, canResend } = useChat();
   const { settings, error: settingsError } = useAiSettings();
   const hosted = !!useEditor((s) => s.hosted);
   const hasSelection = useEditor((s) => s.selection.length > 0);
@@ -180,6 +214,24 @@ export function ChatPanel() {
   const [status, setStatus] = useState("");
   const conversation = useRef<ConversationHandle>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+
+  // Images for the next message: checked and downscaled as they come in (paste, drop, the button).
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachError, setAttachError] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const attach = async (files: File[]) => {
+    const { files: ok, errors } = pickImages(files, MAX_IMAGES - attachments.length);
+    setAttachError(errors.join(" "));
+    for (const f of ok) {
+      try {
+        const a = await prepareImage(f);
+        setAttachments((list) => (list.length < MAX_IMAGES ? [...list, a] : list));
+      } catch (e) {
+        setAttachError((e as Error).message);
+      }
+    }
+    input.current?.focus();
+  };
 
   // Fresh settings each time the panel opens: they may have changed in another tab or through the API.
   const [fresh, setFresh] = useState(false);
@@ -202,7 +254,7 @@ export function ChatPanel() {
   // while the chat needs setting up, the setup card's first field instead.
   useEffect(() => {
     if (composer) input.current?.focus();
-    else if (setup) document.querySelector<HTMLElement>(".chat-setup :is(select, input)")?.focus();
+    else if (setup) document.querySelector<HTMLElement>(".chat-setup [data-autofocus], .chat-setup :is(select, input)")?.focus();
   }, [composer, setup, focusRequest]);
 
   // Announce the start and end of a turn, not every token.
@@ -216,11 +268,17 @@ export function ChatPanel() {
     wasBusy.current = busy;
   }, [busy]);
 
+  /** Send the message box (with its images), or a prompt picked from a suggestion. */
   const submit = (message = text) => {
     if (!message.trim() || busy) return;
     conversation.current?.toBottom();
-    void send(message);
-    if (message === text) setText("");
+    const typed = message === text;
+    void send(message, typed ? attachments : undefined);
+    if (typed) {
+      setText("");
+      setAttachments([]);
+      setAttachError("");
+    }
   };
 
   // A prompt handed over from the empty canvas: sent as soon as the chat can (after setup if it needs it).
@@ -235,20 +293,43 @@ export function ChatPanel() {
   const lastUser = items.findLastIndex((it) => it.role === "user");
   const lastAssistant = items.findLastIndex((it) => it.role === "assistant");
   const lastChange = items.findLastIndex((it) => it.role === "assistant" && !!it.changed?.length);
+  // The latest reply, once finished, gets follow-ups and can be tried again (with its images, while they're still here).
+  const replyDone = !busy && !setup && lastAssistant === items.length - 1 && lastUser >= 0 && lastUser < lastAssistant;
+  const canRegenerate = replyDone && canResend(items[lastUser].id);
   return (
     // Plain keys pressed in the panel (arrows to scroll, Backspace…) shouldn't reach the canvas shortcuts.
     <aside
-      className="chat-panel flex min-w-0 flex-1 flex-col overflow-hidden border-l bg-background"
+      className="chat-panel relative flex min-w-0 flex-1 flex-col overflow-hidden border-l bg-background"
       aria-label="AI chat"
       onKeyDown={(e) => !e.metaKey && !e.ctrlKey && e.key !== "Escape" && e.stopPropagation()}
+      // Images dropped anywhere on the chat attach to the next message.
+      onDragOver={(e) => {
+        if (!composer || !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+        setDragging(true);
+      }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDragging(false)}
+      onDrop={(e) => {
+        if (!composer || !e.dataTransfer.files.length) return;
+        e.preventDefault();
+        setDragging(false);
+        void attach([...e.dataTransfer.files]);
+      }}
     >
+      {dragging && (
+        <div className="chat-drop pointer-events-none absolute inset-2 z-10 grid place-items-center rounded-xl border-2 border-dashed border-ring bg-background/90 animate-in fade-in-0 duration-150">
+          <span className="flex items-center gap-2 text-sm font-medium"><ImagePlus className="size-4" aria-hidden /> Drop images to attach</span>
+        </div>
+      )}
       <header className="chat-head flex h-9 flex-none items-center gap-0.5 border-b pr-1.5 pl-3">
         <h2 className="m-0 mr-auto flex items-center gap-1.5 text-xs font-semibold">
           <Sparkles className="size-3.5 text-ai" aria-hidden />
           AI
         </h2>
         <FollowToggle className="size-6 [&_svg]:size-3.5" />
-        <Button variant="ghost" size="icon-sm" aria-label="New chat" title="New chat" disabled={!items.length && !busy} onClick={reset}>
+        <ChatHistory disabled={busy} />
+        <Button variant="ghost" size="icon-sm" aria-label="New chat" title="New chat (this one stays in Past chats)" disabled={!items.length && !busy} onClick={reset}>
           <SquarePen className="size-3.5" />
         </Button>
         <Button variant="ghost" size="icon-sm" aria-label="AI settings" title="Providers and keys" onClick={() => useEditor.getState().set({ dialog: "settings" })}>
@@ -266,11 +347,29 @@ export function ChatPanel() {
               <UserMessage
                 key={item.id}
                 text={item.text}
+                images={item.images}
                 actions={<MessageActions><CopyButton text={() => item.text} label="Copy" /></MessageActions>}
               />
             );
           }
-          if (item.role === "assistant") return <AssistantView key={item.id} item={item} live={busy && item === last} latest={i === lastAssistant} latestChange={i === lastChange} />;
+          if (item.role === "assistant") {
+            const isLatest = i === lastAssistant;
+            return (
+              <AssistantView
+                key={item.id}
+                item={item}
+                live={busy && item === last}
+                latest={isLatest}
+                latestChange={i === lastChange}
+                onRetry={isLatest && canRegenerate ? () => {
+                  conversation.current?.toBottom();
+                  void regenerate();
+                } : undefined}
+                suggestions={isLatest && replyDone ? followUps(item) : undefined}
+                onPick={submit}
+              />
+            );
+          }
           if (item.role === "notice") return <Notice key={item.id}>{item.text}</Notice>;
           const canRetry = i === items.length - 1 && lastUser >= 0 && !setup;
           return (
@@ -279,9 +378,9 @@ export function ChatPanel() {
               item={item}
               busy={busy}
               onFixKey={() => setFixing(true)}
-              onRetry={canRetry ? () => {
+              onRetry={canRetry ? (withoutImages) => {
                 conversation.current?.toBottom();
-                void retry();
+                void retry(withoutImages);
               } : undefined}
             />
           );
@@ -301,6 +400,14 @@ export function ChatPanel() {
           waiting={busy && last?.role === "assistant" && last.parts.length === 0}
           placeholder={hasSelection ? "Ask about the selection…" : "Describe a design or a change…"}
           toolbar={<><ContextChip />{settings && <ModelMenu settings={settings} hosted={hosted} />}</>}
+          attachments={attachments}
+          onAttach={(files) => void attach(files)}
+          onRemove={(id) => {
+            setAttachments((list) => list.filter((a) => a.id !== id));
+            setAttachError("");
+          }}
+          maxAttachments={MAX_IMAGES}
+          error={attachError}
         />
       )}
     </aside>

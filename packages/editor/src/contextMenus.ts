@@ -1,12 +1,12 @@
 /** What the right-click menu offers: for the selection (canvas or Layers panel), for empty canvas, and for pages. */
-import { ArrowRightLeft, FileText, Layers, MessageSquarePlus, Pencil, Play, Trash2 } from "lucide-react";
+import { AlignStartVertical, ArrowRightLeft, FileText, Layers, MessageSquarePlus, Pencil, Play, Trash2 } from "lucide-react";
 import { frameInfo, frameOf, getNode, isFrame, layerName, listPages } from "@design/core";
-import { item as anyItem, preview, togglePanels } from "./actions";
+import { ALIGN_ACTIONS, item as anyItem, preview, togglePanels } from "./actions";
 import { moveSelectionToPage, zoomToFit } from "./commands";
 import { doc } from "./doc";
 import { chainOf, hasAttr } from "./canvas/selection";
 import { canEdit, useEditor } from "./state";
-import { tidy, type MenuEntry } from "./ui/Menu";
+import { tidy, type MenuEntry, type MenuItem } from "./ui/Menu";
 import { clientToViewport, toWorld } from "./canvas/geometry";
 
 const st = () => useEditor.getState();
@@ -24,6 +24,16 @@ function commentAt(client: { x: number; y: number }, hit: string | null) {
   st().set({ draftComment: spot, activeComment: null, commentsOpen: true });
 }
 
+/**
+ * Align and distribute as a submenu, each disabled when it can't apply. The right-click
+ * menu leaves it out when none can (`always` keeps it, for the main menu).
+ */
+export function alignSubmenu(always = false): MenuItem | null {
+  const entries = ALIGN_ACTIONS.map((id) => anyItem(id));
+  if (!canEdit() || (!always && !entries.some((e) => e && !e.disabled))) return null;
+  return { label: "Align", icon: AlignStartVertical, submenu: tidy([...entries.slice(0, 3), "separator", ...entries.slice(3, 6), "separator", ...entries.slice(6)]) };
+}
+
 /** The menu for the current selection. `at` and `hit` are given for the canvas (layer under the pointer). */
 export function selectionMenu(opts: { at?: { x: number; y: number }; hit?: string | null } = {}): MenuEntry[] {
   const ids = st().selection.filter((id) => getNode(doc, id));
@@ -37,6 +47,7 @@ export function selectionMenu(opts: { at?: { x: number; y: number }; hit?: strin
   return tidy([
     // The AI first: with layers selected, the chat's message box is already about them.
     st().features.chat && item("view.chat", { label: ids.length > 1 ? `Ask AI about these ${ids.length} layers…` : "Ask AI about this…" }),
+    item("ai.variations"),
     "separator",
     item("edit.copy"),
     item("edit.cut"),
@@ -60,6 +71,7 @@ export function selectionMenu(opts: { at?: { x: number; y: number }; hit?: strin
     item("arrange.group"),
     item("arrange.ungroup"),
     item("arrange.autoLayout"),
+    alignSubmenu(),
     "separator",
     item("arrange.front"),
     item("arrange.forward"),
@@ -70,10 +82,13 @@ export function selectionMenu(opts: { at?: { x: number; y: number }; hit?: strin
     item("arrange.lock", { label: all("data-locked") ? "Unlock" : "Lock" }),
     "separator",
     item("component.create"),
+    item("component.addVariant"),
+    item("component.combine"),
     item("component.main"),
     item("component.reset"),
     item("component.detach"),
     "separator",
+    item("file.export"),
     onlyFrames && frames.length === 1 && { label: "Preview", icon: Play, keys: "Mod+Alt+Enter", run: preview },
     onlyFrames && canEdit() && pages.length > 0 && {
       label: "Move to page",

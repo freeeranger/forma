@@ -1,21 +1,22 @@
 /**
- * Under a reply that changed the design (a checkpoint, as in AI Elements): how many layers it touched, "Show"
- * (go to them, select and frame them) and, for the latest AI change, "Undo" /
- * "Redo" right there, so reviewing a turn doesn't mean hunting on the canvas
- * or in the top bar.
+ * Under a reply that changed the design (a checkpoint, as in AI Elements): what
+ * the turn did ("Made Landing", "Changed CTA"), "Show" (go to it, select and
+ * frame it) and, for the latest AI change, "Undo" / "Redo" right there, so
+ * reviewing a turn doesn't mean hunting on the canvas or in the top bar.
  */
-import { getNode } from "@design/core";
 import { Layers, Redo2, Undo2 } from "lucide-react";
-import { agentUndo, doc, showLayers } from "../../../doc";
+import { agentUndo, showLayers } from "../../../doc";
 import { useEditor } from "../../../state";
 import { Button } from "../../../ui/button";
-import { useChat } from "../store";
+import { useChat, type Item } from "../store";
+import { describeTurn, showTargets } from "../turn";
 
-export function TurnChanges({ id, changed, undone, latest }: { id: string; changed: string[]; undone?: boolean; latest: boolean }) {
+export function TurnChanges({ item, latest }: { item: Extract<Item, { role: "assistant" }>; latest: boolean }) {
   useEditor((s) => s.version);
   const history = useEditor((s) => s.agentHistory);
-  const alive = changed.filter((c) => getNode(doc, c));
-  const n = undone ? changed.length : alive.length;
+  const { id, undone } = item;
+  const targets = undone ? [] : showTargets(item);
+  const said = describeTurn(item);
   // Undo and redo work on the AI's most recent change only, and only when that's this chat's turn.
   const canUndo = latest && !undone && !!history.undo?.startsWith("Chat:");
   const canRedo = latest && undone && !!history.redo?.startsWith("Chat:");
@@ -23,19 +24,17 @@ export function TurnChanges({ id, changed, undone, latest }: { id: string; chang
     // `chat-changes`: a test hook.
     <div className="chat-changes flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground animate-in fade-in-0 duration-300">
       <Layers className="size-3.5 flex-none" aria-hidden />
-      <span className="flex-none">
-        {undone
-          ? `Undid changes to ${n} layer${n === 1 ? "" : "s"}`
-          : n === 0 ? "Its changes were undone or removed" : `Changed ${n} layer${n === 1 ? "" : "s"}`}
+      <span className="chat-changes-text min-w-0 truncate" title={undone ? undefined : said}>
+        {undone ? `${said} · undone` : targets.length === 0 ? "Its changes were undone or removed" : said}
       </span>
-      <span className="h-px min-w-0 flex-1 bg-border" aria-hidden />
-      {!undone && alive.length > 0 && (
-        <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" title="Select them and bring them into view" onClick={() => showLayers(alive)}>
+      <span className="h-px min-w-2 flex-1 bg-border" aria-hidden />
+      {targets.length > 0 && (
+        <Button variant="ghost" size="sm" className="h-6 flex-none px-2 text-xs" title="Select them and bring them into view" onClick={() => showLayers(targets)}>
           Show
         </Button>
       )}
       {canUndo && (
-        <Button variant="ghost" size="sm" className="h-6 px-2 text-xs text-ai hover:bg-ai-soft hover:text-ai" onClick={() => {
+        <Button variant="ghost" size="sm" className="h-6 flex-none px-2 text-xs text-ai hover:bg-ai-soft hover:text-ai" onClick={() => {
           agentUndo();
           useChat.getState().setUndone(id, true);
         }}>
@@ -43,7 +42,7 @@ export function TurnChanges({ id, changed, undone, latest }: { id: string; chang
         </Button>
       )}
       {canRedo && (
-        <Button variant="ghost" size="sm" className="h-6 px-2 text-xs text-ai hover:bg-ai-soft hover:text-ai" onClick={() => {
+        <Button variant="ghost" size="sm" className="h-6 flex-none px-2 text-xs text-ai hover:bg-ai-soft hover:text-ai" onClick={() => {
           agentUndo(true);
           useChat.getState().setUndone(id, false);
         }}>

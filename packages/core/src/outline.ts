@@ -1,6 +1,8 @@
 import type * as Y from "yjs";
 import { attrsOf, childrenOf, frameInfo, framesOf, getNode, isFrame, layerName, styleOf, textContent } from "./doc";
 import { framesOnPage, listPages } from "./pages";
+import { setOfMain } from "./components";
+import { componentSummary } from "./variants";
 
 /** A layer's laid-out box, relative to its frame (from rendering). */
 export type Box = { x: number; y: number; w: number; h: number };
@@ -47,7 +49,11 @@ export function outline(doc: Y.Doc, rootId?: string, maxDepth = 6, opts: Outline
     const attrs = attrsOf(n);
     if (attrs?.has("data-component")) bits.push("component");
     const main = attrs?.get("data-instance");
-    if (main) bits.push(`instance of ${getNode(doc, main) ? `"${layerName(doc, main)}" #${main}` : "a deleted component"}`);
+    // A variant's own name is its values (shown next); name the set instead.
+    if (main) bits.push(`instance of ${getNode(doc, main) ? `"${layerName(doc, setOfMain(doc, main) ?? main)}" #${main}` : "a deleted component"}`);
+    // Sets, variant values and component properties (values on instances, definitions on mains).
+    const comp = attrs?.has("data-component-set") || attrs?.has("data-component") || main ? componentSummary(doc, id) : "";
+    if (comp) bits.push(comp);
     const theme = attrs?.get("data-theme");
     if (theme) bits.push(`theme ${theme}`);
     const link = attrs?.get("data-link");
@@ -68,7 +74,8 @@ export function outline(doc: Y.Doc, rootId?: string, maxDepth = 6, opts: Outline
       const f = frameInfo(doc, id);
       const b = opts.boxes?.get(id);
       const dims = `${f.width ?? b?.w ?? "auto"}×${f.height ?? (b ? `${b.h} (grows)` : "auto")}`;
-      const component = attrsOf(n)?.has("data-component") ? " component" : "";
+      const summary = componentSummary(doc, id);
+      const component = attrsOf(n)?.has("data-component") ? ` component${summary ? ` ${summary}` : ""}` : summary ? ` ${summary}` : "";
       const theme = attrsOf(n)?.get("data-theme");
       push(`${"  ".repeat(depth)}frame "${f.name}" #${id}${component} ${dims} at (${f.x}, ${f.y})${theme ? ` theme ${theme}` : ""}`);
     } else {

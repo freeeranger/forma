@@ -9,7 +9,8 @@
  */
 import { readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { chromium, type Locator } from "playwright";
+import { type Locator } from "playwright";
+import { clipboardPermissions, engine, isChromium } from "./browser";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
@@ -37,7 +38,7 @@ const tool = async (name: string, args = {}) =>
   ((await mcp.callTool({ name, arguments: args })) as any).content.map((c: any) => c.text ?? "").join("\n");
 const frameCount = async () => (await tool("outline")).split("\n").filter((l: string) => /^\s*frame "/.test(l)).length;
 
-const browser = await chromium.launch();
+const browser = await engine.launch();
 const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
 const errors: string[] = [];
 page.on("pageerror", (e) => errors.push(e.message));
@@ -97,10 +98,28 @@ await clickAt(layer("Badge"));
 check((await header()) === "Badge", "click on a sibling of the selection selects the sibling");
 
 // ---- text editing ----
+// Like Figma: with the parent selected, a double-click selects the text layer; on the selected text layer it edits.
+const editing = () => page.locator(".frame-host [contenteditable]").count();
+const dblclickAt = async (l: Locator) => {
+  await page.mouse.dblclick(...(Object.values(await center(l)) as [number, number]));
+  await sleep(200);
+};
 await escape();
 await clickAt(layer("CTA"));
-await page.mouse.dblclick(...(Object.values(await center(layer("CTA"))) as [number, number]));
-await sleep(200);
+await dblclickAt(layer("CTA"));
+check((await header()) === "CTA" && (await editing()) === 0, "double-click with the parent selected selects the text layer (no editing yet)");
+await page.keyboard.press("Enter");
+await sleep(150);
+check((await editing()) === 1, "Enter on the selected text layer edits it");
+await page.keyboard.press("Escape");
+await sleep(150);
+await dblclickAt(textLayer("Hello, canvas"));
+check((await editing()) === 1 && (await header()) !== "Page", "double-click on a sibling text layer edits it (its first click selects it)");
+await page.keyboard.press("Escape");
+await sleep(150);
+await clickAt(layer("CTA"));
+await dblclickAt(layer("CTA"));
+check((await editing()) === 1, "double-click on the selected text layer edits it");
 await page.keyboard.type("Go now");
 await page.keyboard.press("Enter");
 await onDisk((h) => />\s*Go now\s*</.test(h), "double-click edits text in place, saved on Enter");
@@ -197,17 +216,13 @@ await onDisk((h) => !/data-name="Group"/.test(h), "Ctrl+Shift+G ungroups");
 
 // ---- clipboard ----
 await clickAt(layer("CTA"), ["Control"]);
-const copied = await page.evaluate(() => {
-  const dt = new DataTransfer();
-  document.dispatchEvent(new ClipboardEvent("copy", { clipboardData: dt, bubbles: true, cancelable: true }));
-  return dt.getData("text/html");
-});
+// Real Ctrl+C / Ctrl+V (synthetic ClipboardEvents carry no data in Firefox). A window listener
+// runs after the editor's document one, so it sees what the editor put on the clipboard.
+await page.evaluate(() => window.addEventListener("copy", (e) => ((window as { copied?: string }).copied = e.clipboardData?.getData("text/html")), { once: true }));
+await page.keyboard.press("Control+c");
+const copied = await page.evaluate(() => (window as { copied?: string }).copied ?? "");
 check(copied.includes("Start free trial"), "copy puts the layer's HTML on the clipboard");
-await page.evaluate((html) => {
-  const dt = new DataTransfer();
-  dt.setData("text/html", html);
-  document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
-}, copied);
+await page.keyboard.press("Control+v");
 await onDisk((h) => h.split("Start free trial").length === 3, "paste adds a copy next to the original");
 await page.keyboard.press("Control+d");
 await onDisk((h) => h.split("Start free trial").length === 4, "Ctrl+D duplicates");

@@ -3,7 +3,7 @@
  * - First click in a frame selects its top-level layer.
  * - Clicking inside the selection keeps it (so you can drag it).
  * - Clicking elsewhere selects at the same depth as the current selection.
- * - Double-click (or Cmd/Ctrl+click) goes deeper.
+ * - Double-click (or Cmd/Ctrl+click) goes deeper; double-click on the selected text layer edits it.
  * Locked layers can't be picked on the canvas; the click goes to their parent.
  */
 import { attrsOf, childrenOf, getNode, isFrame, parentOf } from "@design/core";

@@ -10,7 +10,9 @@ import {
   ArrowDownToLine, ArrowUpToLine, BringToFront, ClipboardCopy, ClipboardPaste, Code, Component, Copy, Crosshair, Eye,
   Frame, Group, Hand, History, Image, Import, Keyboard, LayoutGrid, Lock, Maximize, MessageSquare, MousePointer2, PanelLeft, PanelLeftClose,
   PanelRight, Pencil, Play, Redo2, Scissors, SendToBack, Settings, Sparkles, Square, Trash2, Type, Undo2, Ungroup, Unlink,
-  RotateCcw, ZoomIn, ZoomOut, Search, FileText, Map as MapIcon, LocateFixed,
+  RotateCcw, ZoomIn, ZoomOut, Search, FileText, Map as MapIcon, LocateFixed, Layers2,
+  AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
+  AlignHorizontalSpaceAround, AlignVerticalSpaceAround, ImageDown,
 } from "lucide-react";
 import { frameOf, getNode, instanceMain, instanceRootOf, isComponent, isDirectInstance } from "@design/core";
 import {
@@ -18,7 +20,12 @@ import {
   group, pasteFromClipboard, renameSelection, reorderSelection, reorderToEnd, resetSelection, selectAll, toggleAttr, ungroup,
   zoomBy, zoomToFit, zoomToSelection,
 } from "./commands";
+import { addVariantToSelection, combineAsVariants, variantSource } from "./commands";
+import { Combine, CopyPlus } from "lucide-react";
+import { align, distribute, planAlign, planDistribute } from "./canvas/align";
 import { doc, undoManager } from "./doc";
+import { canTryVariations, tryVariations } from "./canvas/Variations";
+import { revealExport } from "./panels/properties/export";
 import { currentFrames } from "./page";
 import { openPreview } from "./panels/preview/PreviewDialog";
 import { canEdit, setFollowAI, setPanels, useEditor, type Tool } from "./state";
@@ -92,6 +99,19 @@ export const ACTIONS: Action[] = [
   { id: "arrange.back", label: "Send to back", group: "Arrange", keys: "Mod+Alt+[", icon: SendToBack, run: () => reorderToEnd(false), edit: true, when: hasSel },
   { id: "arrange.hide", label: "Hide / show", group: "Arrange", keys: "Shift+H", icon: Eye, run: () => toggleAttr(sel(), "hidden"), edit: true, when: hasSel, aliases: "visibility" },
   { id: "arrange.lock", label: "Lock / unlock", group: "Arrange", keys: "Mod+Shift+L", icon: Lock, run: () => toggleAttr(sel(), "data-locked"), edit: true, when: hasSel },
+  // Align and distribute (canvas/align.ts): `when` is false (with the reason in the Design tab) when the layers can't move.
+  { id: "align.left", label: "Align left", group: "Arrange", keys: "Alt+A", icon: AlignStartVertical, run: () => align("left"), edit: true, when: () => !planAlign("left").reason },
+  { id: "align.hcenter", label: "Align horizontal centers", group: "Arrange", keys: "Alt+H", icon: AlignCenterVertical, run: () => align("hcenter"), edit: true,
+    when: () => !planAlign("hcenter").reason, aliases: "center middle" },
+  { id: "align.right", label: "Align right", group: "Arrange", keys: "Alt+D", icon: AlignEndVertical, run: () => align("right"), edit: true, when: () => !planAlign("right").reason },
+  { id: "align.top", label: "Align top", group: "Arrange", keys: "Alt+W", icon: AlignStartHorizontal, run: () => align("top"), edit: true, when: () => !planAlign("top").reason },
+  { id: "align.vcenter", label: "Align vertical centers", group: "Arrange", keys: "Alt+V", icon: AlignCenterHorizontal, run: () => align("vcenter"), edit: true,
+    when: () => !planAlign("vcenter").reason, aliases: "center middle" },
+  { id: "align.bottom", label: "Align bottom", group: "Arrange", keys: "Alt+S", icon: AlignEndHorizontal, run: () => align("bottom"), edit: true, when: () => !planAlign("bottom").reason },
+  { id: "align.distributeX", label: "Distribute horizontal spacing", group: "Arrange", keys: "Alt+Shift+H", icon: AlignHorizontalSpaceAround, run: () => distribute("x"), edit: true,
+    when: () => !planDistribute("x").reason, aliases: "space evenly gap" },
+  { id: "align.distributeY", label: "Distribute vertical spacing", group: "Arrange", keys: "Alt+Shift+V", icon: AlignVerticalSpaceAround, run: () => distribute("y"), edit: true,
+    when: () => !planDistribute("y").reason, aliases: "space evenly gap" },
 
   // Components
   { id: "component.create", label: "Create component", group: "Components", keys: "Mod+Alt+K", icon: Component, run: createComponentFromSelection, edit: true,
@@ -106,6 +126,10 @@ export const ACTIONS: Action[] = [
   { id: "component.detach", label: "Detach instance", group: "Components", keys: "Mod+Alt+B", icon: Unlink, run: detachSelection, edit: true, when: () => sel().some((id) => !!instanceOf(id)) },
   { id: "component.reset", label: "Reset instance", group: "Components", icon: RotateCcw, run: resetSelection, edit: true,
     when: () => sel().some((id) => instanceMain(doc, id) !== undefined && isDirectInstance(doc, id)) },
+  { id: "component.addVariant", label: "Add variant", group: "Components", icon: CopyPlus, run: addVariantToSelection, edit: true,
+    when: () => !!variantSource(), aliases: "variants component set state size" },
+  { id: "component.combine", label: "Combine as variants", group: "Components", icon: Combine, run: combineAsVariants, edit: true,
+    when: () => sel().length > 1 && sel().every((id) => !instanceOf(id)), aliases: "variants component set" },
 
   // View
   { id: "view.zoomIn", label: "Zoom in", group: "View", keys: "Mod+=", icon: ZoomIn, run: () => zoomBy(1.25) },
@@ -128,11 +152,14 @@ export const ACTIONS: Action[] = [
   // Opens the chat (if needed) and goes to its message box; the top bar button and the View menu's check item toggle it.
   { id: "view.chat", label: "AI chat", group: "View", keys: "Mod+L", icon: Sparkles, run: () => focusChat(), edit: true,
     when: () => st().features.chat, aliases: "assistant claude ask" },
+  { id: "ai.variations", label: "Try 3 variations", group: "View", icon: Layers2, run: () => tryVariations(), edit: true, when: canTryVariations,
+    aliases: "options alternatives versions ai explore compare" },
 
   // File and help
   { id: "file.palette", label: "Quick actions", group: "File", keys: "Mod+K", icon: Search, run: () => st().set({ dialog: "palette" }), aliases: "command" },
   { id: "file.shortcuts", label: "Keyboard shortcuts", group: "File", keys: "?", icon: Keyboard, run: () => st().set({ dialog: "shortcuts" }), aliases: "help keys" },
   { id: "file.brief", label: "Design brief…", group: "File", icon: FileText, run: () => st().set({ dialog: "brief" }), aliases: "notes brand rules design.md ai" },
+  { id: "file.export", label: "Export…", group: "File", keys: "Mod+Shift+E", icon: ImageDown, run: revealExport, when: hasSel, aliases: "png jpg jpeg pdf image download save" },
   { id: "file.import", label: "Import web page or Figma…", group: "File", icon: Import, run: () => st().set({ dialog: "import" }), edit: true, aliases: "capture url" },
   { id: "file.versions", label: "Version history…", group: "File", icon: History, run: () => st().set({ dialog: "versions" }), aliases: "restore save" },
   { id: "file.settings", label: "Settings…", group: "File", icon: Settings, run: () => st().set({ dialog: "settings" }), aliases: "api key model name",
@@ -156,6 +183,9 @@ export function item(id: string, over: Partial<MenuItem> = {}, onlyIfAvailable =
   if (!ok && onlyIfAvailable) return null;
   return { label: a.label, icon: a.icon, keys: a.keys?.split(" / ")[0], run: a.run, disabled: !ok, ...over };
 }
+
+/** The align and distribute actions, for menus. */
+export const ALIGN_ACTIONS = ["align.left", "align.hcenter", "align.right", "align.top", "align.vcenter", "align.bottom", "align.distributeX", "align.distributeY"];
 
 export function runAction(id: string) {
   const a = byId.get(id);

@@ -1,80 +1,153 @@
 /**
  * The chat transcript and the streaming connection to the server's agent.
- * The server keeps the model-side conversation; this keeps what's shown
- * (per design, in localStorage, so a reload keeps the transcript).
+ * The server keeps the model-side conversation; this keeps what's shown, per
+ * design in localStorage: the current conversation and a few past ones
+ * (History), so a reload or "New chat" loses nothing. Attached images are
+ * kept in full only in memory (for "Try again"); the transcript stores
+ * thumbnails.
  */
 import { create } from "zustand";
 import { api, apiUrl } from "../../api";
+import { agentUndo } from "../../doc";
 import { useEditor } from "../../state";
+import type { Attachment } from "./images";
 import { useAiSettings } from "./settings";
+import { settle, snapshot } from "./turn";
 
 export type Part =
   | { kind: "text"; text: string }
   /** `start` / `ms`: when thinking began and how long it took, measured here ("Thought for 4s"). */
   | { kind: "thinking"; text: string; start?: number; ms?: number }
-  | { kind: "tool"; id: string; title: string; status: "running" | "ok" | "error"; summary?: string };
+  /**
+   * A tool call in plain words (server/src/chat/steps.ts): `title` when done, `doing` while it runs,
+   * `failed`; `look`: it only looked around (shown quietly, runs of them folded together).
+   */
+  | { kind: "tool"; id: string; name?: string; title: string; doing?: string; failed?: string; look?: boolean; status: "running" | "ok" | "error"; summary?: string };
 export type Item =
-  | { id: string; role: "user"; text: string }
-  /** `changed`: layers this turn's edits touched (for "Show" and "Undo" under the reply); `undone`: it was undone from here. */
-  | { id: string; role: "assistant"; parts: Part[]; changed?: string[]; undone?: boolean }
+  /** `images`: thumbnails of the images attached to it. */
+  | { id: string; role: "user"; text: string; images?: string[] }
+  /**
+   * `changed`: layers this turn's edits touched (for "Show" and "Undo" under the reply); `made`: which of
+   * them are new; `removed`: names of layers it deleted; `summary`: "Made Landing"; `undone`: undone from here.
+   */
+  | { id: string; role: "assistant"; parts: Part[]; changed?: string[]; made?: string[]; removed?: string[]; summary?: string; undone?: boolean }
   | { id: string; role: "notice"; text: string }
-  /** code "auth": the key was rejected; "setup": no key or model yet. */
+  /** code "auth": the key was rejected; "setup": no key or model yet; "images": the model can't read images. */
   | { id: string; role: "error"; text: string; code?: ErrorCode };
-export type ErrorCode = "auth" | "setup";
+export type ErrorCode = "auth" | "setup" | "images";
 
 type ServerEvent =
   | { type: "text" | "thinking"; delta: string }
-  | { type: "tool"; id: string; name: string; title: string }
+  | { type: "tool"; id: string; name: string; title: string; doing?: string; failed?: string; look?: boolean }
   | { type: "tool-result"; id: string; ok: boolean; summary: string }
   | { type: "notice"; text: string }
   | { type: "chat"; id: string }
   | { type: "done"; stop: string }
   | { type: "error"; message: string; code?: ErrorCode };
 
+/** A past conversation, for the History list. */
+export type PastChat = { id: string; title: string; at: number; current: boolean };
+
 type ChatState = {
   items: Item[];
   chatId: string | null;
   busy: boolean;
-  send: (text: string) => Promise<void>;
-  /** Send the last message again, e.g. after fixing the key. */
-  retry: () => Promise<void>;
+  /** Past conversations on this design, newest first (the current one included, marked). */
+  history: PastChat[];
+  send: (text: string, images?: Attachment[]) => Promise<void>;
+  /** Send the last message again, e.g. after fixing the key; `withoutImages` after the model refused them. */
+  retry: (withoutImages?: boolean) => Promise<void>;
+  /** "Try again" on the latest reply: undo its changes if they're still the AI's latest, then ask again. */
+  regenerate: () => Promise<void>;
+  /** The latest message's images are still here in full (lost on reload): "Try again" can resend them. */
+  canResend: (userId: string) => boolean;
   stop: () => void;
+  /** Start a new conversation; the current one stays in History. */
   reset: () => void;
+  open: (id: string) => void;
+  remove: (id: string) => void;
   /** Text handed over from elsewhere (the empty canvas) to put in the message box. */
   draft: string | null;
   /** Mark the latest turn's changes as undone or redone (the AI undo itself goes through the server). */
   setUndone: (id: string, undone: boolean) => void;
 };
 
-const KEY = `design-chat:${location.pathname}`;
+type Saved = { id: string; chatId: string | null; items: Item[]; at: number };
+type Stored = { current: string; chats: Saved[] };
+
+const KEY = `design-chats:${location.pathname}`;
+/** Before History: one conversation per design. */
+const OLD_KEY = `design-chat:${location.pathname}`;
+const MAX_CHATS = 20;
+const MAX_ITEMS = 200;
 const uid = () => Math.random().toString(36).slice(2, 10);
 
-function load(): Pick<ChatState, "items" | "chatId"> {
+function read(): Stored {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as Pick<ChatState, "items" | "chatId"> | null;
-    if (saved && Array.isArray(saved.items)) return saved;
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as Stored | null;
+    if (saved && Array.isArray(saved.chats)) return saved;
+    const old = JSON.parse(localStorage.getItem(OLD_KEY) ?? "null") as { items?: Item[]; chatId?: string | null } | null;
+    if (old && Array.isArray(old.items) && old.items.length) {
+      const id = uid();
+      return { current: id, chats: [{ id, chatId: old.chatId ?? null, items: old.items, at: Date.now() }] };
+    }
   } catch {
     // private mode or bad data: start empty
   }
-  return { items: [], chatId: null };
+  return { current: uid(), chats: [] };
 }
 
+/** Save, dropping the oldest conversations if storage is full. */
+function write(stored: Stored) {
+  const chats = [...stored.chats].sort((a, b) => b.at - a.at).slice(0, MAX_CHATS);
+  for (let keep = chats.length; keep >= 0; keep--) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({ current: stored.current, chats: chats.slice(0, keep) }));
+      localStorage.removeItem(OLD_KEY);
+      return chats.slice(0, keep);
+    } catch {
+      // storage full: try with fewer
+    }
+  }
+  return chats;
+}
+
+/** A conversation's name: its first message. */
+const titleOf = (items: Item[]) => (items.find((it) => it.role === "user") as { text: string } | undefined)?.text.replace(/\s+/g, " ").trim() || "New chat";
+const listOf = (stored: Stored): PastChat[] =>
+  [...stored.chats].sort((a, b) => b.at - a.at).map((c) => ({ id: c.id, title: titleOf(c.items), at: c.at, current: c.id === stored.current }));
+
 let controller: AbortController | null = null;
+/** Full images of messages sent in this session, by message id (for "Try again"). */
+const sentImages = new Map<string, Attachment[]>();
 
 /** Thinking ends when anything else starts (or the turn ends): record how long it took. */
 const open = (p: Part) => p.kind === "thinking" && !!p.start && p.ms === undefined;
 const seal = (parts: Part[]): Part[] =>
   parts.some(open) ? parts.map((p) => (p.kind === "thinking" && open(p) ? { ...p, ms: Date.now() - p.start! } : p)) : parts;
 
+/** Steps that can delete layers: only then does a turn's summary count layers that went missing. */
+const DELETING = new Set(["remove", "edit_pages", "restore_version", "undo"]);
+
+/** The undo label the server gives a chat turn (server/src/chat/agent.ts: AgentOrigin("Chat", first 60 characters)). */
+const turnLabel = (message: string) => `Chat: ${message.replace(/\s+/g, " ").trim().slice(0, 60)}`;
+
 export const useChat = create<ChatState>((set, get) => {
+  const initial = read();
+  const current = initial.chats.find((c) => c.id === initial.current);
+  let convId = initial.current;
+  let at = current?.at ?? Date.now();
+
   const persist = () => {
-    try {
-      const { items, chatId } = get();
-      localStorage.setItem(KEY, JSON.stringify({ items: items.slice(-200), chatId }));
-    } catch {
-      // storage full or unavailable: the transcript just won't survive a reload
-    }
+    const { items, chatId } = get();
+    const stored = read();
+    const others = stored.chats.filter((c) => c.id !== convId);
+    // An empty conversation isn't worth a row in History.
+    const chats = items.length ? [{ id: convId, chatId, items: items.slice(-MAX_ITEMS), at }, ...others] : others;
+    const kept = write({ current: convId, chats });
+    set({ history: listOf({ current: convId, chats: kept }) });
   };
+
   /** Update the assistant message being streamed. */
   const patchLast = (fn: (parts: Part[]) => Part[]) =>
     set((s) => {
@@ -97,7 +170,10 @@ export const useChat = create<ChatState>((set, get) => {
       case "thinking":
         return appendText(e.type, e.delta);
       case "tool":
-        return patchLast((parts) => [...seal(parts), { kind: "tool", id: e.id, title: e.title, status: "running" }]);
+        return patchLast((parts) => [
+          ...seal(parts),
+          { kind: "tool", id: e.id, name: e.name, title: e.title, doing: e.doing, failed: e.failed, look: e.look, status: "running" },
+        ]);
       case "tool-result":
         return patchLast((parts) => parts.map((p) => (p.kind === "tool" && p.id === e.id ? { ...p, status: e.ok ? "ok" : "error", summary: e.summary } : p)));
       case "notice":
@@ -114,19 +190,34 @@ export const useChat = create<ChatState>((set, get) => {
   };
 
   /** Stream one turn. `again`: the user message is already in the transcript (a retry). */
-  const run = async (text: string, again: boolean) => {
+  const run = async (text: string, opts: { again?: boolean; images?: Attachment[]; retry?: "undone" | "again" } = {}) => {
     if (get().busy || !text.trim()) return;
     const mine = new AbortController();
     controller = mine;
+    const images = opts.images ?? [];
+    const before = snapshot();
+    const userId = uid();
+    if (!opts.again && images.length) sentImages.set(userId, images);
+    at = Date.now();
     set((s) => ({
       busy: true,
-      items: [...s.items, ...(again ? [] : [{ id: uid(), role: "user" as const, text: text.trim() }]), { id: uid(), role: "assistant" as const, parts: [] }],
+      items: [
+        ...s.items,
+        ...(opts.again ? [] : [{ id: userId, role: "user" as const, text: text.trim(), ...(images.length ? { images: images.map((i) => i.thumb) } : {}) }]),
+        { id: uid(), role: "assistant" as const, parts: [] },
+      ],
     }));
+    const start = get().items.findLastIndex((it) => it.role === "user");
     try {
       const res = await fetch(apiUrl("/api/chat"), {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chatId: get().chatId, message: text.trim() }),
+        body: JSON.stringify({
+          chatId: get().chatId,
+          message: text.trim(),
+          ...(images.length ? { images: images.map((i) => ({ mediaType: i.mediaType, data: i.data })) } : {}),
+          ...(opts.retry ? { retry: opts.retry } : {}),
+        }),
         signal: mine.signal,
       });
       if (!res.ok || !res.body) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? res.statusText);
@@ -149,43 +240,142 @@ export const useChat = create<ChatState>((set, get) => {
       else if (mine.signal.reason === "stop") handle({ type: "notice", text: "Stopped." });
     } finally {
       // A reset may have started a newer request meanwhile: only clean up after this one.
-      if (controller !== mine) return;
-      controller = null;
-      // Drop an assistant bubble that never got content (an error or a stop came first).
-      set((s) => ({
-        busy: false,
-        items: s.items.filter((it) => it.role !== "assistant" || it.parts.length > 0).map((it) => (it.role === "assistant" && it.parts.some(open) ? { ...it, parts: seal(it.parts) } : it)),
-      }));
-      persist();
+      if (controller === mine) {
+        controller = null;
+        set((s) => ({
+          busy: false,
+          items: s.items
+            // Drop an assistant bubble that never got content (an error or a stop came first).
+            .filter((it) => it.role !== "assistant" || it.parts.length > 0)
+            .map((it, i) => {
+              if (it.role !== "assistant") return it;
+              const sealed = it.parts.some(open) ? { ...it, parts: seal(it.parts) } : it;
+              // This turn's reply: say what it did, now that it's done.
+              if (i < start || !it.changed?.length || it.summary) return sealed;
+              const deletes = it.parts.some((p) => p.kind === "tool" && !!p.name && DELETING.has(p.name));
+              return { ...sealed, ...settle(it, before, deletes) };
+            }),
+        }));
+        persist();
+      }
     }
   };
 
+  /** Wait (briefly) for the server to confirm an AI undo. */
+  const historyChange = () =>
+    new Promise<void>((resolve) => {
+      const stop = () => {
+        clearTimeout(timer);
+        unsub();
+        resolve();
+      };
+      const timer = setTimeout(stop, 3000);
+      const unsub = useEditor.subscribe((s, prev) => s.agentHistory !== prev.agentHistory && stop());
+    });
+
+  /** Stop the turn under way and leave the transcript tidy, before switching conversations. */
+  const detach = () => {
+    if (!controller) return;
+    controller.abort();
+    controller = null;
+    set((s) => ({
+      busy: false,
+      items: s.items.filter((it) => it.role !== "assistant" || it.parts.length > 0).map((it) => (it.role === "assistant" && it.parts.some(open) ? { ...it, parts: seal(it.parts) } : it)),
+    }));
+  };
+
   return {
-    ...load(),
+    items: current?.items ?? [],
+    chatId: current?.chatId ?? null,
+    history: listOf(initial),
     busy: false,
     draft: null,
-    send: (text) => run(text, false),
+    send: (text, images) => run(text, { images }),
     setUndone(id, undone) {
       set((s) => ({ items: s.items.map((it) => (it.id === id && it.role === "assistant" ? { ...it, undone } : it)) }));
       persist();
     },
-    async retry() {
+    async retry(withoutImages = false) {
       const { items, busy } = get();
       const last = items.findLastIndex((it) => it.role === "user");
       if (busy || last < 0) return;
+      const user = items[last] as Extract<Item, { role: "user" }>;
       // Drop the failed attempt's error and empty bubble; keep the question.
-      set({ items: items.filter((it, i) => i <= last || (it.role !== "error" && !(it.role === "assistant" && it.parts.length === 0))) });
-      await run((items[last] as { text: string }).text, true);
+      set({
+        items: items
+          .filter((it, i) => i <= last || (it.role !== "error" && !(it.role === "assistant" && it.parts.length === 0)))
+          .map((it) => (it === user && withoutImages ? { ...user, images: undefined } : it)),
+      });
+      if (withoutImages) sentImages.delete(user.id);
+      await run(user.text, { again: true, images: sentImages.get(user.id) });
+    },
+    canResend: (userId) => {
+      const user = get().items.find((it) => it.id === userId);
+      return user?.role === "user" && (!user.images?.length || sentImages.has(userId));
+    },
+    async regenerate() {
+      const { items, busy } = get();
+      const last = items.findLastIndex((it) => it.role === "user");
+      if (busy || last < 0) return;
+      const user = items[last] as Extract<Item, { role: "user" }>;
+      const reply = items.findLast((it, i) => i > last && it.role === "assistant") as Extract<Item, { role: "assistant" }> | undefined;
+      // Its changes go first, but only while they're still the AI's latest step (never someone else's).
+      let retry: "undone" | "again" = reply?.undone ? "undone" : "again";
+      if (reply?.changed?.length && !reply.undone && useEditor.getState().agentHistory.undo === turnLabel(user.text)) {
+        agentUndo();
+        await historyChange();
+        retry = "undone";
+      }
+      set({ items: items.slice(0, last + 1) });
+      await run(user.text, { again: true, images: sentImages.get(user.id), retry });
     },
     stop() {
       controller?.abort("stop");
     },
     reset() {
-      controller?.abort();
-      const id = get().chatId;
-      if (id) void api(`/api/chat/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+      detach();
+      persist();
+      convId = uid();
+      at = Date.now();
       set({ items: [], chatId: null, busy: false });
       persist();
+    },
+    open(id) {
+      if (id === convId) return;
+      const target = read().chats.find((c) => c.id === id);
+      if (!target) return;
+      detach();
+      persist();
+      convId = target.id;
+      at = target.at;
+      set({ items: target.items, chatId: target.chatId, busy: false });
+      persist();
+    },
+    remove(id) {
+      const stored = read();
+      const target = stored.chats.find((c) => c.id === id);
+      if (!target) return;
+      if (id === convId) {
+        detach();
+        convId = uid();
+        at = Date.now();
+        set({ items: [], chatId: null, busy: false });
+      }
+      const kept = write({ current: convId, chats: stored.chats.filter((c) => c.id !== id) });
+      set({ history: listOf({ current: convId, chats: kept }) });
+      // The server forgets it only once the undo is no longer offered.
+      const forget = setTimeout(() => {
+        if (target.chatId) void api(`/api/chat/${encodeURIComponent(target.chatId)}`, { method: "DELETE" }).catch(() => {});
+      }, 10_000);
+      useEditor.getState().notify("Chat deleted", {
+        label: "Undo",
+        run: () => {
+          clearTimeout(forget);
+          const now = read();
+          const back = write({ current: now.current, chats: [...now.chats.filter((c) => c.id !== id), target] });
+          set({ history: listOf({ current: convId, chats: back }) });
+        },
+      });
     },
   };
 });

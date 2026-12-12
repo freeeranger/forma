@@ -43,6 +43,8 @@
   --of-component: #7a2ee6;
   --of-danger: #d92d20;
   --of-danger-hover: #b42318;
+  /* Red as text: passes 4.5:1 on panels in both themes (--of-danger is for fills under white text). */
+  --of-danger-text: #d92d20;
   --of-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), 0 10px 32px rgb(0 0 0 / 0.16);
   /* Syntax highlighting (4.5:1 or better on code backgrounds) */
   --hl-tag: #116329; --hl-attr: #6639ba; --hl-string: #0a3069; --hl-prop: #0550ae; --hl-keyword: #cf222e;
@@ -61,6 +63,7 @@
     --of-accent-soft: #16304d;
     --of-accent-text: #5aa9ff;
     --of-ai: #a78bfa;
+    --of-danger-text: #f97066;
     --of-ai-soft: #2c2142;
     --of-component: #b68cff;
     --of-shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 10px 32px rgb(0 0 0 / 0.5);
@@ -94,6 +97,7 @@
   --color-accent-foreground: var(--of-text);
   --color-destructive: var(--of-danger);
   --color-destructive-hover: var(--of-danger-hover);
+  --color-destructive-text: var(--of-danger-text);
   --color-border: var(--of-border);
   --color-input: var(--of-border);
   --color-ring: var(--of-accent);
@@ -174,10 +178,13 @@
 /*
  * Gesture states set on <body> outside React for the length of a drag (canvas pan and move,
  * scrub labels, dock resizing): the cursor must win over whatever is under the pointer, and
- * iframes (preview, plugins) mustn't swallow the pointer.
+ * iframes (preview, plugins) mustn't swallow the pointer. Drags show their cursor on a shield
+ * over the window (canvas/shield.ts): a rule on every element (`.is-dragging *`) would restyle
+ * every layer of every frame at the start and end of each drag.
  */
-.is-panning, .is-panning *, .is-dragging, .is-dragging * { cursor: grabbing !important; user-select: none; }
-.is-scrubbing, .is-scrubbing * { cursor: ew-resize !important; user-select: none; }
+.gesture-shield { display: none; position: fixed; inset: 0; z-index: 2147483647; }
+:is(.is-panning, .is-dragging) .gesture-shield { display: block; cursor: grabbing; }
+.is-scrubbing .gesture-shield { display: block; cursor: ew-resize; }
 body.is-resizing { cursor: col-resize; user-select: none; }
 body.is-resizing iframe { pointer-events: none; }
 

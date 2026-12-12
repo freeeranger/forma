@@ -7,6 +7,8 @@ import { Canvas } from "./canvas/Canvas";
 import { Minimap } from "./canvas/Minimap";
 import { FollowIndicator, FollowToggle } from "./canvas/FollowAI";
 import { installFollowAI } from "./canvas/follow";
+import { align, distribute } from "./canvas/align";
+import { alignSubmenu } from "./contextMenus";
 import { isTextEditable } from "./canvas/selection";
 import { startTextEdit } from "./canvas/textEdit";
 import {
@@ -126,9 +128,9 @@ function MainMenu() {
       { label: "View", submenu: viewItems(true) },
       canEdit() && {
         label: "Object",
-        submenu: tidy([item("arrange.group"), item("arrange.ungroup"), item("arrange.autoLayout"), "separator", item("arrange.front"),
+        submenu: tidy([item("arrange.group"), item("arrange.ungroup"), item("arrange.autoLayout"), alignSubmenu(true), "separator", item("arrange.front"),
           item("arrange.forward"), item("arrange.backward"), item("arrange.back"), "separator", item("arrange.hide"), item("arrange.lock"),
-          "separator", item("component.create"), item("component.main"), item("component.reset"), item("component.detach")]),
+          "separator", item("component.create"), item("component.addVariant"), item("component.combine"), item("component.main"), item("component.reset"), item("component.detach")]),
       },
       {
         label: "Plugins",
@@ -139,6 +141,7 @@ function MainMenu() {
       },
       "separator",
       item("file.brief"),
+      item("file.export"),
       item("file.import"),
       item("file.versions"),
       item("file.settings"),
@@ -377,6 +380,13 @@ function TopBar() {
   );
 }
 
+/** Align (Alt+A/H/D/W/V/S) and distribute (Alt+Shift+H/V). By letter, or by key position where Alt changes the letter (Mac). */
+const ALIGN_KEYS: Record<string, () => void> = {
+  KeyA: () => align("left"), KeyH: () => align("hcenter"), KeyD: () => align("right"),
+  KeyW: () => align("top"), KeyV: () => align("vcenter"), KeyS: () => align("bottom"),
+  "Shift+KeyH": () => distribute("x"), "Shift+KeyV": () => distribute("y"),
+};
+
 function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -406,6 +416,7 @@ function useShortcuts() {
       if (mod && (e.key === "]" || e.key === "[")) return handled(), reorderSelection(e.key === "]" ? 1 : -1);
       if (mod && (e.key === "=" || e.key === "+")) return handled(), zoomBy(1.25);
       if (mod && e.key === "-") return handled(), zoomBy(0.8);
+      if (mod && e.shiftKey && e.code === "KeyE") return handled(), runAction("file.export");
       if (mod) return;
 
       if (e.key === "F2") return handled(), renameSelection();
@@ -434,7 +445,12 @@ function useShortcuts() {
         const d = e.shiftKey ? 10 : 1;
         return nudge(e.key === "ArrowLeft" ? -d : e.key === "ArrowRight" ? d : 0, e.key === "ArrowUp" ? -d : e.key === "ArrowDown" ? d : 0);
       }
-      if (e.altKey) return;
+      if (e.altKey) {
+        const code = /^[a-z]$/i.test(e.key) ? `Key${e.key.toUpperCase()}` : e.code;
+        const alignBy = ALIGN_KEYS[(e.shiftKey ? "Shift+" : "") + code];
+        if (alignBy && st.selection.length) return handled(), alignBy();
+        return;
+      }
       if (e.shiftKey) {
         if (e.code === "Digit0") return runAction("view.zoom100");
         if (e.code === "Digit1") return zoomToFit();

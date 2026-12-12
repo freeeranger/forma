@@ -19,7 +19,8 @@ export const AGENT_GUIDE = `This is a design canvas where every frame is real HT
 - Real content: real copy, photos (find_images, or any https image URL), icons as <span data-icon="lucide:arrow-right"></span> (find_icons). Any Google font works by name in font-family; it's imported for you (find_fonts lists them).
 - No JavaScript: scripts, iframes and on* handlers are removed. Draw states (hover, open menu, error) as separate layers or frames.
 - Frame widths: 1440 desktop, 1280 laptop, 768 tablet, 390 phone. Leave out height for pages that scroll; set it for fixed screens (844 on a phone).
-- More: guide with a topic: html, layout, typography, color, imagery, components, tokens, responsive, prototypes, review, handoff.`;
+- Asked for options or variations ("give me 3 versions")? variations makes copies side by side as a set the person compares and keeps one of. Make each one genuinely different, then say how they differ (guide variations).
+- More: guide with a topic: html, layout, typography, color, imagery, components, tokens, responsive, prototypes, variations, review, handoff.`;
 
 export const GUIDE_TOPICS: Record<string, string> = {
   html: `# Writing HTML for draw
@@ -71,7 +72,9 @@ export const GUIDE_TOPICS: Record<string, string> = {
 - Editing the main component updates every instance. Changes made inside an instance (text, colors, images) are overrides and survive main changes.
 - An instance's inner layers aren't listed in the outline: outline the instance's id to see them, then edit them (e.g. a button's label).
 - edit { id, reset: true } drops an instance's overrides; { detach: true } turns it into ordinary layers.
-- Keep mains together, e.g. on a "Components" page (edit_pages), so they're easy to find; components lists them with instance counts.`,
+- Keep mains together, e.g. on a "Components" page (edit_pages), so they're easy to find; components lists them with instance counts.
+- Variants (sizes, states) are one component set, not separate components: draw each variant, then make_component { variants: { "<id>": "Size=Small, State=Default", "<id2>": "Size=Large, State=Default" }, name: "Button" }, or make_component { id: <main>, add_variants: ["State=Hover"] } to copy one, or draw it directly: <div data-component-set data-name="Tag"><span data-component data-variant="Tone=Info">…</span>…</div>. Place the set's id (its first variant is the default); switch with edit { id: <instance>, props: { Size: "Large" } }. Overrides carry over where layer names match.
+- Component properties: edit { id: <layer in the main>, bind: { text: "Label" } } or { visible: "Show icon" } (it applies to every variant). Then set them per instance: edit { id: <instance>, props: { Label: "Buy", "Show icon": false } }, instead of editing inner layers. outline shows an instance's variant and property values.`,
 
   tokens: `# Design tokens
 - tokens.css holds CSS variables used by every frame: tokens lists them with their values per mode.
@@ -88,6 +91,12 @@ export const GUIDE_TOPICS: Record<string, string> = {
   prototypes: `# Prototypes
 - edit { id, link: { to: "<frame id>", transition: "dissolve" } } makes a layer navigate to another frame when clicked in preview (transitions: instant, dissolve, slide-left, slide-right, slide-up). link: { to: null } removes it.
 - Link the main flow end to end; the person plays it with Preview in the editor.`,
+
+  variations: `# Variations (options to pick from)
+- When the person asks for options, alternatives or "a few versions" of a frame or section: variations { id, count } (default 3). It copies the frame (or a layer, each copy in its own frame) side by side to the right, names them "<name> — Option A/B/C" and marks them data-variation-of="<original id>". The answer lists each option's layer ids.
+- Make the options genuinely different, each a distinct direction: a different layout or composition, a different type pairing or scale, a different color approach or imagery. Not three shades of the same button. Keep the content and brand rules unless asked.
+- Work through them one at a time (edit, or draw { replace: "<option id>" } to redo one whole), look at each picture, then finish with one sentence per option on how they differ ("A: split hero with photo; B: big type, no image; C: dark, centered").
+- The person compares them with the bar above the set and keeps one: it takes the original's place, id and name; the rest go. If they pick in chat, variations { keep: "<option id>" }; to drop all options, variations { discard: "<original id>" }. Don't delete the original yourself.`,
 
   review: `# Reviewing and polishing
 - Every draw and edit lists problems; inspect lists them for any frame, with each layer's size and the fonts in use. Fix errors first: cut-off or spilling text, layers outside the frame, overlaps, contrast, broken images, fonts that don't load.

@@ -54,6 +54,30 @@ test("store: saves pages, frames, tokens; reloads them; migrates v1 design.json"
   assert.equal(JSON.parse(readFileSync(join(old, "design.json"), "utf8")).frames[0].page, listPages(migrated.doc)[0].id);
 });
 
+test("store: a save writes only the frames that changed; others keep their files", async () => {
+  const dir = tmp();
+  const store = new DesignStore(dir);
+  await store.open({ watch: false });
+  const { ids: [a] } = createFrame(store.doc, { name: "A", html: "<p>a</p>" }, "t");
+  const { ids: [b] } = createFrame(store.doc, { name: "B", html: "<p>b</p>" }, "t");
+  await store.save();
+  const fileA = join(dir, "frames", "a.html");
+  const fileB = join(dir, "frames", "b.html");
+  // An outside edit the watcher hasn't reported yet (watch is off here): a save of other changes must leave it alone.
+  const { writeFileSync } = await import("node:fs");
+  const outside = readFileSync(fileB, "utf8").replace(">b<", ">edited outside<");
+  writeFileSync(fileB, outside);
+  setStyles(store.doc, [a], { color: "red" }, "t");
+  await store.save();
+  assert.match(readFileSync(fileA, "utf8"), /color: red/);
+  assert.equal(readFileSync(fileB, "utf8"), outside);
+  // Changing B merges the outside edit first, as before.
+  setStyles(store.doc, [b], { color: "blue" }, "t");
+  await store.save();
+  assert.match(readFileSync(fileB, "utf8"), /edited outside/);
+  assert.match(readFileSync(fileB, "utf8"), /color: blue/);
+});
+
 test("versions: snapshot, restore saves the current state first", async () => {
   const dir = tmp();
   const doc = new Y.Doc();
@@ -233,4 +257,124 @@ test("duplicate copies layers next to the original and frames beside the page's 
   assert.equal(frameInfo(doc, copy).width, 400);
   assert.ok(frameInfo(doc, copy).x > frameInfo(doc, f).x, "the frame copy goes beside the original");
   assert.equal(childrenOf(getNode(doc, copy)!)!.length, 3);
+});
+
+test("variations: options side by side as a set; keep one in the original's place; discard; layer options", async () => {
+  const { childrenOf, getNode, frameInfo, layerName, attrsOf, styleOf, variationSets, pageOf, textContent } = await import("@design/core");
+  const doc = new Y.Doc();
+  const { ids: [f] } = createFrame(doc, { name: "Hero", width: 400, height: 300, x: 0, y: 0, html: "<h1 data-name=\"Title\">Old</h1><p>B</p>" }, "t");
+  setStyles(doc, [f], { "font-family": "\"DM Sans\", sans-serif" }, "t");
+  const { ids: [g] } = createFrame(doc, { name: "Other", width: 400, height: 300, x: 0, y: 1000, html: "<p>x</p>" }, "t");
+  const agents = new AgentHistory(doc);
+  const ws = { doc, agents, tasks: new AgentTasks(agents), sync: { currentPage: () => undefined, selection: () => [] } } as unknown as Workspace;
+  const ctx = { ws, agent: "Test", allowPrivateUrls: false };
+  const out = (r: Awaited<ReturnType<typeof callTool>>) => (r.content[0] as { text: string }).text;
+
+  const r = await callTool("variations", { id: f, look: false }, ctx);
+  assert.ok(!r.isError, out(r));
+  const page = pageOf(doc, f)!;
+  const [set] = variationSets(doc, page);
+  assert.equal(set.original, f);
+  assert.deepEqual(set.options.map((o) => o.letter), ["A", "B", "C"]);
+  const [a, b, c] = set.options.map((o) => o.id);
+  assert.equal(layerName(doc, b), "Hero — Option B");
+  assert.equal(attrsOf(getNode(doc, b)!)!.get("data-variation-of"), f);
+  assert.ok(frameInfo(doc, a).x >= 400 + 100 && frameInfo(doc, b).x > frameInfo(doc, a).x, "side by side, right of the original");
+  assert.equal(frameInfo(doc, a).y, 0);
+  assert.match(out(r), new RegExp(`#${b}: Title #\\w+`), "lists each option's layer ids");
+  assert.match(out(r), /genuinely different/);
+
+  // Edit option B, keep it: it replaces the original (id, place, name); the rest go.
+  const bTitle = childrenOf(getNode(doc, b)!)!.get(0);
+  childrenOf(getNode(doc, bTitle)!)!.toArray().forEach((t) => getNode(doc, t)!.set("text", "New"));
+  const k = await callTool("variations", { keep: b }, ctx);
+  assert.ok(!k.isError, out(k));
+  assert.match(out(k), /Kept option B/);
+  assert.deepEqual(framesOf(doc).toArray(), [f, g]);
+  assert.equal(layerName(doc, f), "Hero");
+  assert.equal(frameInfo(doc, f).x, 0);
+  assert.equal(textContent(doc, f), "NewB");
+  assert.equal(attrsOf(getNode(doc, f)!)!.get("data-variation-of"), undefined);
+  assert.equal(variationSets(doc, page).length, 0);
+
+  // Discard keeps the original as it is.
+  await callTool("variations", { id: f, count: 2 }, ctx);
+  assert.equal(framesOf(doc).length, 4);
+  const d = await callTool("variations", { discard: f }, ctx);
+  assert.ok(!d.isError, out(d));
+  assert.deepEqual(framesOf(doc).toArray(), [f, g]);
+
+  // A layer's options: each in its own frame; keeping one puts it back where the layer was, with its placement.
+  const title = childrenOf(getNode(doc, f)!)!.get(0);
+  styleOf(getNode(doc, title)!)!.set("margin-top", "12px");
+  const lr = await callTool("variations", { id: title, count: 2 }, ctx);
+  assert.ok(!lr.isError, out(lr));
+  const [ls] = variationSets(doc, page);
+  assert.equal(ls.layer, true);
+  const opt = ls.options[1].id;
+  const copy = childrenOf(getNode(doc, opt)!)!.get(0);
+  assert.equal(styleOf(getNode(doc, copy)!)!.get("margin-top"), undefined, "the copy stands on its own in its option frame");
+  assert.match(styleOf(getNode(doc, opt)!)!.get("font-family") ?? "", /^["']DM Sans["'], sans-serif$/, "the option frame looks like the layer's frame");
+  styleOf(getNode(doc, copy)!)!.set("color", "red");
+  await callTool("variations", { keep: opt }, ctx);
+  assert.deepEqual(framesOf(doc).toArray(), [f, g]);
+  assert.equal(childrenOf(getNode(doc, f)!)!.get(0), title, "same id, same place");
+  assert.equal(styleOf(getNode(doc, title)!)!.get("color"), "red");
+  assert.equal(styleOf(getNode(doc, title)!)!.get("margin-top"), "12px", "keeps the original's placement");
+  assert.equal(layerName(doc, title), "Title");
+
+  const bad = await callTool("variations", { keep: f }, ctx);
+  assert.ok(bad.isError);
+});
+
+test("components: sets, variants and properties through the tools; saved as plain attributes", async () => {
+  const { childrenOf, getNode, ComponentSync, instanceMain, componentProps } = await import("@design/core");
+  const dir = tmp();
+  const store = new DesignStore(dir);
+  await store.open();
+  const doc = store.doc;
+  const stop = new ComponentSync(doc, "components").track((fn) => fn());
+  try {
+    const agents = new AgentHistory(doc);
+    const ws = { doc, agents, tasks: new AgentTasks(agents), sync: { currentPage: () => undefined, selection: () => [], editorCount: 0 } } as unknown as Workspace;
+    const ctx = { ws, agent: "Test", allowPrivateUrls: false };
+    const out = (r: Awaited<ReturnType<typeof callTool>>) => (r.content[0] as { text: string }).text;
+    const { ids: [f] } = createFrame(doc, {
+      name: "Kit", width: 600,
+      html: `<button data-name="Small" style="padding: 4px"><span data-name="Label">Buy</span></button><button data-name="Large" style="padding: 12px"><span data-name="Label">Buy</span></button><div data-name="Row"></div>`,
+    }, "t");
+    const [small, large, row] = childrenOf(getNode(doc, f)!)!.toArray();
+    const made = await callTool("make_component", { name: "Button", variants: { [small]: "Size=Small", [large]: "Size=Large" } }, ctx);
+    assert.ok(!made.isError, out(made));
+    const set = /Component set "Button" #(\w+) \(Size: Small\|Large\)/.exec(out(made))?.[1];
+    assert.ok(set, out(made));
+    const hover = await callTool("make_component", { id: small, add_variants: ["State=Hover"] }, ctx);
+    assert.match(out(hover), /variant "Size=Small, State=Hover" #\w+/);
+    const label = childrenOf(getNode(doc, small)!)!.get(0);
+    const bound = await callTool("edit", { changes: [{ id: label, bind: { text: "Label" } }], look: false }, ctx);
+    assert.ok(!bound.isError, out(bound));
+    assert.deepEqual(componentProps(doc, large).map((p) => p.name), ["Label"], "bound in every variant");
+    const drawn = await callTool("draw", { html: `<div data-instance="${set}"></div>`, parent: row, look: false }, ctx);
+    assert.ok(!drawn.isError, out(drawn));
+    const inst = childrenOf(getNode(doc, row)!)!.get(0);
+    assert.equal(instanceMain(doc, inst), small, "the set's default variant");
+    const switched = await callTool("edit", { changes: [{ id: inst, props: { Size: "Large", Label: "Go" } }], look: false }, ctx);
+    assert.doesNotMatch(out(switched), /Note/, out(switched));
+    assert.equal(instanceMain(doc, inst), large);
+    const list = out(await callTool("components", {}, ctx));
+    assert.match(list, /set "Button" #\w+ \(Size: Small\|Large; State: Hover\): 1 instance, in frame "Kit"; props: Label \(text\)/);
+    assert.match(list, /variant "Size=Large" #\w+: 1 instance/);
+    const outl = out(await callTool("outline", { id: row }, ctx));
+    assert.match(outl, /instance of "Button" #\w+ Size=Large; Label=“Go”/);
+    const bad = await callTool("edit", { changes: [{ id: inst, props: { Size: "Huge" } }], look: false }, ctx);
+    assert.match(out(bad), /No variant has Size=Huge/);
+    await store.save();
+    const html = readFileSync(join(dir, "frames", "kit.html"), "utf8");
+    assert.match(html, /data-component-set/);
+    assert.match(html, /data-variant="Size=Large"/);
+    assert.match(html, /data-prop-text="Label"/);
+  } finally {
+    stop();
+    await store.close();
+  }
 });

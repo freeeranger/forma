@@ -6,7 +6,7 @@
  *     tokens.css       design tokens (CSS variables), shared by all frames
  *     comments.json    canvas comments (only once there are any)
  *     frames/*.html    one file per frame
- *     assets/          images
+ *     assets/          images (fonts/: web fonts copied from captured pages)
  *
  * The folder is loaded into a Yjs doc. Edits from any source save back
  * (debounced). Files changed outside the app (git pull, a text editor, a
@@ -19,7 +19,7 @@ import { basename, dirname, join, relative } from "node:path";
 import { watch, type FSWatcher } from "chokidar";
 import * as Y from "yjs";
 import {
-  commentsOf, commentsToJSON, DEFAULT_TOKENS, deleteNodes, ensurePage, frameInfo, framesOf, getNode, listPages,
+  commentsOf, commentsToJSON, DEFAULT_TOKENS, deleteNodes, ensurePage, frameInfo, frameOf, framesOf, getNode, listPages, nodesOf,
   loadComments, loadFrame, reloadFrame, briefText, setBrief, pageOf, safeCssText, pagesOf, reader, serialize, setTokensCss, tokensCss, updateFrame,
   type Comment, type PageInfo,
 } from "@design/core";
@@ -41,6 +41,12 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
    * save may have replaced lastWritten, and our own older write must still not count as an outside edit.
    */
   private recentWrites = new Map<string, string[]>();
+  /**
+   * Frames changed since the last save (null: all of them, as on the first save). Only these are
+   * serialized and checked against the disk: a big design has hundreds of frames, and a save runs
+   * after every burst of edits.
+   */
+  private dirty: Set<string> | null = null;
   private saveTimer: NodeJS.Timeout | null = null;
   private saving: Promise<void> | null = null;
   private watcher: FSWatcher | null = null;
@@ -69,6 +75,7 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
     await this.loadCommentsFile();
     await this.loadBrief();
 
+    this.doc.on("afterTransaction", (tr) => this.noteChanges(tr));
     this.doc.on("update", (_u, origin) => {
       if (origin !== DISK) this.scheduleSave();
     });
@@ -141,6 +148,28 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
     }
   }
 
+  /** Note which frames a transaction touched (any origin: a reloaded frame is saved in its normal form, as before). */
+  private noteChanges(tr: Y.Transaction) {
+    if (!this.dirty) return;
+    const nodes: unknown = nodesOf(this.doc);
+    for (const [type, keys] of tr.changed) {
+      if (type === nodes) {
+        // Added or removed layers: removed ones are covered by their parent's children change.
+        for (const k of keys) if (k) this.noteFrameOf(k);
+        continue;
+      }
+      // Walk up from a nested attrs/style/children type to the layer that owns it.
+      let t: { parent: unknown } | null = type;
+      while (t && t.parent !== nodes) t = t.parent as { parent: unknown } | null;
+      if (t) this.noteFrameOf(String((t as unknown as Y.Map<unknown>).get("id")));
+    }
+  }
+
+  private noteFrameOf(id: string) {
+    const frame = frameOf(this.doc, id);
+    if (frame) this.dirty?.add(frame);
+  }
+
   private scheduleSave() {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => void this.save(), 250);
@@ -172,21 +201,15 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
     const frames = framesOf(this.doc).toArray();
     const entries: FrameEntry[] = [];
     const usedFiles = new Set(this.fileFor.values());
-    for (const id of frames) {
-      if (!getNode(this.doc, id)) continue;
-      let file = this.fileFor.get(id);
-      if (!file) {
-        const base = `frames/${slug(frameInfo(this.doc, id).name)}`;
-        file = `${base}.html`;
-        for (let i = 2; usedFiles.has(file) || existsSync(join(this.dir, file)); i++) file = `${base}-${i}.html`;
-        usedFiles.add(file);
-        this.fileFor.set(id, file);
-      }
-      // Edited on disk since our last write, and the watcher hasn't caught up: merge that first, or this save erases it.
-      await this.absorbOutsideEdit(id, file);
-      const { x, y } = frameInfo(this.doc, id);
-      entries.push({ id, file, x, y, page: pageOf(this.doc, id) });
-      await this.write(file, this.frameFileHTML(id));
+    const dirty = this.dirty;
+    this.dirty = new Set();
+    try {
+      await this.writeFrames(frames, entries, usedFiles, dirty);
+    } catch (e) {
+      // Not all written: try these again next time.
+      if (dirty) for (const id of dirty) this.dirty?.add(id);
+      else this.dirty = null;
+      throw e;
     }
     for (const [id, file] of [...this.fileFor]) {
       if (frames.includes(id)) continue;
@@ -201,6 +224,28 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
       await this.write("comments.json", JSON.stringify({ comments: commentsToJSON(this.doc) }, null, 2) + "\n");
     }
     this.emit("saved");
+  }
+
+  /** Write each changed frame's file (and new frames' files); list every frame for design.json. */
+  private async writeFrames(frames: string[], entries: FrameEntry[], usedFiles: Set<string>, dirty: Set<string> | null) {
+    for (const id of frames) {
+      if (!getNode(this.doc, id)) continue;
+      let file = this.fileFor.get(id);
+      if (!file) {
+        const base = `frames/${slug(frameInfo(this.doc, id).name)}`;
+        file = `${base}.html`;
+        for (let i = 2; usedFiles.has(file) || existsSync(join(this.dir, file)); i++) file = `${base}-${i}.html`;
+        usedFiles.add(file);
+        this.fileFor.set(id, file);
+      }
+      const { x, y } = frameInfo(this.doc, id);
+      entries.push({ id, file, x, y, page: pageOf(this.doc, id) });
+      // Unchanged since it was last written (or loaded): nothing to write, and no outside edit to protect.
+      if (dirty && !dirty.has(id) && this.lastWritten.has(file)) continue;
+      // Edited on disk since our last write, and the watcher hasn't caught up: merge that first, or this save erases it.
+      await this.absorbOutsideEdit(id, file);
+      await this.write(file, this.frameFileHTML(id));
+    }
   }
 
   /** Write a file atomically (temp file + rename), so a crash never leaves half a frame. */

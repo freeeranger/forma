@@ -121,6 +121,15 @@ export class Workspace {
     return `../assets/${name}`;
   }
 
+  /** Save a font file into assets/fonts/ (named by content hash) and return the src CSS uses. */
+  async saveFont(data: Buffer, ext: string): Promise<string> {
+    const name = createHash("sha1").update(data).digest("hex").slice(0, 12) + ext;
+    await mkdir(join(this.dir, "assets", "fonts"), { recursive: true });
+    const file = join(this.dir, "assets", "fonts", name);
+    if (!existsSync(file)) await writeFile(file, data);
+    return `../assets/fonts/${name}`;
+  }
+
   /** Absolute path of an asset, or null if it isn't one. */
   assetPath(name: string): string | null {
     const assets = resolve(this.dir, "assets");

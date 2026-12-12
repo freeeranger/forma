@@ -21,6 +21,7 @@ export type ViewSource = { doc: Y.Doc; assets?: (name: string) => Promise<Buffer
 const ASSET_ORIGIN = "https://design.invalid";
 const MIME: Record<string, string> = {
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif", svg: "image/svg+xml",
+  woff2: "font/woff2", woff: "font/woff", ttf: "font/ttf", otf: "font/otf",
 };
 const jsonForScript = (s: string) => JSON.stringify(s).replace(/</g, "\\u003c");
 /** Height of one picture chunk in image pixels: models read tall images better in pieces. */
@@ -102,6 +103,47 @@ export class View {
   async screenshot(id: string): Promise<Picture> {
     const png = await this.page.locator(`[data-id="${id}"]`).first().screenshot({ animations: "disabled", timeout: 15_000 });
     return { png, width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+  }
+
+  /** A layer's laid-out box in CSS pixels (null when it isn't rendered). */
+  box(id: string) {
+    return this.page.locator(`[data-id="${id}"]`).first().boundingBox();
+  }
+
+  /**
+   * A layer alone as a file, for export: everything around it (its parents' backgrounds, siblings)
+   * is hidden but keeps its layout, so the layer renders exactly where and how it does on the canvas.
+   * PNG keeps transparency; PDF keeps text and shapes as vectors (one page the layer's size).
+   */
+  async exportFile(id: string, format: "png" | "jpg" | "pdf"): Promise<Buffer> {
+    const loc = this.page.locator(`[data-id="${id}"]`).first();
+    const sel = isFrame(getNode(this.doc, id)) ? null : `[data-id="${id}"]`;
+    await this.page.evaluate((sel) => {
+      document.querySelectorAll(".host").forEach((h) => h.shadowRoot?.querySelectorAll("style[data-export]").forEach((s) => s.remove()));
+      document.body.removeAttribute("style");
+      const el = sel ? [...document.querySelectorAll(".host")].map((h) => h.shadowRoot?.querySelector(sel)).find(Boolean) : null;
+      if (!el) return;
+      const style = document.createElement("style");
+      style.setAttribute("data-export", "");
+      // Visibility is inherited: the layer must say "visible" itself, its content then follows it.
+      style.textContent = `*:not(${sel}, ${sel} *) { visibility: hidden !important; } ${sel} { visibility: visible !important; }`;
+      (el.getRootNode() as ShadowRoot).appendChild(style);
+    }, sel);
+    const box = await loc.boundingBox();
+    if (!box || box.width < 1 || box.height < 1) throw new Error(`"${id}" isn't visible (hidden, or it has no size).`);
+    if (format !== "pdf") {
+      return loc.screenshot({ animations: "disabled", timeout: 30_000, ...(format === "jpg" ? { type: "jpeg", quality: 92 } : { omitBackground: true }) });
+    }
+    // Print on one page the layer's size, the page shifted so the layer sits at its origin. Fixed, so
+    // printing doesn't split the page into page-sized pieces first (a shifted layer would land on a later page).
+    await this.page.emulateMedia({ media: "screen" });
+    await this.page.evaluate(({ x, y }) => {
+      Object.assign(document.body.style, { position: "fixed", left: `${-(x + scrollX)}px`, top: `${-(y + scrollY)}px` });
+    }, { x: box.x, y: box.y });
+    return this.page.pdf({
+      width: `${Math.ceil(box.width)}px`, height: `${Math.ceil(box.height)}px`, printBackground: true, pageRanges: "1",
+      margin: { top: "0", right: "0", bottom: "0", left: "0" },
+    });
   }
 
   async inspect(frameId: string): Promise<Inspection> {

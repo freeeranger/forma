@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { frameInfo, frameOf, getNode, globalFrameCss, isFrame } from "@design/core";
 import { insertImageFile, zoomToFit } from "../commands";
 import { doc, sendPresence } from "../doc";
 import { currentFrames } from "../page";
 import { EmptyState } from "../panels/EmptyState";
-import { canEdit, isTyping, useEditor } from "../state";
+import { canEdit, isTyping, useEditor, type Camera } from "../state";
 import { ASSET_TYPE, dropAsset } from "../panels/assets/drag";
 import { CommentPins } from "./CommentPins";
 import { FrameHost } from "./FrameHost";
@@ -20,6 +20,7 @@ import { isMac } from "../keys";
 import { openContextMenu } from "../ui/Menu";
 import { layerRect } from "./geometry";
 import { SelectionAnnouncer } from "./SelectionAnnouncer";
+import { Variations } from "./Variations";
 import { onCanvasWheel } from "./wheel";
 
 // Tool cursors; Space held is a temporary hand.
@@ -40,6 +41,8 @@ if (typeof window !== "undefined") {
   window.addEventListener("pointerdown", () => (lastKeyWasTab = false), true);
 }
 
+const worldTransform = (c: Camera) => `translate(${c.x}px, ${c.y}px) scale(${c.zoom})`;
+
 /** Where a comment pin goes: a frame and an offset in it, or canvas coordinates. */
 function commentSpot(e: ReactPointerEvent) {
   const hit = hitFromEvent(e.nativeEvent);
@@ -55,7 +58,7 @@ export function Canvas() {
   const viewport = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const pendingImage = useRef<{ x: number; y: number; hit: string | null } | null>(null);
-  const camera = useEditor((s) => s.camera);
+  const world = useRef<HTMLDivElement>(null);
   const loaded = useEditor((s) => s.loaded);
   const tool = useEditor((s) => s.tool);
   const page = useEditor((s) => s.page);
@@ -63,6 +66,35 @@ export function Canvas() {
   const [spaceDown, setSpaceDown] = useState(false);
   const fitted = useRef(new Set<string>());
   const frames = currentFrames();
+
+  // The camera moves the world directly, without re-rendering the canvas (it changes every frame of a pan or zoom).
+  // While a pan goes on, the world is its own compositor layer, so it moves pixels instead of repainting; not while
+  // zooming (a layer keeps its raster scale, so the frames would blur), and not at rest.
+  useLayoutEffect(() => {
+    let rest = 0;
+    let zoom = useEditor.getState().camera.zoom;
+    const apply = (c: Camera, moving: boolean) => {
+      const el = world.current;
+      if (!el) return;
+      el.style.transform = worldTransform(c);
+      window.clearTimeout(rest);
+      if (c.zoom !== zoom) {
+        el.style.willChange = "";
+        // Only on the labels: a custom property on the world would restyle every layer of every frame.
+        for (const label of el.querySelectorAll<HTMLElement>(":scope > .frame-label")) label.style.setProperty("--zoom", String(c.zoom));
+        zoom = c.zoom;
+      } else if (moving) {
+        el.style.willChange = "transform";
+        rest = window.setTimeout(() => (el.style.willChange = ""), 150);
+      }
+    };
+    apply(useEditor.getState().camera, false);
+    const off = useEditor.subscribe((s, prev) => s.camera !== prev.camera && apply(s.camera, true));
+    return () => {
+      off();
+      window.clearTimeout(rest);
+    };
+  }, []);
 
   // Scroll pans; pinch or Ctrl/Cmd+scroll zooms around the cursor (wheel.ts).
   useEffect(() => {
@@ -147,12 +179,24 @@ export function Canvas() {
     if (editable) startMove(e, useEditor.getState().selection);
   };
 
+  // The design's own buttons, links and fields must not take focus on a click: keys (Enter to edit text,
+  // shortcuts) belong to the canvas. Only the text being edited takes clicks normally (caret, selection).
+  const onMouseDown = (e: ReactMouseEvent) => {
+    const editing = useEditor.getState().editing;
+    const editingEl = editing ? elementFor(editing) : null;
+    if (editingEl && e.nativeEvent.composedPath().includes(editingEl)) return;
+    if ((e.target as Element).closest?.(".frame-host")) e.preventDefault();
+  };
+
   const onDoubleClick = (e: ReactMouseEvent) => {
     const hit = hitFromEvent(e.nativeEvent);
     if (!hit || hit.label) return;
     const st = useEditor.getState();
     const next = deeper(hit.id, st.selection);
-    if (isTextEditable(next) && canEdit()) startTextEdit(next);
+    // Like Figma: a double-click first selects the text layer; on the selected text layer it edits.
+    // (The double-click's first click already selected it when it's at the selection's depth.)
+    const selected = st.selection.length === 1 && st.selection[0] === next;
+    if (selected && isTextEditable(next) && canEdit()) startTextEdit(next);
     else st.select(next);
   };
 
@@ -234,6 +278,7 @@ export function Canvas() {
       onFocus={(e) => e.target === e.currentTarget && lastKeyWasTab && e.currentTarget.setAttribute("data-tabbed", "")}
       onBlur={(e) => e.currentTarget.removeAttribute("data-tabbed")}
       onPointerDown={onPointerDown}
+      onMouseDown={onMouseDown}
       onPointerMove={onPointerMove}
       onPointerLeave={() => {
         useEditor.getState().setHover(null);
@@ -245,11 +290,12 @@ export function Canvas() {
     >
       {/* Page-level CSS: only web fonts (tokens and frame CSS stay inside each frame's shadow root). */}
       <style>{globalFrameCss(doc, frames)}</style>
-      <div className="world absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})` }}>
+      <div ref={world} className="world absolute top-0 left-0 origin-top-left" style={{ transform: worldTransform(useEditor.getState().camera) }}>
         {frames.map((id) => (
           <FrameHost key={id} id={id} />
         ))}
         <CommentPins />
+        <Variations />
         <PeerCursors />
       </div>
       <Overlay viewport={viewport} />

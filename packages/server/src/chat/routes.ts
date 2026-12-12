@@ -1,5 +1,5 @@
 /**
- * POST <base>/api/chat  { chatId?, message }  →  text/event-stream of ChatEvents.
+ * POST <base>/api/chat  { chatId?, message, images?: [{ mediaType, data }], retry? }  →  text/event-stream of ChatEvents.
  * The final "done" event is preceded by { type: "chat", id } so the editor can continue the conversation.
  */
 import express, { type Request, type RequestHandler, type Router } from "express";
@@ -9,7 +9,7 @@ import type { ToolContext } from "../tools";
 import type { Workspace } from "../workspace";
 import { Conversations, runChat, type ChatEvent } from "./agent";
 import { claudeCodeStatus } from "./claudeCode";
-import { describeError } from "./shared";
+import { describeError, parseImages, type ChatImage } from "./shared";
 
 export type ChatMount = {
   ws: Workspace;
@@ -20,9 +20,16 @@ export type ChatMount = {
 export function mountChat(router: Router, need: (role: Role) => RequestHandler, opts: ChatMount) {
   const conversations = new Conversations();
 
-  router.post("/api/chat", need("edit"), express.json({ limit: "1mb" }), async (req, res) => {
+  // Room for a few attached images (the editor downscales them first).
+  router.post("/api/chat", need("edit"), express.json({ limit: "40mb" }), async (req, res) => {
     const message = typeof req.body?.message === "string" ? req.body.message.trim() : "";
     if (!message) return void res.status(400).json({ error: "Write a message first." });
+    let images: ChatImage[];
+    try {
+      images = parseImages(req.body?.images);
+    } catch (e) {
+      return void res.status(400).json({ error: (e as Error).message });
+    }
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
     const send = (e: ChatEvent | { type: "chat"; id: string }) => res.write(`data: ${JSON.stringify(e)}\n\n`);
     const abort = new AbortController();
@@ -33,6 +40,8 @@ export function mountChat(router: Router, need: (role: Role) => RequestHandler, 
         conversations,
         chatId: typeof req.body?.chatId === "string" ? req.body.chatId : undefined,
         message,
+        images,
+        retry: req.body?.retry === "undone" || req.body?.retry === "again" ? req.body.retry : undefined,
         settings: opts.settings(req).get(),
         ctx: opts.context(req),
         emit: (e) => {

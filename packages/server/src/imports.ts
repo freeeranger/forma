@@ -15,9 +15,21 @@ import type { Workspace } from "./workspace";
 
 export type CaptureOptions = { width?: number; page?: string; name?: string; allowPrivate: boolean };
 
+/** Font files already copied into each design, by source URL, so capturing the same site again doesn't refetch them. */
+const copiedFonts = new WeakMap<Workspace, Map<string, string>>();
+
 /** Capture a URL as a new frame. Returns the frame id and any warnings. */
 export async function captureToFrame(ws: Workspace, url: string, opts: CaptureOptions, origin: unknown) {
-  const cap = await captureUrl(url, { width: opts.width, allowPrivate: opts.allowPrivate });
+  let fontCache = copiedFonts.get(ws);
+  if (!fontCache) copiedFonts.set(ws, (fontCache = new Map()));
+  // Forget copies deleted from assets/fonts/ since.
+  for (const [src, saved] of fontCache) if (!ws.assetPath(saved.replace(/^\.\.\/assets\//, ""))) fontCache.delete(src);
+  const cap = await captureUrl(url, {
+    width: opts.width,
+    allowPrivate: opts.allowPrivate,
+    saveFont: (data, ext) => ws.saveFont(data, ext),
+    fontCache,
+  });
   const name = opts.name?.trim() || cap.title.trim().slice(0, 60) || new URL(cap.url).hostname;
   const r = createFrame(ws.doc, {
     name,

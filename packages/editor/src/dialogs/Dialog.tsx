@@ -151,7 +151,7 @@ export function Hint({ children, className, small }: { children: ReactNode; clas
 
 /** A form's error, announced when it appears. */
 export function FormError({ children }: { children: ReactNode }) {
-  return <p className="m-0 text-destructive" role="alert">{children}</p>;
+  return <p className="m-0 text-destructive-text" role="alert">{children}</p>;
 }
 
 /** A heading for a group of fields inside a dialog. */

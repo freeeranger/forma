@@ -19,7 +19,14 @@ export const undoManager = new Y.UndoManager([nodesOf(doc), framesOf(doc), pages
   captureTimeout: 500,
 });
 
-doc.on("update", () => {
+/** Did a transaction change anything (what makes Yjs emit an update)? */
+const hasContent = (tr: Y.Transaction) =>
+  tr.deleteSet.clients.size > 0 || [...tr.afterState].some(([client, clock]) => tr.beforeState.get(client) !== clock);
+
+// afterTransaction, not "update": Yjs encodes every transaction for "update" listeners (see applyRemote).
+doc.on("afterTransaction", (tr: Y.Transaction) => {
+  if (applyingRemote && tr.origin !== REMOTE && hasContent(tr)) missedLocal = true;
+  if (!hasContent(tr)) return;
   useEditor.getState().bumpVersion();
   // Keep the current page valid (deleted by someone else, or the first load).
   const { page, set } = useEditor.getState();
@@ -88,7 +95,7 @@ export function connect() {
       return;
     }
     if (stale) return;
-    Y.applyUpdate(doc, new Uint8Array(e.data), REMOTE);
+    applyRemote(new Uint8Array(e.data));
     st.setLoaded();
   };
   ws.onopen = () => {
@@ -105,11 +112,33 @@ export function connect() {
   };
 }
 
-doc.on("update", (update: Uint8Array, origin: unknown) => {
+const sendUpdate = (update: Uint8Array, origin: unknown) => {
   if (origin === REMOTE) return;
   if (socket?.readyState === WebSocket.OPEN && !stale) socket.send(update as Uint8Array<ArrayBuffer>);
   else unsent = true;
-});
+};
+doc.on("update", sendUpdate);
+
+let applyingRemote = false;
+/** A local edit made while a remote update was applied (by an observer): it wasn't sent on its own. */
+let missedLocal = false;
+/**
+ * Apply an update from the server. Nothing is sent back for it, so the "update" listener is off
+ * meanwhile: Yjs would otherwise encode the whole update again just to hand it to us (for a big
+ * design's first load, a third of a second).
+ */
+function applyRemote(update: Uint8Array) {
+  applyingRemote = true;
+  missedLocal = false;
+  doc.off("update", sendUpdate);
+  try {
+    Y.applyUpdate(doc, update, REMOTE);
+  } finally {
+    doc.on("update", sendUpdate);
+    applyingRemote = false;
+  }
+  if (missedLocal) sendUpdate(Y.encodeStateAsUpdate(doc), LOCAL);
+}
 
 /**
  * The server restarted while this tab had edits it never received. They can't be merged into the

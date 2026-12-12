@@ -16,16 +16,18 @@ import { allTools, callTool, type ToolContext, type ToolOutput } from "../tools"
 import { anthropicTurn } from "./anthropic";
 import { claudeCodeTurn } from "./claudeCode";
 import { openaiTurn } from "./openai";
-import { ChatError } from "./shared";
+import { ChatError, imageError, type ChatErrorCode, type ChatImage } from "./shared";
+import { describeStep, type Step } from "./steps";
 
 export type ChatEvent =
   | { type: "text"; delta: string }
   | { type: "thinking"; delta: string }
-  | { type: "tool"; id: string; name: string; title: string }
+  /** A tool call in plain words (steps.ts): `title` when done, `doing` while it runs, `failed`, and whether it only looked. */
+  | ({ type: "tool"; id: string; name: string } & Step)
   | { type: "tool-result"; id: string; ok: boolean; summary: string }
   | { type: "notice"; text: string }
   | { type: "done"; stop: string }
-  | { type: "error"; message: string; code?: "auth" | "setup" };
+  | { type: "error"; message: string; code?: ChatErrorCode };
 
 export type Emit = (e: ChatEvent) => void;
 
@@ -42,6 +44,10 @@ export type TurnInput = {
   /** Provider-native history; the adapter appends to it. */
   history: unknown[];
   userText: string;
+  /** Images the person attached to this message. */
+  images: ChatImage[];
+  /** The plain-words step for a tool call (names layers from the design). */
+  describe: (name: string, input: unknown) => Step;
   runTool: (name: string, input: unknown) => Promise<ToolOutput>;
   emit: Emit;
   signal: AbortSignal;
@@ -116,6 +122,9 @@ export type RunChatOptions = {
   conversations: Conversations;
   chatId?: string;
   message: string;
+  images?: ChatImage[];
+  /** The person asked for this message again after discarding the previous reply ("Try again"); "undone": its changes were undone. */
+  retry?: "undone" | "again";
   settings: Settings;
   ctx: ToolContext;
   emit: Emit;
@@ -143,6 +152,11 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
   conv.busy = true;
 
   const ws = opts.ctx.ws;
+  const images = opts.images ?? [];
+  const again = opts.retry
+    ? `\n[The person discarded your previous reply to this message${opts.retry === "undone" ? " (its changes are undone)" : ""} and asks again. Take a fresh approach.]`
+    : "";
+  const userText = `${contextLine(opts.ctx)}${again}${images.length ? `\n[${images.length} image${images.length === 1 ? "" : "s"} attached]` : ""}\n\n${opts.message}`;
   const origin = new AgentOrigin("Chat", opts.message.replace(/\s+/g, " ").trim().slice(0, 60));
   const ctx: ToolContext = { ...opts.ctx, origin };
   ws.agents.begin();
@@ -153,7 +167,8 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
         model,
         sessionId: conv.history[0] as string | undefined,
         system: CHAT_ROLE,
-        userText: `${contextLine(ctx)}\n\n${opts.message}`,
+        userText,
+        images,
         // The server listens on 127.0.0.1; "localhost" may resolve to ::1 first.
         mcpUrl: ws.opts.mcpUrl.replace("//localhost:", "//127.0.0.1:"),
         ctx,
@@ -171,12 +186,23 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
       system: SYSTEM_PROMPT,
       tools: chatTools(),
       history: conv.history,
-      userText: `${contextLine(ctx)}\n\n${opts.message}`,
+      userText,
+      images,
+      describe: (name, args) => describeStep(name, args, ws.doc),
       runTool: (name, args) => callTool(name, args, ctx),
       emit,
       signal: opts.signal,
     };
-    const stop = provider === "anthropic" ? await anthropicTurn(input) : await openaiTurn(input, { images: provider !== "local" });
+    let stop: string;
+    const mark = conv.history.length;
+    try {
+      stop = provider === "anthropic" ? await anthropicTurn(input) : await openaiTurn(input, { images: provider !== "local" });
+    } catch (e) {
+      const err = images.length ? imageError(e, model) : e;
+      // Images the model can't read would fail every later turn too: forget this message.
+      if (err instanceof ChatError && err.code === "images") conv.history.length = mark;
+      throw err;
+    }
     emit({ type: "done", stop });
   } finally {
     ws.agents.end();

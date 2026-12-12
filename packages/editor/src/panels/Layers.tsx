@@ -1,8 +1,14 @@
-/** The layers tree of the current page: selection, rename, hide/lock, drag to reorder or nest (the ARIA tree pattern for keys). */
-import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type MutableRefObject } from "react";
-import { ChevronDown, ChevronRight, Component, Diamond, Eye, EyeOff, Frame, Image, Lock, Square, Spline, Type, Unlock } from "lucide-react";
+/**
+ * The layers tree of the current page: selection, rename, hide/lock, drag to reorder or nest (the ARIA tree pattern for keys).
+ * A long tree (big designs have thousands of rows) renders only the rows in view, plus the one holding focus.
+ */
 import {
-  attrsOf, childrenOf, framesOf, getNode, instanceMain, isComponent, isFrame, isInside, moveFrame, moveNodes, parentOf,
+  useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent,
+  type MutableRefObject, type RefObject,
+} from "react";
+import { ChevronDown, ChevronRight, Component, Diamond, Shapes, Eye, EyeOff, Frame, Image, Lock, Square, Spline, Type, Unlock } from "lucide-react";
+import {
+  attrsOf, childrenOf, framesOf, getNode, instanceMain, isComponent, isComponentSet, isFrame, isInside, moveFrame, moveNodes, parentOf,
   setAttributes, textContent,
 } from "@design/core";
 import { toggleAttr } from "../commands";
@@ -22,10 +28,15 @@ let keptToggled = new Set<string>();
 /** Indent per tree level, in px. */
 const INDENT = 14;
 type Zone = "before" | "after" | "inside";
+/** Above this many visible rows, only the rows in view are rendered. */
+const VIRTUAL_ROWS = 250;
+/** Rows rendered beyond the scrolled view, above and below. */
+const OVERSCAN = 12;
 type DropState = { id: string; zone: Zone } | null;
 
 function iconFor(id: string) {
   if (isComponent(doc, id)) return Component;
+  if (isComponentSet(doc, id)) return Shapes;
   if (instanceMain(doc, id) !== undefined) return Diamond;
   if (isFrame(getNode(doc, id))) return Frame;
   const tag = tagOf(id);
@@ -46,9 +57,11 @@ type Ctx = {
   anchor: MutableRefObject<string | null>;
   /** The row that takes Tab focus (one tab stop for the whole tree). */
   focusRow: string | null;
+  /** Only some rows are rendered: the panel scrolls the selection into view, not each row. */
+  virtual: boolean;
 };
 
-function LayerRow({ id, depth, ctx }: { id: string; depth: number; ctx: Ctx }) {
+function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx; top?: number }) {
   const selected = useEditor((s) => s.selection.includes(id));
   const hover = useEditor((s) => s.hover === id);
   const [renaming, setRenaming] = useState(false);
@@ -57,8 +70,8 @@ function LayerRow({ id, depth, ctx }: { id: string; depth: number; ctx: Ctx }) {
   const n = getNode(doc, id);
 
   useEffect(() => {
-    if (selected) row.current?.scrollIntoView({ block: "nearest" });
-  }, [selected]);
+    if (selected && !ctx.virtual) row.current?.scrollIntoView({ block: "nearest" });
+  }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
   // "Rename" from a menu or F2 on the canvas.
   useEffect(() => {
     if (!renameRequested) return;
@@ -77,7 +90,7 @@ function LayerRow({ id, depth, ctx }: { id: string; depth: number; ctx: Ctx }) {
   const Icon = iconFor(id);
   const dropHere = ctx.drop?.id === id ? ctx.drop.zone : null;
   const editable = canEdit();
-  const kind = isComponent(doc, id) ? "component" : instanceMain(doc, id) !== undefined ? "instance" : null;
+  const kind = isComponent(doc, id) || isComponentSet(doc, id) ? "component" : instanceMain(doc, id) !== undefined ? "instance" : null;
 
   const onClick = (e: ReactMouseEvent) => {
     const st = useEditor.getState();
@@ -162,134 +175,131 @@ function LayerRow({ id, depth, ctx }: { id: string; depth: number; ctx: Ctx }) {
   const showTag = name && !frame && !renaming && !(editable && (hidden || locked));
 
   return (
-    <>
-      <div
-        ref={row}
-        role="treeitem"
-        data-id={id}
-        tabIndex={ctx.focusRow === id ? 0 : -1}
-        aria-label={`${label}${name && !frame ? ` ${tagOf(id)}` : ""}${hidden ? ", hidden" : ""}${locked ? ", locked" : ""}`}
-        aria-level={depth + 1}
-        aria-selected={selected}
-        aria-expanded={kids.length ? open : undefined}
+    <div
+      ref={row}
+      role="treeitem"
+      data-id={id}
+      tabIndex={ctx.focusRow === id ? 0 : -1}
+      aria-label={`${label}${name && !frame ? ` ${tagOf(id)}` : ""}${hidden ? ", hidden" : ""}${locked ? ", locked" : ""}`}
+      aria-level={depth + 1}
+      aria-selected={selected}
+      aria-expanded={kids.length ? open : undefined}
+      className={cn(
+        "layer-row group/row relative flex h-7 cursor-pointer items-center gap-1 rounded-md pr-1 whitespace-nowrap outline-hidden",
+        "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+        frame && "is-frame font-semibold",
+        kind === "component" && "is-component text-component",
+        kind === "instance" && "is-instance text-component",
+        selected ? "is-selected bg-primary-soft" : hover ? "is-hover bg-muted" : "hover:bg-muted",
+        // Contiguous selected rows read as one block.
+        "[.is-selected+&.is-selected]:rounded-t-none [&.is-selected:has(+.is-selected)]:rounded-b-none",
+        hidden && "is-hidden",
+        // Drop targets: a line where the layers land (starting at the row's indent), or a ring to nest inside.
+        dropHere === "before" && "before:pointer-events-none before:absolute before:right-2 before:left-(--indent) before:-top-px before:h-0.5 before:rounded-full before:bg-primary",
+        dropHere === "after" && "after:pointer-events-none after:absolute after:right-2 after:left-(--indent) after:-bottom-px after:h-0.5 after:rounded-full after:bg-primary",
+        dropHere === "inside" && "ring-2 ring-primary ring-inset",
+      )}
+      style={{ paddingLeft: indent, "--indent": `${indent + 16}px`, ...(top !== undefined && { position: "absolute", top, left: 0, right: 0 }) } as CSSProperties}
+      draggable={editable && !renaming}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDragLeave={() => ctx.drop?.id === id && ctx.setDrop(null)}
+      onDrop={onDrop}
+      onDragEnd={() => {
+        ctx.setDrop(null);
+        ctx.dragging.current = [];
+      }}
+      onClick={onClick}
+      onDoubleClick={(e) => {
+        if (editable && !(e.target as HTMLElement).closest("button, input")) setRenaming(true);
+      }}
+      onContextMenu={(e) => {
+        if (renaming) return;
+        e.preventDefault();
+        const st = useEditor.getState();
+        if (!st.selection.includes(id)) st.select(id);
+        const r = e.currentTarget.getBoundingClientRect();
+        const keyboard = !e.clientX && !e.clientY;
+        openContextMenu(keyboard ? { x: r.left + 32, y: r.bottom } : { x: e.clientX, y: e.clientY }, selectionMenu(), `Layer ${label}`, keyboard);
+      }}
+      onMouseEnter={() => useEditor.getState().setHover(id)}
+      onMouseLeave={() => useEditor.getState().setHover(null)}
+    >
+      {depth > 0 && (
+        // Indent guides, shown while the pointer is over the tree.
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 opacity-0 transition-opacity group-hover/tree:opacity-100 motion-reduce:transition-none"
+          style={{ left: 14, width: depth * INDENT, backgroundImage: "linear-gradient(to right, var(--color-border) 1px, transparent 1px)", backgroundSize: `${INDENT}px 100%` }}
+        />
+      )}
+      <button
         className={cn(
-          "layer-row group/row relative flex h-7 cursor-pointer items-center gap-1 rounded-md pr-1 whitespace-nowrap outline-hidden",
-          "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
-          frame && "is-frame font-semibold",
-          kind === "component" && "is-component text-component",
-          kind === "instance" && "is-instance text-component",
-          selected ? "is-selected bg-primary-soft" : hover ? "is-hover bg-muted" : "hover:bg-muted",
-          // Contiguous selected rows read as one block.
-          "[.is-selected+&.is-selected]:rounded-t-none [&.is-selected:has(+.is-selected)]:rounded-b-none",
-          hidden && "is-hidden",
-          // Drop targets: a line where the layers land (starting at the row's indent), or a ring to nest inside.
-          dropHere === "before" && "before:pointer-events-none before:absolute before:right-2 before:left-(--indent) before:-top-px before:h-0.5 before:rounded-full before:bg-primary",
-          dropHere === "after" && "after:pointer-events-none after:absolute after:right-2 after:left-(--indent) after:-bottom-px after:h-0.5 after:rounded-full after:bg-primary",
-          dropHere === "inside" && "ring-2 ring-primary ring-inset",
+          "grid size-4 flex-none place-items-center rounded-sm text-muted-foreground outline-hidden hover:text-foreground",
+          "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring",
+          !kids.length && "pointer-events-none",
         )}
-        style={{ paddingLeft: indent, "--indent": `${indent + 16}px` } as CSSProperties}
-        draggable={editable && !renaming}
-        onDragStart={onDragStart}
-        onDragOver={onDragOver}
-        onDragLeave={() => ctx.drop?.id === id && ctx.setDrop(null)}
-        onDrop={onDrop}
-        onDragEnd={() => {
-          ctx.setDrop(null);
-          ctx.dragging.current = [];
+        aria-label={open ? "Collapse" : "Expand"}
+        tabIndex={kids.length ? 0 : -1}
+        onClick={(e) => {
+          e.stopPropagation();
+          ctx.toggle(id);
         }}
-        onClick={onClick}
-        onDoubleClick={(e) => {
-          if (editable && !(e.target as HTMLElement).closest("button, input")) setRenaming(true);
-        }}
-        onContextMenu={(e) => {
-          if (renaming) return;
-          e.preventDefault();
-          const st = useEditor.getState();
-          if (!st.selection.includes(id)) st.select(id);
-          const r = e.currentTarget.getBoundingClientRect();
-          const keyboard = !e.clientX && !e.clientY;
-          openContextMenu(keyboard ? { x: r.left + 32, y: r.bottom } : { x: e.clientX, y: e.clientY }, selectionMenu(), `Layer ${label}`, keyboard);
-        }}
-        onMouseEnter={() => useEditor.getState().setHover(id)}
-        onMouseLeave={() => useEditor.getState().setHover(null)}
       >
-        {depth > 0 && (
-          // Indent guides, shown while the pointer is over the tree.
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-y-0 opacity-0 transition-opacity group-hover/tree:opacity-100 motion-reduce:transition-none"
-            style={{ left: 14, width: depth * INDENT, backgroundImage: "linear-gradient(to right, var(--color-border) 1px, transparent 1px)", backgroundSize: `${INDENT}px 100%` }}
-          />
-        )}
-        <button
-          className={cn(
-            "grid size-4 flex-none place-items-center rounded-sm text-muted-foreground outline-hidden hover:text-foreground",
-            "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring",
-            !kids.length && "pointer-events-none",
-          )}
-          aria-label={open ? "Collapse" : "Expand"}
-          tabIndex={kids.length ? 0 : -1}
+        {kids.length ? open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" /> : null}
+      </button>
+      <Icon aria-hidden className={cn("size-3.5 flex-none", kind ? "text-component" : "text-muted-foreground", hidden && "opacity-50")} />
+      {renaming ? (
+        <Input
+          className="layer-rename h-6 flex-1 border-ring bg-background px-1.5 font-normal"
+          autoFocus
+          defaultValue={name ?? ""}
+          placeholder={tagOf(id)}
+          aria-label="Layer name"
+          onFocus={(e) => e.currentTarget.select()}
+          onClick={(e) => e.stopPropagation()}
+          onBlur={(e) => commitRename(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") commitRename(e.currentTarget.value);
+            if (e.key === "Escape") setRenaming(false);
+          }}
+        />
+      ) : (
+        <span className={cn("layer-name min-w-0 truncate", hidden && "opacity-50")} title="Double-click or F2 to rename">
+          {label}
+        </span>
+      )}
+      {showTag && <>{" "}<span className={cn("ml-auto pl-1.5 font-mono text-3xs font-normal text-muted-foreground", editable && "group-hover/row:hidden")}>{tagOf(id)}</span></>}
+      {editable && !renaming && <span className={cn("ml-auto gap-px pl-1", hidden || locked ? "flex" : "hidden group-hover/row:flex focus-within:flex")}>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className={cn("hover:bg-foreground/8", locked ? "text-foreground" : "text-muted-foreground")}
+          aria-label={locked ? "Unlock" : "Lock"}
+          title={locked ? "Unlock (Shift+Cmd+L)" : "Lock (Shift+Cmd+L)"}
           onClick={(e) => {
             e.stopPropagation();
-            ctx.toggle(id);
+            toggleAttr([id], "data-locked");
           }}
         >
-          {kids.length ? open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" /> : null}
-        </button>
-        <Icon aria-hidden className={cn("size-3.5 flex-none", kind ? "text-component" : "text-muted-foreground", hidden && "opacity-50")} />
-        {renaming ? (
-          <Input
-            className="layer-rename h-6 flex-1 border-ring bg-background px-1.5 font-normal"
-            autoFocus
-            defaultValue={name ?? ""}
-            placeholder={tagOf(id)}
-            aria-label="Layer name"
-            onFocus={(e) => e.currentTarget.select()}
-            onClick={(e) => e.stopPropagation()}
-            onBlur={(e) => commitRename(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Enter") commitRename(e.currentTarget.value);
-              if (e.key === "Escape") setRenaming(false);
-            }}
-          />
-        ) : (
-          <span className={cn("layer-name min-w-0 truncate", hidden && "opacity-50")} title="Double-click or F2 to rename">
-            {label}
-          </span>
-        )}
-        {showTag && <>{" "}<span className={cn("ml-auto pl-1.5 font-mono text-3xs font-normal text-muted-foreground", editable && "group-hover/row:hidden")}>{tagOf(id)}</span></>}
-        {editable && !renaming && <span className={cn("ml-auto gap-px pl-1", hidden || locked ? "flex" : "hidden group-hover/row:flex focus-within:flex")}>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className={cn("hover:bg-foreground/8", locked ? "text-foreground" : "text-muted-foreground")}
-            aria-label={locked ? "Unlock" : "Lock"}
-            title={locked ? "Unlock (Shift+Cmd+L)" : "Lock (Shift+Cmd+L)"}
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleAttr([id], "data-locked");
-            }}
-          >
-            {locked ? <Lock className="size-3" /> : <Unlock className="size-3" />}
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className={cn("hover:bg-foreground/8", hidden ? "text-foreground" : "text-muted-foreground")}
-            aria-label={hidden ? "Show" : "Hide"}
-            title={hidden ? "Show (Shift+H)" : "Hide (Shift+H)"}
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleAttr([id], "hidden");
-            }}
-          >
-            {hidden ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
-          </Button>
-        </span>}
-      </div>
-      {open && kids.map((c) => <LayerRow key={c} id={c} depth={depth + 1} ctx={ctx} />)}
-    </>
+          {locked ? <Lock className="size-3" /> : <Unlock className="size-3" />}
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className={cn("hover:bg-foreground/8", hidden ? "text-foreground" : "text-muted-foreground")}
+          aria-label={hidden ? "Show" : "Hide"}
+          title={hidden ? "Show (Shift+H)" : "Hide (Shift+H)"}
+          onClick={(e) => {
+            e.stopPropagation();
+            toggleAttr([id], "hidden");
+          }}
+        >
+          {hidden ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
+        </Button>
+      </span>}
+    </div>
   );
 }
 
@@ -304,21 +314,30 @@ export function LayersPanel() {
   const anchor = useRef<string | null>(null);
   const frames = currentFrames();
 
-  // Frames start open, deeper layers closed; the selection's ancestors are always open.
-  const open = (id: string, depth: number) =>
-    (depth === 0) !== toggled.has(id) || selection.some((s) => s !== id && isInside(doc, s, id));
+  // Frames start open, deeper layers closed; the selection's ancestors are always open
+  // (found once, not per row: a marquee can select hundreds of layers).
+  const openForSelection = new Set<string>();
+  for (const s of selection) {
+    for (let n = getNode(doc, s), p = n && parentOf(n); n && p && !isFrame(n); n = getNode(doc, p), p = n && parentOf(n)) {
+      if (openForSelection.has(p)) break;
+      openForSelection.add(p);
+    }
+  }
+  const open = (id: string, depth: number) => (depth === 0) !== toggled.has(id) || openForSelection.has(id);
   const tree = useRef<HTMLDivElement>(null);
-  const visible = () => {
-    const out: string[] = [];
-    const walk = (id: string, depth: number) => {
-      out.push(id);
-      if (open(id, depth)) elementChildren(id).forEach((c) => walk(c, depth + 1));
-    };
-    frames.forEach((f) => walk(f, 0));
-    return out;
+  /** Visible rows top to bottom, with their depth. */
+  const flat: { id: string; depth: number }[] = [];
+  const walk = (id: string, depth: number) => {
+    flat.push({ id, depth });
+    if (open(id, depth)) for (const c of elementChildren(id)) walk(c, depth + 1);
   };
-  const rows = visible();
-  const focusRow = rows.find((r) => selection.includes(r)) ?? rows[0] ?? null;
+  frames.forEach((f) => walk(f, 0));
+  const rows = flat.map((r) => r.id);
+  const visible = () => rows;
+  const selected = new Set(selection);
+  const focusRow = rows.find((r) => selected.has(r)) ?? rows[0] ?? null;
+  const virtual = rows.length > VIRTUAL_ROWS;
+  const view = useVirtualRows(tree, virtual, rows.length);
   const depthOf = (id: string) => {
     let d = 0;
     for (let n = getNode(doc, id); n && !isFrame(n); n = getNode(doc, parentOf(n) ?? "")) d++;
@@ -326,11 +345,26 @@ export function LayersPanel() {
   };
   /** Move focus to a row now (so a fast next key lands there), or after the render that shows it. */
   const focusId = (id: string) => {
-    const find = () => tree.current?.querySelector<HTMLElement>(`[data-id="${id}"]`);
+    const find = () => tree.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
     const el = find();
-    if (el) el.focus();
-    else requestAnimationFrame(() => find()?.focus());
+    if (el) return el.focus();
+    view.reveal(rows.indexOf(id));
+    let tries = 0;
+    const retry = () => {
+      const found = find();
+      if (found) found.focus();
+      else if (tries++ < 5) requestAnimationFrame(retry);
+    };
+    requestAnimationFrame(retry);
   };
+
+  // A long tree scrolls the selection into view itself (its rows may not be rendered); so does a rename request.
+  const renaming = useEditor((s) => s.renaming);
+  useEffect(() => {
+    if (!virtual) return;
+    const target = renaming ?? selection[selection.length - 1];
+    if (target) view.reveal(rows.indexOf(target));
+  }, [selection, renaming]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Arrow keys walk the tree (the ARIA tree pattern); Shift extends the selection. */
   const onKeyDown = (e: KeyboardEvent) => {
@@ -382,6 +416,7 @@ export function LayersPanel() {
 
   const ctx: Ctx = {
     focusRow,
+    virtual,
     visible,
     open,
     toggle: (id) =>
@@ -400,9 +435,88 @@ export function LayersPanel() {
   return (
     <div className="group/tree px-1.5 pt-1 pb-3 text-xs" role="tree" aria-label="Layers" aria-multiselectable ref={tree} onKeyDown={onKeyDown}>
       {frames.length === 0 && <p className="px-1.5 py-1 text-muted-foreground">No frames on this page yet.</p>}
-      {frames.map((id) => (
-        <LayerRow key={id} id={id} depth={0} ctx={ctx} />
-      ))}
+      {virtual ? (
+        <div className="relative" style={{ height: rows.length * view.rowHeight }}>
+          {flat.map((r, i) =>
+            (i >= view.start && i < view.end) || r.id === focusRow || r.id === renaming
+              ? <LayerRow key={r.id} id={r.id} depth={r.depth} ctx={ctx} top={i * view.rowHeight} />
+              : null)}
+        </div>
+      ) : (
+        flat.map((r) => <LayerRow key={r.id} id={r.id} depth={r.depth} ctx={ctx} />)
+      )}
     </div>
   );
+}
+
+/** The panel that scrolls the tree (the tab panel, or the rail's flyout). */
+function scrollerOf(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p; p = p.parentElement) if (/(auto|scroll)/.test(getComputedStyle(p).overflowY)) return p;
+  return null;
+}
+
+/**
+ * Which rows of a long tree to render: those in the scrolled view plus some overscan.
+ * `reveal` scrolls a row into view (like scrollIntoView with block: "nearest").
+ */
+function useVirtualRows(tree: RefObject<HTMLDivElement | null>, on: boolean, count: number) {
+  const [range, setRange] = useState({ start: 0, end: 60 });
+  const rowHeight = useRef(28);
+  const scroller = useRef<HTMLElement | null>(null);
+  /** Where the rows start inside the scroller's content. */
+  const offset = () => {
+    const sc = scroller.current!;
+    const list = tree.current!.lastElementChild as HTMLElement;
+    return list.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+  };
+  const update = () => {
+    const sc = scroller.current;
+    if (!sc || !tree.current) return;
+    const row = tree.current.querySelector<HTMLElement>(".layer-row");
+    if (row?.offsetHeight) rowHeight.current = row.offsetHeight;
+    const h = rowHeight.current;
+    const top = sc.scrollTop - offset();
+    const start = Math.max(0, Math.floor(top / h) - OVERSCAN);
+    const end = Math.min(count, Math.ceil((top + sc.clientHeight) / h) + OVERSCAN);
+    setRange((r) => (r.start === start && r.end === end ? r : { start, end }));
+  };
+  const updateRef = useRef(update);
+  updateRef.current = update;
+
+  useLayoutEffect(() => {
+    if (!on || !tree.current) return;
+    const sc = (scroller.current = scrollerOf(tree.current));
+    if (!sc) return;
+    let frame = 0;
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(() => {
+        frame = 0;
+        updateRef.current();
+      });
+    };
+    updateRef.current();
+    sc.addEventListener("scroll", onScroll, { passive: true });
+    const ro = new ResizeObserver(onScroll);
+    ro.observe(sc);
+    return () => {
+      cancelAnimationFrame(frame);
+      sc.removeEventListener("scroll", onScroll);
+      ro.disconnect();
+    };
+  }, [on, tree]);
+  // The row count changed (expanding, collapsing, edits): the range may need to grow.
+  useLayoutEffect(() => {
+    if (on) updateRef.current();
+  }, [on, count]);
+
+  const reveal = (index: number) => {
+    const sc = scroller.current;
+    if (!on || !sc || index < 0) return;
+    const h = rowHeight.current;
+    const top = offset() + index * h;
+    if (top < sc.scrollTop) sc.scrollTop = top;
+    else if (top + h > sc.scrollTop + sc.clientHeight) sc.scrollTop = top + h - sc.clientHeight;
+    updateRef.current();
+  };
+  return { ...range, rowHeight: rowHeight.current, reveal };
 }

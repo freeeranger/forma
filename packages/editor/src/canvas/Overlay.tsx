@@ -127,15 +127,22 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
   useEffect(() => {
     let raf = 0;
     let last = "";
+    // Elements found on earlier frames, while they're still in place (a big selection is hundreds of lookups a frame).
+    let found = new Map<string, Element>();
     const tick = () => {
       const vp = viewport.current;
       if (vp) {
         const vr = vp.getBoundingClientRect();
         const { selection, hover, camera, agentActivity, peers, page, rightTab } = useEditor.getState();
         const { dropTarget } = useOverlay.getState();
+        const seen = new Map<string, Element>();
         const rect = (id: string | null) => {
-          const el = id ? elementFor(id) : null;
-          return el && el.isConnected ? rectOf(el, vr) : null;
+          if (!id) return null;
+          let el: Element | null | undefined = found.get(id);
+          if (!el?.isConnected) el = elementFor(id);
+          if (!el?.isConnected) return null;
+          seen.set(id, el);
+          return rectOf(el, vr);
         };
         const boxes = selection.map(rect).filter((r): r is Rect => !!r);
         const el = selection.length === 1 ? elementFor(selection[0]) : null;
@@ -162,6 +169,7 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
           .map(({ r, p }) => ({ ...r!, label: p.name, color: p.color }));
         const arrows: Arrow[] = rightTab === "prototype" ? linkArrows(vr) : [];
         const next: Measured = { agent, peers: peerBoxes, arrows, boxes, single, union, hover: hoverRect, drop: rect(dropTarget), measure };
+        found = seen;
         const key = JSON.stringify(next);
         if (key !== last) {
           last = key;

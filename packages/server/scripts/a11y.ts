@@ -26,6 +26,17 @@ const drawn = await tool("draw", {
   look: false,
 });
 if (drawn.isError) throw new Error(`draw failed: ${JSON.stringify(drawn.content)}`);
+// A component set with properties and an instance of it, for the component panels.
+const text = (r: Awaited<ReturnType<typeof tool>>) => (r.content as { text?: string }[]).map((c) => c.text ?? "").join("\n");
+const kit = text(await tool("draw", {
+  html: `<div data-name="Kit" style="width: 400px; display: flex; gap: 8px; padding: 16px"><button data-name="Small"><span data-name="Label">Go</span></button>` +
+    `<button data-name="Large" style="padding: 12px"><span data-name="Label">Go</span></button><div data-name="Slot"></div></div>`,
+  x: 0, y: 700, look: false,
+}));
+const kitIds = Object.fromEntries([...text(await tool("outline", { id: /"Kit" #(\w+)/.exec(kit)![1] })).matchAll(/"(\w+)" #(\w+)/g)].map((m) => [m[1], m[2]]));
+const set = /Component set "Button" #(\w+)/.exec(text(await tool("make_component", { name: "Button", variants: { [kitIds.Small]: "Size=Small", [kitIds.Large]: "Size=Large" } })))![1];
+await tool("edit", { changes: [{ id: kitIds.Label, bind: { text: "Label" } }], look: false });
+await tool("draw", { html: `<div data-instance="${set}"></div>`, parent: kitIds.Slot, look: false, done: true });
 
 type Violation = { id: string; impact: string | null; help: string; nodes: { target: string[] }[] };
 const found = new Map<string, { v: Violation; states: Set<string> }>();
@@ -73,6 +84,17 @@ for (const scheme of ["light", "dark"] as const) {
     await page.getByRole("tab", { name: tab }).click();
     await audit(page, s(`${tab} tab`));
   }
+  // Components: a set, one of its variants, an instance with variant and property fields; Assets with the set open.
+  await page.getByRole("tab", { name: "Assets" }).click();
+  await page.getByRole("button", { name: "Show Button variants" }).click();
+  await audit(page, s("assets with a component set"));
+  await page.locator(".asset-row", { hasText: /^Button/ }).locator("xpath=..").getByRole("button", { name: "Main" }).click();
+  await audit(page, s("component set selected"));
+  await page.locator(".prop-section li").getByRole("button", { name: /Size=Small/ }).click();
+  await audit(page, s("variant selected"));
+  await page.getByRole("button", { name: "Select instances" }).click();
+  await audit(page, s("instance selected"));
+  await page.getByRole("tab", { name: "Layers" }).click();
   await page.getByRole("button", { name: "Main menu" }).click();
   await audit(page, s("main menu"));
   await esc();
@@ -100,7 +122,27 @@ for (const scheme of ["light", "dark"] as const) {
   await page.getByRole("button", { name: /^Comments/ }).click();
   if (await page.getByRole("button", { name: "AI chat" }).count()) {
     await page.getByRole("button", { name: "AI chat" }).click();
+    const chat = page.locator(".chat-panel");
+    await chat.locator(".chat-setup, .chat-input").first().waitFor();
+    await sleep(400); // the empty state fades in
     await audit(page, s("chat"));
+    // With the (fake) Claude Code set up: images in the message box, a reply with its steps and follow-ups, past chats.
+    if (await chat.getByRole("button", { name: "Use Claude Code" }).count()) await chat.getByRole("button", { name: "Use Claude Code" }).click();
+    if (await chat.getByLabel("Message").count()) {
+      const dot = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+      await chat.locator(".chat-input input[type=file]").setInputFiles([{ name: "a.png", mimeType: "image/png", buffer: dot }, { name: "b.gif", mimeType: "image/gif", buffer: dot }]);
+      await chat.locator(".chat-attachment").first().waitFor();
+      await audit(page, s("chat with an image attached"));
+      await chat.getByLabel("Message").fill("Make a frame");
+      await chat.getByLabel("Message").press("Enter");
+      await chat.locator(".chat-followups").waitFor({ timeout: 15_000 });
+      await sleep(5000); // the canvas highlight of the AI's edit fades out (axe reads a half-faded tag as low contrast)
+      await audit(page, s("chat reply with follow-ups"));
+      await chat.getByRole("button", { name: "Chat history" }).click();
+      await page.locator(".chat-history").waitFor();
+      await audit(page, s("chat history"));
+      await esc();
+    }
     await page.getByRole("button", { name: "AI chat" }).click();
   }
   await page.getByRole("button", { name: "Preview" }).click();

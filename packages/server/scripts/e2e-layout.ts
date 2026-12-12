@@ -9,7 +9,7 @@
  * "Ask AI", and the Design tab shows the design brief when nothing is selected.
  */
 import { join } from "node:path";
-import { chromium } from "playwright";
+import { clipboardPermissions, engine, isChromium } from "./browser";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
@@ -35,7 +35,7 @@ const call = async (name: string, args: Record<string, unknown>) =>
   ((await mcp.callTool({ name, arguments: args })) as { content: { text?: string }[] }).content.map((c) => c.text ?? "").join("\n");
 await call("draw", { look: false, done: true, x: 0, y: 0, html: `<div data-name="Home" style="width: 800px; height: 600px; background: #fef3c7"><p data-name="Hello">Hello</p></div>` });
 
-const browser = await chromium.launch();
+const browser = await engine.launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 const errors: string[] = [];
 page.on("pageerror", (e) => errors.push(e.message));

@@ -103,6 +103,7 @@ await page.keyboard.press("v"); // type-ahead to "View"
 check((await page.evaluate(() => document.activeElement?.textContent)) === "View", "type-ahead jumps to View");
 await page.keyboard.press("ArrowRight");
 await eventually(async () => (await page.locator(".menu").count()) === 2, "ArrowRight opens the View submenu");
+await eventually(() => page.evaluate(() => !!document.activeElement?.closest(".menu") && document.activeElement?.closest(".menu") === document.querySelectorAll(".menu")[1]), "…and focus moves into it");
 await page.keyboard.press("ArrowLeft");
 await eventually(async () => (await page.locator(".menu").count()) === 1, "ArrowLeft closes the submenu");
 await page.keyboard.press("Escape");
@@ -276,7 +277,7 @@ await page.keyboard.press(`${mod}+z`);
 await eventually(() => badges() === before, "Mod+Z right after undoes it");
 await page.keyboard.press(`${mod}+k`);
 await page.keyboard.type("home");
-check((await palette.getByRole("option").filter({ hasText: "Frame on" }).count()) > 0, "quick actions find frames by name");
+await eventually(async () => (await palette.getByRole("option").filter({ hasText: "Frame on" }).count()) > 0, "quick actions find frames by name");
 await page.keyboard.press("Escape");
 
 // ---------- instances inserted by click don't land on top of things ----------

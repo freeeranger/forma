@@ -13,6 +13,7 @@ import { parseTokens } from "./tokens";
 /** Attributes that only mean something to the editor. */
 export const EDITOR_ATTRS = new Set([
   "data-name", "data-locked", "data-component", "data-instance", "data-ref", "data-link", "data-link-transition",
+  "data-component-set", "data-variant", "data-prop-visible", "data-prop-text",
 ]);
 
 /** A reader that drops editor-only attributes (except `keep`). */
