@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, lazy, Suspense, useEffect, useState } from "react";
 import { ChevronDown, LayoutDashboard, MessageSquare, PanelLeftOpen, PanelRightOpen, Play, Puzzle, Redo2, Share2, Sparkles, Undo2 } from "lucide-react";
 import { getNode, isFrame, parentOf, pasteHTML } from "@design/core";
 import { ACTIONS, available, item, preview, runAction, toggleChat, togglePanels } from "./actions";
@@ -26,7 +26,6 @@ import { VersionsDialog } from "./dialogs/VersionsDialog";
 import { agentUndo, doc, LOCAL, sendPresence, sendSelection, undoManager } from "./doc";
 import { withKeys } from "./keys";
 import { goToPage } from "./page";
-import { ChatPanel } from "./panels/chat/ChatPanel";
 import { CommentNotifier } from "./panels/comments/CommentNotifier";
 import { useUnreadCount } from "./panels/comments/unread";
 import { LeftPanel, LeftRail } from "./panels/LeftPanel";
@@ -48,6 +47,8 @@ type PluginInfo = { id: string; name: string; description: string; main: string;
 const TOOL_GROUPS: Tool[][] = [["move", "hand"], ["frame", "rect", "text", "image"], ["comment"]];
 const toolAction = (t: Tool) => ACTIONS.find((a) => a.id === `tool.${t}`)!;
 /** Top bar icon buttons: 28px, 16px icons. */
+// The chat (and its Markdown renderer) loads when it's first opened, not with the editor.
+const ChatPanel = lazy(() => import("./panels/chat/ChatPanel").then((m) => ({ default: m.ChatPanel })));
 const ICON = "size-4";
 const chatKeys = ACTIONS.find((a) => a.id === "view.chat")?.keys;
 /** Selected look for top bar toggles (comments, chat). */
@@ -657,7 +658,13 @@ export function App() {
           <ContextMenuHost />
         </main>
         {(panels.right || comments) && <Dock which="right"><RightPanel /></Dock>}
-        {chatOpen && <Dock which="chat"><ChatPanel /></Dock>}
+        {chatOpen && (
+          <Dock which="chat">
+            <Suspense fallback={<aside className="chat-panel flex-1 border-l bg-background" aria-label="AI chat" aria-busy />}>
+              <ChatPanel />
+            </Suspense>
+          </Dock>
+        )}
       </div>
       <Dialogs />
       <AskHost />

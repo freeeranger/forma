@@ -9,8 +9,11 @@ export function Shimmer({ children, className }: { children: ReactNode; classNam
 /** Shown before the first token, and while the model decides its next step after a tool call. */
 export function Working() {
   return (
-    <div className="chat-working flex h-6 items-center gap-2 px-1.5 text-2xs text-muted-foreground">
-      <span className="size-1.5 animate-pulse rounded-full bg-ai" aria-hidden />
+    <div className="chat-working flex h-7 items-center gap-2 text-xs text-muted-foreground animate-in fade-in-0 duration-300">
+      <span className="relative flex size-2 flex-none" aria-hidden>
+        <span className="absolute inset-0 animate-ping rounded-full bg-ai/60 motion-reduce:animate-none" />
+        <span className="relative size-2 rounded-full bg-ai" />
+      </span>
       <Shimmer>Working…</Shimmer>
     </div>
   );

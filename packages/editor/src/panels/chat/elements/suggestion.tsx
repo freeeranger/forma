@@ -10,7 +10,7 @@ export function Suggestions({ items, onPick, disabled }: { items: string[]; onPi
           variant="outline"
           size="sm"
           disabled={disabled}
-          className="chat-suggestion h-auto min-h-6 rounded-full px-2.5 py-1 text-left font-normal whitespace-normal"
+          className="chat-suggestion h-auto min-h-7 rounded-full px-3 py-1 text-left text-xs font-normal whitespace-normal shadow-xs transition-colors"
           onClick={() => onPick(s)}
         >
           {s}

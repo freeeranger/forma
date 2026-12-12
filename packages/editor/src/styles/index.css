@@ -18,6 +18,9 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "./shadcn.css";
+/* Streamdown (chat replies): its classes, and the keyframes for words fading in as they stream. */
+@source "../../../../node_modules/streamdown/dist/*.js";
+@import "streamdown/styles.css";
 
 :root {
   --of-bg: #ffffff;

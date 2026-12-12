@@ -34,7 +34,7 @@ function AssistantView({ item, live, latest, latestChange }: { item: Extract<Ite
       const tools: ToolPart[] = [];
       while (i < parts.length && parts[i].kind === "tool") tools.push(parts[i++] as ToolPart);
       i--;
-      out.push(<ToolGroup key={i} tools={tools} />);
+      out.push(<ToolGroup key={i} tools={tools} live={live} />);
     }
   }
   const tail = parts[parts.length - 1];
@@ -45,11 +45,16 @@ function AssistantView({ item, live, latest, latestChange }: { item: Extract<Ite
     <AssistantMessage>
       {out}
       {waiting && <Working />}
-      {!live && !!item.changed?.length && <TurnChanges id={item.id} changed={item.changed} undone={item.undone} latest={latestChange} />}
-      {!live && text && (
-        <MessageActions shown={latest} className="-mt-0.5 -ml-1">
-          <CopyButton text={() => text} label="Copy reply" />
-        </MessageActions>
+      {/* After the reply: Copy, and what the turn changed (Show / Undo) on the same line. */}
+      {!live && (text || !!item.changed?.length) && (
+        <div className="-ml-1 flex min-w-0 items-center gap-1">
+          {text && (
+            <MessageActions shown={latest || !!item.changed?.length}>
+              <CopyButton text={() => text} label="Copy reply" />
+            </MessageActions>
+          )}
+          {!!item.changed?.length && <div className="min-w-0 flex-1"><TurnChanges id={item.id} changed={item.changed} undone={item.undone} latest={latestChange} /></div>}
+        </div>
       )}
     </AssistantMessage>
   );
@@ -108,7 +113,7 @@ function ModelMenu({ settings, hosted }: { settings: AiSettings; hosted: boolean
 
   return (
     <MenuButton
-      className="chat-model-btn inline-flex h-6 max-w-[45%] min-w-0 flex-none items-center gap-0.5 rounded-md pr-1 pl-1.5 text-2xs text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring aria-expanded:bg-foreground/5 aria-expanded:text-foreground"
+      className="chat-model-btn inline-flex h-6 max-w-[45%] min-w-0 flex-none items-center gap-0.5 rounded-full pr-1.5 pl-2 text-xs text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring aria-expanded:bg-foreground/5 aria-expanded:text-foreground"
       label={`Model: ${name}`}
       title={`${PROVIDERS.find((p) => p.id === current)!.short}: ${model || "default model"}`}
       items={() => tidy(items())}
@@ -136,7 +141,7 @@ function ContextChip() {
     : `The AI sees the page “${page}”. Select layers to point it at them.`;
   return (
     <span
-      className="chat-context inline-flex h-6 max-w-[50%] min-w-0 items-center gap-1 rounded-sm px-1.5 text-2xs text-muted-foreground"
+      className="chat-context inline-flex h-6 max-w-[50%] min-w-0 items-center gap-1 rounded-full border bg-muted/50 px-2 text-xs text-muted-foreground"
       title={title}
     >
       <Icon className="size-3 flex-none" aria-hidden />
@@ -150,13 +155,16 @@ function ContextChip() {
 
 function EmptyState({ hasSelection, ready, onPick }: { hasSelection: boolean; ready: boolean; onPick: (s: string) => void }) {
   return (
-    <div className="chat-empty my-auto flex flex-col items-center gap-3 px-2 py-6 text-center">
-      <span className="grid size-8 place-items-center rounded-lg bg-ai-soft text-ai" aria-hidden><Sparkles className="size-4" /></span>
-      <p className="m-0 max-w-64 text-xs/[1.5] text-muted-foreground">
-        {hasSelection ? "Ask for a change to the selection. Edits land live; undo the whole turn in one step." : "Ask for a design or a change. Edits land live on the canvas; undo the whole turn in one step."}
-      </p>
+    <div className="chat-empty my-auto flex flex-col items-center gap-3 px-2 py-6 text-center animate-in fade-in-0 duration-300">
+      <span className="grid size-10 place-items-center rounded-xl bg-ai-soft text-ai" aria-hidden><Sparkles className="size-5" /></span>
+      <div className="flex flex-col gap-1">
+        <p className="m-0 text-sm font-semibold">{hasSelection ? "What should change?" : "What should we design?"}</p>
+        <p className="m-0 max-w-64 text-xs/relaxed text-muted-foreground">
+          {hasSelection ? "Ask for a change to the selection. Edits land live; undo the whole turn in one step." : "Ask for a design or a change. Edits land live on the canvas; undo the whole turn in one step."}
+        </p>
+      </div>
       {ready && <Suggestions items={hasSelection ? IDEAS_SELECTED : IDEAS} onPick={onPick} />}
-      {ready && !hasSelection && <p className="m-0 text-2xs text-muted-foreground">Select layers first to change just that part.</p>}
+      {ready && !hasSelection && <p className="m-0 text-xs text-muted-foreground">Select layers first to change just that part.</p>}
     </div>
   );
 }
@@ -290,6 +298,7 @@ export function ChatPanel() {
           onSubmit={() => submit()}
           onStop={stop}
           busy={busy}
+          waiting={busy && last?.role === "assistant" && last.parts.length === 0}
           placeholder={hasSelection ? "Ask about the selection…" : "Describe a design or a change…"}
           toolbar={<><ContextChip />{settings && <ModelMenu settings={settings} hosted={hosted} />}</>}
         />

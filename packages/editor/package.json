@@ -18,8 +18,10 @@
     "react": "^19.3.1",
     "react-colorful": "^5.9.0",
     "react-dom": "^19.3.1",
+    "streamdown": "^2.8.2",
     "tailwind-merge": "^3.7.3",
     "tailwindcss": "^4.3.5",
+    "use-stick-to-bottom": "^1.1.6",
     "yjs": "^13.6.33",
     "zustand": "^5.1.0"
   },

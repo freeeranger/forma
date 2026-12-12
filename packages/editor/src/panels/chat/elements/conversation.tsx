@@ -1,18 +1,18 @@
 /**
- * The transcript's scroll area. It sticks to the bottom while a reply streams,
- * lets go as soon as the reader scrolls up (wheel, keys, scrollbar), and then
- * offers "Jump to latest". Growth is watched with a ResizeObserver, so streamed
- * text, opened steps and late layout all keep the end in view.
+ * The transcript's scroll area, on use-stick-to-bottom (as in Vercel's AI
+ * Elements): it follows a streaming reply with a spring rather than jumps, lets
+ * go as soon as the reader scrolls up, and then offers "Jump to latest".
+ * Reduced motion: it jumps instead of gliding.
  */
-import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, type ReactNode, type Ref } from "react";
 import { ArrowDown } from "lucide-react";
+import { StickToBottom, useStickToBottomContext, type StickToBottomContext } from "use-stick-to-bottom";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 
 export type ConversationHandle = { toBottom: (smooth?: boolean) => void };
 
-/** Closer than this to the end counts as "at the bottom". */
-const NEAR = 8;
+const reduce = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function Conversation({ ref, label, className, children }: {
   ref?: Ref<ConversationHandle>;
@@ -20,70 +20,49 @@ export function Conversation({ ref, label, className, children }: {
   className?: string;
   children: ReactNode;
 }) {
-  const box = useRef<HTMLDivElement>(null);
-  const content = useRef<HTMLDivElement>(null);
-  const stuck = useRef(true);
-  const lastTop = useRef(0);
-  const [away, setAway] = useState(false);
-  const release = (off: boolean) => {
-    stuck.current = !off;
-    setAway(off);
-  };
-
-  const toBottom = (smooth = false) => {
-    const el = box.current;
+  const ctx = useRef<StickToBottomContext>(null);
+  useImperativeHandle(ref, () => ({
+    toBottom: (smooth = false) => void ctx.current?.scrollToBottom(smooth && !reduce() ? "smooth" : "instant"),
+  }), []);
+  // Name the scroller as a region and make it a tab stop (StickToBottom renders that element).
+  useEffect(() => {
+    const el = ctx.current?.scrollRef.current;
     if (!el) return;
-    release(false);
-    const motion = smooth && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.scrollTo({ top: el.scrollHeight, behavior: motion ? "smooth" : "instant" });
-  };
-  useImperativeHandle(ref, () => ({ toBottom }), []);
-
-  useLayoutEffect(() => {
-    const el = box.current!;
-    el.scrollTop = el.scrollHeight;
-    const ro = new ResizeObserver(() => {
-      if (stuck.current) el.scrollTop = el.scrollHeight;
-    });
-    ro.observe(content.current!);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  const onScroll = () => {
-    const el = box.current!;
-    // Only a move up lets go: content growing below never does (it fires no scroll event).
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < NEAR) {
-      if (!stuck.current) release(false);
-    } else if (el.scrollTop < lastTop.current - 1 && stuck.current) release(true);
-    lastTop.current = el.scrollTop;
-  };
-
+    el.setAttribute("role", "region");
+    el.setAttribute("aria-label", label);
+    el.tabIndex = 0;
+  }, [label]);
+  const motion = reduce() ? "instant" : "smooth";
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <div
-        ref={box}
-        className={cn("chat-list min-h-0 flex-1 overflow-y-auto outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring", className)}
-        onScroll={onScroll}
-        // A wheel or touch move up lets go at once, before the next token can pull the view back down.
-        onWheel={(e) => e.deltaY < 0 && box.current!.scrollTop > 0 && stuck.current && release(true)}
-        tabIndex={0}
-        role="region"
-        aria-label={label}
+    <StickToBottom contextRef={ctx} initial={motion} resize={motion} className="relative flex min-h-0 flex-1 flex-col">
+      <StickToBottom.Content
+        // `chat-list`: a test hook. Focusable, so the transcript scrolls from the keyboard.
+        scrollClassName={cn(
+          "chat-list h-full overflow-y-auto outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          className,
+        )}
+        className="flex min-h-full flex-col gap-5 px-3.5 pt-4 pb-6"
       >
-        <div ref={content} className="flex min-h-full flex-col gap-4 px-3 pt-3 pb-4">{children}</div>
-      </div>
-      {away && (
-        <Button
-          variant="outline"
-          size="sm"
-          className="chat-jump absolute bottom-2.5 left-1/2 -translate-x-1/2 rounded-full pr-2.5 text-2xs shadow-overlay animate-in fade-in slide-in-from-bottom-1"
-          onClick={() => toBottom(true)}
-        >
-          <ArrowDown className="size-3.5" aria-hidden />
-          Jump to latest
-        </Button>
-      )}
-    </div>
+        {children}
+      </StickToBottom.Content>
+      <JumpToLatest />
+    </StickToBottom>
+  );
+}
+
+function JumpToLatest() {
+  const { isAtBottom, scrollToBottom } = useStickToBottomContext();
+  if (isAtBottom) return null;
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      // `chat-jump`: a test hook.
+      className="chat-jump absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-background pr-2.5 text-2xs shadow-overlay animate-in fade-in-0 slide-in-from-bottom-1"
+      onClick={() => void scrollToBottom(reduce() ? "instant" : "smooth")}
+    >
+      <ArrowDown className="size-3.5" aria-hidden />
+      Jump to latest
+    </Button>
   );
 }

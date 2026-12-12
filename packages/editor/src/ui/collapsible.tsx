@@ -19,3 +19,10 @@ function CollapsibleContent({ ...props }: CollapsiblePrimitive.Panel.Props) {
 }
 
 export { Collapsible, CollapsibleTrigger, CollapsibleContent }
+
+/**
+ * Classes for a Panel that slides open and shut (Base UI sets --collapsible-panel-height
+ * and the starting/ending styles). Instant with reduced motion.
+ */
+export const collapsibleMotion =
+  "h-(--collapsible-panel-height) overflow-hidden transition-[height,opacity] duration-200 ease-out data-ending-style:h-0 data-ending-style:opacity-0 data-starting-style:h-0 data-starting-style:opacity-0 motion-reduce:transition-none"
