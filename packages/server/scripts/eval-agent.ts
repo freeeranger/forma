@@ -115,6 +115,11 @@ const TASKS: Task[] = [
     prompt: "Add a dark mode to the Home design: move its colors into design tokens with light and dark values, and add a dark version of the Home frame next to the light one.",
   },
   {
+    id: "responsive",
+    seed: ["home"],
+    prompt: "Make the 'Home' frame itself responsive, without making a separate mobile frame: on phones the header, hero, features and plans should adapt properly (stacking, padding, type sizes), and give its buttons a clear hover state.",
+  },
+  {
     id: "rebrand",
     seed: ["home"],
     prompt: "Rebrand Home from blue to a deep teal (#0f766e) and switch every heading to an elegant serif font, everywhere in the frame.",

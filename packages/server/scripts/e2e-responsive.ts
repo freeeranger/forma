@@ -237,6 +237,9 @@ check((await computed(cta, "background-color")) === "rgb(37, 99, 235)", "back to
 const ctaCode = await call("export_code", { id: pageId, mode: "inline" });
 check(/\.cta:hover \{\s*background: #1d4ed8 !important;/.test(ctaCode), "inline export: the hover rule beats the inline style");
 
+// The agent's edit takes styles for one breakpoint or state at a time.
+const viaTool = await call("edit", { changes: [{ id: cardA, at: { tablet: { gap: "12px" } } }], look: false });
+check(!/error|invalid/i.test(viaTool) && /gap: 12px/.test((await attrOf(cardA, "data-style-tablet")) ?? ""), `edit's at takes just one breakpoint (${viaTool.slice(0, 80)})`);
 check(errors.length === 0, `no page errors${errors.length ? ": " + errors.join("; ") : ""}`);
 await browser.close();
 await mcp.close();
