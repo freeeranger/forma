@@ -61,7 +61,11 @@ export function overrideKeys(doc: Y.Doc, id: string): OverrideKey[] {
 
 /** Change overrides like setStyles changes inline styles (null removes a property). */
 export function setOverrides(
-  doc: Y.Doc, ids: string[], key: OverrideKey, styles: Record<string, string | null>, origin: unknown,
+  doc: Y.Doc,
+  ids: string[],
+  key: OverrideKey,
+  styles: Record<string, string | null>,
+  origin: unknown,
 ): OpResult {
   const targets = ids.map((id) => requireElement(doc, id));
   doc.transact(() => {
@@ -103,7 +107,7 @@ function collect(read: Reader, root: string): { id: string; view: NodeView; over
   const out: ReturnType<typeof collect> = [];
   const walk = (id: string) => {
     const v = read(id);
-    if (!v || v.type !== "element") return;
+    if (v?.type !== "element") return;
     const overrides: [OverrideKey, StyleEntry[]][] = [];
     for (const key of OVERRIDE_KEYS) {
       const raw = v.attrs.find(([k]) => k === overrideAttr(key))?.[1];
@@ -118,11 +122,17 @@ function collect(read: Reader, root: string): { id: string; view: NodeView; over
 }
 
 /** Rules for a list of layers, given each one's selector. */
-function rulesFor(items: { sel: string; overrides: [OverrideKey, StyleEntry[]][]; base?: StyleEntry[] }[], important: boolean, stateSel: (sel: string, key: StateKey) => string): string {
+function rulesFor(
+  items: { sel: string; overrides: [OverrideKey, StyleEntry[]][]; base?: StyleEntry[] }[],
+  important: boolean,
+  stateSel: (sel: string, key: StateKey) => string,
+): string {
   const out: string[] = [];
   for (const it of items) if (it.base?.length) out.push(`${it.sel} {\n${decls(it.base, false)}\n}`);
   for (const bp of BREAKPOINTS) {
-    const rules = items.flatMap((it) => it.overrides.filter(([k]) => k === bp.key).map(([, e]) => `${it.sel} {\n${decls(e, important)}\n}`));
+    const rules = items.flatMap((it) =>
+      it.overrides.filter(([k]) => k === bp.key).map(([, e]) => `${it.sel} {\n${decls(e, important)}\n}`),
+    );
     if (rules.length) out.push(`${mediaFor(bp.key)} {\n${rules.join("\n").replace(/^/gm, "  ")}\n}`);
   }
   for (const st of STATES) {
@@ -145,7 +155,12 @@ export function canvasOverrideCss(read: Reader, frameId: string): string {
   return rulesFor(items, true, (sel, key) => `${sel}[data-show-state="${key}"]`);
 }
 
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32);
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 32);
 
 /**
  * For exported pages and code: a reader where every layer with overrides has its own class
@@ -154,7 +169,9 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(
  * the class rule and the overrides are plain CSS.
  */
 export function exportOverrides(
-  read: Reader, root: string, opts: { keepInline?: boolean; used?: Set<string>; nameOf?: (id: string) => string | undefined } = {},
+  read: Reader,
+  root: string,
+  opts: { keepInline?: boolean; used?: Set<string>; nameOf?: (id: string) => string | undefined } = {},
 ): { read: Reader; css: string } {
   const found = collect(read, root);
   if (!found.length) return { read, css: "" };
@@ -176,7 +193,7 @@ export function exportOverrides(
   const css = rulesFor(items, !!opts.keepInline, (sel, key) => `${sel}${stateOf(key)!.pseudo}`);
   const wrapped: Reader = (id) => {
     const v = read(id);
-    if (!v || v.type !== "element") return v;
+    if (v?.type !== "element") return v;
     const attrs = v.attrs.filter(([k]) => !isOverrideAttr(k));
     const cls = classOf.get(id);
     if (!cls) return attrs.length === v.attrs.length ? v : { ...v, attrs };

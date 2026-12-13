@@ -24,7 +24,12 @@ export async function exportLayers(src: ViewSource, ids: string[], format: Expor
   const names = new Set<string>();
   const out: ExportFile[] = [];
   const fileName = (id: string, s: number) => {
-    const base = layerName(src.doc, id).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-").trim().slice(0, 80) || "Layer";
+    const base =
+      layerName(src.doc, id)
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters aren't allowed in file names
+        .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-")
+        .trim()
+        .slice(0, 80) || "Layer";
     const suffix = format !== "pdf" && s !== 1 ? `@${+s.toFixed(2)}x` : "";
     let name = `${base}${suffix}.${format}`;
     for (let i = 2; names.has(name.toLowerCase()); i++) name = `${base} ${i}${suffix}.${format}`;
@@ -43,7 +48,9 @@ export async function exportLayers(src: ViewSource, ids: string[], format: Expor
     }
   });
   for (const t of tooBig) {
-    await withView(src, [t.id], { scale: t.scale }, async (v) => out.push({ name: fileName(t.id, t.scale), data: await v.exportFile(t.id, format) }));
+    await withView(src, [t.id], { scale: t.scale }, async (v) =>
+      out.push({ name: fileName(t.id, t.scale), data: await v.exportFile(t.id, format) }),
+    );
   }
   return out;
 }
@@ -52,8 +59,17 @@ export async function exportLayers(src: ViewSource, ids: string[], format: Expor
 export function exportHandler(src: () => ViewSource) {
   return async (req: Request, res: Response) => {
     const s = src();
-    const ids = [...new Set(String(req.query.ids ?? "").split(",").map((x) => x.trim()).filter(Boolean))];
-    const format = String(req.query.format ?? "png").toLowerCase().replace("jpeg", "jpg") as ExportFormat;
+    const ids = [
+      ...new Set(
+        String(req.query.ids ?? "")
+          .split(",")
+          .map((x) => x.trim())
+          .filter(Boolean),
+      ),
+    ];
+    const format = String(req.query.format ?? "png")
+      .toLowerCase()
+      .replace("jpeg", "jpg") as ExportFormat;
     const scale = Number(req.query.scale ?? 1);
     if (!ids.length) return void res.status(400).json({ error: "Choose layers to export." });
     if (ids.length > MAX_LAYERS) return void res.status(400).json({ error: `Export up to ${MAX_LAYERS} layers at a time.` });
@@ -65,11 +81,13 @@ export function exportHandler(src: () => ViewSource) {
     const files = await exportLayers(s, ids, format, scale);
     const one = files.length === 1 ? files[0] : null;
     const name = one ? one.name : "Export.zip";
-    res.set({
-      "content-type": one ? TYPES[format] : "application/zip",
-      "content-disposition": `attachment; filename="${name.replace(/[^\x20-\x7e]|"/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`,
-      "cache-control": "no-store",
-    }).send(one ? one.data : zip(files));
+    res
+      .set({
+        "content-type": one ? TYPES[format] : "application/zip",
+        "content-disposition": `attachment; filename="${name.replace(/[^\x20-\x7e]|"/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+        "cache-control": "no-store",
+      })
+      .send(one ? one.data : zip(files));
   };
 }
 

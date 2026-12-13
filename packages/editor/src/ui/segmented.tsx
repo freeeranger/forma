@@ -9,7 +9,15 @@ import { RadioGroup } from "@base-ui/react/radio-group";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-export function Segmented<T extends string>({ value, options, onChange, label, size = "default", disabled, className }: {
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+  size = "default",
+  disabled,
+  className,
+}: {
   value: T | symbol | null | undefined;
   options: { value: T; label: string; icon?: ReactNode }[];
   onChange: (v: T) => void;

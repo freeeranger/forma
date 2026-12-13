@@ -3,50 +3,13 @@
  * panel (and AI edits) can change one value at a time.
  */
 
+import { parseDeclarations } from "./css";
+
 export type StyleEntry = [property: string, value: string];
 
-/** Parse a `style=""` attribute value into ordered [property, value] pairs. */
+/** Parse a `style=""` attribute value into ordered [property, value] pairs (css-tree: quotes, url(), comments). */
 export function parseStyle(input: string): StyleEntry[] {
-  const out: StyleEntry[] = [];
-  let buf = "";
-  let depth = 0;
-  let quote: string | null = null;
-
-  const push = (decl: string) => {
-    const i = decl.indexOf(":");
-    if (i < 0) return;
-    const rawProp = decl.slice(0, i).trim();
-    const value = decl.slice(i + 1).trim();
-    if (!rawProp || !value) return;
-    const prop = rawProp.startsWith("--") ? rawProp : rawProp.toLowerCase();
-    // Later declarations win, like in CSS.
-    const existing = out.findIndex(([p]) => p === prop);
-    if (existing >= 0) out.splice(existing, 1);
-    out.push([prop, value]);
-  };
-
-  for (const ch of input) {
-    if (quote) {
-      buf += ch;
-      if (ch === quote) quote = null;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      buf += ch;
-      continue;
-    }
-    if (ch === "(") depth++;
-    else if (ch === ")") depth = Math.max(0, depth - 1);
-    if (ch === ";" && depth === 0) {
-      push(buf);
-      buf = "";
-      continue;
-    }
-    buf += ch;
-  }
-  push(buf);
-  return out;
+  return parseDeclarations(input);
 }
 
 const SIDES = ["top", "right", "bottom", "left"];
@@ -87,7 +50,7 @@ function isCoveredBy(prop: string, shorthand: string): boolean {
   if (prop === shorthand) return false;
   if (SHORTHANDS[shorthand]?.includes(prop)) return true;
   // border-top covers border-top-width etc.
-  return shorthand.startsWith("border-") && SHORTHANDS.border.includes(shorthand) && prop.startsWith(shorthand + "-");
+  return shorthand.startsWith("border-") && SHORTHANDS.border.includes(shorthand) && prop.startsWith(`${shorthand}-`);
 }
 
 /** Order entries so shorthands come before the longhands they'd otherwise override. */

@@ -4,7 +4,7 @@
  * Zoom eases in log space so zooming in and out feel the same; with reduced
  * motion the camera jumps.
  */
-import { useEditor, type Camera } from "../state";
+import { useEditor, type Camera } from "../state/store";
 
 let frame = 0;
 /** The camera this module set last: a camera change that isn't this one came from somewhere else. */
@@ -13,7 +13,7 @@ let mine: Camera | null = null;
 export const isOwnCamera = (c: Camera) => c === mine;
 
 const reduceMotion = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-const ease = (t: number) => 1 - Math.pow(1 - t, 3);
+const ease = (t: number) => 1 - (1 - t) ** 3;
 
 export function stopCameraAnimation() {
   cancelAnimationFrame(frame);

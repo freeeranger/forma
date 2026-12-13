@@ -10,13 +10,14 @@
 import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { X } from "lucide-react";
 import { frameInfo, getNode, layerName, styleOf } from "@design/core";
-import { zoomToRects } from "../commands";
-import { doc } from "../doc";
-import { currentFrames } from "../page";
-import { setPanels, useEditor } from "../state";
+import { zoomToRects } from "../commands/editing";
+import { doc } from "../state/doc";
+import { currentFrames } from "../state/page";
+import { setPanels, useEditor } from "../state/store";
 import { viewportEl } from "./geometry";
 import { hostOf } from "./renderer";
 import { Button } from "../ui/button";
+import { useChanges } from "../state/changes";
 
 const W = 208;
 const MAX_H = 148;
@@ -40,7 +41,8 @@ function measureFrames(): FrameBox[] {
   });
 }
 const sameBoxes = (a: FrameBox[], b: FrameBox[]) =>
-  a.length === b.length && a.every((f, i) => {
+  a.length === b.length &&
+  a.every((f, i) => {
     const g = b[i];
     return f.id === g.id && f.x === g.x && f.y === g.y && f.w === g.w && f.h === g.h && f.name === g.name && f.bg === g.bg;
   });
@@ -54,7 +56,8 @@ const union = (boxes: Box[]): Box => {
 export function Minimap() {
   const camera = useEditor((s) => s.camera);
   const selection = useEditor((s) => s.selection);
-  const version = useEditor((s) => s.version);
+  // Frames' places and sizes (a frame that hugs its content grows with it: any layer change).
+  const version = useChanges(["structure", "frames", "any"]);
   const page = useEditor((s) => s.page);
   const [tick, setTick] = useState(0);
   const dragging = useRef(false);
@@ -83,22 +86,31 @@ export function Minimap() {
 
   if (!boxes.length) return null;
   const vp = viewportEl();
-  const view: Box = { x: -camera.x / camera.zoom, y: -camera.y / camera.zoom, w: vp.clientWidth / camera.zoom, h: vp.clientHeight / camera.zoom };
+  const view: Box = {
+    x: -camera.x / camera.zoom,
+    y: -camera.y / camera.zoom,
+    w: vp.clientWidth / camera.zoom,
+    h: vp.clientHeight / camera.zoom,
+  };
   const content = union(boxes);
   const world = union([content, view]);
   const scale = Math.min((W - PAD * 2) / world.w, (MAX_H - PAD * 2) / world.h);
   const height = Math.round(world.h * scale + PAD * 2);
   const toMap = (b: Box) => ({
-    left: PAD + (b.x - world.x) * scale + ((W - PAD * 2) - world.w * scale) / 2,
+    left: PAD + (b.x - world.x) * scale + (W - PAD * 2 - world.w * scale) / 2,
     top: PAD + (b.y - world.y) * scale,
     width: Math.max(2, b.w * scale),
     height: Math.max(2, b.h * scale),
   });
-  const offsetX = ((W - PAD * 2) - world.w * scale) / 2;
+  const offsetX = (W - PAD * 2 - world.w * scale) / 2;
   // Everything in view (a pixel of slack for rounding): nothing to navigate. Never mid-drag on the map.
   const slack = 1 / camera.zoom;
-  const fits = !held && view.x <= content.x + slack && view.y <= content.y + slack &&
-    view.x + view.w >= content.x + content.w - slack && view.y + view.h >= content.y + content.h - slack;
+  const fits =
+    !held &&
+    view.x <= content.x + slack &&
+    view.y <= content.y + slack &&
+    view.x + view.w >= content.x + content.w - slack &&
+    view.y + view.h >= content.y + content.h - slack;
 
   /** Center the view on the point of the canvas under the pointer. */
   const moveTo = (e: ReactPointerEvent) => {
@@ -148,7 +160,11 @@ export function Minimap() {
         >
           <MapFrames boxes={boxes} originX={content.x} originY={content.y} scale={scale} selection={selection} />
         </div>
-        <div className="minimap-view pointer-events-none absolute rounded-xs border-[1.5px] border-primary bg-primary/8" style={toMap(view)} aria-hidden />
+        <div
+          className="minimap-view pointer-events-none absolute rounded-xs border-[1.5px] border-primary bg-primary/8"
+          style={toMap(view)}
+          aria-hidden
+        />
       </div>
       <Button
         variant="ghost"
@@ -171,18 +187,33 @@ const zoomTo = (b: Box) => {
 };
 
 /** The frames' blocks, placed relative to the content's top left (the parent moves them all). */
-const MapFrames = memo(function MapFrames({ boxes, originX, originY, scale, selection }: {
-  boxes: FrameBox[]; originX: number; originY: number; scale: number; selection: string[];
+const MapFrames = memo(function MapFrames({
+  boxes,
+  originX,
+  originY,
+  scale,
+  selection,
+}: {
+  boxes: FrameBox[];
+  originX: number;
+  originY: number;
+  scale: number;
+  selection: string[];
 }) {
   return boxes.map((b) => (
     <button
+      type="button"
       key={b.id}
       className={
         "minimap-frame absolute rounded-xs focus-visible:z-1 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring " +
         (selection.includes(b.id) ? "is-selected ring-[1.5px] ring-primary" : "ring-1 ring-black/18 hover:ring-primary")
       }
       style={{
-        left: (b.x - originX) * scale, top: (b.y - originY) * scale, width: Math.max(2, b.w * scale), height: Math.max(2, b.h * scale), background: b.bg,
+        left: (b.x - originX) * scale,
+        top: (b.y - originY) * scale,
+        width: Math.max(2, b.w * scale),
+        height: Math.max(2, b.h * scale),
+        background: b.bg,
       }}
       title={b.name}
       aria-label={`Go to frame ${b.name}`}

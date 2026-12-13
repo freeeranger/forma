@@ -27,8 +27,7 @@ async function* sse(body: ReadableStream<Uint8Array>): AsyncGenerator<Chunk> {
   let buf = "";
   for await (const part of body as unknown as AsyncIterable<Uint8Array>) {
     buf += decoder.decode(part, { stream: true });
-    let nl: number;
-    while ((nl = buf.indexOf("\n")) >= 0) {
+    for (let nl = buf.indexOf("\n"); nl >= 0; nl = buf.indexOf("\n")) {
       const line = buf.slice(0, nl).trim();
       buf = buf.slice(nl + 1);
       if (!line.startsWith("data:")) continue;
@@ -47,7 +46,7 @@ async function providerError(res: Response): Promise<ProviderError> {
   const body = await res.text().catch(() => "");
   try {
     const j = JSON.parse(body) as { error?: { message?: string } | string; message?: string };
-    const m = typeof j.error === "string" ? j.error : j.error?.message ?? j.message;
+    const m = typeof j.error === "string" ? j.error : (j.error?.message ?? j.message);
     if (m) return new ProviderError(res.status, m);
   } catch {
     // not JSON
@@ -55,15 +54,17 @@ async function providerError(res: Response): Promise<ProviderError> {
   return new ProviderError(res.status, `${res.status} ${res.statusText}${body ? `: ${body.slice(0, 300)}` : ""}`);
 }
 
-const textOf = (out: ToolOutput) =>
-  out.content.map((c) => (c.type === "text" ? c.text : "[image attached below]")).join("\n") || "(empty)";
+const textOf = (out: ToolOutput) => out.content.map((c) => (c.type === "text" ? c.text : "[image attached below]")).join("\n") || "(empty)";
 
 export async function openaiTurn(t: TurnInput, opts: { images: boolean }): Promise<string> {
   const history = t.history as Message[];
   history.push({
     role: "user",
     content: t.images.length
-      ? [{ type: "text", text: t.userText }, ...t.images.map((img) => ({ type: "image_url" as const, image_url: { url: `data:${img.mediaType};base64,${img.data}` } }))]
+      ? [
+          { type: "text", text: t.userText },
+          ...t.images.map((img) => ({ type: "image_url" as const, image_url: { url: `data:${img.mediaType};base64,${img.data}` } })),
+        ]
       : t.userText,
   });
   const tools = t.tools.map((tool) => ({
@@ -106,7 +107,8 @@ export async function openaiTurn(t: TurnInput, opts: { images: boolean }): Promi
       const reasoning = d.reasoning ?? d.reasoning_content;
       if (reasoning) t.emit({ type: "thinking", delta: reasoning });
       for (const tc of d.tool_calls ?? []) {
-        const call = (calls[tc.index] ??= { id: "", type: "function", function: { name: "", arguments: "" } });
+        calls[tc.index] ??= { id: "", type: "function", function: { name: "", arguments: "" } };
+        const call = calls[tc.index];
         if (tc.id) call.id = tc.id;
         if (tc.function?.name) call.function.name += tc.function.name;
         if (tc.function?.arguments) call.function.arguments += tc.function.arguments;
@@ -127,7 +129,8 @@ export async function openaiTurn(t: TurnInput, opts: { images: boolean }): Promi
       let out: ToolOutput;
       const args = safeJson(call.function.arguments);
       if (finish === "length") out = { isError: true, content: [{ type: "text", text: "Not run: the response was cut off." }] };
-      else if (args === undefined) out = { isError: true, content: [{ type: "text", text: "Invalid JSON arguments. Call the tool again with valid JSON." }] };
+      else if (args === undefined)
+        out = { isError: true, content: [{ type: "text", text: "Invalid JSON arguments. Call the tool again with valid JSON." }] };
       else if (t.signal.aborted) out = { isError: true, content: [{ type: "text", text: "Stopped by the person." }] };
       else out = await t.runTool(call.function.name, args);
       t.emit({ type: "tool-result", id: call.id, ok: !out.isError, summary: summarize(out) });

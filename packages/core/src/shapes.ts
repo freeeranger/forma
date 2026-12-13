@@ -64,15 +64,27 @@ export function lineEnds(left: number, top: number, width: number, height: numbe
   return { a, b: { x: a.x + width * Math.cos(r), y: a.y + width * Math.sin(r) } };
 }
 
-export const LINE_STYLE = "transform-origin: 0 50%; stroke: #1e1e1e; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; fill: none";
+export const LINE_STYLE =
+  "transform-origin: 0 50%; stroke: #1e1e1e; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; fill: none";
 
 /** A whole line layer. `absolute`: placed from a to b; otherwise a horizontal line in the flow (a divider). */
-export function lineHTML(opts: { name?: string; heads?: Heads; a?: Point; b?: Point; length?: number; strokeWidth?: number; color?: string }): string {
+export function lineHTML(opts: {
+  name?: string;
+  heads?: Heads;
+  a?: Point;
+  b?: Point;
+  length?: number;
+  strokeWidth?: number;
+  color?: string;
+}): string {
   const sw = opts.strokeWidth ?? 2;
   const heads = opts.heads ?? "none";
-  const geometry = opts.a && opts.b
-    ? Object.entries({ position: "absolute", ...lineGeometry(opts.a, opts.b, sw) }).map(([k, v]) => `${k}: ${v}`).join("; ")
-    : `width: ${opts.length ?? 200}px; height: ${sw}px; flex-shrink: 0`;
+  const geometry =
+    opts.a && opts.b
+      ? Object.entries({ position: "absolute", ...lineGeometry(opts.a, opts.b, sw) })
+          .map(([k, v]) => `${k}: ${v}`)
+          .join("; ")
+      : `width: ${opts.length ?? 200}px; height: ${sw}px; flex-shrink: 0`;
   const style = `${geometry}; ${LINE_STYLE.replace("#1e1e1e", opts.color ?? "#1e1e1e").replace("stroke-width: 2px", `stroke-width: ${sw}px`)}`;
   const name = opts.name ?? (heads === "none" ? "Line" : "Arrow");
   return `<div data-name="${name}" data-shape="line"${heads === "none" ? "" : ` data-heads="${heads}"`} style="${style}">${lineInnerHTML(sw, heads)}</div>`;
@@ -85,7 +97,7 @@ export function lineHTML(opts: { name?: string; heads?: Heads; a?: Point; b?: Po
 export function updateLine(doc: Y.Doc, id: string, opts: { heads?: Heads; strokeWidth?: number }, origin: unknown) {
   const n = requireElement(doc, id);
   const attrs = attrsOf(n)!;
-  const heads = opts.heads ?? ((attrs.get("data-heads") as Heads | undefined) ?? "none");
+  const heads = opts.heads ?? (attrs.get("data-heads") as Heads | undefined) ?? "none";
   const sw = opts.strokeWidth ?? (parseFloat(styleOf(n)?.get("stroke-width") ?? "") || 2);
   doc.transact(() => {
     const kids = childrenOf(n)!;

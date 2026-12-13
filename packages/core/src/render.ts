@@ -16,6 +16,7 @@ import { frameInfo, reader } from "./doc";
 import { tokensCss } from "./tokens";
 import { safeCssText, serialize } from "./html";
 import { canvasOverrideCss } from "./overrides";
+import { extractAtRules, rewriteMedia } from "./css";
 
 /** Defaults shared by the canvas, the renderer and exported pages. */
 export const RESET_CSS = `
@@ -56,7 +57,8 @@ ${RESET_CSS}`;
 export const FRAME_CONTAINER = "design-frame";
 
 /** Hosts whose stylesheets only declare web fonts: safe to load at page level. */
-const FONT_HOSTS = /^https:\/\/(fonts\.googleapis\.com|fonts\.bunny\.net|use\.typekit\.net|fonts\.cdnfonts\.com|api\.fontshare\.com|rsms\.me)\//i;
+const FONT_HOSTS =
+  /^https:\/\/(fonts\.googleapis\.com|fonts\.bunny\.net|use\.typekit\.net|fonts\.cdnfonts\.com|api\.fontshare\.com|rsms\.me)\//i;
 
 /**
  * Split frame CSS into rules that must live at page level (web fonts don't
@@ -65,12 +67,13 @@ const FONT_HOSTS = /^https:\/\/(fonts\.googleapis\.com|fonts\.bunny\.net|use\.ty
  * there could style the editor itself.
  */
 export function splitFrameCss(css: string): { global: string; scoped: string } {
-  const global: string[] = [];
-  const scoped = css
-    .replace(/@import\s+(?:url\(\s*(["']?)([^)]*?)\1\s*\)|(["'])([^"']*)\3)[^;]*;/g, (m, _q, a, _q2, b) =>
-      FONT_HOSTS.test(String(a ?? b ?? "")) ? (global.push(m), "") : m)
-    .replace(/@font-face\s*\{[^}]*\}/g, (m) => (global.push(m), ""));
-  return { global: global.join("\n"), scoped: scoped.trim() };
+  const { picked, rest } = extractAtRules(css, (name, prelude) => {
+    if (name === "font-face") return true;
+    if (name !== "import") return false;
+    const href = /^url\(\s*["']?([^"')\s]+)|^["']([^"']+)/.exec(prelude);
+    return FONT_HOSTS.test(href?.[1] ?? href?.[2] ?? "");
+  });
+  return { global: picked.join("\n"), scoped: rest.trim() };
 }
 
 /**
@@ -88,18 +91,21 @@ const WIDTH_FEATURE = /^\(\s*(min-width|max-width|width)\s*:[^()]*\)$|^\(\s*[^()
  * for media queries that only test the viewport width. Others are left alone.
  */
 export function mediaToContainer(css: string, name = FRAME_CONTAINER): string {
-  return css.replace(/@media\s+([^{;]+)\{/gi, (whole, query: string) => {
+  return rewriteMedia(css, (query) => {
     const alternatives = query.split(",").map((q) =>
-      q.trim().replace(/^(only\s+)?(screen|all)\s+and\s+/i, "").trim(),
+      q
+        .trim()
+        .replace(/^(only\s+)?(screen|all)\s+and\s+/i, "")
+        .trim(),
     );
     const converted: string[] = [];
     for (const alt of alternatives) {
       const parts = alt.split(/\s+and\s+/i).map((p) => p.trim());
-      if (!parts.length || !parts.every((p) => WIDTH_FEATURE.test(p))) return whole;
+      if (!parts.length || !parts.every((p) => WIDTH_FEATURE.test(p))) return null;
       converted.push(parts.join(" and "));
     }
     const cond = converted.length === 1 ? converted[0] : converted.map((c) => (c.includes(" and ") ? `(${c})` : c)).join(" or ");
-    return `@container ${name} ${cond} {`;
+    return `@container ${name} ${cond}`;
   });
 }
 
@@ -121,7 +127,10 @@ export function frameStyleText(doc: Y.Doc, frameId: string, opts: FrameViewOptio
   if (width === undefined) return `${FRAME_BASE_CSS}\n${tokens}\n${scoped}\n${overrides}`;
   // The host is the frame's container, so it needs the frame's width (containment ignores content size).
   const host = `\n:host { container: ${FRAME_CONTAINER} / inline-size; width: ${width}px; }\n`;
-  const resized = opts.width === undefined ? "" : `\n[data-frame] { width: ${width}px !important; ${info.height ? `height: auto !important; min-height: ${info.height}px;` : ""} }\n`;
+  const resized =
+    opts.width === undefined
+      ? ""
+      : `\n[data-frame] { width: ${width}px !important; ${info.height ? `height: auto !important; min-height: ${info.height}px;` : ""} }\n`;
   return `${FRAME_BASE_CSS}${host}\n${mediaToContainer(tokens)}\n${mediaToContainer(scoped)}\n${mediaToContainer(overrides)}${resized}`;
 }
 

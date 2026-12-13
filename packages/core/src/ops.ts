@@ -10,8 +10,20 @@ import { isValidId, newId } from "./ids";
 import { longhandsOf } from "./styles";
 import { ensurePage, framesOnPage, hasPage } from "./pages";
 import {
-  attrsOf, childrenOf, frameOf, framesOf, frameInfo, getNode, isFrame, isInside,
-  nodesOf, parentOf, reader, requireNode, styleOf, type YNode,
+  attrsOf,
+  childrenOf,
+  frameOf,
+  framesOf,
+  frameInfo,
+  getNode,
+  isFrame,
+  isInside,
+  nodesOf,
+  parentOf,
+  reader,
+  requireNode,
+  styleOf,
+  type YNode,
 } from "./doc";
 
 export type OpResult = { ids: string[]; warnings: string[] };
@@ -110,7 +122,12 @@ export function targetPage(doc: Y.Doc, page: string | undefined, origin: unknown
 
 /** Insert a parsed element as a top-level frame. Call inside a transaction. */
 export function addFrame(
-  doc: Y.Doc, root: ParsedElement, pos: { x: number; y: number }, css: string, page: string, index?: number,
+  doc: Y.Doc,
+  root: ParsedElement,
+  pos: { x: number; y: number },
+  css: string,
+  page: string,
+  index?: number,
 ): string {
   root.frame = true;
   if (!root.attrs.some(([k]) => k === "data-name")) root.attrs.push(["data-name", "Frame"]);
@@ -243,7 +260,10 @@ function syncMap(m: Y.Map<string>, entries: [string, string][], base?: [string, 
 
 /** The same children in the same order (element ids, and text in between)? */
 function sameShape(a: ParsedNode[], b: ParsedNode[]): boolean {
-  return a.length === b.length && a.every((c, i) => c.type === b[i].type && (c.type === "text" || (c as ParsedElement).id === (b[i] as ParsedElement).id));
+  return (
+    a.length === b.length &&
+    a.every((c, i) => c.type === b[i].type && (c.type === "text" || (c as ParsedElement).id === (b[i] as ParsedElement).id))
+  );
 }
 
 function syncElement(doc: Y.Doc, id: string, p: ParsedElement, base: Map<string, ParsedElement>): number {
@@ -437,10 +457,21 @@ export function setText(doc: Y.Doc, id: string, text: string, origin: unknown): 
       return;
     }
     // Several lines: a paragraph each (<span data-p>, a block; --paragraph-spacing sets the gap between them).
-    children.push(lines.map((line) => insertParsed(doc, {
-      type: "element", tag: "span", attrs: [["data-p", ""]], style: [],
-      children: line ? [{ type: "text", text: line }] : [{ type: "element", tag: "br", attrs: [], style: [], children: [] }],
-    }, id)));
+    children.push(
+      lines.map((line) =>
+        insertParsed(
+          doc,
+          {
+            type: "element",
+            tag: "span",
+            attrs: [["data-p", ""]],
+            style: [],
+            children: line ? [{ type: "text", text: line }] : [{ type: "element", tag: "br", attrs: [], style: [], children: [] }],
+          },
+          id,
+        ),
+      ),
+    );
   }, origin);
   return { ids: [id], warnings: [] };
 }
@@ -560,17 +591,27 @@ export function pasteHTML(
       ids.push(...newIds);
       appendCss(doc, frameOf(doc, target.parentId), parsed.css);
     } else {
-      ids.push(addFrame(
-        doc,
-        {
-          type: "element", tag: "div", frame: true, attrs: [["data-name", opts.frameName ?? "Pasted"]],
-          style: [["position", "relative"], ["overflow", "hidden"], ["width", "800px"], ["background", "#ffffff"]],
-          children: loose,
-        },
-        opts.framePosition ?? nextFramePosition(doc, page),
-        parsed.css,
-        page,
-      ));
+      ids.push(
+        addFrame(
+          doc,
+          {
+            type: "element",
+            tag: "div",
+            frame: true,
+            attrs: [["data-name", opts.frameName ?? "Pasted"]],
+            style: [
+              ["position", "relative"],
+              ["overflow", "hidden"],
+              ["width", "800px"],
+              ["background", "#ffffff"],
+            ],
+            children: loose,
+          },
+          opts.framePosition ?? nextFramePosition(doc, page),
+          parsed.css,
+          page,
+        ),
+      );
     }
   }, origin);
   return { ids, warnings: parsed.warnings };
@@ -613,12 +654,7 @@ export function groupNodes(
 }
 
 /** Replace a container with its children. */
-export function ungroupNode(
-  doc: Y.Doc,
-  id: string,
-  childStyles: Record<string, Record<string, string | null>>,
-  origin: unknown,
-): OpResult {
+export function ungroupNode(doc: Y.Doc, id: string, childStyles: Record<string, Record<string, string | null>>, origin: unknown): OpResult {
   const n = requireElement(doc, id);
   if (isFrame(n)) throw new Error("Frames can't be ungrouped.");
   const kids = childrenOf(n)!.toArray();
@@ -635,7 +671,9 @@ export function ungroupNode(
 }
 
 export function deleteNodes(doc: Y.Doc, ids: string[], origin: unknown): OpResult {
-  ids.forEach((id) => requireNode(doc, id));
+  ids.forEach((id) => {
+    requireNode(doc, id);
+  });
   doc.transact(() => {
     for (const id of ids) {
       const n = getNode(doc, id);

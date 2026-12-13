@@ -9,9 +9,9 @@ import { useState } from "react";
 import { create } from "zustand";
 import { Loader2 } from "lucide-react";
 import { layerName } from "@design/core";
-import { apiUrl } from "../../api";
-import { doc } from "../../doc";
-import { setPanels, useEditor } from "../../state";
+import { apiUrl } from "../../lib/api";
+import { doc } from "../../state/doc";
+import { setPanels, useEditor } from "../../state/store";
 import { Button } from "@/ui/button";
 import { Code } from "../../ui/highlight";
 import { Note, Row, Section, SelectField } from "./controls";
@@ -94,7 +94,9 @@ export function ExportSection({ ids }: { ids: string[] }) {
       <Section title="Export">
         <Row>
           {format === "pdf" ? (
-            <p className="px-2 text-xs text-muted-foreground" title="PDF keeps text and shapes sharp at any size">Vector</p>
+            <p className="px-2 text-xs text-muted-foreground" title="PDF keeps text and shapes sharp at any size">
+              Vector
+            </p>
           ) : (
             <SelectField label="Scale" value={scale} options={SCALES} onChange={(v) => useSettings.setState({ scale: v })} />
           )}
@@ -105,7 +107,13 @@ export function ExportSection({ ids }: { ids: string[] }) {
             onChange={(v) => useSettings.setState({ format: v as Format })}
           />
         </Row>
-        <Button variant="secondary" className="export-run w-full" onClick={run} aria-busy={busy} title={`Download ${what} as ${format.toUpperCase()}`}>
+        <Button
+          variant="secondary"
+          className="export-run w-full"
+          onClick={run}
+          aria-busy={busy}
+          title={`Download ${what} as ${format.toUpperCase()}`}
+        >
           {busy && <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />}
           <span className="truncate">{busy ? "Exporting…" : `Export ${what}`}</span>
         </Button>

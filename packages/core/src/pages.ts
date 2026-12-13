@@ -16,11 +16,15 @@ export type YPage = Y.Map<string>;
 export const pagesOf = (doc: Y.Doc) => doc.getArray<YPage>("pages");
 
 export function listPages(doc: Y.Doc): PageInfo[] {
-  return pagesOf(doc).toArray().map((p) => ({ id: String(p.get("id")), name: String(p.get("name") ?? "Page") }));
+  return pagesOf(doc)
+    .toArray()
+    .map((p) => ({ id: String(p.get("id")), name: String(p.get("name") ?? "Page") }));
 }
 
 function pageMap(doc: Y.Doc, id: string): YPage | undefined {
-  return pagesOf(doc).toArray().find((p) => p.get("id") === id);
+  return pagesOf(doc)
+    .toArray()
+    .find((p) => p.get("id") === id);
 }
 
 export function hasPage(doc: Y.Doc, id: string): boolean {
@@ -57,13 +61,17 @@ export function pageOf(doc: Y.Doc, frameId: string): string | undefined {
 /** Frames on a page, in canvas (layers panel) order. */
 export function framesOnPage(doc: Y.Doc, pageId: string): string[] {
   // The page ids once, not per frame (pageOf looks the page up): designs can have hundreds of frames.
-  const pages = pagesOf(doc).toArray().map((p) => p.get("id"));
+  const pages = pagesOf(doc)
+    .toArray()
+    .map((p) => p.get("id"));
   if (!pages.includes(pageId)) return [];
   const first = pages[0];
-  return framesOf(doc).toArray().filter((f) => {
-    const page = getNode(doc, f)?.get("page");
-    return (typeof page === "string" && pages.includes(page) ? page : first) === pageId;
-  });
+  return framesOf(doc)
+    .toArray()
+    .filter((f) => {
+      const page = getNode(doc, f)?.get("page");
+      return (typeof page === "string" && pages.includes(page) ? page : first) === pageId;
+    });
 }
 
 export function createPage(doc: Y.Doc, name: string, origin: unknown, index?: number): OpResult {

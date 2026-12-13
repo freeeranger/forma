@@ -7,7 +7,7 @@
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { PANEL_DEFAULTS, PANEL_LIMITS, setPanels, useEditor, type Panels } from "../state";
+import { PANEL_DEFAULTS, PANEL_LIMITS, setPanels, useEditor, type Panels } from "../state/store";
 
 type Which = "left" | "right" | "chat";
 const KEY = { left: "leftWidth", right: "rightWidth", chat: "chatWidth" } as const;
@@ -94,7 +94,10 @@ export function Dock({ which, children }: { which: Which; children: ReactNode })
   return (
     // A named section (a landmark), so the resize handle sits inside one too. `dock-<which>`: test hooks.
     <section
-      className={cn(`dock-${which}`, "relative flex min-w-0 flex-none [&>:not([role=separator])]:w-auto [&>:not([role=separator])]:min-w-0 [&>:not([role=separator])]:flex-1")}
+      className={cn(
+        `dock-${which}`,
+        "relative flex min-w-0 flex-none [&>:not([role=separator])]:w-auto [&>:not([role=separator])]:min-w-0 [&>:not([role=separator])]:flex-1",
+      )}
       aria-label={NAME[which][0].toUpperCase() + NAME[which].slice(1)}
       style={{ width }}
     >

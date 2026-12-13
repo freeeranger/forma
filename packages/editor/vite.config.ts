@@ -5,7 +5,22 @@ import { fileURLToPath } from "node:url";
 
 const server = `http://127.0.0.1:${process.env.DESIGN_PORT ?? 7777}`;
 // Everything except the editor's own files belongs to the design server (local or hosted mode).
-const proxied = ["/api", "/mcp", "/assets", "/plugins", "/s", "/login", "/signup", "/logout", "/oauth", "/.well-known", "/authorize", "/token", "/register", "/revoke"];
+const proxied = [
+  "/api",
+  "/mcp",
+  "/assets",
+  "/plugins",
+  "/s",
+  "/login",
+  "/signup",
+  "/logout",
+  "/oauth",
+  "/.well-known",
+  "/authorize",
+  "/token",
+  "/register",
+  "/revoke",
+];
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],

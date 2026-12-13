@@ -4,17 +4,33 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Blend, Scan } from "lucide-react";
 import {
-  AddButton, AddMenu, Checkbox, ColorField, IconButton, Note, NumberField, RemoveButton, Row, Section, SelectField, TextField,
+  AddButton,
+  AddMenu,
+  Checkbox,
+  ColorField,
+  IconButton,
+  Note,
+  NumberField,
+  RemoveButton,
+  Row,
+  Section,
+  SelectField,
+  TextField,
 } from "./controls";
 import { apply, computedVal, isColorToken, MIXED, round, splitTop, styleVal, type Val } from "./model";
 import { getNode, overrideOf, styleOf } from "@design/core";
-import type { StyleTarget } from "../../state";
-import { doc } from "../../doc";
+import type { StyleTarget } from "../../state/store";
+import { doc } from "../../state/doc";
 
 // ---------- appearance: opacity + radius ----------
 
 type CornerAt = "top-left" | "top-right" | "bottom-right" | "bottom-left";
-const FLIP: Record<CornerAt, string> = { "top-left": "", "top-right": "-scale-x-100", "bottom-right": "-scale-100", "bottom-left": "-scale-y-100" };
+const FLIP: Record<CornerAt, string> = {
+  "top-left": "",
+  "top-right": "-scale-x-100",
+  "bottom-right": "-scale-100",
+  "bottom-left": "-scale-y-100",
+};
 
 /** A rounded corner mark: the radius field's label (one per corner when they differ). */
 const Corner = ({ at = "top-left" }: { at?: CornerAt }) => (
@@ -62,14 +78,18 @@ export function AppearanceSection({ ids }: { ids: string[] }) {
           ) : (
             <span className="truncate pl-2 text-xs text-muted-foreground">Per corner</span>
           )}
-          <IconButton label="Independent corners" active={corners} onClick={() => {
-            if (corners) {
-              // Collapse to the top-left value.
-              const tl = computedVal(ids, "border-top-left-radius");
-              apply(ids, { "border-radius": tl === MIXED || tl === "0px" ? null : tl });
-              setPerCorner(false);
-            } else setPerCorner(true);
-          }}>
+          <IconButton
+            label="Independent corners"
+            active={corners}
+            onClick={() => {
+              if (corners) {
+                // Collapse to the top-left value.
+                const tl = computedVal(ids, "border-top-left-radius");
+                apply(ids, { "border-radius": tl === MIXED || tl === "0px" ? null : tl });
+                setPerCorner(false);
+              } else setPerCorner(true);
+            }}
+          >
             <Scan />
           </IconButton>
         </div>
@@ -103,22 +123,59 @@ export function AppearanceSection({ ids }: { ids: string[] }) {
 }
 
 const BLEND_MODES = [
-  "normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn",
-  "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity",
-].map((v) => ({ value: v, label: v.split("-").map((w, i) => (i ? w : w[0].toUpperCase() + w.slice(1))).join(" ") }));
+  "normal",
+  "multiply",
+  "screen",
+  "overlay",
+  "darken",
+  "lighten",
+  "color-dodge",
+  "color-burn",
+  "hard-light",
+  "soft-light",
+  "difference",
+  "exclusion",
+  "hue",
+  "saturation",
+  "color",
+  "luminosity",
+].map((v) => ({
+  value: v,
+  label: v
+    .split("-")
+    .map((w, i) => (i ? w : w[0].toUpperCase() + w.slice(1)))
+    .join(" "),
+}));
 
 // ---------- stroke ----------
 
 const BORDER_STYLES = ["solid", "dashed", "dotted", "double", "none", "hidden", "groove", "ridge", "inset", "outset"];
 const BORDER_PARTS = [
-  "border-top", "border-right", "border-bottom", "border-left", "border-width", "border-style", "border-color",
-  "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
-  "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
-  "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
+  "border-top",
+  "border-right",
+  "border-bottom",
+  "border-left",
+  "border-width",
+  "border-style",
+  "border-color",
+  "border-top-width",
+  "border-right-width",
+  "border-bottom-width",
+  "border-left-width",
+  "border-top-color",
+  "border-right-color",
+  "border-bottom-color",
+  "border-left-color",
+  "border-top-style",
+  "border-right-style",
+  "border-bottom-style",
+  "border-left-style",
 ];
 
 function parseBorder(v: string) {
-  let width = "1px", style = "solid", color = "currentColor";
+  let width = "1px",
+    style = "solid",
+    color = "currentColor";
   for (const part of splitTop(v, " ")) {
     if (BORDER_STYLES.includes(part)) style = part;
     else if (/^-?\d*\.?\d+(px|em|rem)?$/.test(part) || /^(thin|medium|thick)$/.test(part)) width = part;
@@ -133,14 +190,20 @@ export function StrokeSection({ ids }: { ids: string[] }) {
   const removeAll = () => apply(ids, Object.fromEntries(["border", ...BORDER_PARTS].map((p) => [p, null])));
 
   if ((border === undefined || border === "none" || border === "0") && parts.length === 0) {
-    return <Section title="Stroke" actions={<AddButton label="Add stroke" onClick={() => apply(ids, { border: "1px solid #000000" })} />} />;
+    return (
+      <Section title="Stroke" actions={<AddButton label="Add stroke" onClick={() => apply(ids, { border: "1px solid #000000" })} />} />
+    );
   }
   if (border === MIXED || border === undefined) {
     return (
       <Section title="Stroke" actions={<RemoveButton label="Remove stroke" onClick={removeAll} />}>
         <Note>
           {border === MIXED ? "Mixed strokes." : `Set with ${parts.join(", ")}.`} Edit in CSS below, or{" "}
-          <Button variant="link" className="h-auto p-0 text-xs font-normal" onClick={() => apply(ids, { border: "1px solid #000000", ...Object.fromEntries(BORDER_PARTS.map((p) => [p, null])) })}>
+          <Button
+            variant="link"
+            className="h-auto p-0 text-xs font-normal"
+            onClick={() => apply(ids, { border: "1px solid #000000", ...Object.fromEntries(BORDER_PARTS.map((p) => [p, null])) })}
+          >
             reset to one stroke
           </Button>
           .
@@ -156,11 +219,21 @@ export function StrokeSection({ ids }: { ids: string[] }) {
   return (
     <Section title="Stroke" actions={<RemoveButton label="Remove stroke" onClick={removeAll} />}>
       <Row cols={1}>
-        <ColorField label="Stroke" value={b.color} computed={computedVal(ids, "border-top-color")} onChange={(v, f) => set({ color: v ?? "currentColor" }, f)} />
+        <ColorField
+          label="Stroke"
+          value={b.color}
+          computed={computedVal(ids, "border-top-color")}
+          onChange={(v, f) => set({ color: v ?? "currentColor" }, f)}
+        />
       </Row>
       <Row>
         <NumberField label="W" title="Stroke width" value={b.width} min={0} onChange={(v, f) => set({ width: v ?? "1px" }, f)} />
-        <SelectField title="Stroke style" value={b.style} options={BORDER_STYLES.slice(0, 4).map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }))} onChange={(s) => set({ style: s })} />
+        <SelectField
+          title="Stroke style"
+          value={b.style}
+          options={BORDER_STYLES.slice(0, 4).map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }))}
+          onChange={(s) => set({ style: s })}
+        />
       </Row>
       {parts.length > 0 && <Note>Also set: {parts.join(", ")} (see CSS).</Note>}
     </Section>
@@ -193,7 +266,7 @@ function parseShadows(v: string): Shadow[] | null {
 const shadowCss = (list: Shadow[]) =>
   list.length === 0 ? null : list.map((s) => `${s.inset ? "inset " : ""}${s.x} ${s.y} ${s.blur} ${s.spread} ${s.color}`).join(", ");
 
-const blurOf = (v: Val) => (v === undefined || v === MIXED ? null : /^blur\(([^)]*)\)$/.exec(v.trim())?.[1] ?? null);
+const blurOf = (v: Val) => (v === undefined || v === MIXED ? null : (/^blur\(([^)]*)\)$/.exec(v.trim())?.[1] ?? null));
 
 /** One effect in the list; a rule between effects. */
 const EFFECT = "flex flex-col gap-1.5 not-first:border-t not-first:pt-2";
@@ -234,7 +307,11 @@ export function EffectsSection({ ids }: { ids: string[] }) {
         </div>
       )}
       {shadows?.map((s, i) => {
-        const update = (u: Partial<Shadow>, final = true) => setShadows(shadows.map((o, j) => (j === i ? { ...o, ...u } : o)), final);
+        const update = (u: Partial<Shadow>, final = true) =>
+          setShadows(
+            shadows.map((o, j) => (j === i ? { ...o, ...u } : o)),
+            final,
+          );
         return (
           <div className={EFFECT} key={i}>
             <div className="flex h-6 items-center justify-between">
@@ -261,7 +338,13 @@ export function EffectsSection({ ids }: { ids: string[] }) {
             <RemoveButton label="Remove filter" onClick={() => apply(ids, { filter: null })} />
           </div>
           {layerBlur !== null ? (
-            <NumberField label="B" title="Blur radius" value={layerBlur} min={0} onChange={(v, f) => apply(ids, { filter: v ? `blur(${v})` : null }, f)} />
+            <NumberField
+              label="B"
+              title="Blur radius"
+              value={layerBlur}
+              min={0}
+              onChange={(v, f) => apply(ids, { filter: v ? `blur(${v})` : null }, f)}
+            />
           ) : (
             <TextField value={filter} mono title="filter" onCommit={(v) => apply(ids, { filter: v })} />
           )}
@@ -274,7 +357,13 @@ export function EffectsSection({ ids }: { ids: string[] }) {
             <RemoveButton label="Remove background blur" onClick={() => apply(ids, { "backdrop-filter": null })} />
           </div>
           {bgBlur !== null ? (
-            <NumberField label="B" title="Blur radius" value={bgBlur} min={0} onChange={(v, f) => apply(ids, { "backdrop-filter": v ? `blur(${v})` : null }, f)} />
+            <NumberField
+              label="B"
+              title="Blur radius"
+              value={bgBlur}
+              min={0}
+              onChange={(v, f) => apply(ids, { "backdrop-filter": v ? `blur(${v})` : null }, f)}
+            />
           ) : (
             <TextField value={backdrop} mono title="backdrop-filter" onCommit={(v) => apply(ids, { "backdrop-filter": v })} />
           )}
@@ -288,7 +377,7 @@ export function EffectsSection({ ids }: { ids: string[] }) {
 export function styleProps(ids: string[], target: StyleTarget = "base"): string[] {
   const seen = new Set<string>();
   for (const id of ids) {
-    const keys = target === "base" ? styleOf(getNode(doc, id)!)?.keys() ?? [] : overrideOf(doc, id, target).keys();
+    const keys = target === "base" ? (styleOf(getNode(doc, id)!)?.keys() ?? []) : overrideOf(doc, id, target).keys();
     for (const k of keys) seen.add(k);
   }
   return [...seen];

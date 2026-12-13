@@ -6,12 +6,13 @@
  */
 import { Monitor, Smartphone, Tablet, X } from "lucide-react";
 import { BREAKPOINTS, clearOverrides, overrideKeys, overrideLabel, STATES, type OverrideKey } from "@design/core";
-import { doc, LOCAL, undoManager } from "../../doc";
-import { useEditor, type StyleTarget } from "../../state";
-import { isBreakpoint, setStyleTarget } from "../../styleTarget";
+import { doc, LOCAL, undoManager } from "../../state/doc";
+import { useEditor, type StyleTarget } from "../../state/store";
+import { isBreakpoint, setStyleTarget } from "../../state/styleTarget";
 import { Button } from "@/ui/button";
 import { cn } from "@/lib/utils";
 import { Segmented, SelectField } from "./controls";
+import { useChanges, layerTopics } from "../../state/changes";
 
 const ICONS = { base: Monitor, tablet: Tablet, phone: Smartphone } as const;
 
@@ -26,7 +27,7 @@ function Icon({ k, dot }: { k: "base" | "tablet" | "phone"; dot: boolean }) {
 }
 
 export function TargetBar({ ids }: { ids: string[] }) {
-  useEditor((s) => s.version);
+  useChanges(layerTopics(ids));
   const target = useEditor((s) => s.styleTarget);
   const has = new Set<OverrideKey>(ids.flatMap((id) => overrideKeys(doc, id)));
   const withDot = (label: string, k: OverrideKey) => (has.has(k) ? `${label} (has styles)` : label);
@@ -66,17 +67,29 @@ export function TargetBar({ ids }: { ids: string[] }) {
         />
       </div>
       {target !== "base" && (
-        <div className={cn("target-note flex items-center gap-1.5 rounded-md bg-primary-soft py-1 pr-1 pl-2 text-2xs text-primary-text")} role="status">
+        <div
+          className={cn("target-note flex items-center gap-1.5 rounded-md bg-primary-soft py-1 pr-1 pl-2 text-2xs text-primary-text")}
+          role="status"
+        >
           <span className="min-w-0 flex-1">
             <strong className="font-semibold">{overrideLabel(target as OverrideKey)}</strong>
-            {bp ? ` · edits apply at ${bp.max}px and narrower` : ` · edits apply ${state!.key === "hover" ? "while the pointer is over it" : state!.key === "active" ? "while it's pressed" : "with keyboard focus"}`}
+            {bp
+              ? ` · edits apply at ${bp.max}px and narrower`
+              : ` · edits apply ${state!.key === "hover" ? "while the pointer is over it" : state!.key === "active" ? "while it's pressed" : "with keyboard focus"}`}
           </span>
           {has.has(target as OverrideKey) && (
             <Button variant="ghost" size="xs" className="h-5 px-1.5 text-2xs text-primary-text hover:bg-primary/10" onClick={clear}>
               Reset
             </Button>
           )}
-          <Button variant="ghost" size="icon-xs" className="size-5 text-primary-text hover:bg-primary/10" aria-label="Back to all sizes" title="Back to all sizes" onClick={() => setStyleTarget("base")}>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="size-5 text-primary-text hover:bg-primary/10"
+            aria-label="Back to all sizes"
+            title="Back to all sizes"
+            onClick={() => setStyleTarget("base")}
+          >
             <X className="size-3" />
           </Button>
         </div>

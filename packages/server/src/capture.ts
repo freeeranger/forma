@@ -90,7 +90,9 @@ export async function captureUrl(url: string, opts: CaptureOptions = {}): Promis
 
     const res = await page.goto(target.href, { waitUntil: "domcontentloaded", timeout: left(Infinity) });
     if (res && res.status() >= 400) warnings.push(`The page answered HTTP ${res.status()}`);
-    await page.waitForLoadState("load", { timeout: left(15_000) }).catch(() => warnings.push("The page didn't finish loading in time; captured what was there"));
+    await page
+      .waitForLoadState("load", { timeout: left(15_000) })
+      .catch(() => warnings.push("The page didn't finish loading in time; captured what was there"));
     await page.waitForLoadState("networkidle", { timeout: left(2_500) }).catch(() => {});
     await settle(page, left(6_000));
 
@@ -105,7 +107,10 @@ export async function captureUrl(url: string, opts: CaptureOptions = {}): Promis
         imports.push(`@import url("${href}");`);
         continue;
       }
-      const text = await sheets.get(href)?.text().catch(() => "");
+      const text = await sheets
+        .get(href)
+        ?.text()
+        .catch(() => "");
       for (const [rule] of (text ?? "").matchAll(/@font-face\s*\{[^}]*\}/g)) {
         const family = /font-family\s*:\s*([^;}]+)/i.exec(rule)?.[1];
         if (family && used.has(unquote(family))) faces.add(absoluteUrls(rule, href));
@@ -113,16 +118,26 @@ export async function captureUrl(url: string, opts: CaptureOptions = {}): Promis
     }
     let html = snap.html;
     for (const [i, box] of snap.shots.entries()) {
-      const data = await screenshotOf(page, i, box).catch(() => (warnings.push("Couldn't capture some canvases or video frames"), ""));
+      const data = await screenshotOf(page, i, box).catch(() => {
+        warnings.push("Couldn't capture some canvases or video frames");
+        return "";
+      });
       html = html.replaceAll(`"capture-shot:${i}"`, `"${data}"`);
     }
     let fontFaces = [...faces];
     if (opts.saveFont && fontFaces.length) {
       const copy = await copyFonts(fontFaces, {
-        loaded: fontRequests, save: opts.saveFont, allowPrivate, referer: page.url(), cache: opts.fontCache,
+        loaded: fontRequests,
+        save: opts.saveFont,
+        allowPrivate,
+        referer: page.url(),
+        cache: opts.fontCache,
       });
       fontFaces = copy.faces;
-      if (copy.failed) warnings.push(`Couldn't copy ${copy.failed} font file${copy.failed === 1 ? "" : "s"} into the design: linked to the site instead, which may not serve fonts to other sites`);
+      if (copy.failed)
+        warnings.push(
+          `Couldn't copy ${copy.failed} font file${copy.failed === 1 ? "" : "s"} into the design: linked to the site instead, which may not serve fonts to other sites`,
+        );
     }
     const css = [...new Set(imports), ...fontFaces].join("\n");
     return {
@@ -154,7 +169,10 @@ async function guardRequests(ctx: BrowserContext, warnings: string[]) {
     const { protocol, hostname } = new URL(raw);
     if (!/^(https?|wss?):$/.test(protocol)) return Promise.resolve(false);
     let ok = hosts.get(hostname);
-    if (!ok) hosts.set(hostname, (ok = isPublicHost(hostname)));
+    if (!ok) {
+      ok = isPublicHost(hostname);
+      hosts.set(hostname, ok);
+    }
     return ok;
   };
   const refuse = (what: string) => {
@@ -204,64 +222,83 @@ function inPage<A, R>(page: Page, fn: (arg: A) => R, arg: A): Promise<Awaited<R>
 
 /** Scroll through the page to trigger lazy content, then wait for images, fonts and animations. */
 async function settle(page: Page, budget: number) {
-  await inPage(page, async (budget: number) => {
-    const start = performance.now();
-    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    const within = (p: Promise<unknown>, ms: number) => Promise.race([p, sleep(ms)]);
-    const root = document.scrollingElement ?? document.documentElement;
-    for (let i = 0, y = 0; i < 40 && performance.now() - start < budget * 0.5; i++) {
-      y += innerHeight * 0.8;
-      scrollTo({ top: y, behavior: "instant" });
-      await sleep(100);
-      if (y >= root.scrollHeight - innerHeight) break;
-    }
-    scrollTo({ top: 0, behavior: "instant" });
-    const pending = Array.from(document.images).filter((img) => !img.complete).map((img) => img.decode().catch(() => {}));
-    await within(Promise.all(pending), Math.max(0, budget * 0.8 - (performance.now() - start)));
-    await within(document.fonts.ready, Math.max(0, budget - (performance.now() - start)));
-    for (const a of document.getAnimations()) {
-      try {
-        if (a.timeline instanceof DocumentTimeline && a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
-      } catch {
-        // infinite or detached animations stay where they are
+  await inPage(
+    page,
+    async (budget: number) => {
+      const start = performance.now();
+      const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      const within = (p: Promise<unknown>, ms: number) => Promise.race([p, sleep(ms)]);
+      const root = document.scrollingElement ?? document.documentElement;
+      for (let i = 0, y = 0; i < 40 && performance.now() - start < budget * 0.5; i++) {
+        y += innerHeight * 0.8;
+        scrollTo({ top: y, behavior: "instant" });
+        await sleep(100);
+        if (y >= root.scrollHeight - innerHeight) break;
       }
-    }
-    (document.activeElement as HTMLElement | null)?.blur?.();
-    await sleep(50);
-  }, budget);
+      scrollTo({ top: 0, behavior: "instant" });
+      const pending = Array.from(document.images)
+        .filter((img) => !img.complete)
+        .map((img) => img.decode().catch(() => {}));
+      await within(Promise.all(pending), Math.max(0, budget * 0.8 - (performance.now() - start)));
+      await within(document.fonts.ready, Math.max(0, budget - (performance.now() - start)));
+      for (const a of document.getAnimations()) {
+        try {
+          if (a.timeline instanceof DocumentTimeline && a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
+        } catch {
+          // infinite or detached animations stay where they are
+        }
+      }
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      await sleep(50);
+    },
+    budget,
+  );
 }
 
 /** One canvas or video as a WebP data URL: everything else hidden, transparent background. */
 async function screenshotOf(page: Page, i: number, clip: { x: number; y: number; width: number; height: number }) {
   const css = `* { visibility: hidden !important; transition: none !important; } [data-capture-shot="${i}"] { visibility: visible !important; }`;
   const toggle = (on: boolean) =>
-    inPage(page, ({ css, on }: { css: string; on: boolean }) => {
-      const w = window as unknown as { __captureSheet?: CSSStyleSheet };
-      w.__captureSheet ??= new CSSStyleSheet();
-      w.__captureSheet.replaceSync(on ? css : "");
-      if (!document.adoptedStyleSheets.includes(w.__captureSheet)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, w.__captureSheet];
-    }, { css, on });
+    inPage(
+      page,
+      ({ css, on }: { css: string; on: boolean }) => {
+        const w = window as unknown as { __captureSheet?: CSSStyleSheet };
+        w.__captureSheet ??= new CSSStyleSheet();
+        w.__captureSheet.replaceSync(on ? css : "");
+        if (!document.adoptedStyleSheets.includes(w.__captureSheet))
+          document.adoptedStyleSheets = [...document.adoptedStyleSheets, w.__captureSheet];
+      },
+      { css, on },
+    );
   await toggle(true);
   try {
     const png = await page.screenshot({ clip, fullPage: true, omitBackground: true, timeout: 10_000 });
-    return await inPage(page, async (b64: string) => {
-      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-      canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
-      const blob = await canvas.convertToBlob({ type: "image/webp", quality: 0.9 });
-      return await new Promise<string>((done) => {
-        const reader = new FileReader();
-        reader.onload = () => done(String(reader.result));
-        reader.readAsDataURL(blob);
-      });
-    }, png.toString("base64"));
+    return await inPage(
+      page,
+      async (b64: string) => {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+        const blob = await canvas.convertToBlob({ type: "image/webp", quality: 0.9 });
+        return await new Promise<string>((done) => {
+          const reader = new FileReader();
+          reader.onload = () => done(String(reader.result));
+          reader.readAsDataURL(blob);
+        });
+      },
+      png.toString("base64"),
+    );
   } finally {
     await toggle(false);
   }
 }
 
-const unquote = (s: string) => s.trim().replace(/^["']|["']$/g, "").toLowerCase();
+const unquote = (s: string) =>
+  s
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .toLowerCase();
 
 function absoluteUrls(css: string, base: string): string {
   return css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, _q, u: string) => {
@@ -298,31 +335,124 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
   const SIDES = ["top", "right", "bottom", "left"];
   const CORNERS = ["top-left", "top-right", "bottom-right", "bottom-left"];
   const PROPS = [
-    "display", "position", ...SIDES, "z-index", "float", "clear", "box-sizing",
-    "width", "height", "min-width", "min-height", "max-width", "max-height",
-    ...SIDES.map((s) => `margin-${s}`), ...SIDES.map((s) => `padding-${s}`),
-    "flex-direction", "flex-wrap", "flex-grow", "flex-shrink", "flex-basis", "order",
-    "align-items", "align-self", "align-content", "justify-content", "justify-items", "justify-self",
-    "grid-template-columns", "grid-template-rows", "grid-template-areas", "grid-auto-flow", "grid-auto-columns",
-    "grid-auto-rows", "grid-column-start", "grid-column-end", "grid-row-start", "grid-row-end", "row-gap", "column-gap",
-    "overflow-x", "overflow-y",
-    "background-color", "background-image", "background-size", "background-position", "background-repeat",
-    "background-clip", "background-origin", "background-attachment",
+    "display",
+    "position",
+    ...SIDES,
+    "z-index",
+    "float",
+    "clear",
+    "box-sizing",
+    "width",
+    "height",
+    "min-width",
+    "min-height",
+    "max-width",
+    "max-height",
+    ...SIDES.map((s) => `margin-${s}`),
+    ...SIDES.map((s) => `padding-${s}`),
+    "flex-direction",
+    "flex-wrap",
+    "flex-grow",
+    "flex-shrink",
+    "flex-basis",
+    "order",
+    "align-items",
+    "align-self",
+    "align-content",
+    "justify-content",
+    "justify-items",
+    "justify-self",
+    "grid-template-columns",
+    "grid-template-rows",
+    "grid-template-areas",
+    "grid-auto-flow",
+    "grid-auto-columns",
+    "grid-auto-rows",
+    "grid-column-start",
+    "grid-column-end",
+    "grid-row-start",
+    "grid-row-end",
+    "row-gap",
+    "column-gap",
+    "overflow-x",
+    "overflow-y",
+    "background-color",
+    "background-image",
+    "background-size",
+    "background-position",
+    "background-repeat",
+    "background-clip",
+    "background-origin",
+    "background-attachment",
     ...SIDES.flatMap((s) => [`border-${s}-width`, `border-${s}-style`, `border-${s}-color`]),
     ...CORNERS.map((c) => `border-${c}-radius`),
-    "box-shadow", "opacity", "outline-style", "outline-width", "outline-color", "outline-offset",
-    "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset",
-    "text-overflow", "vertical-align", "object-fit", "object-position", "aspect-ratio",
-    "transform", "translate", "rotate", "scale", "transform-origin", "filter", "backdrop-filter", "mix-blend-mode", "isolation", "clip-path",
-    "-webkit-mask-image", "-webkit-mask-size", "-webkit-mask-repeat", "-webkit-mask-position",
-    "-webkit-line-clamp", "-webkit-box-orient", "table-layout", "appearance",
+    "box-shadow",
+    "opacity",
+    "outline-style",
+    "outline-width",
+    "outline-color",
+    "outline-offset",
+    "text-decoration-line",
+    "text-decoration-style",
+    "text-decoration-color",
+    "text-decoration-thickness",
+    "text-underline-offset",
+    "text-overflow",
+    "vertical-align",
+    "object-fit",
+    "object-position",
+    "aspect-ratio",
+    "transform",
+    "translate",
+    "rotate",
+    "scale",
+    "transform-origin",
+    "filter",
+    "backdrop-filter",
+    "mix-blend-mode",
+    "isolation",
+    "clip-path",
+    "-webkit-mask-image",
+    "-webkit-mask-size",
+    "-webkit-mask-repeat",
+    "-webkit-mask-position",
+    "-webkit-line-clamp",
+    "-webkit-box-orient",
+    "table-layout",
+    "appearance",
   ];
   const INHERITED = [
-    "color", "font-family", "font-size", "font-weight", "font-style", "font-stretch", "font-variant-caps",
-    "font-variant-numeric", "font-feature-settings", "line-height", "letter-spacing", "word-spacing", "text-align",
-    "text-transform", "text-indent", "text-shadow", "white-space", "text-wrap-style", "word-break", "overflow-wrap",
-    "hyphens", "visibility", "cursor", "list-style-type", "list-style-position", "list-style-image",
-    "border-collapse", "border-spacing", "-webkit-text-fill-color", "-webkit-text-stroke-width", "-webkit-text-stroke-color",
+    "color",
+    "font-family",
+    "font-size",
+    "font-weight",
+    "font-style",
+    "font-stretch",
+    "font-variant-caps",
+    "font-variant-numeric",
+    "font-feature-settings",
+    "line-height",
+    "letter-spacing",
+    "word-spacing",
+    "text-align",
+    "text-transform",
+    "text-indent",
+    "text-shadow",
+    "white-space",
+    "text-wrap-style",
+    "word-break",
+    "overflow-wrap",
+    "hyphens",
+    "visibility",
+    "cursor",
+    "list-style-type",
+    "list-style-position",
+    "list-style-image",
+    "border-collapse",
+    "border-spacing",
+    "-webkit-text-fill-color",
+    "-webkit-text-stroke-width",
+    "-webkit-text-stroke-color",
   ];
   const ALL = [...PROPS, ...INHERITED];
   /** Unusual values for every inherited property: a child that shows them inherits. */
@@ -334,18 +464,35 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
     list-style: square inside; border-collapse: collapse; border-spacing: 9px; -webkit-text-fill-color: rgb(4, 5, 6);
     -webkit-text-stroke: 1px rgb(7, 8, 9);`;
   const SKIP = new Set([
-    "script", "style", "noscript", "template", "link", "meta", "head", "title", "base", "source", "track",
-    "wbr", "datalist", "param", "capture-sandbox", "capture-probe",
+    "script",
+    "style",
+    "noscript",
+    "template",
+    "link",
+    "meta",
+    "head",
+    "title",
+    "base",
+    "source",
+    "track",
+    "wbr",
+    "datalist",
+    "param",
+    "capture-sandbox",
+    "capture-probe",
   ]);
   const KNOWN = new Set(
-    ("a abbr address article aside b bdi bdo blockquote br button caption cite code col colgroup dd del details dfn div " +
+    (
+      "a abbr address article aside b bdi bdo blockquote br button caption cite code col colgroup dd del details dfn div " +
       "dl dt em fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr i img input ins kbd label legend " +
       "li main mark menu nav ol output p picture pre progress meter q s samp section select small span strong sub summary " +
-      "sup table tbody td textarea tfoot th thead time tr u ul var video svg").split(" "),
+      "sup table tbody td textarea tfoot th thead time tr u ul var video svg"
+    ).split(" "),
   );
   const PLACEHOLDER = new Set(["iframe", "frame", "object", "embed"]);
   const REPLACED = new Set(["img", "svg", "video", "canvas", "input", "select", "textarea", "progress", "meter"]);
-  const UTILITY = /^(-?[mp][trblxyse]?-|(min-|max-)?[wh]-|text-|font-|bg-|border|rounded|shadow|flex|grid|gap|space-|items-|justify-|content-|self-|place-|leading-|tracking-|z-|inset|top-|left-|right-|bottom-|opacity|transition|duration|ease|delay|animate|transform|translate|scale|rotate|cursor|select-|pointer|whitespace|truncate|overflow|object-|aspect-|col-|row-|order-|fill-|stroke-|from-|via-|to-|backdrop|blur|ring|outline|divide|sr-only|hidden$|block$|inline|relative$|absolute$|fixed$|sticky$|static$|container$|mx-auto|group|peer|uppercase|lowercase|capitalize|italic|underline|antialiased|shrink|grow|basis|list-|align-|float|clear|table|visible|invisible|isolate|break-|line-clamp|decoration|drop-shadow|sc-|js-|is-|has-)/;
+  const UTILITY =
+    /^(-?[mp][trblxyse]?-|(min-|max-)?[wh]-|text-|font-|bg-|border|rounded|shadow|flex|grid|gap|space-|items-|justify-|content-|self-|place-|leading-|tracking-|z-|inset|top-|left-|right-|bottom-|opacity|transition|duration|ease|delay|animate|transform|translate|scale|rotate|cursor|select-|pointer|whitespace|truncate|overflow|object-|aspect-|col-|row-|order-|fill-|stroke-|from-|via-|to-|backdrop|blur|ring|outline|divide|sr-only|hidden$|block$|inline|relative$|absolute$|fixed$|sticky$|static$|container$|mx-auto|group|peer|uppercase|lowercase|capitalize|italic|underline|antialiased|shrink|grow|basis|list-|align-|float|clear|table|visible|invisible|isolate|break-|line-clamp|decoration|drop-shadow|sc-|js-|is-|has-)/;
 
   const warnings = new Set<string>();
   const docEl = document.documentElement;
@@ -397,7 +544,9 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
     if (!d) {
       const make = (parent: Element) => {
         for (let i = 0; i < depth; i++) parent = parent.appendChild(document.createElement("ul"));
-        const e = parent.appendChild(tag === "svg" ? document.createElementNS("http://www.w3.org/2000/svg", "svg") : document.createElement(tag));
+        const e = parent.appendChild(
+          tag === "svg" ? document.createElementNS("http://www.w3.org/2000/svg", "svg") : document.createElement(tag),
+        );
         if (type) e.setAttribute("type", type);
         if (tag === "a") e.setAttribute("href", "#");
         return e;
@@ -425,10 +574,13 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
   const px = (n: number) => `${Math.round(n * 100) / 100}px`;
   const num = (s: string) => parseFloat(s) || 0;
   const short = (v: string[]) =>
-    v[0] === v[1] && v[1] === v[2] && v[2] === v[3] ? v[0]
-      : v[0] === v[2] && v[1] === v[3] ? `${v[0]} ${v[1]}`
-      : v[1] === v[3] ? `${v[0]} ${v[1]} ${v[2]}`
-      : v.join(" ");
+    v[0] === v[1] && v[1] === v[2] && v[2] === v[3]
+      ? v[0]
+      : v[0] === v[2] && v[1] === v[3]
+        ? `${v[0]} ${v[1]}`
+        : v[1] === v[3]
+          ? `${v[0]} ${v[1]} ${v[2]}`
+          : v.join(" ");
   const absUrl = (u: string) => {
     try {
       return new URL(u, document.baseURI).href;
@@ -454,9 +606,18 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
   };
   const makesCB = (el: Element, positioned: boolean) => {
     const c = getComputedStyle(el);
-    return (positioned && c.position !== "static") || c.transform !== "none" || c.filter !== "none" ||
-      c.perspective !== "none" || c.backdropFilter !== "none" || /paint|layout|strict|content/.test(c.contain) ||
-      /transform|filter|perspective/.test(c.willChange) || c.translate !== "none" || c.rotate !== "none" || c.scale !== "none";
+    return (
+      (positioned && c.position !== "static") ||
+      c.transform !== "none" ||
+      c.filter !== "none" ||
+      c.perspective !== "none" ||
+      c.backdropFilter !== "none" ||
+      /paint|layout|strict|content/.test(c.contain) ||
+      /transform|filter|perspective/.test(c.willChange) ||
+      c.translate !== "none" ||
+      c.rotate !== "none" ||
+      c.scale !== "none"
+    );
   };
   const containingBlock = (el: Element, positioned: boolean): Element | null => {
     for (let p = parentOf(el); p && p !== docEl; p = parentOf(p)) if (makesCB(p, positioned)) return p;
@@ -489,7 +650,15 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
   /** Inside an output <pre>/<textarea>, where parsing keeps whitespace as is. */
   let inPre = 0;
   const families = new Set<string>();
-  const addFamilies = (list: string) => list.split(",").forEach((f) => families.add(f.trim().replace(/^["']|["']$/g, "").toLowerCase()));
+  const addFamilies = (list: string) =>
+    list.split(",").forEach((f) => {
+      families.add(
+        f
+          .trim()
+          .replace(/^["']|["']$/g, "")
+          .toLowerCase(),
+      );
+    });
 
   type StyleCtx = {
     v: Vals;
@@ -511,7 +680,10 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
     const put = (p: string, val: string) => out.push([p, val]);
     const exp = (p: string) => (inh.has(p) ? pv[p] : dv[p]);
     const differs = (p: string) => v[p] !== exp(p);
-    const putIf = (...ps: string[]) => ps.forEach((p) => differs(p) && put(p, v[p]));
+    const putIf = (...ps: string[]) =>
+      ps.forEach((p) => {
+        differs(p) && put(p, v[p]);
+      });
 
     // Flex and grid items are blockified; that's implied by the parent.
     const blockified = /flex|grid/.test(pv.display) && v.display === dv.display.replace(/^inline-?/, "").replace(/^$/, "block");
@@ -557,7 +729,10 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
     }
 
     let spaced = false;
-    for (const [side, w] of [["right", space], ["left", lead]] as const) {
+    for (const [side, w] of [
+      ["right", space],
+      ["left", lead],
+    ] as const) {
       if (w > 0 && v[`margin-${side}`].endsWith("px")) {
         v = { ...v, [`margin-${side}`]: px(num(v[`margin-${side}`]) + w) };
         spaced = true;
@@ -569,16 +744,36 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
     }
 
     if (["flex-grow", "flex-shrink", "flex-basis"].some(differs)) put("flex", `${v["flex-grow"]} ${v["flex-shrink"]} ${v["flex-basis"]}`);
-    putIf("flex-direction", "flex-wrap", "order", "align-items", "align-self", "align-content", "justify-content", "justify-items", "justify-self");
+    putIf(
+      "flex-direction",
+      "flex-wrap",
+      "order",
+      "align-items",
+      "align-self",
+      "align-content",
+      "justify-content",
+      "justify-items",
+      "justify-self",
+    );
     putIf("grid-template-columns", "grid-template-rows", "grid-template-areas", "grid-auto-flow", "grid-auto-columns", "grid-auto-rows");
     for (const g of ["grid-column", "grid-row"]) {
       if (differs(`${g}-start`) || differs(`${g}-end`)) put(g, `${v[`${g}-start`]} / ${v[`${g}-end`]}`);
     }
-    if (differs("row-gap") || differs("column-gap")) put("gap", v["row-gap"] === v["column-gap"] ? v["row-gap"] : `${v["row-gap"]} ${v["column-gap"]}`);
-    if (differs("overflow-x") || differs("overflow-y")) put("overflow", v["overflow-x"] === v["overflow-y"] ? v["overflow-x"] : `${v["overflow-x"]} ${v["overflow-y"]}`);
+    if (differs("row-gap") || differs("column-gap"))
+      put("gap", v["row-gap"] === v["column-gap"] ? v["row-gap"] : `${v["row-gap"]} ${v["column-gap"]}`);
+    if (differs("overflow-x") || differs("overflow-y"))
+      put("overflow", v["overflow-x"] === v["overflow-y"] ? v["overflow-x"] : `${v["overflow-x"]} ${v["overflow-y"]}`);
 
     // Background
-    const bgLonghands = ["background-image", "background-size", "background-position", "background-repeat", "background-clip", "background-origin", "background-attachment"];
+    const bgLonghands = [
+      "background-image",
+      "background-size",
+      "background-position",
+      "background-repeat",
+      "background-clip",
+      "background-origin",
+      "background-attachment",
+    ];
     const bgColor = differs("background-color") && !(root && v["background-color"] === background);
     if (bgLonghands.some(differs)) {
       if (bgColor) put("background-color", v["background-color"]);
@@ -597,7 +792,10 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
     const defSides = SIDES.map((s) => side(dv, s));
     if (sides.some((b, i) => b !== defSides[i])) {
       if (sides.every((b) => b === sides[0])) put("border", sides[0]);
-      else SIDES.forEach((s, i) => sides[i] !== defSides[i] && put(`border-${s}`, sides[i]));
+      else
+        SIDES.forEach((s, i) => {
+          sides[i] !== defSides[i] && put(`border-${s}`, sides[i]);
+        });
     }
     const corners = CORNERS.map((c) => `border-${c}-radius`);
     if (corners.some(differs)) {
@@ -614,8 +812,16 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
     const deco = v["text-decoration-line"];
     if (deco !== exp("text-decoration-line") || (deco !== "none" && ["text-decoration-style", "text-decoration-color"].some(differs))) {
       const c = v["text-decoration-color"];
-      put("text-decoration", [deco, deco !== "none" && v["text-decoration-style"] !== "solid" ? v["text-decoration-style"] : "",
-        deco !== "none" && c !== v.color && c !== "currentcolor" ? c : ""].filter(Boolean).join(" "));
+      put(
+        "text-decoration",
+        [
+          deco,
+          deco !== "none" && v["text-decoration-style"] !== "solid" ? v["text-decoration-style"] : "",
+          deco !== "none" && c !== v.color && c !== "currentcolor" ? c : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
+      );
     }
     if (deco !== "none") putIf("text-decoration-thickness", "text-underline-offset");
     putIf("text-overflow", "vertical-align", "object-fit", "object-position", "transform", "translate", "rotate", "scale");
@@ -643,7 +849,9 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
   const textOut = (s: string, ws: string) => {
     if (/^(pre|pre-wrap|break-spaces)$/.test(ws)) {
       if (inPre) return escText(s);
-      return escText(s).replace(/ {2,}/g, (m) => " " + "\u00a0".repeat(m.length - 1)).replace(/\r?\n/g, "<br>");
+      return escText(s)
+        .replace(/ {2,}/g, (m) => ` ${"\u00a0".repeat(m.length - 1)}`)
+        .replace(/\r?\n/g, "<br>");
     }
     if (ws === "pre-line") return escText(s.replace(/[ \t\f\r]+/g, " ")).replace(/ ?\n ?/g, "<br>");
     return escText(s.replace(/[ \t\n\r\f]+/g, " "));
@@ -660,7 +868,11 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
       if (/\b(counters?|attr)\(/.test(content)) return "";
       // Empty block pseudos matter for layout (clearfix), the rest only when they paint.
       const layout = ps.display !== "inline" && (ps.clear !== "none" || /table/.test(ps.display));
-      const visible = layout || !transparent(ps.backgroundColor) || ps.backgroundImage !== "none" || ps.boxShadow !== "none" ||
+      const visible =
+        layout ||
+        !transparent(ps.backgroundColor) ||
+        ps.backgroundImage !== "none" ||
+        ps.boxShadow !== "none" ||
         SIDES.some((s) => num(ps.getPropertyValue(`border-${s}-width`)) > 0 && ps.getPropertyValue(`border-${s}-style`) !== "none");
       if (!visible || (!layout && (num(ps.width) === 0 || num(ps.height) === 0))) return "";
     }
@@ -681,8 +893,15 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
     const all = (root: Element) => [root, ...Array.from(root.querySelectorAll("*"))];
     // Bake CSS-applied paint into attributes, and drop what's hidden or active.
     const PAINT: Record<string, string> = {
-      fill: "rgb(0, 0, 0)", stroke: "none", "stroke-width": "1px", "stroke-linecap": "butt", "stroke-linejoin": "miter",
-      "stroke-dasharray": "none", "fill-opacity": "1", "stroke-opacity": "1", "fill-rule": "nonzero",
+      fill: "rgb(0, 0, 0)",
+      stroke: "none",
+      "stroke-width": "1px",
+      "stroke-linecap": "butt",
+      "stroke-linejoin": "miter",
+      "stroke-dasharray": "none",
+      "fill-opacity": "1",
+      "stroke-opacity": "1",
+      "fill-rule": "nonzero",
     };
     const src = all(el);
     const dst = all(clone);
@@ -690,9 +909,15 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
     src.forEach((s, i) => {
       const c = dst[i];
       for (const a of Array.from(c.attributes)) if (/^on/i.test(a.name)) c.removeAttribute(a.name);
-      if (/^(script|foreignObject)$/i.test(s.localName)) return remove.push(c);
+      if (/^(script|foreignObject)$/i.test(s.localName)) {
+        remove.push(c);
+        return;
+      }
       const cs = getComputedStyle(s);
-      if (i > 0 && cs.display === "none" && !s.closest("defs, symbol, clipPath, mask, pattern, linearGradient, radialGradient")) return remove.push(c);
+      if (i > 0 && cs.display === "none" && !s.closest("defs, symbol, clipPath, mask, pattern, linearGradient, radialGradient")) {
+        remove.push(c);
+        return;
+      }
       const parent = i === 0 ? null : getComputedStyle(s.parentElement as Element);
       for (const [p, initial] of Object.entries(PAINT)) {
         if (s.hasAttribute(p)) continue;
@@ -700,7 +925,9 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
         if (val && val !== (parent ? parent.getPropertyValue(p) : initial)) c.setAttribute(p, val);
       }
     });
-    remove.forEach((r) => r.remove());
+    remove.forEach((r) => {
+      r.remove();
+    });
     // Pull in <use> targets that live elsewhere in the page (icon sprites).
     const missing = new Set<string>();
     for (const use of Array.from(clone.querySelectorAll("use"))) {
@@ -763,8 +990,13 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
   const shots: Shot[] = [];
   const shot = (el: HTMLCanvasElement | HTMLVideoElement, rect: DOMRect): string => {
     const el2 = el as HTMLElement;
-    let ok = el.getRootNode() === document && shots.length < 12 && rect.width >= 4 && rect.height >= 4 &&
-      Math.abs(rect.width - el2.offsetWidth) < 1 && Math.abs(rect.height - el2.offsetHeight) < 1;
+    let ok =
+      el.getRootNode() === document &&
+      shots.length < 12 &&
+      rect.width >= 4 &&
+      rect.height >= 4 &&
+      Math.abs(rect.width - el2.offsetWidth) < 1 &&
+      Math.abs(rect.height - el2.offsetHeight) < 1;
     for (let e: Element | null = el; ok && e && e !== docEl; e = parentOf(e)) {
       const c = getComputedStyle(e);
       ok = num(c.opacity) >= 1 && c.filter === "none" && c.mixBlendMode === "normal";
@@ -829,13 +1061,20 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
     const v = readMap(el);
     const placeholder = PLACEHOLDER.has(local);
     const canvasImg = local === "canvas" ? shot(el as HTMLCanvasElement, rect) || pixels(el as HTMLCanvasElement) : "";
-    const tag = root || placeholder || (local === "canvas" && !canvasImg) ? "div"
-      : local === "canvas" ? "img"
-      : KNOWN.has(local) ? local
-      : /^inline\b/.test(v.display) || v.display === "inline" ? "span" : "div";
+    const tag =
+      root || placeholder || (local === "canvas" && !canvasImg)
+        ? "div"
+        : local === "canvas"
+          ? "img"
+          : KNOWN.has(local)
+            ? local
+            : /^inline\b/.test(v.display) || v.display === "inline"
+              ? "span"
+              : "div";
     const type = tag === "input" || tag === "button" ? (el.getAttribute("type") ?? "").toLowerCase() : "";
     let depth = 0;
-    if (/^(ul|ol|menu)$/.test(tag)) for (let p = parentOf(el); p && depth < 2; p = parentOf(p)) if (/^(ul|ol|menu|dir)$/.test(p.localName)) depth++;
+    if (/^(ul|ol|menu)$/.test(tag))
+      for (let p = parentOf(el); p && depth < 2; p = parentOf(p)) if (/^(ul|ol|menu|dir)$/.test(p.localName)) depth++;
     const d = defaultsFor(tag, type, depth);
     count++;
 
@@ -850,7 +1089,14 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
     const trail = inline && !after ? edgeSpace(kids, true) + pseudoSpace(el, "::after") : 0;
     const lead = inline && !before ? edgeSpace(kids, false) + pseudoSpace(el, "::before") : 0;
     const entries = styleOf({
-      v, pv, dv: d.map, inh: d.inh, root, el, space: space + trail, lead,
+      v,
+      pv,
+      dv: d.map,
+      inh: d.inh,
+      root,
+      el,
+      space: space + trail,
+      lead,
       replaced: REPLACED.has(local) || placeholder,
     });
     if (placeholder || (local === "canvas" && !canvasImg)) {
@@ -899,7 +1145,7 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
 
     if (tag === "svg") return svgOut(el as SVGSVGElement, attrs, entries);
     const open = `<${tag}${attrsOut(attrs)}${styleAttr(entries)}>`;
-    if (tag === "img" || tag === "input" || tag === "hr" || tag === "br" || placeholder || tag === "div" && local === "canvas") {
+    if (tag === "img" || tag === "input" || tag === "hr" || tag === "br" || placeholder || (tag === "div" && local === "canvas")) {
       return tag === "div" ? `${open}</div>` : open;
     }
     if (tag === "textarea") return `${open}${escText((el as HTMLTextAreaElement).value)}</textarea>`;
@@ -957,7 +1203,14 @@ function snapshot({ baseCss, width, maxNodes, maxHeight }: SnapArgs): Snap {
       if (r instanceof CSSImportRule) {
         if (r.styleSheet) visitSheet(r.styleSheet);
       } else if (r instanceof CSSFontFaceRule) {
-        faces.push({ family: r.style.getPropertyValue("font-family").trim().replace(/^["']|["']$/g, "").toLowerCase(), css: absoluteUrls(r.cssText, base) });
+        faces.push({
+          family: r.style
+            .getPropertyValue("font-family")
+            .trim()
+            .replace(/^["']|["']$/g, "")
+            .toLowerCase(),
+          css: absoluteUrls(r.cssText, base),
+        });
       } else if ("cssRules" in r) {
         visitRules((r as CSSGroupingRule).cssRules, base);
       }

@@ -2,10 +2,11 @@
 import { Link2, Play, X } from "lucide-react";
 import { Button } from "@/ui/button";
 import { attrsOf, frameInfo, frameOf, framesOnPage, getNode, isFrame, layerName, listPages, nodesOf, setAttributes } from "@design/core";
-import { doc, LOCAL, undoManager } from "../doc";
-import { canEdit, useEditor } from "../state";
+import { doc, LOCAL, undoManager } from "../state/doc";
+import { canEdit, useEditor } from "../state/store";
 import { IconButton, Note, Row, Section, SelectField } from "./properties/controls";
 import { openPreview } from "./preview/PreviewDialog";
+import { useChanges } from "../state/changes";
 
 const TRANSITIONS = [
   { value: "instant", label: "Instant" },
@@ -16,10 +17,15 @@ const TRANSITIONS = [
 ];
 
 function setLink(id: string, frame: string | null, transition?: string) {
-  setAttributes(doc, id, {
-    "data-link": frame,
-    "data-link-transition": frame && transition && transition !== "instant" ? transition : null,
-  }, LOCAL);
+  setAttributes(
+    doc,
+    id,
+    {
+      "data-link": frame,
+      "data-link-transition": frame && transition && transition !== "instant" ? transition : null,
+    },
+    LOCAL,
+  );
   undoManager.stopCapturing();
 }
 
@@ -31,7 +37,7 @@ function incomingLinks(frameId: string): string[] {
 }
 
 export function PrototypePanel() {
-  useEditor((s) => s.version);
+  useChanges(["structure"]);
   const selection = useEditor((s) => s.selection);
   const page = useEditor((s) => s.page);
   const id = selection.length === 1 ? selection[0] : null;
@@ -87,14 +93,20 @@ export function PrototypePanel() {
                   <span className="truncate">{layerName(doc, l)}</span>
                 </Button>
                 {editable && (
-                  <IconButton label={`Remove link from ${layerName(doc, l)}`} onClick={() => setLink(l, null)}><X className="size-3" /></IconButton>
+                  <IconButton label={`Remove link from ${layerName(doc, l)}`} onClick={() => setLink(l, null)}>
+                    <X className="size-3" />
+                  </IconButton>
                 )}
               </li>
             ))}
           </ul>
         </Section>
       )}
-      {!id && <p className="px-3 pt-3 text-xs text-muted-foreground">Select a layer to make it a link. Arrows on the canvas show where links go.</p>}
+      {!id && (
+        <p className="px-3 pt-3 text-xs text-muted-foreground">
+          Select a layer to make it a link. Arrows on the canvas show where links go.
+        </p>
+      )}
     </div>
   );
 }

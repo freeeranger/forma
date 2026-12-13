@@ -22,6 +22,8 @@ const [out = "./eval-out", ...only] = process.argv.slice(2);
 const model = process.env.EVAL_MODEL ?? "sonnet";
 const label = process.env.EVAL_LABEL ?? "run";
 const basePort = Number(process.env.EVAL_PORT ?? 7850);
+/** The parts of a stream-json content block the eval reads. */
+type Block = { type?: string; name?: string; is_error?: boolean; content?: string | { text?: string }[] };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- seeded designs ----------
@@ -33,7 +35,7 @@ const plan = (name: string, price: string, items: string[]) => `
     <h3 style="font-size: 18px; font-weight: 600">${name}</h3>
     <p style="font-size: 32px; font-weight: 700">${price}<span style="font-size: 14px; color: #6b7280">/mo</span></p>
     <ul style="display: flex; flex-direction: column; gap: 6px; padding-left: 18px; color: #374151">${items.map((i) => `<li>${i}</li>`).join("")}</ul>
-    ${btn("Choose " + name, name === "Team")}
+    ${btn(`Choose ${name}`, name === "Team")}
   </div>`;
 const HOME = `
 <header data-name="Header" style="display: flex; align-items: center; justify-content: space-between; padding: 20px 64px; border-bottom: 1px solid #e5e7eb">
@@ -82,17 +84,20 @@ const TASKS: Task[] = [
   {
     id: "landing",
     seed: [],
-    prompt: "Design a desktop landing page (1440px wide) for 'Ember & Oak', a specialty coffee subscription. Include a header with navigation, a hero with a headline and call to action, three subscription plans, customer testimonials and a footer. Make it look like a polished, distinctive brand.",
+    prompt:
+      "Design a desktop landing page (1440px wide) for 'Ember & Oak', a specialty coffee subscription. Include a header with navigation, a hero with a headline and call to action, three subscription plans, customer testimonials and a footer. Make it look like a polished, distinctive brand.",
   },
   {
     id: "premium",
     seed: ["home"],
-    prompt: "In the 'Home' frame, make the pricing section feel more premium: more generous whitespace, a stronger type hierarchy, and make the Team plan clearly the recommended one.",
+    prompt:
+      "In the 'Home' frame, make the pricing section feel more premium: more generous whitespace, a stronger type hierarchy, and make the Team plan clearly the recommended one.",
   },
   {
     id: "mobile",
     seed: ["home"],
-    prompt: "Create a mobile version of the 'Home' frame (390px wide) next to it, adapting the layout properly for a phone rather than just shrinking it.",
+    prompt:
+      "Create a mobile version of the 'Home' frame (390px wide) next to it, adapting the layout properly for a phone rather than just shrinking it.",
   },
   {
     id: "fix",
@@ -102,22 +107,26 @@ const TASKS: Task[] = [
   {
     id: "system",
     seed: ["home"],
-    prompt: "In the 'Home' frame, turn the repeated buttons into a component with instances used everywhere, and move the brand colors into design tokens that the frame uses.",
+    prompt:
+      "In the 'Home' frame, turn the repeated buttons into a component with instances used everywhere, and move the brand colors into design tokens that the frame uses.",
   },
   {
     id: "variations",
     seed: ["home"],
-    prompt: "Explore three different directions for the hero section of the 'Home' frame — bold, minimal and editorial — as separate frames side by side, so I can compare them.",
+    prompt:
+      "Explore three different directions for the hero section of the 'Home' frame — bold, minimal and editorial — as separate frames side by side, so I can compare them.",
   },
   {
     id: "dark",
     seed: ["home"],
-    prompt: "Add a dark mode to the Home design: move its colors into design tokens with light and dark values, and add a dark version of the Home frame next to the light one.",
+    prompt:
+      "Add a dark mode to the Home design: move its colors into design tokens with light and dark values, and add a dark version of the Home frame next to the light one.",
   },
   {
     id: "responsive",
     seed: ["home"],
-    prompt: "Make the 'Home' frame itself responsive, without making a separate mobile frame: on phones the header, hero, features and plans should adapt properly (stacking, padding, type sizes), and give its buttons a clear hover state.",
+    prompt:
+      "Make the 'Home' frame itself responsive, without making a separate mobile frame: on phones the header, hero, features and plans should adapt properly (stacking, padding, type sizes), and give its buttons a clear hover state.",
   },
   {
     id: "rebrand",
@@ -138,8 +147,17 @@ async function seed(dir: string, which: Task["seed"]) {
 // ---------- running one task ----------
 
 type Result = {
-  task: string; ok: boolean; turns: number; seconds: number; cost: number; outTokens: number;
-  calls: number; errors: number; byTool: Record<string, number>; errorSamples: string[]; final: string;
+  task: string;
+  ok: boolean;
+  turns: number;
+  seconds: number;
+  cost: number;
+  outTokens: number;
+  calls: number;
+  errors: number;
+  byTool: Record<string, number>;
+  errorSamples: string[];
+  final: string;
   problems: { errors: number; warnings: number; samples: string[] };
 };
 
@@ -150,19 +168,36 @@ async function score(design: string, outDir: string) {
   const problems = { errors: 0, warnings: 0, samples: [] as string[] };
   const frames = framesOf(store.doc).toArray();
   if (frames.length) {
-    await withView({ doc: store.doc, allowPrivate: true, assets: async (n) => { try { return readFileSync(join(design, "assets", n)); } catch { return null; } } }, frames, { pictureWidth: 720 }, async (v) => {
-      for (const id of frames) {
-        const name = frameInfo(store.doc, id).name;
-        const insp = await v.inspect(id);
-        for (const p of insp.problems) {
-          if (p.severity === "error") problems.errors++;
-          else problems.warnings++;
-          if (problems.samples.length < 10) problems.samples.push(`${name}: ${p.name}: ${p.message}`);
+    await withView(
+      {
+        doc: store.doc,
+        allowPrivate: true,
+        assets: async (n) => {
+          try {
+            return readFileSync(join(design, "assets", n));
+          } catch {
+            return null;
+          }
+        },
+      },
+      frames,
+      { pictureWidth: 720 },
+      async (v) => {
+        for (const id of frames) {
+          const name = frameInfo(store.doc, id).name;
+          const insp = await v.inspect(id);
+          for (const p of insp.problems) {
+            if (p.severity === "error") problems.errors++;
+            else problems.warnings++;
+            if (problems.samples.length < 10) problems.samples.push(`${name}: ${p.name}: ${p.message}`);
+          }
+          const pic = await v.picture(id, 4);
+          pic.chunks.forEach((c, i) => {
+            writeFileSync(join(outDir, `frame-${name.replace(/[^\w-]+/g, "_")}${pic.chunks.length > 1 ? `-${i + 1}` : ""}.png`), c.png);
+          });
         }
-        const pic = await v.picture(id, 4);
-        pic.chunks.forEach((c, i) => writeFileSync(join(outDir, `frame-${name.replace(/[^\w-]+/g, "_")}${pic.chunks.length > 1 ? `-${i + 1}` : ""}.png`), c.png));
-      }
-    });
+      },
+    );
   }
   await store.close();
   return problems;
@@ -177,10 +212,17 @@ async function runTask(task: Task, port: number): Promise<Result> {
 
   const tsx = createRequire(import.meta.url).resolve("tsx/cli");
   const server: ChildProcess = spawn(process.execPath, [tsx, join(import.meta.dirname, "../src/cli.ts"), design, "--port", String(port)], {
-    env: { ...process.env, DESIGN_CONFIG_DIR: join(dir, "cfg") }, stdio: ["ignore", "ignore", "inherit"],
+    env: { ...process.env, DESIGN_CONFIG_DIR: join(dir, "cfg") },
+    stdio: ["ignore", "ignore", "inherit"],
   });
   for (let i = 0; i < 80; i++) {
-    if (await fetch(`http://127.0.0.1:${port}/api/info`).then((r) => r.ok, () => false)) break;
+    if (
+      await fetch(`http://127.0.0.1:${port}/api/info`).then(
+        (r) => r.ok,
+        () => false,
+      )
+    )
+      break;
     await sleep(250);
   }
 
@@ -189,13 +231,42 @@ async function runTask(task: Task, port: number): Promise<Result> {
   delete env.CLAUDE_CODE_ENTRYPOINT;
   const mcp = { mcpServers: { design: { type: "http", url: `http://127.0.0.1:${port}/mcp` } } };
   const args = [
-    "-p", "--output-format", "stream-json", "--verbose", "--input-format", "text",
-    "--mcp-config", JSON.stringify(mcp), "--strict-mcp-config", "--tools", "", "--allowedTools", "mcp__design",
-    "--append-system-prompt", "You're working in a design tool through its MCP tools. The person isn't available for questions: make good decisions and finish the task completely.",
-    "--max-turns", "80", "--model", model, "--no-session-persistence",
+    "-p",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--input-format",
+    "text",
+    "--mcp-config",
+    JSON.stringify(mcp),
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__design",
+    "--append-system-prompt",
+    "You're working in a design tool through its MCP tools. The person isn't available for questions: make good decisions and finish the task completely.",
+    "--max-turns",
+    "80",
+    "--model",
+    model,
+    "--no-session-persistence",
   ];
   const started = Date.now();
-  const r: Result = { task: task.id, ok: false, turns: 0, seconds: 0, cost: 0, outTokens: 0, calls: 0, errors: 0, byTool: {}, errorSamples: [], final: "", problems: { errors: 0, warnings: 0, samples: [] } };
+  const r: Result = {
+    task: task.id,
+    ok: false,
+    turns: 0,
+    seconds: 0,
+    cost: 0,
+    outTokens: 0,
+    calls: 0,
+    errors: 0,
+    byTool: {},
+    errorSamples: [],
+    final: "",
+    problems: { errors: 0, warnings: 0, samples: [] },
+  };
   const transcript: string[] = [];
   await new Promise<void>((resolve) => {
     const child = spawn("claude", args, { cwd: dir, env, stdio: ["pipe", "pipe", "inherit"] });
@@ -203,12 +274,12 @@ async function runTask(task: Task, port: number): Promise<Result> {
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (c: string) => {
       buf += c;
-      let i: number;
-      while ((i = buf.indexOf("\n")) >= 0) {
+      for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
         const line = buf.slice(0, i);
         buf = buf.slice(i + 1);
         transcript.push(line);
-        let m: any;
+        // A line of Claude Code's stream-json output.
+        let m: { type?: string; message?: { content?: Block[] } };
         try {
           m = JSON.parse(line);
         } catch {
@@ -225,7 +296,7 @@ async function runTask(task: Task, port: number): Promise<Result> {
           for (const b of m.message?.content ?? []) {
             if (b.type === "tool_result" && b.is_error) {
               r.errors++;
-              const t = typeof b.content === "string" ? b.content : (b.content ?? []).map((x: any) => x.text ?? "").join(" ");
+              const t = typeof b.content === "string" ? b.content : (b.content ?? []).map((x) => x.text ?? "").join(" ");
               if (r.errorSamples.length < 8) r.errorSamples.push(t.slice(0, 200));
             }
           }
@@ -257,7 +328,7 @@ if (process.env.EVAL_RESCORE) {
   for (const t of TASKS.filter((t) => !only.length || only.includes(t.id))) {
     const dir = join(out, label, t.id);
     const p = await score(join(dir, "design.design"), dir);
-    console.log(`${t.id}: ${p.errors} errors, ${p.warnings} warnings${p.samples.length ? "\n  " + p.samples.join("\n  ") : ""}`);
+    console.log(`${t.id}: ${p.errors} errors, ${p.warnings} warnings${p.samples.length ? `\n  ${p.samples.join("\n  ")}` : ""}`);
   }
   await closeRenderer();
   process.exit(0);
@@ -268,17 +339,25 @@ const results = await Promise.all(tasks.map((t, i) => runTask(t, basePort + i)))
 await closeRenderer();
 
 const lines = [
-  `# Eval: ${label} (${model})`, "",
+  `# Eval: ${label} (${model})`,
+  "",
   "| task | ok | turns | tool calls | tool errors | seconds | cost $ | design errors | design warnings |",
   "|---|---|---|---|---|---|---|---|---|",
-  ...results.map((r) => `| ${r.task} | ${r.ok ? "yes" : "no"} | ${r.turns} | ${r.calls} | ${r.errors} | ${r.seconds} | ${r.cost.toFixed(2)} | ${r.problems.errors} | ${r.problems.warnings} |`),
+  ...results.map(
+    (r) =>
+      `| ${r.task} | ${r.ok ? "yes" : "no"} | ${r.turns} | ${r.calls} | ${r.errors} | ${r.seconds} | ${r.cost.toFixed(2)} | ${r.problems.errors} | ${r.problems.warnings} |`,
+  ),
   "",
   ...results.flatMap((r) => [
     `## ${r.task}`,
-    `tools: ${Object.entries(r.byTool).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}×${v}`).join(", ")}`,
+    `tools: ${Object.entries(r.byTool)
+      .sort((a, b) => b[1] - a[1])
+      .map(([k, v]) => `${k}×${v}`)
+      .join(", ")}`,
     ...(r.errorSamples.length ? ["tool errors:", ...r.errorSamples.map((e) => `- ${e}`)] : []),
     ...(r.problems.samples.length ? ["design problems:", ...r.problems.samples.map((e) => `- ${e}`)] : []),
-    `final: ${r.final}`, "",
+    `final: ${r.final}`,
+    "",
   ]),
 ];
 writeFileSync(join(out, label, "report.md"), lines.join("\n"));

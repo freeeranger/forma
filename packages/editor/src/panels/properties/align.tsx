@@ -5,19 +5,35 @@
  * (aria-disabled), e.g. a layer in auto layout along its direction.
  */
 import {
-  AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround,
-  AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround,
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalSpaceAround,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalSpaceAround,
 } from "lucide-react";
 import type { ComponentType } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
-import { ACTIONS } from "../../actions";
+import { ACTIONS } from "../../commands/actions";
 import { align, distribute, planAlign, planDistribute, type AlignKind, type Axis } from "../../canvas/align";
-import { withKeys } from "../../keys";
+import { withKeys } from "../../commands/keys";
 
 type Btn = { id: string; icon: ComponentType<{ className?: string }>; plan: () => { reason?: string }; run: () => void };
-const alignBtn = (id: string, kind: AlignKind, icon: Btn["icon"]): Btn => ({ id, icon, plan: () => planAlign(kind), run: () => align(kind) });
-const distBtn = (id: string, axis: Axis, icon: Btn["icon"]): Btn => ({ id, icon, plan: () => planDistribute(axis), run: () => distribute(axis) });
+const alignBtn = (id: string, kind: AlignKind, icon: Btn["icon"]): Btn => ({
+  id,
+  icon,
+  plan: () => planAlign(kind),
+  run: () => align(kind),
+});
+const distBtn = (id: string, axis: Axis, icon: Btn["icon"]): Btn => ({
+  id,
+  icon,
+  plan: () => planDistribute(axis),
+  run: () => distribute(axis),
+});
 
 const GROUPS: Btn[][] = [
   [

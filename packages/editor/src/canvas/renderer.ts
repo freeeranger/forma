@@ -8,12 +8,23 @@
  */
 import type * as Y from "yjs";
 import {
-  frameOf, framesOf, frameShadowHTML, isSafeAttribute, tokensOf, frameStyleText, getNode, nodesOf, reader, serialize, serializeStyle,
-  type StyleEntry, type YNode,
+  frameOf,
+  framesOf,
+  frameShadowHTML,
+  isSafeAttribute,
+  tokensOf,
+  frameStyleText,
+  getNode,
+  nodesOf,
+  reader,
+  serialize,
+  serializeStyle,
+  type StyleEntry,
+  type YNode,
 } from "@design/core";
-import { doc } from "../doc";
-import { useEditor } from "../state";
-import { isState, previewWidth } from "../styleTarget";
+import { doc } from "../state/doc";
+import { useEditor } from "../state/store";
+import { isState, previewWidth } from "../state/styleTarget";
 
 const hosts = new Map<string, HTMLElement>();
 
@@ -167,8 +178,7 @@ nodesOf(doc).observeDeep((events) => {
           // Pasted or replaced layers can bring breakpoint and state styles with them.
           const f = frameOf(doc, id);
           if (f) d.css.add(f);
-        }
-        else if (key === "css") {
+        } else if (key === "css") {
           const f = frameOf(doc, id);
           if (f) d.css.add(f);
         }

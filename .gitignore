@@ -9,3 +9,5 @@ examples/*.design
 packages/server/README.md
 packages/server/LICENSE
 .design-lock.json
+test-results*/
+playwright-report/

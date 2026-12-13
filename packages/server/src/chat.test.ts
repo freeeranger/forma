@@ -8,22 +8,47 @@ import { parseImages } from "./chat/shared";
 import { userMessage } from "./chat/claudeCode";
 
 test("top-level names in drawn HTML", () => {
-  assert.deepEqual(topLevelNames(`<div data-name="A"><img src="x"><p data-name="Inner">t</p></div><section data-name='B'/><br>`), { count: 3, names: ["A", "B"] });
+  assert.deepEqual(topLevelNames(`<div data-name="A"><img src="x"><p data-name="Inner">t</p></div><section data-name='B'/><br>`), {
+    count: 3,
+    names: ["A", "B"],
+  });
   assert.deepEqual(topLevelNames(`<!-- <div data-name="No"> --><div title="a > b" data-name="Yes"></div>`), { count: 1, names: ["Yes"] });
 });
 
 test("steps read in plain words, with layer names from the design", () => {
   const doc = new Y.Doc();
-  const r = draw(doc, `<div data-name="Landing" style="width: 800px"><a data-name="CTA">Start free</a><p>Some words here</p><div data-name="Card"></div></div>`, {}, "t");
+  const r = draw(
+    doc,
+    `<div data-name="Landing" style="width: 800px"><a data-name="CTA">Start free</a><p>Some words here</p><div data-name="Card"></div></div>`,
+    {},
+    "t",
+  );
   const id = (name: string) => r.named.find((n) => n.name === name)!.id;
   const landing = r.roots[0];
   const p = [...(doc.getMap("nodes") as Y.Map<Y.Map<unknown>>).entries()].find(([, n]) => n.get("tag") === "p")![0];
 
-  assert.deepEqual(describeStep("draw", { html: `<div data-name="Landing"></div>` }), { title: "Drew Landing", doing: "Drawing Landing", failed: "Couldn't draw Landing", look: false });
+  assert.deepEqual(describeStep("draw", { html: `<div data-name="Landing"></div>` }), {
+    title: "Drew Landing",
+    doing: "Drawing Landing",
+    failed: "Couldn't draw Landing",
+    look: false,
+  });
   assert.equal(describeStep("draw", { html: `<div data-name="A"></div><div data-name="B"></div><div></div>` }).title, "Drew 3 frames");
   assert.equal(describeStep("draw", { html: `<div data-name="Pricing"></div>`, parent: landing }, doc).title, "Added Pricing to Landing");
   assert.equal(describeStep("edit", { changes: [{ id: id("CTA"), style: { color: "red" } }] }, doc).title, "Changed CTA");
-  assert.equal(describeStep("edit", { changes: [{ id: id("CTA"), style: {} }, { id: p, text: "x" }] }, doc).title, "Changed CTA and “Some words here”");
+  assert.equal(
+    describeStep(
+      "edit",
+      {
+        changes: [
+          { id: id("CTA"), style: {} },
+          { id: p, text: "x" },
+        ],
+      },
+      doc,
+    ).title,
+    "Changed CTA and “Some words here”",
+  );
   assert.equal(describeStep("edit", { changes: [{ id: id("CTA"), x: 4 }] }, doc).title, "Moved CTA");
   assert.equal(describeStep("edit", { swap: { colors: { "#000": "#111" }, within: landing } }, doc).title, "Re-branded colors in Landing");
   assert.equal(describeStep("duplicate", { ids: [id("Card")], count: 2 }, doc).title, "Duplicated Card ×2");
@@ -55,5 +80,8 @@ test("Claude Code gets images as one stream-json user message", () => {
   assert.ok(line.endsWith("\n"));
   const msg = JSON.parse(line) as { type: string; message: { role: string; content: { type: string }[] } };
   assert.equal(msg.type, "user");
-  assert.deepEqual(msg.message.content.map((c) => c.type), ["image", "text"]);
+  assert.deepEqual(
+    msg.message.content.map((c) => c.type),
+    ["image", "text"],
+  );
 });

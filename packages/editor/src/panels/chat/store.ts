@@ -7,9 +7,9 @@
  * thumbnails.
  */
 import { create } from "zustand";
-import { api, apiUrl } from "../../api";
-import { agentUndo } from "../../doc";
-import { useEditor } from "../../state";
+import { api, apiUrl } from "../../lib/api";
+import { agentUndo } from "../../state/doc";
+import { useEditor } from "../../state/store";
 import type { Attachment } from "./images";
 import { useAiSettings } from "./settings";
 import { settle, snapshot } from "./turn";
@@ -22,7 +22,17 @@ export type Part =
    * A tool call in plain words (server/src/chat/steps.ts): `title` when done, `doing` while it runs,
    * `failed`; `look`: it only looked around (shown quietly, runs of them folded together).
    */
-  | { kind: "tool"; id: string; name?: string; title: string; doing?: string; failed?: string; look?: boolean; status: "running" | "ok" | "error"; summary?: string };
+  | {
+      kind: "tool";
+      id: string;
+      name?: string;
+      title: string;
+      doing?: string;
+      failed?: string;
+      look?: boolean;
+      status: "running" | "ok" | "error";
+      summary?: string;
+    };
 export type Item =
   /** `images`: thumbnails of the images attached to it. */
   | { id: string; role: "user"; text: string; images?: string[] }
@@ -30,7 +40,16 @@ export type Item =
    * `changed`: layers this turn's edits touched (for "Show" and "Undo" under the reply); `made`: which of
    * them are new; `removed`: names of layers it deleted; `summary`: "Made Landing"; `undone`: undone from here.
    */
-  | { id: string; role: "assistant"; parts: Part[]; changed?: string[]; made?: string[]; removed?: string[]; summary?: string; undone?: boolean }
+  | {
+      id: string;
+      role: "assistant";
+      parts: Part[];
+      changed?: string[];
+      made?: string[];
+      removed?: string[];
+      summary?: string;
+      undone?: boolean;
+    }
   | { id: string; role: "notice"; text: string }
   /** code "auth": the key was rejected; "setup": no key or model yet; "images": the model can't read images. */
   | { id: string; role: "error"; text: string; code?: ErrorCode };
@@ -113,9 +132,12 @@ function write(stored: Stored) {
 }
 
 /** A conversation's name: its first message. */
-const titleOf = (items: Item[]) => (items.find((it) => it.role === "user") as { text: string } | undefined)?.text.replace(/\s+/g, " ").trim() || "New chat";
+const titleOf = (items: Item[]) =>
+  (items.find((it) => it.role === "user") as { text: string } | undefined)?.text.replace(/\s+/g, " ").trim() || "New chat";
 const listOf = (stored: Stored): PastChat[] =>
-  [...stored.chats].sort((a, b) => b.at - a.at).map((c) => ({ id: c.id, title: titleOf(c.items), at: c.at, current: c.id === stored.current }));
+  [...stored.chats]
+    .sort((a, b) => b.at - a.at)
+    .map((c) => ({ id: c.id, title: titleOf(c.items), at: c.at, current: c.id === stored.current }));
 
 let controller: AbortController | null = null;
 /** Full images of messages sent in this session, by message id (for "Try again"). */
@@ -175,7 +197,9 @@ export const useChat = create<ChatState>((set, get) => {
           { kind: "tool", id: e.id, name: e.name, title: e.title, doing: e.doing, failed: e.failed, look: e.look, status: "running" },
         ]);
       case "tool-result":
-        return patchLast((parts) => parts.map((p) => (p.kind === "tool" && p.id === e.id ? { ...p, status: e.ok ? "ok" : "error", summary: e.summary } : p)));
+        return patchLast((parts) =>
+          parts.map((p) => (p.kind === "tool" && p.id === e.id ? { ...p, status: e.ok ? "ok" : "error", summary: e.summary } : p)),
+        );
       case "notice":
         return set((s) => ({ items: [...s.items, { id: uid(), role: "notice", text: e.text }] }));
       case "error":
@@ -203,7 +227,9 @@ export const useChat = create<ChatState>((set, get) => {
       busy: true,
       items: [
         ...s.items,
-        ...(opts.again ? [] : [{ id: userId, role: "user" as const, text: text.trim(), ...(images.length ? { images: images.map((i) => i.thumb) } : {}) }]),
+        ...(opts.again
+          ? []
+          : [{ id: userId, role: "user" as const, text: text.trim(), ...(images.length ? { images: images.map((i) => i.thumb) } : {}) }]),
         { id: uid(), role: "assistant" as const, parts: [] },
       ],
     }));
@@ -220,18 +246,22 @@ export const useChat = create<ChatState>((set, get) => {
         }),
         signal: mine.signal,
       });
-      if (!res.ok || !res.body) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? res.statusText);
+      if (!res.ok || !res.body)
+        throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? res.statusText);
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let buf = "";
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
         buf += value;
-        let i: number;
-        while ((i = buf.indexOf("\n\n")) >= 0) {
+        for (let i = buf.indexOf("\n\n"); i >= 0; i = buf.indexOf("\n\n")) {
           const block = buf.slice(0, i);
           buf = buf.slice(i + 2);
-          const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("");
+          const data = block
+            .split("\n")
+            .filter((l) => l.startsWith("data:"))
+            .map((l) => l.slice(5).trim())
+            .join("");
           if (data) handle(JSON.parse(data) as ServerEvent);
         }
       }
@@ -280,7 +310,9 @@ export const useChat = create<ChatState>((set, get) => {
     controller = null;
     set((s) => ({
       busy: false,
-      items: s.items.filter((it) => it.role !== "assistant" || it.parts.length > 0).map((it) => (it.role === "assistant" && it.parts.some(open) ? { ...it, parts: seal(it.parts) } : it)),
+      items: s.items
+        .filter((it) => it.role !== "assistant" || it.parts.length > 0)
+        .map((it) => (it.role === "assistant" && it.parts.some(open) ? { ...it, parts: seal(it.parts) } : it)),
     }));
   };
 
@@ -386,8 +418,13 @@ useEditor.subscribe((s, prev) => {
   if (s.agentActivity === prev.agentActivity) return;
   const { busy, items } = useChat.getState();
   if (!busy) return;
-  const question = (items.findLast((it) => it.role === "user") as { text: string } | undefined)?.text.replace(/\s+/g, " ").trim().slice(0, 60);
-  const ids = s.agentActivity.filter((a) => !prev.agentActivity.includes(a) && a.agent === "Chat" && a.label === question).flatMap((a) => a.ids);
+  const question = (items.findLast((it) => it.role === "user") as { text: string } | undefined)?.text
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60);
+  const ids = s.agentActivity
+    .filter((a) => !prev.agentActivity.includes(a) && a.agent === "Chat" && a.label === question)
+    .flatMap((a) => a.ids);
   if (!ids.length) return;
   useChat.setState((c) => {
     const list = [...c.items];

@@ -36,7 +36,9 @@ export async function fetchFigmaImport(urlOrKey: string, token: string, opts: Fi
     const detail = await errorDetail(res);
     const suffix = detail ? ` Figma said: ${detail}` : "";
     if (res.status === 403) {
-      throw new Error(`Figma refused the access token (403). Check that it is valid, not expired, and has the file_content:read scope (Figma → Settings → Security → Personal access tokens).${suffix}`);
+      throw new Error(
+        `Figma refused the access token (403). Check that it is valid, not expired, and has the file_content:read scope (Figma → Settings → Security → Personal access tokens).${suffix}`,
+      );
     }
     if (res.status === 404) {
       throw new Error(`Figma file not found (404). Check the URL, and that the token's account can open the file.${suffix}`);
@@ -83,7 +85,9 @@ export async function fetchFigmaImport(urlOrKey: string, token: string, opts: Fi
     const ids = needs.svgNodeIds.slice(i, i + SVG_BATCH);
     const query = `ids=${encodeURIComponent(ids.join(","))}&format=svg&use_absolute_bounds=true&svg_simplify_stroke=true`;
     try {
-      const r = await api<{ err?: string | null; images?: Record<string, string | null> }>(`/v1/images/${encodeURIComponent(key)}?${query}`);
+      const r = await api<{ err?: string | null; images?: Record<string, string | null> }>(
+        `/v1/images/${encodeURIComponent(key)}?${query}`,
+      );
       if (r.err) warnings.push(`Figma couldn't export some vectors: ${r.err}`);
       for (const [id, url] of Object.entries(r.images ?? {})) if (url) svgUrls.push([id, url]);
     } catch (e) {

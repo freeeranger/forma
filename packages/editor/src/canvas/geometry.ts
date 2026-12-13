@@ -1,7 +1,7 @@
 import { guideShapes } from "./guides";
 import { childrenOf, frameOf, getNode, isFrame, parentOf } from "@design/core";
-import { doc } from "../doc";
-import { useEditor, type Guide, type Rect } from "../state";
+import { doc } from "../state/doc";
+import { useEditor, type Guide, type Rect } from "../state/store";
 import { elementFor, frameHosts } from "./renderer";
 import { elementChildren, isContainer } from "./selection";
 
@@ -88,8 +88,14 @@ export function snapRect(
   const ys = { t: r.y, m: r.y + r.h / 2, b: r.y + r.h };
   const xc = others.flatMap((o) => [o.x, o.x + o.w / 2, o.x + o.w].map((v) => ({ v, r: o })));
   const yc = others.flatMap((o) => [o.y, o.y + o.h / 2, o.y + o.h].map((v) => ({ v, r: o })));
-  const sx = snapAxis(edges.x.map((k) => xs[k]), xc);
-  const sy = snapAxis(edges.y.map((k) => ys[k]), yc);
+  const sx = snapAxis(
+    edges.x.map((k) => xs[k]),
+    xc,
+  );
+  const sy = snapAxis(
+    edges.y.map((k) => ys[k]),
+    yc,
+  );
   const dx = sx?.delta ?? 0;
   const dy = sy?.delta ?? 0;
   const guides: Guide[] = [];
@@ -147,10 +153,11 @@ export function dropAt(cx: number, cy: number, moving: Set<string>, isMoving: (i
   for (const host of frameHosts()) {
     const r = host.getBoundingClientRect();
     if (cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) continue;
-    under = (host.shadowRoot?.elementsFromPoint(cx, cy) ?? []).find((el) => {
-      const id = el.getAttribute("data-id");
-      return id && !isMoving(id);
-    }) ?? null;
+    under =
+      (host.shadowRoot?.elementsFromPoint(cx, cy) ?? []).find((el) => {
+        const id = el.getAttribute("data-id");
+        return id && !isMoving(id);
+      }) ?? null;
     if (under) break;
   }
   if (!under) return null;
@@ -187,9 +194,11 @@ export function dropAt(cx: number, cy: number, moving: Set<string>, isMoving: (i
     if (!el || isAbsoluteEl(el)) continue;
     const r = el.getBoundingClientRect();
     const before =
-      axis === "x" ? cx < r.left + r.width / 2
-      : axis === "y" ? cy < r.top + r.height / 2
-      : cy < r.top || (cy <= r.bottom && cx < r.left + r.width / 2);
+      axis === "x"
+        ? cx < r.left + r.width / 2
+        : axis === "y"
+          ? cy < r.top + r.height / 2
+          : cy < r.top || (cy <= r.bottom && cx < r.left + r.width / 2);
     if (before) {
       idx = i;
       break;
@@ -202,7 +211,9 @@ export function dropAt(cx: number, cy: number, moving: Set<string>, isMoving: (i
   const flowEls = kidEls.filter((el): el is HTMLElement => !!el && !isAbsoluteEl(el));
   const horizontal = axis === "x";
   if (!flowEls.length) {
-    line = horizontal ? { x: cr.x + 4, y: cr.y + 4, w: 2, h: Math.max(8, cr.h - 8) } : { x: cr.x + 4, y: cr.y + 4, w: Math.max(8, cr.w - 8), h: 2 };
+    line = horizontal
+      ? { x: cr.x + 4, y: cr.y + 4, w: 2, h: Math.max(8, cr.h - 8) }
+      : { x: cr.x + 4, y: cr.y + 4, w: Math.max(8, cr.w - 8), h: 2 };
   } else {
     const ref = idx < kids.length ? kidEls[idx] : null;
     const r = rectOf(ref ?? flowEls[flowEls.length - 1], vr);

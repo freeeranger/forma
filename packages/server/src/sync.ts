@@ -19,7 +19,9 @@ export type ClientMessage =
   | { type: "selection"; ids: string[] }
   | { type: "presence"; cursor: { x: number; y: number } | null; page: string | null }
   | { type: "agent-undo" }
-  | { type: "agent-redo" };
+  | { type: "agent-redo" }
+  /** Answered with a pong once everything sent before it is applied (messages are handled in order). */
+  | { type: "ping"; id: number };
 
 export type Peer = User & {
   client: string;
@@ -42,7 +44,14 @@ export type ServerMessage =
 export type Features = { chat: boolean; hosted: boolean; figma: boolean };
 
 type Client = {
-  ws: WebSocket; id: string; user: User; role: Role; selection: string[]; cursor: Peer["cursor"]; page: string | null; at: number;
+  ws: WebSocket;
+  id: string;
+  user: User;
+  role: Role;
+  selection: string[];
+  cursor: Peer["cursor"];
+  page: string | null;
+  at: number;
   /** Re-checks this connection's access (hosted mode); null = no access any more. */
   recheck?: () => Role | null;
 };
@@ -74,7 +83,10 @@ export class SyncHub {
   /** Changes on every server start, so editors reload instead of merging stale state. */
   readonly session = randomUUID();
 
-  constructor(private doc: Y.Doc, private opts: SyncOptions) {
+  constructor(
+    private doc: Y.Doc,
+    private opts: SyncOptions,
+  ) {
     doc.on("update", (update: Uint8Array, origin: unknown) => {
       for (const [ws] of this.clients) if (ws !== origin && ws.readyState === ws.OPEN) ws.send(update);
     });
@@ -140,21 +152,41 @@ export class SyncHub {
     this.peersTimer = setTimeout(() => {
       this.peersTimer = null;
       const peers: Peer[] = [...this.clients.values()].map((c) => ({
-        ...c.user, client: c.id, cursor: c.cursor, page: c.page, selection: c.selection,
+        ...c.user,
+        client: c.id,
+        cursor: c.cursor,
+        page: c.page,
+        selection: c.selection,
       }));
       this.broadcast({ type: "peers", peers });
     }, 40);
   }
 
   private onConnection(ws: WebSocket, user: User, role: Role, recheck?: () => Role | null) {
-    const client: Client = { ws, id: randomUUID().slice(0, 8), user, role, selection: [], cursor: null, page: null, at: Date.now(), recheck };
+    const client: Client = {
+      ws,
+      id: randomUUID().slice(0, 8),
+      user,
+      role,
+      selection: [],
+      cursor: null,
+      page: null,
+      at: Date.now(),
+      recheck,
+    };
     this.clients.set(ws, client);
     // A protocol error from one client must not take the server down.
     ws.on("error", () => ws.terminate());
     const send = (msg: ServerMessage) => ws.send(JSON.stringify(msg));
     send({
-      type: "hello", session: this.session, name: this.opts.name(), mcpUrl: this.opts.mcpUrl,
-      client: client.id, user, role, features: this.opts.features,
+      type: "hello",
+      session: this.session,
+      name: this.opts.name(),
+      mcpUrl: this.opts.mcpUrl,
+      client: client.id,
+      user,
+      role,
+      features: this.opts.features,
     });
     send({ type: "agent-history", history: this.opts.history() });
     const statuses = this.opts.statuses?.() ?? [];
@@ -186,6 +218,7 @@ export class SyncHub {
           this.schedulePeers();
         } else if (msg.type === "agent-undo" && role === "edit") this.opts.onAgentUndo();
         else if (msg.type === "agent-redo" && role === "edit") this.opts.onAgentRedo();
+        else if (msg.type === "ping" && Number.isFinite(msg.id)) ws.send(JSON.stringify({ type: "pong", id: msg.id }));
       } catch (e) {
         console.warn("[design] bad message from editor:", (e as Error).message);
       }

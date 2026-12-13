@@ -1,12 +1,12 @@
 import { useEffect, useState, type RefObject } from "react";
-import { useEditor, useOverlay, type Guide, type Rect } from "../state";
+import { useEditor, useOverlay, type Guide, type Rect } from "../state/store";
 import { rectOf, unionRect } from "./geometry";
 import { elementFor, frameHosts } from "./renderer";
 import { isLine, lineEndsOnScreen } from "./selection";
 import { guideShapes } from "./guides";
 import { HANDLES, type Handle } from "./gestures";
 import { Sparkles } from "lucide-react";
-import { withKeys } from "../keys";
+import { withKeys } from "../commands/keys";
 
 // Static class strings (the overlay re-renders often, so nothing is computed per box).
 // Class names before the utilities are hooks for tests and code.
@@ -44,13 +44,32 @@ type Measured = {
   /** Layout guides of frames in view. */
   guides: ReturnType<typeof guideShapes>;
 };
-const EMPTY: Measured = { agent: [], peers: [], arrows: [], boxes: [], single: null, union: null, hover: null, drop: null, measure: [], cells: [], line: null, guides: { cols: [], rows: [], grids: [] } };
+const EMPTY: Measured = {
+  agent: [],
+  peers: [],
+  arrows: [],
+  boxes: [],
+  single: null,
+  union: null,
+  hover: null,
+  drop: null,
+  measure: [],
+  cells: [],
+  line: null,
+  guides: { cols: [], rows: [], grids: [] },
+};
 
 /** The cells of a CSS grid, in viewport coordinates (computed track sizes are in px). */
 function gridCells(el: HTMLElement, vr: DOMRect): Rect[] {
   const cs = getComputedStyle(el);
   if (!cs.display.includes("grid")) return [];
-  const tracks = (v: string) => (v === "none" ? [] : v.split(/\s+/).map((t) => parseFloat(t)).filter((n) => Number.isFinite(n)));
+  const tracks = (v: string) =>
+    v === "none"
+      ? []
+      : v
+          .split(/\s+/)
+          .map((t) => parseFloat(t))
+          .filter((n) => Number.isFinite(n));
   const cols = tracks(cs.gridTemplateColumns);
   const rows = tracks(cs.gridTemplateRows);
   if (!cols.length || !rows.length || cols.length * rows.length > 400) return [];
@@ -84,8 +103,10 @@ function linkArrows(vr: DOMRect): Arrow[] {
       const b = target.getBoundingClientRect();
       const toLeft = b.left > a.right || b.right > a.right;
       out.push({
-        x1: (toLeft ? a.right : a.left) - vr.left, y1: a.top + a.height / 2 - vr.top,
-        x2: (toLeft ? b.left : b.right) - vr.left, y2: b.top + Math.min(40, b.height / 2) - vr.top,
+        x1: (toLeft ? a.right : a.left) - vr.left,
+        y1: a.top + a.height / 2 - vr.top,
+        x2: (toLeft ? b.left : b.right) - vr.left,
+        y2: b.top + Math.min(40, b.height / 2) - vr.top,
       });
       if (out.length > 200) return out;
     }
@@ -206,7 +227,8 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
           .map(({ r, p }) => ({ ...r!, label: p.name, color: p.color }));
         const arrows: Arrow[] = rightTab === "prototype" ? linkArrows(vr) : [];
         // A selected grid shows its cells; so does the grid a selected layer sits in.
-        const gridEl = el && (getComputedStyle(el).display.includes("grid") ? el : el.parentElement?.closest("[data-id]") as HTMLElement | null);
+        const gridEl =
+          el && (getComputedStyle(el).display.includes("grid") ? el : (el.parentElement?.closest("[data-id]") as HTMLElement | null));
         const cells = gridEl && rightTab === "design" ? gridCells(gridEl, vr) : [];
         let line: Arrow | null = null;
         if (el && isLine(selection[0]) && getComputedStyle(el).position === "absolute") {
@@ -224,7 +246,20 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
             layoutGuides.grids.push(...g.grids);
           }
         }
-        const next: Measured = { agent, peers: peerBoxes, arrows, boxes, single, union, hover: hoverRect, drop: rect(dropTarget), measure, cells, line, guides: layoutGuides };
+        const next: Measured = {
+          agent,
+          peers: peerBoxes,
+          arrows,
+          boxes,
+          single,
+          union,
+          hover: hoverRect,
+          drop: rect(dropTarget),
+          measure,
+          cells,
+          line,
+          guides: layoutGuides,
+        };
         found = seen;
         const key = JSON.stringify(next);
         if (key !== last) {
@@ -239,17 +274,27 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
   }, [viewport, alt]);
 
   const box = (r: Rect) => ({ left: r.x, top: r.y, width: r.w, height: r.h });
-  const sizeOf = m.single ?? (m.union ? { ...m.union, dw: m.union.w / useEditor.getState().camera.zoom, dh: m.union.h / useEditor.getState().camera.zoom } : null);
+  const sizeOf =
+    m.single ??
+    (m.union ? { ...m.union, dw: m.union.w / useEditor.getState().camera.zoom, dh: m.union.h / useEditor.getState().camera.zoom } : null);
 
   return (
     <div className="overlay pointer-events-none absolute inset-0">
       {m.peers.map((r, i) => (
-        <div key={`p${i}`} className="peer-box absolute outline-[1.5px] outline-(--peer)" style={{ ...box(r), ["--peer" as string]: r.color }}>
+        <div
+          key={`p${i}`}
+          className="peer-box absolute outline-[1.5px] outline-(--peer)"
+          style={{ ...box(r), ["--peer" as string]: r.color }}
+        >
           <span className={`peer-tag ${TAG} left-[-1.5px] bg-(--peer)`}>{r.label}</span>
         </div>
       ))}
       {m.agent.map((r, i) => (
-        <div key={`a${i}`} className="agent-box absolute rounded-xs bg-ai/8 outline-2 outline-ai transition-opacity duration-200" style={{ ...box(r), opacity: r.fade }}>
+        <div
+          key={`a${i}`}
+          className="agent-box absolute rounded-xs bg-ai/8 outline-2 outline-ai transition-opacity duration-200"
+          style={{ ...box(r), opacity: r.fade }}
+        >
           {/* Top right: the top left is where frame names and people's tags go. A fixed deep violet: --of-ai is too light for white text in dark mode. */}
           {i === 0 && <span className={`agent-tag ${TAG} -right-0.5 bg-violet-700 px-1.5`}>{r.label}</span>}
         </div>
@@ -263,7 +308,14 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
           </defs>
           {m.arrows.map((a, i) => {
             const dx = Math.max(40, Math.abs(a.x2 - a.x1) / 2);
-            return <path key={i} className="fill-none stroke-primary stroke-[1.5px]" d={`M${a.x1} ${a.y1} C${a.x1 + dx} ${a.y1}, ${a.x2 - dx} ${a.y2}, ${a.x2} ${a.y2}`} markerEnd="url(#link-head)" />;
+            return (
+              <path
+                key={i}
+                className="fill-none stroke-primary stroke-[1.5px]"
+                d={`M${a.x1} ${a.y1} C${a.x1 + dx} ${a.y1}, ${a.x2 - dx} ${a.y2}, ${a.x2} ${a.y2}`}
+                markerEnd="url(#link-head)"
+              />
+            );
           })}
         </svg>
       )}
@@ -274,34 +326,58 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
           style={{
             ...box(g.rect),
             // Lines every `step` px; hidden when they'd be closer than 4px on screen.
-            backgroundImage: g.step >= 4 ? `linear-gradient(to right, ${g.color} 1px, transparent 1px), linear-gradient(to bottom, ${g.color} 1px, transparent 1px)` : undefined,
+            backgroundImage:
+              g.step >= 4
+                ? `linear-gradient(to right, ${g.color} 1px, transparent 1px), linear-gradient(to bottom, ${g.color} 1px, transparent 1px)`
+                : undefined,
             backgroundSize: `${g.step}px ${g.step}px`,
           }}
         />
       ))}
-      {m.guides.cols.map((r, i) => <div key={`lc${i}`} className="layout-column absolute" style={{ ...box(r), background: r.color }} />)}
-      {m.guides.rows.map((r, i) => <div key={`lr${i}`} className="layout-row absolute" style={{ ...box(r), background: r.color }} />)}
+      {m.guides.cols.map((r, i) => (
+        <div key={`lc${i}`} className="layout-column absolute" style={{ ...box(r), background: r.color }} />
+      ))}
+      {m.guides.rows.map((r, i) => (
+        <div key={`lr${i}`} className="layout-row absolute" style={{ ...box(r), background: r.color }} />
+      ))}
       {m.cells.map((r, i) => (
-        <div key={`g${i}`} className="grid-track absolute bg-primary/4 outline-1 -outline-offset-1 outline-primary/45 outline-dashed" style={box(r)} />
+        <div
+          key={`g${i}`}
+          className="grid-track absolute bg-primary/4 outline-1 -outline-offset-1 outline-primary/45 outline-dashed"
+          style={box(r)}
+        />
       ))}
       {m.hover && <div className="hover-box absolute inset-ring-[1.5px] inset-ring-primary" style={box(m.hover)} />}
       {m.drop && <div className="drop-box absolute bg-primary/6 inset-ring-2 inset-ring-primary" style={box(m.drop)} />}
-      {!m.line && !pointEditing && m.boxes.map((r, i) => (
-        <div key={i} className={m.union ? "selection-box is-member absolute outline-1 outline-primary outline-dashed" : "selection-box absolute outline-[1.5px] outline-primary"} style={box(r)} />
-      ))}
+      {!m.line &&
+        !pointEditing &&
+        m.boxes.map((r, i) => (
+          <div
+            key={i}
+            className={
+              m.union
+                ? "selection-box is-member absolute outline-1 outline-primary outline-dashed"
+                : "selection-box absolute outline-[1.5px] outline-primary"
+            }
+            style={box(r)}
+          />
+        ))}
       {m.line && (
         <svg className="line-selection absolute inset-0 size-full overflow-visible" aria-hidden>
           <line x1={m.line.x1} y1={m.line.y1} x2={m.line.x2} y2={m.line.y2} className="stroke-primary stroke-[1.5px]" />
         </svg>
       )}
-      {m.line && !editing && editable && (["start", "end"] as const).map((end) => (
-        <div
-          key={end}
-          className={`line-end line-end-${end} pointer-events-auto absolute -mt-1.25 -ml-1.25 size-2.5 cursor-move rounded-full border-[1.5px] border-primary bg-white`}
-          data-endpoint={end}
-          style={end === "start" ? { left: m.line!.x1, top: m.line!.y1 } : { left: m.line!.x2, top: m.line!.y2 }}
-        />
-      ))}
+      {m.line &&
+        !editing &&
+        editable &&
+        (["start", "end"] as const).map((end) => (
+          <div
+            key={end}
+            className={`line-end line-end-${end} pointer-events-auto absolute -mt-1.25 -ml-1.25 size-2.5 cursor-move rounded-full border-[1.5px] border-primary bg-white`}
+            data-endpoint={end}
+            style={end === "start" ? { left: m.line!.x1, top: m.line!.y1 } : { left: m.line!.x2, top: m.line!.y2 }}
+          />
+        ))}
       {m.union && <div className="selection-box absolute outline-[1.5px] outline-primary" style={box(m.union)} />}
       {m.single && !m.line && !pointEditing && !editing && editable && (
         <div className="handles absolute" style={box(m.single)}>
@@ -320,9 +396,21 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
             : `${Math.round(sizeOf.dw)} × ${Math.round(sizeOf.dh)}`}
         </div>
       )}
-      {chat && editable && !editing && !pointEditing && (m.single ?? m.union) && guides.length === 0 && !insertion && !marquee && !draft && <AskAI r={(m.single ?? m.union)!} />}
-      {guides.map((g, i) => <Line key={i} g={g} className="guide" />)}
-      {m.measure.map((g, i) => <Line key={`m${i}`} g={g} className="measure" />)}
+      {chat &&
+        editable &&
+        !editing &&
+        !pointEditing &&
+        (m.single ?? m.union) &&
+        guides.length === 0 &&
+        !insertion &&
+        !marquee &&
+        !draft && <AskAI r={(m.single ?? m.union)!} />}
+      {guides.map((g, i) => (
+        <Line key={i} g={g} className="guide" />
+      ))}
+      {m.measure.map((g, i) => (
+        <Line key={`m${i}`} g={g} className="measure" />
+      ))}
       {insertion && <div className="insertion absolute min-h-0.5 min-w-0.5 rounded-full bg-primary" style={box(insertion)} />}
       {marquee && <div className="marquee absolute border border-primary bg-primary/8" style={box(marquee)} />}
       {draft && <div className="draft absolute bg-primary/4 outline-[1.5px] outline-primary" style={box(draft)} />}
@@ -346,6 +434,7 @@ function AskAI({ r }: { r: Rect }) {
   const right = Math.max(r.x + r.w, r.x + r.w / 2 + 112);
   return (
     <button
+      type="button"
       // `ask-ai`: a test hook.
       className="ask-ai pointer-events-auto absolute flex h-5 -translate-x-full translate-y-2 items-center gap-1 rounded-full bg-ai px-2 text-2xs font-medium whitespace-nowrap text-white shadow-overlay hover:brightness-110 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring dark:bg-violet-700"
       style={{ left: right, top: r.y + r.h }}

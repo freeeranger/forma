@@ -48,7 +48,13 @@ export async function anthropicTurn(t: TurnInput): Promise<string> {
   history.push({
     role: "user",
     content: t.images.length
-      ? [...t.images.map((img) => ({ type: "image" as const, source: { type: "base64" as const, media_type: img.mediaType, data: img.data } })), { type: "text" as const, text: t.userText }]
+      ? [
+          ...t.images.map((img) => ({
+            type: "image" as const,
+            source: { type: "base64" as const, media_type: img.mediaType, data: img.data },
+          })),
+          { type: "text" as const, text: t.userText },
+        ]
       : t.userText,
   });
   const tools: Anthropic.Beta.BetaTool[] = t.tools.map((tool, i) => ({
@@ -62,15 +68,18 @@ export async function anthropicTurn(t: TurnInput): Promise<string> {
 
   let retries = 0;
   for (let step = 0; step < MAX_STEPS; step++) {
-    const stream = client.beta.messages.stream({
-      model: t.model,
-      max_tokens: 64000,
-      system: [{ type: "text", text: t.system }],
-      tools,
-      messages: history,
-      cache_control: { type: "ephemeral" },
-      ...modelParams(t.model),
-    }, { signal: t.signal });
+    const stream = client.beta.messages.stream(
+      {
+        model: t.model,
+        max_tokens: 64000,
+        system: [{ type: "text", text: t.system }],
+        tools,
+        messages: history,
+        cache_control: { type: "ephemeral" },
+        ...modelParams(t.model),
+      },
+      { signal: t.signal },
+    );
 
     let message: Anthropic.Beta.BetaMessage;
     try {
@@ -95,9 +104,15 @@ export async function anthropicTurn(t: TurnInput): Promise<string> {
       // Tool input may be cut off: answer every tool call without running it, so the history stays valid.
       if (uses.length) {
         const why = message.stop_reason === "refusal" ? "Not run: the response was declined." : "Not run: the response was cut off.";
-        history.push({ role: "user", content: uses.map((u) => toolResult(u.id, { isError: true, content: [{ type: "text", text: why }] })) });
+        history.push({
+          role: "user",
+          content: uses.map((u) => toolResult(u.id, { isError: true, content: [{ type: "text", text: why }] })),
+        });
       }
-      t.emit({ type: "notice", text: message.stop_reason === "refusal" ? "The model declined to continue." : "The response hit the length limit." });
+      t.emit({
+        type: "notice",
+        text: message.stop_reason === "refusal" ? "The model declined to continue." : "The response hit the length limit.",
+      });
       return message.stop_reason;
     }
     if (!uses.length) return message.stop_reason ?? "end_turn";

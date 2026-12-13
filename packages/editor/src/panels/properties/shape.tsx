@@ -1,13 +1,14 @@
 /** Line and Vector sections: paint and shape of lines (core/shapes.ts), vectors, polygons and stars (core/vector.ts). */
 import { ArrowLeft, ArrowRight, Hexagon, Minus, PenTool, Star as StarIcon } from "lucide-react";
 import { attrsOf, getNode, regenerateShape, setAttributes, updateLine, type Heads } from "@design/core";
-import { doc, LOCAL, undoManager } from "../../doc";
+import { doc, LOCAL, undoManager } from "../../state/doc";
 import { captureFrame, commit, pathOf, startVectorEdit, unkey } from "../../canvas/vector";
-import { useEditor } from "../../state";
+import { useEditor } from "../../state/store";
 import { Button } from "@/ui/button";
 import { Kbd } from "@/ui/kbd";
 import { AddButton, ColorField, NumberField, RemoveButton, Row, Section, Segmented, SelectField } from "./controls";
 import { apply, computedVal, MIXED, num, round, styleVal } from "./model";
+import { layerTopics, useChanges } from "../../state/changes";
 
 const headsOf = (id: string) => (attrsOf(getNode(doc, id)!)?.get("data-heads") as Heads | undefined) ?? "none";
 const has = (h: Heads, end: "start" | "end") => h === "both" || h === end;
@@ -18,7 +19,8 @@ const DASHES = [
   { value: "dashed", label: "Dashed" },
   { value: "dotted", label: "Dotted" },
 ];
-const dashFor = (kind: string, sw: number) => (kind === "dashed" ? `${sw * 3}px ${sw * 2}px` : kind === "dotted" ? `0px ${sw * 2}px` : null);
+const dashFor = (kind: string, sw: number) =>
+  kind === "dashed" ? `${sw * 3}px ${sw * 2}px` : kind === "dotted" ? `0px ${sw * 2}px` : null;
 const kindOf = (v: string | undefined) => (!v || v === "none" ? "solid" : /^0(px)?\s/.test(v) ? "dotted" : "dashed");
 
 export function LineSection({ ids }: { ids: string[] }) {
@@ -55,7 +57,12 @@ export function LineSection({ ids }: { ids: string[] }) {
   return (
     <Section title="Line">
       <Row cols={1}>
-        <ColorField label="Line color" value={styleVal(ids, "stroke")} computed={computedVal(ids, "stroke")} onChange={(v, f) => apply(ids, { stroke: v ?? "#1e1e1e" }, f)} />
+        <ColorField
+          label="Line color"
+          value={styleVal(ids, "stroke")}
+          computed={computedVal(ids, "stroke")}
+          onChange={(v, f) => apply(ids, { stroke: v ?? "#1e1e1e" }, f)}
+        />
       </Row>
       <Row>
         <NumberField label={<Minus />} title="Line weight" value={width} min={0.5} onChange={setWidth} />
@@ -63,7 +70,12 @@ export function LineSection({ ids }: { ids: string[] }) {
           title="Dashes"
           value={kind}
           options={DASHES}
-          onChange={(k) => apply(ids, { "stroke-dasharray": dashFor(k, sw), "stroke-linecap": k === "dotted" ? "round" : styleVal(ids, "stroke-linecap") ?? "round" })}
+          onChange={(k) =>
+            apply(ids, {
+              "stroke-dasharray": dashFor(k, sw),
+              "stroke-linecap": k === "dotted" ? "round" : (styleVal(ids, "stroke-linecap") ?? "round"),
+            })
+          }
         />
       </Row>
       <Row>
@@ -133,19 +145,38 @@ export function VectorSection({ ids }: { ids: string[] }) {
     <Section title={kind === "polygon" ? "Polygon" : kind === "star" ? "Star" : "Vector"}>
       {kind === "polygon" && (
         <Row>
-          <NumberField label={<Hexagon />} title="Sides" unit="" min={3} max={60} value={sameAttr("data-sides")} onChange={(v, f) => v && setShapeAttr("data-sides", String(Math.round(Math.max(3, Math.min(60, num(v) ?? 3)))), f)} />
+          <NumberField
+            label={<Hexagon />}
+            title="Sides"
+            unit=""
+            min={3}
+            max={60}
+            value={sameAttr("data-sides")}
+            onChange={(v, f) => v && setShapeAttr("data-sides", String(Math.round(Math.max(3, Math.min(60, num(v) ?? 3)))), f)}
+          />
         </Row>
       )}
       {kind === "star" && (
         <Row>
-          <NumberField label={<StarIcon />} title="Points" unit="" min={3} max={60} value={sameAttr("data-points")} onChange={(v, f) => v && setShapeAttr("data-points", String(Math.round(Math.max(3, Math.min(60, num(v) ?? 5)))), f)} />
+          <NumberField
+            label={<StarIcon />}
+            title="Points"
+            unit=""
+            min={3}
+            max={60}
+            value={sameAttr("data-points")}
+            onChange={(v, f) => v && setShapeAttr("data-points", String(Math.round(Math.max(3, Math.min(60, num(v) ?? 5)))), f)}
+          />
           <NumberField
             label="%"
             title="Inner radius"
             unit=""
             min={5}
             max={100}
-            value={(() => { const r = sameAttr("data-ratio"); return r === MIXED ? MIXED : String(round((Number(r ?? 0.38)) * 100)); })()}
+            value={(() => {
+              const r = sameAttr("data-ratio");
+              return r === MIXED ? MIXED : String(round(Number(r ?? 0.38) * 100));
+            })()}
             onChange={(v, f) => v && setShapeAttr("data-ratio", String(Math.max(0.05, Math.min(1, (num(v) ?? 38) / 100))), f)}
           />
         </Row>
@@ -154,29 +185,84 @@ export function VectorSection({ ids }: { ids: string[] }) {
         {fill === "none" ? (
           <span className="pl-1 text-xs text-muted-foreground">No fill</span>
         ) : (
-          <ColorField label="Fill" value={fill} computed={computedVal(ids, "fill")} onChange={(v, f) => apply(ids, { fill: v ?? "none" }, f)} />
+          <ColorField
+            label="Fill"
+            value={fill}
+            computed={computedVal(ids, "fill")}
+            onChange={(v, f) => apply(ids, { fill: v ?? "none" }, f)}
+          />
         )}
-        {fill === "none"
-          ? <AddButton label="Add fill" onClick={() => apply(ids, { fill: "#d9d9d9" })} />
-          : <RemoveButton label="Remove fill" onClick={() => apply(ids, { fill: "none" })} />}
+        {fill === "none" ? (
+          <AddButton label="Add fill" onClick={() => apply(ids, { fill: "#d9d9d9" })} />
+        ) : (
+          <RemoveButton label="Remove fill" onClick={() => apply(ids, { fill: "none" })} />
+        )}
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1">
-        <ColorField label="Stroke" value={styleVal(ids, "stroke")} computed={computedVal(ids, "stroke")} onChange={(v, f) => apply(ids, { stroke: v ?? "#1e1e1e", ...(sw === 0 ? { "stroke-width": "1px" } : {}) }, f)} />
+        <ColorField
+          label="Stroke"
+          value={styleVal(ids, "stroke")}
+          computed={computedVal(ids, "stroke")}
+          onChange={(v, f) => apply(ids, { stroke: v ?? "#1e1e1e", ...(sw === 0 ? { "stroke-width": "1px" } : {}) }, f)}
+        />
         <SelectField
           className="w-24"
           title="Fill rule: how overlapping parts of the path fill"
           value={styleVal(ids, "fill-rule") ?? "nonzero"}
-          options={[{ value: "nonzero", label: "Nonzero" }, { value: "evenodd", label: "Even-odd" }]}
+          options={[
+            { value: "nonzero", label: "Nonzero" },
+            { value: "evenodd", label: "Even-odd" },
+          ]}
           onChange={(v) => apply(ids, { "fill-rule": v === "nonzero" ? null : v })}
         />
       </div>
       <Row>
-        <NumberField label={<Minus />} title="Stroke weight (0: no stroke)" value={width} min={0} onChange={(v, f) => apply(ids, { "stroke-width": v ?? "0px", ...(dash && dash !== MIXED && v ? { "stroke-dasharray": dashFor(kindOf(dash), num(v) ?? 1) } : {}) }, f)} />
-        <SelectField title="Dashes" value={kindOfDash} options={DASHES} onChange={(k) => apply(ids, { "stroke-dasharray": dashFor(k, sw || 1) })} />
+        <NumberField
+          label={<Minus />}
+          title="Stroke weight (0: no stroke)"
+          value={width}
+          min={0}
+          onChange={(v, f) =>
+            apply(
+              ids,
+              {
+                "stroke-width": v ?? "0px",
+                ...(dash && dash !== MIXED && v ? { "stroke-dasharray": dashFor(kindOf(dash), num(v) ?? 1) } : {}),
+              },
+              f,
+            )
+          }
+        />
+        <SelectField
+          title="Dashes"
+          value={kindOfDash}
+          options={DASHES}
+          onChange={(k) => apply(ids, { "stroke-dasharray": dashFor(k, sw || 1) })}
+        />
       </Row>
       <Row>
-        <SelectField label="Caps" title="Ends of open paths" value={styleVal(ids, "stroke-linecap") ?? "butt"} options={[{ value: "round", label: "Round" }, { value: "square", label: "Square" }, { value: "butt", label: "Flat" }]} onChange={(v) => apply(ids, { "stroke-linecap": v === "butt" ? null : v })} />
-        <SelectField label="Join" title="Corners of the stroke" value={styleVal(ids, "stroke-linejoin") ?? "miter"} options={[{ value: "round", label: "Round" }, { value: "miter", label: "Miter" }, { value: "bevel", label: "Bevel" }]} onChange={(v) => apply(ids, { "stroke-linejoin": v === "miter" ? null : v })} />
+        <SelectField
+          label="Caps"
+          title="Ends of open paths"
+          value={styleVal(ids, "stroke-linecap") ?? "butt"}
+          options={[
+            { value: "round", label: "Round" },
+            { value: "square", label: "Square" },
+            { value: "butt", label: "Flat" },
+          ]}
+          onChange={(v) => apply(ids, { "stroke-linecap": v === "butt" ? null : v })}
+        />
+        <SelectField
+          label="Join"
+          title="Corners of the stroke"
+          value={styleVal(ids, "stroke-linejoin") ?? "miter"}
+          options={[
+            { value: "round", label: "Round" },
+            { value: "miter", label: "Miter" },
+            { value: "bevel", label: "Bevel" },
+          ]}
+          onChange={(v) => apply(ids, { "stroke-linejoin": v === "miter" ? null : v })}
+        />
       </Row>
       {ids.length === 1 && <PointFields id={ids[0]} />}
       {ids.length === 1 && (
@@ -193,13 +279,14 @@ export function VectorSection({ ids }: { ids: string[] }) {
 /** While editing points: the selected point's position in the layer (CSS px from its top left). */
 function PointFields({ id }: { id: string }) {
   const ve = useEditor((s) => s.vectorEdit);
-  useEditor((s) => s.version);
+  useChanges(layerTopics([id]));
   if (!ve || ve.id !== id || ve.sel.length !== 1) return null;
   const { si, ni } = unkey(ve.sel[0]);
   const f = captureFrame(id);
   const node = pathOf(id)[si]?.nodes[ni];
   if (!f || !node) return null;
-  const sx = f.ow / f.vw, sy = f.oh / f.vh;
+  const sx = f.ow / f.vw,
+    sy = f.oh / f.vh;
   const set = (axis: "x" | "y", v: string | null, final: boolean) => {
     const n = num(v ?? "");
     if (n === undefined) return;
@@ -217,8 +304,18 @@ function PointFields({ id }: { id: string }) {
   };
   return (
     <Row>
-      <NumberField label="X" title="Point X (from the layer's left)" value={String(round(node.x * sx))} onChange={(v, fin) => set("x", v, fin)} />
-      <NumberField label="Y" title="Point Y (from the layer's top)" value={String(round(node.y * sy))} onChange={(v, fin) => set("y", v, fin)} />
+      <NumberField
+        label="X"
+        title="Point X (from the layer's left)"
+        value={String(round(node.x * sx))}
+        onChange={(v, fin) => set("x", v, fin)}
+      />
+      <NumberField
+        label="Y"
+        title="Point Y (from the layer's top)"
+        value={String(round(node.y * sy))}
+        onChange={(v, fin) => set("y", v, fin)}
+      />
     </Row>
   );
 }

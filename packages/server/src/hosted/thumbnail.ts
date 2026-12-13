@@ -10,7 +10,15 @@ import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import * as Y from "yjs";
 import {
-  exportFramePage, frameInfo, framesOnPage, loadFrame, mediaToContainer, FRAME_CONTAINER, pagesOf, setTokensCss, tokensCss,
+  exportFramePage,
+  frameInfo,
+  framesOnPage,
+  loadFrame,
+  mediaToContainer,
+  FRAME_CONTAINER,
+  pagesOf,
+  setTokensCss,
+  tokensCss,
 } from "@design/core";
 
 const READ = "thumbnail";
@@ -65,11 +73,13 @@ export async function readFirstFrame(dir: string): Promise<{ doc: Y.Doc; frameId
   if (!entry || typeof entry.file !== "string") return null;
   const framesDir = resolve(dir, "frames");
   const path = resolve(dir, entry.file);
-  if (!path.startsWith(framesDir + "/")) return null;
+  if (!path.startsWith(`${framesDir}/`)) return null;
   const doc = new Y.Doc();
   setTokensCss(doc, await readFile(join(dir, "tokens.css"), "utf8").catch(() => ""), READ);
   // loadFrame parses (and so sanitizes) the file like any other load.
-  const { ids: [frameId] } = loadFrame(doc, await readFile(path, "utf8"), { x: 0, y: 0 }, READ);
+  const {
+    ids: [frameId],
+  } = loadFrame(doc, await readFile(path, "utf8"), { x: 0, y: 0 }, READ);
   return { doc, frameId };
 }
 
@@ -104,8 +114,10 @@ body {
 [data-frame] { box-shadow: 0 0 0 ${round(1 / scale)}px rgb(0 0 0 / 0.08), 0 ${round(2 / scale)}px ${round(8 / scale)}px rgb(0 0 0 / 0.08); }
 </style>`;
   // <base> goes first so relative URLs in the design's CSS (../assets/…) resolve against it too.
-  const page = exportFramePage(doc, frameId, { tokens: tokensCss(doc), title: info.name, head })
-    .replace("<head>\n", `<head>\n<base href="${attr(opts.base)}">\n`);
+  const page = exportFramePage(doc, frameId, { tokens: tokensCss(doc), title: info.name, head }).replace(
+    "<head>\n",
+    `<head>\n<base href="${attr(opts.base)}">\n`,
+  );
   // Width media queries would test the thumbnail's tiny viewport; make them test the frame's width instead.
   // Only the first <style> (the design's CSS) is rewritten: safeCssText guarantees it holds no "</style".
   const end = page.indexOf("</style>");

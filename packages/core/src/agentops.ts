@@ -14,13 +14,47 @@ import { OVERRIDE_KEYS, setOverrides, type OverrideKey } from "./overrides";
 import type * as Y from "yjs";
 import { parseHTML, serialize, type ParsedElement, type ParsedNode } from "./html";
 import {
-  addFrame, appendCss, deleteFrame, deleteSubtree, detach, insertParsed, moveNodes, nextFramePosition, requireElement, setAttributes,
-  setStyles, setText, targetPage, updateFrame, type OpResult,
+  addFrame,
+  appendCss,
+  deleteFrame,
+  deleteSubtree,
+  detach,
+  insertParsed,
+  moveNodes,
+  nextFramePosition,
+  requireElement,
+  setAttributes,
+  setStyles,
+  setText,
+  targetPage,
+  updateFrame,
+  type OpResult,
 } from "./ops";
 import {
-  attrsOf, childrenOf, frameOf, framesOf, getNode, isFrame, isInside, layerName, nodesOf, parentOf, reader, styleOf, textContent,
+  attrsOf,
+  childrenOf,
+  frameOf,
+  framesOf,
+  getNode,
+  isFrame,
+  isInside,
+  layerName,
+  nodesOf,
+  parentOf,
+  reader,
+  styleOf,
+  textContent,
 } from "./doc";
-import { createInstance, detachInstance, instanceMain, instanceRootOf, isComponent, resetInstance, resolveMain, wouldNest } from "./components";
+import {
+  createInstance,
+  detachInstance,
+  instanceMain,
+  instanceRootOf,
+  isComponent,
+  resetInstance,
+  resolveMain,
+  wouldNest,
+} from "./components";
 import { bindProperty, parseVariant, setInstanceProps, setVariantValues } from "./variants";
 import { moveFramesToPage, pageOf } from "./pages";
 
@@ -78,7 +112,8 @@ export function draw(doc: Y.Doc, html: string, target: DrawTarget, origin: unkno
       roots.push(...ids.filter((id) => getNode(doc, id)?.get("type") === "element"));
       appendCss(doc, frameOf(doc, target.parent), parsed.css);
     } else {
-      if (parsed.nodes.some((n) => n.type === "text" && n.text.trim())) warnings.push("Text outside an element was left out: each top-level element is a frame.");
+      if (parsed.nodes.some((n) => n.type === "text" && n.text.trim()))
+        warnings.push("Text outside an element was left out: each top-level element is a frame.");
       const page = targetPage(doc, target.page, origin);
       elementsOf(parsed.nodes).forEach((el, i) => {
         if (!getAttr(el, "data-name")) el.attrs.push(["data-name", "Frame"]);
@@ -86,7 +121,8 @@ export function draw(doc: Y.Doc, html: string, target: DrawTarget, origin: unkno
         if (!hasStyle(el, "overflow")) el.style.push(["overflow", "hidden"]);
         if (!hasStyle(el, "width")) el.style.push(["width", "1440px"]);
         if (!hasStyle(el, "background") && !hasStyle(el, "background-color")) el.style.push(["background", "#ffffff"]);
-        const pos = i === 0 && target.x !== undefined && target.y !== undefined ? { x: target.x, y: target.y } : nextFramePosition(doc, page);
+        const pos =
+          i === 0 && target.x !== undefined && target.y !== undefined ? { x: target.x, y: target.y } : nextFramePosition(doc, page);
         roots.push(addFrame(doc, el, pos, parsed.css, page));
       });
       if (!roots.length) throw new Error("Nothing to draw: give at least one element (each top-level element becomes a frame).");
@@ -144,7 +180,7 @@ function resolvePlaceholders(doc: Y.Doc, roots: string[], origin: unknown, warni
   const found: string[] = [];
   const walk = (id: string) => {
     const n = getNode(doc, id);
-    if (!n || n.get("type") !== "element") return;
+    if (n?.get("type") !== "element") return;
     if (PLACEHOLDERS.some((a) => attrsOf(n)?.has(a))) found.push(id);
     for (const c of childrenOf(n)?.toArray() ?? []) walk(c);
   };
@@ -207,9 +243,31 @@ function resolvePlaceholders(doc: Y.Doc, roots: string[], origin: unknown, warni
 
 /** Styles that place a layer in its parent (kept when a layer is swapped for an instance). */
 const PLACEMENT = new Set([
-  "position", "left", "top", "right", "bottom", "inset", "margin", "margin-top", "margin-right", "margin-bottom", "margin-left",
-  "flex", "flex-grow", "flex-shrink", "flex-basis", "align-self", "justify-self", "order", "grid-area", "grid-column", "grid-row", "z-index",
-  "width", "max-width", "min-width",
+  "position",
+  "left",
+  "top",
+  "right",
+  "bottom",
+  "inset",
+  "margin",
+  "margin-top",
+  "margin-right",
+  "margin-bottom",
+  "margin-left",
+  "flex",
+  "flex-grow",
+  "flex-shrink",
+  "flex-basis",
+  "align-self",
+  "justify-self",
+  "order",
+  "grid-area",
+  "grid-column",
+  "grid-row",
+  "z-index",
+  "width",
+  "max-width",
+  "min-width",
 ]);
 function placement(style: Record<string, string>): Record<string, string | null> {
   const out: Record<string, string | null> = { position: null, left: null, top: null, right: null, bottom: null, margin: null };
@@ -223,14 +281,16 @@ function namedLayers(doc: Y.Doc, roots: string[], max = 60): { id: string; name:
   const walk = (id: string, root: boolean) => {
     if (out.length >= max) return;
     const n = getNode(doc, id);
-    if (!n || n.get("type") !== "element") return;
+    if (n?.get("type") !== "element") return;
     const name = attrsOf(n)?.get("data-name");
     if (name || root) out.push({ id, name: name ?? layerName(doc, id) });
     // An instance's inner layers belong to its component: name the instance only.
     if (instanceMain(doc, id) !== undefined && !root) return;
     for (const c of childrenOf(n)?.toArray() ?? []) walk(c, false);
   };
-  roots.forEach((r) => walk(r, true));
+  roots.forEach((r) => {
+    walk(r, true);
+  });
   return out;
 }
 
@@ -290,7 +350,10 @@ export function editLayers(doc: Y.Doc, changes: LayerChange[], origin: unknown):
     need(c.instance_of);
     need(c.link?.to);
   }
-  if (unknown.size) throw new Error(`Unknown ids: ${[...unknown].map((i) => `#${i}`).join(", ")}. Nothing was changed; call outline or search for current ids.`);
+  if (unknown.size)
+    throw new Error(
+      `Unknown ids: ${[...unknown].map((i) => `#${i}`).join(", ")}. Nothing was changed; call outline or search for current ids.`,
+    );
 
   const warnings: string[] = [];
   const changed: string[] = [];
@@ -302,7 +365,10 @@ export function editLayers(doc: Y.Doc, changes: LayerChange[], origin: unknown):
         if (c.instance_of) id = swapInstance(doc, id, c.instance_of, origin);
         if (c.detach) detachInstance(doc, id, origin);
         if (c.reset) resetInstance(doc, id, origin);
-        if (c.variant !== undefined) warnings.push(...setVariantValues(doc, id, Object.fromEntries(parseVariant(c.variant)), origin).warnings.map((w) => `${label}: ${w}`));
+        if (c.variant !== undefined)
+          warnings.push(
+            ...setVariantValues(doc, id, Object.fromEntries(parseVariant(c.variant)), origin).warnings.map((w) => `${label}: ${w}`),
+          );
         if (c.bind?.visible !== undefined) bindProperty(doc, id, "boolean", c.bind.visible, origin);
         if (c.bind?.text !== undefined) bindProperty(doc, id, "text", c.bind.text, origin);
         if (c.props) warnings.push(...setInstanceProps(doc, id, c.props, origin).warnings.map((w) => `${label}: ${w}`));
@@ -326,7 +392,10 @@ export function editLayers(doc: Y.Doc, changes: LayerChange[], origin: unknown):
             if (pos === "absolute" || pos === "fixed") {
               if (c.x !== undefined) box.left = `${Math.round(c.x)}px`;
               if (c.y !== undefined) box.top = `${Math.round(c.y)}px`;
-            } else warnings.push(`${label}: x/y move absolutely positioned layers; this one flows in its parent's layout (set style position: absolute, or reorder with index).`);
+            } else
+              warnings.push(
+                `${label}: x/y move absolutely positioned layers; this one flows in its parent's layout (set style position: absolute, or reorder with index).`,
+              );
           }
           if (Object.keys(box).length) setStyles(doc, [id], box, origin);
           if (c.page) warnings.push(`${label}: only frames move between pages.`);
@@ -397,11 +466,14 @@ export type Swap = {
 export function normColor(c: string): string | null {
   const s = c.trim().toLowerCase();
   let m = /^#([0-9a-f]{3,4})$/.exec(s);
-  if (m) return "#" + [...m[1]].map((x) => x + x).join("");
+  if (m) return `#${[...m[1]].map((x) => x + x).join("")}`;
   if (/^#([0-9a-f]{6}|[0-9a-f]{8})$/.test(s)) return s;
   m = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:[\s,/]+([\d.]+%?))?\s*\)$/.exec(s);
   if (m) {
-    const hex = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+    const hex = (n: number) =>
+      Math.max(0, Math.min(255, Math.round(n)))
+        .toString(16)
+        .padStart(2, "0");
     const a = m[4] === undefined ? 1 : m[4].endsWith("%") ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
     return `#${hex(+m[1])}${hex(+m[2])}${hex(+m[3])}${a < 1 ? hex(a * 255) : ""}`;
   }
@@ -409,7 +481,12 @@ export function normColor(c: string): string | null {
 }
 const COLOR_RE = /#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)/g;
 
-const firstFamily = (v: string) => v.split(",")[0].trim().replace(/^["']|["']$/g, "").toLowerCase();
+const firstFamily = (v: string) =>
+  v
+    .split(",")[0]
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .toLowerCase();
 
 /** Re-brand: swap colors, fonts and radii across a frame or the whole file in one step. Returns how many values changed. */
 export function swapStyles(doc: Y.Doc, swap: Swap, origin: unknown): number {
@@ -436,7 +513,7 @@ export function swapStyles(doc: Y.Doc, swap: Swap, origin: unknown): number {
   doc.transact(() => {
     for (const id of scope) {
       const n = getNode(doc, id);
-      if (!n || n.get("type") !== "element") continue;
+      if (n?.get("type") !== "element") continue;
       const style = styleOf(n)!;
       for (const [prop, value] of [...style.entries()]) {
         let next = value;
@@ -444,7 +521,14 @@ export function swapStyles(doc: Y.Doc, swap: Swap, origin: unknown): number {
         if (fonts.size && (prop === "font-family" || prop === "font")) {
           const fam = firstFamily(prop === "font" ? value.replace(/^.*?\d+(px|rem|em|%)(\/\S+)?\s+/, "") : value);
           const to = fonts.get(fam) ?? fonts.get("*");
-          if (to && prop === "font-family") next = [quoteFamily(to), ...value.split(",").slice(1).map((s) => s.trim())].join(", ");
+          if (to && prop === "font-family")
+            next = [
+              quoteFamily(to),
+              ...value
+                .split(",")
+                .slice(1)
+                .map((s) => s.trim()),
+            ].join(", ");
         }
         if (radii.size && /radius$/.test(prop)) {
           const norm = value.trim().replace(/\s+/g, " ");
@@ -472,7 +556,8 @@ export function swapStyles(doc: Y.Doc, swap: Swap, origin: unknown): number {
         const css = String(n.get("css") ?? "");
         let next = colors.size ? recolor(css) : css;
         for (const [from, to] of fonts) {
-          if (from !== "*") next = next.replace(new RegExp(`(["']?)${from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\1(?=\\s*[,;}])`, "gi"), quoteFamily(to));
+          if (from !== "*")
+            next = next.replace(new RegExp(`(["']?)${from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\1(?=\\s*[,;}])`, "gi"), quoteFamily(to));
         }
         if (next !== css) {
           n.set("css", next);
@@ -509,7 +594,13 @@ function kindOf(doc: Y.Doc, id: string): LayerKind {
   if (instanceMain(doc, id) !== undefined) return "instance";
   const tag = String(n.get("tag"));
   if (tag === "svg") return "icon";
-  if (tag === "img" || tag === "picture" || tag === "video" || /url\(/.test(styleOf(n)?.get("background-image") ?? styleOf(n)?.get("background") ?? "")) return "image";
+  if (
+    tag === "img" ||
+    tag === "picture" ||
+    tag === "video" ||
+    /url\(/.test(styleOf(n)?.get("background-image") ?? styleOf(n)?.get("background") ?? "")
+  )
+    return "image";
   const kids = childrenOf(n)?.toArray() ?? [];
   if (kids.some((c) => getNode(doc, c)?.get("type") === "element")) return "container";
   return "text";
@@ -521,27 +612,38 @@ export function searchLayers(doc: Y.Doc, q: SearchQuery): { hits: SearchHit[]; t
   const hits: SearchHit[] = [];
   let total = 0;
   const limit = q.limit ?? 50;
-  const roots = q.within ? [q.within] : framesOf(doc).toArray().filter((f) => !q.page || pageOf(doc, f) === q.page);
+  const roots = q.within
+    ? [q.within]
+    : framesOf(doc)
+        .toArray()
+        .filter((f) => !q.page || pageOf(doc, f) === q.page);
   if (q.within && !getNode(doc, q.within)) throw new Error(`Unknown id #${q.within}.`);
   const visit = (id: string) => {
     const n = getNode(doc, id);
-    if (!n || n.get("type") !== "element") return;
+    if (n?.get("type") !== "element") return;
     let ok = true;
     let match: string | undefined;
     if (q.kind && kindOf(doc, id) !== q.kind) ok = false;
     if (ok && words.length) {
       const attrs = attrsOf(n);
       // Its own text only: a container shouldn't match every word in everything inside it.
-      const own = (childrenOf(n)?.toArray() ?? []).map((c) => getNode(doc, c)).filter((c) => c?.get("type") === "text").map((c) => String(c!.get("text") ?? "")).join(" ");
+      const own = (childrenOf(n)?.toArray() ?? [])
+        .map((c) => getNode(doc, c))
+        .filter((c) => c?.get("type") === "text")
+        .map((c) => String(c!.get("text") ?? ""))
+        .join(" ");
       const hay = [attrs?.get("data-name"), own, n.get("tag"), id, attrs?.get("alt"), attrs?.get("href"), attrs?.get("placeholder")]
-        .filter(Boolean).join(" ").toLowerCase();
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
       ok = words.every((w) => hay.includes(w));
     }
     if (ok && q.style) {
       const prop = q.style.property?.toLowerCase();
       const val = q.style.value?.toLowerCase();
       ok = [...(styleOf(n)?.entries() ?? [])].some(([p, v]) => {
-        if (prop && !(p === prop || p.startsWith(prop + "-") || (prop === "color" && /color|background|border|fill|stroke|shadow/.test(p)))) return false;
+        if (prop && !(p === prop || p.startsWith(`${prop}-`) || (prop === "color" && /color|background|border|fill|stroke|shadow/.test(p))))
+          return false;
         if (!val) return true;
         const hit = v.toLowerCase().includes(val) || (!!wantColor && (v.match(COLOR_RE) ?? []).some((c) => normColor(c) === wantColor));
         if (hit) match = `${p}: ${v}`;
@@ -552,7 +654,15 @@ export function searchLayers(doc: Y.Doc, q: SearchQuery): { hits: SearchHit[]; t
       total++;
       if (hits.length < limit) {
         const frame = frameOf(doc, id) ?? null;
-        hits.push({ id, name: layerName(doc, id), tag: String(n.get("tag")), kind: kindOf(doc, id), frame, text: textContent(doc, id, 60), match });
+        hits.push({
+          id,
+          name: layerName(doc, id),
+          tag: String(n.get("tag")),
+          kind: kindOf(doc, id),
+          frame,
+          text: textContent(doc, id, 60),
+          match,
+        });
       }
     }
     for (const c of childrenOf(n)?.toArray() ?? []) visit(c);

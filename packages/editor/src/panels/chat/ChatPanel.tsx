@@ -1,17 +1,40 @@
 /** The built-in AI chat: talks to the model of your choice with your own key, and edits the design live. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, CircleAlert, FileText, Gauge, ImageOff, ImagePlus, KeyRound, MousePointer2, RotateCcw, Settings, Sparkles, SquarePen, X } from "lucide-react";
+import {
+  ChevronDown,
+  CircleAlert,
+  FileText,
+  Gauge,
+  ImageOff,
+  ImagePlus,
+  KeyRound,
+  MousePointer2,
+  RotateCcw,
+  Settings,
+  Sparkles,
+  SquarePen,
+  X,
+} from "lucide-react";
 import { getNode, layerName, listPages } from "@design/core";
 import { Button } from "@/ui/button";
 import { FollowToggle } from "../../canvas/FollowAI";
-import { doc } from "../../doc";
-import { useEditor } from "../../state";
+import { doc } from "../../state/doc";
+import { useEditor } from "../../state/store";
 import { MenuButton, tidy, type MenuEntry } from "../../ui/Menu";
 import { CopyButton, InlineMarkdown, Markdown } from "./markdown";
-import { currentLabel, isReady, modelLabel, modelOf, PROVIDERS, providersFor, useAiSettings, type Settings as AiSettings } from "./settings";
+import {
+  currentLabel,
+  isReady,
+  modelLabel,
+  modelOf,
+  PROVIDERS,
+  providersFor,
+  useAiSettings,
+  type Settings as AiSettings,
+} from "./settings";
 import { IDEAS, IDEAS_SELECTED } from "./ideas";
 import { SetupCard } from "./SetupCard";
-import { useChat, type Item, type Part } from "./store";
+import { useChat, type Item } from "./store";
 import { MAX_IMAGES, pickImages, prepareImage, type Attachment } from "./images";
 import { followUps, type FollowUp } from "./turn";
 import { ChatHistory } from "./elements/history";
@@ -23,9 +46,18 @@ import { Working } from "./elements/shimmer";
 import { Suggestions } from "./elements/suggestion";
 import { ToolGroup, type ToolPart } from "./elements/tool";
 import { TurnChanges } from "./elements/turn-changes";
+import { useChanges } from "../../state/changes";
 
 /** Text parts in order, thinking as Reasoning, each run of tool calls as one group. */
-function AssistantView({ item, live, latest, latestChange, onRetry, suggestions, onPick }: {
+function AssistantView({
+  item,
+  live,
+  latest,
+  latestChange,
+  onRetry,
+  suggestions,
+  onPick,
+}: {
   item: Extract<Item, { role: "assistant" }>;
   live: boolean;
   latest: boolean;
@@ -53,7 +85,10 @@ function AssistantView({ item, live, latest, latestChange, onRetry, suggestions,
   const tail = parts[parts.length - 1];
   // Before the first token, and between a finished tool call and the model's next step, nothing else moves.
   const waiting = live && (!tail || (tail.kind === "tool" && tail.status !== "running"));
-  const text = parts.filter((p) => p.kind === "text").map((p) => p.text).join("\n\n");
+  const text = parts
+    .filter((p) => p.kind === "text")
+    .map((p) => p.text)
+    .join("\n\n");
   return (
     <AssistantMessage>
       {out}
@@ -77,18 +112,48 @@ function AssistantView({ item, live, latest, latestChange, onRetry, suggestions,
         </MessageActions>
       )}
       {!live && !!item.changed?.length && <TurnChanges item={item} latest={latestChange} />}
-      {!live && !!suggestions?.length && <div className="chat-followups pt-0.5"><Suggestions items={suggestions} onPick={onPick} align="start" label="Suggestions" /></div>}
+      {!live && !!suggestions?.length && (
+        <div className="chat-followups pt-0.5">
+          <Suggestions items={suggestions} onPick={onPick} align="start" label="Suggestions" />
+        </div>
+      )}
     </AssistantMessage>
   );
 }
 
 /** What went wrong, in plain words, with the next step. */
-function ErrorView({ item, busy, onFixKey, onRetry }: { item: Extract<Item, { role: "error" }>; busy: boolean; onFixKey: () => void; onRetry?: (withoutImages?: boolean) => void }) {
+function ErrorView({
+  item,
+  busy,
+  onFixKey,
+  onRetry,
+}: {
+  item: Extract<Item, { role: "error" }>;
+  busy: boolean;
+  onFixKey: () => void;
+  onRetry?: (withoutImages?: boolean) => void;
+}) {
   const limit = /usage limit/i.test(item.text);
-  const retry = onRetry && <Button variant="outline" size="sm" disabled={busy} onClick={() => onRetry()}>Try again</Button>;
+  const retry = onRetry && (
+    <Button variant="outline" size="sm" disabled={busy} onClick={() => onRetry()}>
+      Try again
+    </Button>
+  );
   if (item.code === "auth") {
     return (
-      <Alert icon={KeyRound} tone="error" title="Your API key didn't work." actions={<><Button variant="outline" size="sm" onClick={onFixKey}>Update key</Button>{retry}</>}>
+      <Alert
+        icon={KeyRound}
+        tone="error"
+        title="Your API key didn't work."
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={onFixKey}>
+              Update key
+            </Button>
+            {retry}
+          </>
+        }
+      >
         <InlineMarkdown text={item.text} />
       </Alert>
     );
@@ -99,7 +164,14 @@ function ErrorView({ item, busy, onFixKey, onRetry }: { item: Extract<Item, { ro
         icon={Settings}
         tone="info"
         title="The chat isn't set up yet."
-        actions={<><Button variant="outline" size="sm" onClick={() => useEditor.getState().set({ dialog: "settings" })}>Providers and keys</Button>{retry}</>}
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={() => useEditor.getState().set({ dialog: "settings" })}>
+              Providers and keys
+            </Button>
+            {retry}
+          </>
+        }
       >
         <InlineMarkdown text={item.text} />
       </Alert>
@@ -111,16 +183,30 @@ function ErrorView({ item, busy, onFixKey, onRetry }: { item: Extract<Item, { ro
         icon={ImageOff}
         tone="info"
         title="This model can't read images."
-        actions={onRetry && <Button variant="outline" size="sm" disabled={busy} onClick={() => onRetry(true)}>Send without images</Button>}
+        actions={
+          onRetry && (
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => onRetry(true)}>
+              Send without images
+            </Button>
+          )
+        }
       >
         <InlineMarkdown text={item.text} />
       </Alert>
     );
   }
   if (limit) {
-    return <Alert icon={Gauge} tone="info" title="Usage limit reached" actions={retry}><InlineMarkdown text={item.text} /></Alert>;
+    return (
+      <Alert icon={Gauge} tone="info" title="Usage limit reached" actions={retry}>
+        <InlineMarkdown text={item.text} />
+      </Alert>
+    );
   }
-  return <Alert icon={CircleAlert} tone="error" title="Something went wrong." actions={retry}><InlineMarkdown text={item.text} /></Alert>;
+  return (
+    <Alert icon={CircleAlert} tone="error" title="Something went wrong." actions={retry}>
+      <InlineMarkdown text={item.text} />
+    </Alert>
+  );
 }
 
 /** The model in use, and a quick switch between models of providers that are set up. */
@@ -130,17 +216,26 @@ function ModelMenu({ settings, hosted }: { settings: AiSettings; hosted: boolean
   const name = currentLabel(settings);
 
   const items = (): MenuEntry[] => [
-    ...providersFor(hosted).filter((p) => isReady(settings, hosted, p.id)).flatMap((p): MenuEntry[] => [
-      { heading: p.short },
-      // Claude Code can also be left on its own default model ("").
-      ...[...new Set([...(p.id === "claude-code" ? [""] : []), ...p.models, modelOf(settings, p.id)].filter((m) => m || p.id === "claude-code"))].map((m) => ({
-        label: m ? modelLabel(m) : "Default model",
-        title: m || "Claude Code's default",
-        checked: p.id === current && m === model,
-        run: () => void useAiSettings.getState().save({ ai: { provider: p.id, models: { [p.id]: m } } })
-          .catch((e: Error) => useEditor.getState().notify(e.message)),
-      })),
-    ]),
+    ...providersFor(hosted)
+      .filter((p) => isReady(settings, hosted, p.id))
+      .flatMap((p): MenuEntry[] => [
+        { heading: p.short },
+        // Claude Code can also be left on its own default model ("").
+        ...[
+          ...new Set(
+            [...(p.id === "claude-code" ? [""] : []), ...p.models, modelOf(settings, p.id)].filter((m) => m || p.id === "claude-code"),
+          ),
+        ].map((m) => ({
+          label: m ? modelLabel(m) : "Default model",
+          title: m || "Claude Code's default",
+          checked: p.id === current && m === model,
+          run: () =>
+            void useAiSettings
+              .getState()
+              .save({ ai: { provider: p.id, models: { [p.id]: m } } })
+              .catch((e: Error) => useEditor.getState().notify(e.message)),
+        })),
+      ]),
     "separator",
     { label: "Providers and keys…", icon: Settings, run: () => useEditor.getState().set({ dialog: "settings" }) },
   ];
@@ -165,7 +260,7 @@ function ModelMenu({ settings, hosted }: { settings: AiSettings; hosted: boolean
 function ContextChip() {
   const selection = useEditor((s) => s.selection);
   const pageId = useEditor((s) => s.page);
-  useEditor((s) => s.version); // layer and page names can change
+  useChanges(["structure"]); // layer and page names can change
   const pages = listPages(doc);
   const page = (pages.find((p) => p.id === pageId) ?? pages[0])?.name ?? "Page";
   const names = selection.filter((id) => getNode(doc, id)).map((id) => layerName(doc, id));
@@ -186,15 +281,18 @@ function ContextChip() {
   );
 }
 
-
 function EmptyState({ hasSelection, ready, onPick }: { hasSelection: boolean; ready: boolean; onPick: (s: string) => void }) {
   return (
     <div className="chat-empty my-auto flex flex-col items-center gap-3 px-2 py-6 text-center animate-in fade-in-0 duration-300">
-      <span className="grid size-10 place-items-center rounded-xl bg-ai-soft text-ai" aria-hidden><Sparkles className="size-5" /></span>
+      <span className="grid size-10 place-items-center rounded-xl bg-ai-soft text-ai" aria-hidden>
+        <Sparkles className="size-5" />
+      </span>
       <div className="flex flex-col gap-1">
         <p className="m-0 text-sm font-semibold">{hasSelection ? "What should change?" : "What should we design?"}</p>
         <p className="m-0 max-w-64 text-xs/relaxed text-muted-foreground">
-          {hasSelection ? "Ask for a change to the selection. Edits land live; undo the whole turn in one step." : "Ask for a design or a change. Edits land live on the canvas; undo the whole turn in one step."}
+          {hasSelection
+            ? "Ask for a change to the selection. Edits land live; undo the whole turn in one step."
+            : "Ask for a design or a change. Edits land live on the canvas; undo the whole turn in one step."}
         </p>
       </div>
       {ready && <Suggestions items={hasSelection ? IDEAS_SELECTED : IDEAS} onPick={onPick} />}
@@ -242,11 +340,15 @@ export function ChatPanel() {
   // Fresh settings each time the panel opens: they may have changed in another tab or through the API.
   const [fresh, setFresh] = useState(false);
   useEffect(() => {
-    void useAiSettings.getState().load().finally(() => setFresh(true));
+    void useAiSettings
+      .getState()
+      .load()
+      .finally(() => setFresh(true));
   }, []);
 
   // A "not set up" error (e.g. Claude Code signed out meanwhile): look again, so the setup card can say what to do.
   const lastError = items[items.length - 1]?.role === "error" && (items[items.length - 1] as { code?: string }).code === "setup";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-checks Claude Code only when a new error arrives
   useEffect(() => {
     if (lastError && settings?.ai.provider === "claude-code") void useAiSettings.getState().checkClaudeCode(true);
   }, [lastError]);
@@ -258,6 +360,7 @@ export function ChatPanel() {
 
   // Focus the message box when the chat opens, when it comes back after setup, and when asked (a shortcut);
   // while the chat needs setting up, the setup card's first field instead.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: focuses the message box on each request (focusRequest is the trigger)
   useEffect(() => {
     if (composer) input.current?.focus();
     else if (setup) document.querySelector<HTMLElement>(".chat-setup [data-autofocus], .chat-setup :is(select, input)")?.focus();
@@ -289,6 +392,7 @@ export function ChatPanel() {
 
   // A prompt handed over from the empty canvas: sent as soon as the chat can (after setup if it needs it).
   const draft = useChat((s) => s.draft);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sends the queued draft once, when the chat becomes ready
   useEffect(() => {
     if (!composer || !draft) return;
     useChat.setState({ draft: null });
@@ -325,7 +429,9 @@ export function ChatPanel() {
     >
       {dragging && (
         <div className="chat-drop pointer-events-none absolute inset-2 z-10 grid place-items-center rounded-xl border-2 border-dashed border-ring bg-background/90 animate-in fade-in-0 duration-150">
-          <span className="flex items-center gap-2 text-sm font-medium"><ImagePlus className="size-4" aria-hidden /> Drop images to attach</span>
+          <span className="flex items-center gap-2 text-sm font-medium">
+            <ImagePlus className="size-4" aria-hidden /> Drop images to attach
+          </span>
         </div>
       )}
       <header className="chat-head flex h-9 flex-none items-center gap-0.5 border-b pr-1.5 pl-3">
@@ -335,16 +441,35 @@ export function ChatPanel() {
         </h2>
         <FollowToggle className="size-6 [&_svg]:size-3.5" />
         <ChatHistory disabled={busy} onOpen={clearComposer} />
-        <Button variant="ghost" size="icon-sm" aria-label="New chat" title="New chat (this one stays in Past chats)" disabled={!items.length && !busy} onClick={() => {
-          reset();
-          clearComposer();
-        }}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="New chat"
+          title="New chat (this one stays in Past chats)"
+          disabled={!items.length && !busy}
+          onClick={() => {
+            reset();
+            clearComposer();
+          }}
+        >
           <SquarePen className="size-3.5" />
         </Button>
-        <Button variant="ghost" size="icon-sm" aria-label="AI settings" title="Providers and keys" onClick={() => useEditor.getState().set({ dialog: "settings" })}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="AI settings"
+          title="Providers and keys"
+          onClick={() => useEditor.getState().set({ dialog: "settings" })}
+        >
           <Settings className="size-3.5" />
         </Button>
-        <Button variant="ghost" size="icon-sm" aria-label="Close chat" title="Close" onClick={() => useEditor.getState().set({ chatOpen: false })}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Close chat"
+          title="Close"
+          onClick={() => useEditor.getState().set({ chatOpen: false })}
+        >
           <X className="size-3.5" />
         </Button>
       </header>
@@ -357,7 +482,11 @@ export function ChatPanel() {
                 key={item.id}
                 text={item.text}
                 images={item.images}
-                actions={<MessageActions><CopyButton text={() => item.text} label="Copy" /></MessageActions>}
+                actions={
+                  <MessageActions>
+                    <CopyButton text={() => item.text} label="Copy" />
+                  </MessageActions>
+                }
               />
             );
           }
@@ -370,10 +499,14 @@ export function ChatPanel() {
                 live={busy && item === last}
                 latest={isLatest}
                 latestChange={i === lastChange}
-                onRetry={isLatest && canRegenerate ? () => {
-                  conversation.current?.toBottom();
-                  void regenerate();
-                } : undefined}
+                onRetry={
+                  isLatest && canRegenerate
+                    ? () => {
+                        conversation.current?.toBottom();
+                        void regenerate();
+                      }
+                    : undefined
+                }
                 suggestions={isLatest && replyDone ? followUps(item) : undefined}
                 onPick={submit}
               />
@@ -387,17 +520,31 @@ export function ChatPanel() {
               item={item}
               busy={busy}
               onFixKey={() => setFixing(true)}
-              onRetry={canRetry ? (withoutImages) => {
-                conversation.current?.toBottom();
-                void retry(withoutImages);
-              } : undefined}
+              onRetry={
+                canRetry
+                  ? (withoutImages) => {
+                      conversation.current?.toBottom();
+                      void retry(withoutImages);
+                    }
+                  : undefined
+              }
             />
           );
         })}
         {setup && draft && <Notice>Connect a model below and your message will be sent: “{draft}”</Notice>}
-        {setup && settings && <SetupCard key={settings.ai.provider} settings={settings} hosted={hosted} fix={fixing && ready !== false} onDone={() => setFixing(false)} />}
+        {setup && settings && (
+          <SetupCard
+            key={settings.ai.provider}
+            settings={settings}
+            hosted={hosted}
+            fix={fixing && ready !== false}
+            onDone={() => setFixing(false)}
+          />
+        )}
       </Conversation>
-      <div className="sr-only" role="status">{status}</div>
+      <div className="sr-only" role="status">
+        {status}
+      </div>
       {composer && (
         <PromptInput
           inputRef={input}
@@ -408,7 +555,12 @@ export function ChatPanel() {
           busy={busy}
           waiting={busy && last?.role === "assistant" && last.parts.length === 0}
           placeholder={hasSelection ? "Ask about the selection…" : "Describe a design or a change…"}
-          toolbar={<><ContextChip />{settings && <ModelMenu settings={settings} hosted={hosted} />}</>}
+          toolbar={
+            <>
+              <ContextChip />
+              {settings && <ModelMenu settings={settings} hosted={hosted} />}
+            </>
+          }
           attachments={attachments}
           onAttach={(files) => void attach(files)}
           onRemove={(id) => {
@@ -422,4 +574,3 @@ export function ChatPanel() {
     </aside>
   );
 }
-

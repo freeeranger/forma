@@ -1,17 +1,14 @@
 /** Dragging assets (components, icons, images) from the Assets panel onto the canvas, or clicking to insert. */
-import { apiUrl } from "../../api";
+import { apiUrl } from "../../lib/api";
 import { insertInstance, placeHTMLAt, placeInstance } from "../../canvas/gestures";
 import { viewportEl } from "../../canvas/geometry";
 import { hitAtPoint } from "../../canvas/selection";
 import { frameHosts, elementFor } from "../../canvas/renderer";
-import { undoManager } from "../../doc";
-import { useEditor } from "../../state";
+import { undoManager } from "../../state/doc";
+import { useEditor } from "../../state/store";
 
 export const ASSET_TYPE = "application/x-design-asset";
-export type Asset =
-  | { kind: "component"; id: string }
-  | { kind: "icon"; name: string }
-  | { kind: "image"; src: string; name: string };
+export type Asset = { kind: "component"; id: string } | { kind: "icon"; name: string } | { kind: "image"; src: string; name: string };
 
 export async function iconMarkup(name: string, size = 24): Promise<string> {
   const res = await fetch(apiUrl(`/api/icons/svg?name=${encodeURIComponent(name)}&size=${size}`));

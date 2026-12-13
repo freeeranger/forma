@@ -1,7 +1,7 @@
 /** Right side: Design / Prototype / Code for the selection, or the comments list in comment mode. */
 import { PanelRightClose } from "lucide-react";
-import { withKeys } from "../keys";
-import { setPanels, useEditor, type RightTab } from "../state";
+import { withKeys } from "../commands/keys";
+import { setPanels, useEditor, type RightTab } from "../state/store";
 import { PanelTabs } from "../ui/Tabs";
 import { Button } from "@/ui/button";
 import { CodePanel } from "./CodePanel";
@@ -27,7 +27,14 @@ export function RightPanel() {
         value={tab}
         onChange={(t) => useEditor.getState().set({ rightTab: t })}
         end={
-          <Button variant="ghost" size="icon-sm" className="[&_svg:not([class*='size-'])]:size-3.5" aria-label="Hide right panel" title={withKeys("Hide right panel", "Mod+\\")} onClick={() => setPanels({ right: false })}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="[&_svg:not([class*='size-'])]:size-3.5"
+            aria-label="Hide right panel"
+            title={withKeys("Hide right panel", "Mod+\\")}
+            onClick={() => setPanels({ right: false })}
+          >
             <PanelRightClose />
           </Button>
         }

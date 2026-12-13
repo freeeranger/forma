@@ -9,10 +9,19 @@
     "dev": "concurrently -k -n server,editor -c blue,magenta \"npm run dev -w designhtml -- ../../examples/demo.design\" \"npm run dev -w @design/editor\"",
     "build": "npm run build -w designhtml",
     "start": "npm run build && node packages/server/bin/design.js",
-    "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm test --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p e2e",
+    "test": "npm test --workspaces --if-present",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "fix": "biome check --write .",
+    "test:e2e": "playwright test --project=chromium",
+    "test:e2e:browsers": "playwright test --project=firefox --project=webkit",
+    "test:e2e:all": "playwright test",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@playwright/test": "^1.65.2",
     "concurrently": "^10.1.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"

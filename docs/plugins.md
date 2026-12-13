@@ -55,42 +55,42 @@ Every call returns a promise. Errors (unknown layer, view-only file, bad argumen
 
 ### Reading
 
-| Method | Returns |
-|---|---|
-| `design.getSelection()` | ids of the selected layers |
-| `design.call("getPage")` | id of the page on screen |
-| `design.getNode(id)` | `{ id, type: "element", tag, name, frame, attributes, style, children }` or `{ id, type: "text", text }` |
-| `design.getParent(id)` | parent layer id, or `null` for a frame |
-| `design.getRendered(id, ["color", "font-size", …])` | computed CSS values as rendered on the canvas (the layer must be on the current page) |
-| `design.readHTML(id)` | the layer's HTML, with `data-id` attributes |
-| `design.call("getOutline", { id? })` | the compact text outline agents use |
-| `design.call("getTokens")` | `[{ name, value, kind }]` from tokens.css |
-| `design.call("listComponents")` | `[{ id, name, frame, instances }]` |
+| Method                                              | Returns                                                                                                  |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `design.getSelection()`                             | ids of the selected layers                                                                               |
+| `design.call("getPage")`                            | id of the page on screen                                                                                 |
+| `design.getNode(id)`                                | `{ id, type: "element", tag, name, frame, attributes, style, children }` or `{ id, type: "text", text }` |
+| `design.getParent(id)`                              | parent layer id, or `null` for a frame                                                                   |
+| `design.getRendered(id, ["color", "font-size", …])` | computed CSS values as rendered on the canvas (the layer must be on the current page)                    |
+| `design.readHTML(id)`                               | the layer's HTML, with `data-id` attributes                                                              |
+| `design.call("getOutline", { id? })`                | the compact text outline agents use                                                                      |
+| `design.call("getTokens")`                          | `[{ name, value, kind }]` from tokens.css                                                                |
+| `design.call("listComponents")`                     | `[{ id, name, frame, instances }]`                                                                       |
 
 ### Editing
 
-| Method | Does |
-|---|---|
-| `design.setSelection(ids)` | selects layers |
-| `design.setStyles(ids, { padding: "16px", color: null })` | sets (or with `null` removes) inline CSS |
-| `design.setText(id, text)` | replaces a layer's content with text |
-| `design.setAttributes(id, { alt: "…", "data-name": "Title" })` | sets or removes attributes |
-| `design.insertHTML(parentId, html, index?)` | adds layers; returns their ids |
-| `design.call("replaceNode", { id, html })` | replaces a layer (keeps its id) |
-| `design.call("deleteNodes", { ids })` | deletes layers |
-| `design.call("createFrame", { name, html, width?, height?, x?, y?, background? })` | adds a frame on the current page |
-| `design.call("setToken", { name: "--brand", value: "#e11d48" })` | sets a design token |
-| `design.call("createInstance", { componentId, parentId, index? })` | inserts a component instance |
+| Method                                                                             | Does                                     |
+| ---------------------------------------------------------------------------------- | ---------------------------------------- |
+| `design.setSelection(ids)`                                                         | selects layers                           |
+| `design.setStyles(ids, { padding: "16px", color: null })`                          | sets (or with `null` removes) inline CSS |
+| `design.setText(id, text)`                                                         | replaces a layer's content with text     |
+| `design.setAttributes(id, { alt: "…", "data-name": "Title" })`                     | sets or removes attributes               |
+| `design.insertHTML(parentId, html, index?)`                                        | adds layers; returns their ids           |
+| `design.call("replaceNode", { id, html })`                                         | replaces a layer (keeps its id)          |
+| `design.call("deleteNodes", { ids })`                                              | deletes layers                           |
+| `design.call("createFrame", { name, html, width?, height?, x?, y?, background? })` | adds a frame on the current page         |
+| `design.call("setToken", { name: "--brand", value: "#e11d48" })`                   | sets a design token                      |
+| `design.call("createInstance", { componentId, parentId, index? })`                 | inserts a component instance             |
 
 HTML goes through the same sanitizer as everything else: no scripts or event handlers.
 
 ### Interface
 
-| Method | Does |
-|---|---|
-| `design.notify(text)` | shows a toast in the editor |
-| `design.resize(width, height)` | resizes the plugin panel |
-| `design.close()` | closes the plugin |
+| Method                         | Does                        |
+| ------------------------------ | --------------------------- |
+| `design.notify(text)`          | shows a toast in the editor |
+| `design.resize(width, height)` | resizes the plugin panel    |
+| `design.close()`               | closes the plugin           |
 
 ### Events
 

@@ -15,9 +15,20 @@ import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 import * as Y from "yjs";
 import {
-  deleteNodes, frameInfo, framesOf, listPages, loadFrame, pageOf, pagesOf, reader, serialize, setTokensCss, tokensCss,
+  deleteNodes,
+  frameInfo,
+  framesOf,
+  listPages,
+  loadFrame,
+  pageOf,
+  pagesOf,
+  reader,
+  serialize,
+  setTokensCss,
+  tokensCss,
   type PageInfo,
-  briefText, setBrief,
+  briefText,
+  setBrief,
 } from "@design/core";
 
 const gz = promisify(gzip);
@@ -39,10 +50,12 @@ export function snapshotDoc(doc: Y.Doc): Snapshot {
   const read = reader(doc);
   return {
     pages: listPages(doc),
-    frames: framesOf(doc).toArray().map((id) => {
-      const { x, y, css } = frameInfo(doc, id);
-      return { id, x, y, page: pageOf(doc, id), html: (css ? `<style>\n${css}\n</style>\n` : "") + serialize(read, id) };
-    }),
+    frames: framesOf(doc)
+      .toArray()
+      .map((id) => {
+        const { x, y, css } = frameInfo(doc, id);
+        return { id, x, y, page: pageOf(doc, id), html: (css ? `<style>\n${css}\n</style>\n` : "") + serialize(read, id) };
+      }),
     tokens: tokensCss(doc),
     brief: briefText(doc),
   };
@@ -56,7 +69,10 @@ export class VersionStore {
   private lastHash = "";
   private loaded = false;
 
-  constructor(designDir: string, private doc: Y.Doc) {
+  constructor(
+    designDir: string,
+    private doc: Y.Doc,
+  ) {
     this.dir = join(designDir, ".history");
   }
 
@@ -148,7 +164,7 @@ export class VersionStore {
 
   private async saveIndex() {
     await mkdir(this.dir, { recursive: true });
-    await writeFile(join(this.dir, "index.json"), JSON.stringify({ versions: this.index }, null, 2) + "\n");
+    await writeFile(join(this.dir, "index.json"), `${JSON.stringify({ versions: this.index }, null, 2)}\n`);
   }
 }
 
@@ -159,13 +175,17 @@ export function applySnapshot(doc: Y.Doc, snap: Snapshot) {
     if (frames.length) deleteNodes(doc, frames, RESTORE);
     const pages = pagesOf(doc);
     pages.delete(0, pages.length);
-    pages.push(snap.pages.map((p) => {
-      const m = new Y.Map<string>();
-      m.set("id", p.id);
-      m.set("name", p.name);
-      return m;
-    }));
-    snap.frames.forEach((f, i) => loadFrame(doc, f.html, { x: f.x, y: f.y }, RESTORE, i, f.page));
+    pages.push(
+      snap.pages.map((p) => {
+        const m = new Y.Map<string>();
+        m.set("id", p.id);
+        m.set("name", p.name);
+        return m;
+      }),
+    );
+    snap.frames.forEach((f, i) => {
+      loadFrame(doc, f.html, { x: f.x, y: f.y }, RESTORE, i, f.page);
+    });
     setTokensCss(doc, snap.tokens, RESTORE);
     if (snap.brief !== undefined) setBrief(doc, snap.brief, RESTORE);
   }, RESTORE);

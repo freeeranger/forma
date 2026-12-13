@@ -24,7 +24,8 @@ export function relativeDate(at: number, now = Date.now()): string {
   return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
 }
 
-const rowFocus = "outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring";
+const rowFocus =
+  "outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
 /** `onOpen`: after switching to a past chat (the message box starts empty). */
 export function ChatHistory({ disabled, onOpen }: { disabled?: boolean; onOpen?: () => void }) {
@@ -43,11 +44,16 @@ export function ChatHistory({ disabled, onOpen }: { disabled?: boolean; onOpen?:
       <PopoverContent align="end" sideOffset={6} className="chat-history w-72 gap-1.5 p-1.5">
         <PopoverTitle className="px-1.5 pt-1 text-xs font-semibold">Past chats</PopoverTitle>
         {history.length === 0 ? (
-          <p className="m-0 px-1.5 pb-1.5 text-xs text-muted-foreground">No chats on this design yet. Each “New chat” keeps the last one here.</p>
+          <p className="m-0 px-1.5 pb-1.5 text-xs text-muted-foreground">
+            No chats on this design yet. Each “New chat” keeps the last one here.
+          </p>
         ) : (
           <ul className="m-0 flex max-h-80 list-none flex-col overflow-y-auto p-0">
             {history.map((c) => (
-              <li key={c.id} className="chat-history-row group/row flex min-w-0 items-center rounded-md hover:bg-muted has-[button:focus-visible]:bg-muted">
+              <li
+                key={c.id}
+                className="chat-history-row group/row flex min-w-0 items-center rounded-md hover:bg-muted has-[button:focus-visible]:bg-muted"
+              >
                 <button
                   type="button"
                   className={cn("flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-md px-1.5 py-1.5 text-left", rowFocus)}
@@ -59,7 +65,10 @@ export function ChatHistory({ disabled, onOpen }: { disabled?: boolean; onOpen?:
                   }}
                 >
                   <span className="w-full truncate text-xs text-foreground">{c.title}</span>
-                  <span className="text-2xs text-muted-foreground">{c.current ? "Current · " : ""}{relativeDate(c.at)}</span>
+                  <span className="text-2xs text-muted-foreground">
+                    {c.current ? "Current · " : ""}
+                    {relativeDate(c.at)}
+                  </span>
                 </button>
                 <button
                   type="button"

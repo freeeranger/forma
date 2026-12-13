@@ -1,0 +1,40 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    "includes": ["**", "!**/dist", "!**/node_modules", "!**/*.design", "!examples", "!e2e/fixtures"]
+  },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 140 },
+  "javascript": {
+    "formatter": { "quoteStyle": "double", "semicolons": "always", "trailingCommas": "all", "arrowParentheses": "always" }
+  },
+  "css": { "parser": { "tailwindDirectives": true }, "formatter": { "enabled": true } },
+  "json": { "formatter": { "enabled": true } },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "style": {
+        // Used on lookups the code has already guaranteed (a node from the doc, an element just rendered).
+        "noNonNullAssertion": "off"
+      },
+      "a11y": {
+        // role="group" on a div is valid ARIA; <fieldset> would bring form semantics and default styles.
+        "useSemanticElements": "off",
+        // Scrollable regions (code blocks, the canvas) take focus so keyboard users can scroll them (axe: scrollable-region-focusable).
+        "noNoninteractiveTabindex": "off",
+        // Our Checkbox and NativeSelect render the input inside the label.
+        "noLabelWithoutControl": { "level": "error", "options": { "inputComponents": ["Checkbox", "CheckboxBox", "NativeSelect"] } }
+      },
+      "complexity": {
+        // Deliberate: reduced-motion overrides, and canvas overrides that must beat inline styles.
+        "noImportantStyles": "off"
+      },
+      "suspicious": {
+        // Index keys are used for overlay boxes and static lists that never reorder.
+        "noArrayIndexKey": "off"
+      }
+    }
+  },
+  "assist": { "enabled": false }
+}

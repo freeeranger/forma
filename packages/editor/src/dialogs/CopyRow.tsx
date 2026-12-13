@@ -8,7 +8,9 @@ export function CopyRow({ code, onCopy, className }: { code: string; onCopy: () 
     <div className={cn("flex min-w-0 items-center gap-2 rounded-md bg-muted py-1 pr-1 pl-2.5", className)}>
       {/* select-all: one click selects the whole command, for copying by hand. */}
       <Code code={code} lang="shell" className="min-w-0 flex-1 font-mono text-2xs/relaxed wrap-anywhere select-all" />
-      <Button variant="outline" size="sm" className="flex-none" onClick={onCopy}>Copy</Button>
+      <Button variant="outline" size="sm" className="flex-none" onClick={onCopy}>
+        Copy
+      </Button>
     </div>
   );
 }

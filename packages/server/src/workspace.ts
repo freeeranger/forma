@@ -39,7 +39,10 @@ export class Workspace {
   private autosave: NodeJS.Timeout | null = null;
   private changedSinceVersion = false;
 
-  constructor(readonly dir: string, readonly opts: WorkspaceOptions) {
+  constructor(
+    readonly dir: string,
+    readonly opts: WorkspaceOptions,
+  ) {
     this.store = new DesignStore(dir);
     this.agents = new AgentHistory(this.store.doc);
     this.tasks = new AgentTasks(this.agents);
@@ -56,7 +59,9 @@ export class Workspace {
     // Save failures are logged by the store and retried on the next change; they must never throw.
     this.store.on("error", () => {});
     // Say so when a file edited outside the app changed the design, so nobody is surprised by it.
-    this.store.on("reloaded", (rel) => this.sync.broadcast({ type: "notice", text: `${rel.replace(/^frames\//, "")} was changed outside the editor and reloaded.` }));
+    this.store.on("reloaded", (rel) =>
+      this.sync.broadcast({ type: "notice", text: `${rel.replace(/^frames\//, "")} was changed outside the editor and reloaded.` }),
+    );
     this.agents.on("activity", (activity) => this.sync.broadcast({ type: "agent-activity", activity }));
     this.agents.on("change", (history) => this.sync.broadcast({ type: "agent-history", history }));
     this.tasks.on("status", (statuses) => this.sync.broadcast({ type: "agent-status", statuses }));
@@ -135,7 +140,7 @@ export class Workspace {
   assetPath(name: string): string | null {
     const assets = resolve(this.dir, "assets");
     const file = resolve(assets, name);
-    return file.startsWith(assets + "/") && existsSync(file) ? file : null;
+    return file.startsWith(`${assets}/`) && existsSync(file) ? file : null;
   }
 
   async readAsset(name: string) {
@@ -156,11 +161,18 @@ export class Workspace {
 }
 
 export const IMAGE_EXT: Record<string, string> = {
-  "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif",
-  "image/webp": ".webp", "image/avif": ".avif", "image/svg+xml": ".svg",
+  "image/png": ".png",
+  "image/jpeg": ".jpg",
+  "image/gif": ".gif",
+  "image/webp": ".webp",
+  "image/avif": ".avif",
+  "image/svg+xml": ".svg",
 };
 export const VIDEO_EXT: Record<string, string> = {
-  "video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov", "video/ogg": ".ogv",
+  "video/mp4": ".mp4",
+  "video/webm": ".webm",
+  "video/quicktime": ".mov",
+  "video/ogg": ".ogv",
 };
 export const MAX_UPLOAD = 25 * 1024 * 1024;
 export const MAX_VIDEO_UPLOAD = 200 * 1024 * 1024;

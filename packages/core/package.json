@@ -10,11 +10,13 @@
     "test": "tsx --test src/*.test.ts"
   },
   "dependencies": {
+    "css-tree": "^3.2.1",
     "domhandler": "^6.0.1",
     "htmlparser2": "^12.0.0",
     "yjs": "^13.6.33"
   },
   "devDependencies": {
+    "@types/css-tree": "^3.2.0",
     "@types/node": "^26.6.12"
   }
 }

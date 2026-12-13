@@ -22,7 +22,8 @@ const seconds = (ms: number) => {
 /** Trigger styling shared by the thinking and steps rows. */
 export const stepTrigger =
   "group/step flex h-7 max-w-full min-w-0 items-center gap-2 rounded-md text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring";
-export const chevron = "size-3.5 flex-none transition-transform duration-200 group-data-panel-open/step:rotate-180 motion-reduce:transition-none";
+export const chevron =
+  "size-3.5 flex-none transition-transform duration-200 group-data-panel-open/step:rotate-180 motion-reduce:transition-none";
 
 export function Reasoning({ text, active, ms }: { text: string; active: boolean; ms?: number }) {
   const [open, setOpen] = useState(active);
@@ -46,6 +47,7 @@ export function Reasoning({ text, active, ms }: { text: string; active: boolean;
 
   // While it streams, keep the newest thought in view inside the capped box.
   const body = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keeps the newest thought in view as the text grows (text is the trigger)
   useLayoutEffect(() => {
     if (active && body.current) body.current.scrollTop = body.current.scrollHeight;
   }, [active, text]);

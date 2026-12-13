@@ -5,14 +5,15 @@
  * reviewing a turn doesn't mean hunting on the canvas or in the top bar.
  */
 import { Layers, Redo2, Undo2 } from "lucide-react";
-import { agentUndo, showLayers } from "../../../doc";
-import { useEditor } from "../../../state";
+import { agentUndo, showLayers } from "../../../state/doc";
+import { useEditor } from "../../../state/store";
 import { Button } from "../../../ui/button";
 import { useChat, type Item } from "../store";
 import { describeTurn, showTargets } from "../turn";
+import { useChanges } from "../../../state/changes";
 
 export function TurnChanges({ item, latest }: { item: Extract<Item, { role: "assistant" }>; latest: boolean }) {
-  useEditor((s) => s.version);
+  useChanges(["structure"]);
   const history = useEditor((s) => s.agentHistory);
   const { id, undone } = item;
   const targets = undone ? [] : showTargets(item);
@@ -29,23 +30,39 @@ export function TurnChanges({ item, latest }: { item: Extract<Item, { role: "ass
       </span>
       <span className="h-px min-w-2 flex-1 bg-border" aria-hidden />
       {targets.length > 0 && (
-        <Button variant="ghost" size="sm" className="h-6 flex-none px-2 text-xs" title="Select them and bring them into view" onClick={() => showLayers(targets)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-6 flex-none px-2 text-xs"
+          title="Select them and bring them into view"
+          onClick={() => showLayers(targets)}
+        >
           Show
         </Button>
       )}
       {canUndo && (
-        <Button variant="ghost" size="sm" className="h-6 flex-none px-2 text-xs text-ai hover:bg-ai-soft hover:text-ai" onClick={() => {
-          agentUndo();
-          useChat.getState().setUndone(id, true);
-        }}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-6 flex-none px-2 text-xs text-ai hover:bg-ai-soft hover:text-ai"
+          onClick={() => {
+            agentUndo();
+            useChat.getState().setUndone(id, true);
+          }}
+        >
           <Undo2 /> Undo
         </Button>
       )}
       {canRedo && (
-        <Button variant="ghost" size="sm" className="h-6 flex-none px-2 text-xs text-ai hover:bg-ai-soft hover:text-ai" onClick={() => {
-          agentUndo(true);
-          useChat.getState().setUndone(id, false);
-        }}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-6 flex-none px-2 text-xs text-ai hover:bg-ai-soft hover:text-ai"
+          onClick={() => {
+            agentUndo(true);
+            useChat.getState().setUndone(id, false);
+          }}
+        >
           <Redo2 /> Redo
         </Button>
       )}

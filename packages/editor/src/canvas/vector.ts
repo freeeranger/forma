@@ -18,12 +18,35 @@
  */
 import type { PointerEvent as ReactPointerEvent } from "react";
 import {
-  createFrame, frameInfo, getNode, isFrame, isVectorShape, mapPath, nearestOnPath, parentOf, parsePath, pasteHTML, pathBounds, readVector,
-  removeNodes, serializePath, setStyles, splitSegment, toVector, toggleSmooth, updateFrame, vectorHTML, writeVector, attrsOf, deleteNodes,
-  type Pt, type VNode, type VPath,
+  createFrame,
+  frameInfo,
+  getNode,
+  isFrame,
+  isVectorShape,
+  mapPath,
+  nearestOnPath,
+  parentOf,
+  parsePath,
+  pasteHTML,
+  pathBounds,
+  readVector,
+  removeNodes,
+  serializePath,
+  setStyles,
+  splitSegment,
+  toVector,
+  toggleSmooth,
+  updateFrame,
+  vectorHTML,
+  writeVector,
+  attrsOf,
+  deleteNodes,
+  type Pt,
+  type VNode,
+  type VPath,
 } from "@design/core";
-import { doc, LOCAL, undoManager } from "../doc";
-import { isTyping, useEditor, useOverlay } from "../state";
+import { doc, LOCAL, undoManager } from "../state/doc";
+import { isTyping, useEditor, useOverlay } from "../state/store";
 import { elementFor } from "./renderer";
 import { constraintsOf, placeStyles, type Constraints } from "./constraints";
 import { clientToViewport, containerOf, viewportEl } from "./geometry";
@@ -35,10 +58,18 @@ import { elementChildren } from "./selection";
 export type VFrame = {
   id: string;
   /** Box size in CSS px, viewBox size, rotation (radians), CSS px → screen px. */
-  ow: number; oh: number; vw: number; vh: number; theta: number; k: number;
+  ow: number;
+  oh: number;
+  vw: number;
+  vh: number;
+  theta: number;
+  k: number;
   /** The box's center on screen (client coordinates). */
-  cx: number; cy: number;
-  left: number; top: number; absolute: boolean;
+  cx: number;
+  cy: number;
+  left: number;
+  top: number;
+  absolute: boolean;
   parent: { w: number; h: number };
   c: Constraints;
 };
@@ -49,14 +80,22 @@ export function captureFrame(id: string): VFrame | null {
   if (!el || !v) return null;
   const r = el.getBoundingClientRect();
   const parent = el.parentElement;
-  const k = parent && parent.offsetWidth ? parent.getBoundingClientRect().width / parent.offsetWidth : useEditor.getState().camera.zoom;
+  const k = parent?.offsetWidth ? parent.getBoundingClientRect().width / parent.offsetWidth : useEditor.getState().camera.zoom;
   const rot = getComputedStyle(el).rotate;
   const deg = rot && rot !== "none" ? parseFloat(rot.split(" ").pop()!) || 0 : 0;
   const cb = el.offsetParent as HTMLElement | null;
   return {
-    id, ow: el.offsetWidth || 1, oh: el.offsetHeight || 1, vw: v.vw, vh: v.vh, theta: (deg * Math.PI) / 180, k,
-    cx: r.left + r.width / 2, cy: r.top + r.height / 2,
-    left: el.offsetLeft, top: el.offsetTop,
+    id,
+    ow: el.offsetWidth || 1,
+    oh: el.offsetHeight || 1,
+    vw: v.vw,
+    vh: v.vh,
+    theta: (deg * Math.PI) / 180,
+    k,
+    cx: r.left + r.width / 2,
+    cy: r.top + r.height / 2,
+    left: el.offsetLeft,
+    top: el.offsetTop,
     absolute: ["absolute", "fixed"].includes(getComputedStyle(el).position),
     parent: { w: cb?.clientWidth ?? 0, h: cb?.clientHeight ?? 0 },
     c: constraintsOf(id),
@@ -67,15 +106,19 @@ export function captureFrame(id: string): VFrame | null {
 export function toScreen(f: VFrame, p: Pt): Pt {
   const bx = (p.x * f.ow) / f.vw - f.ow / 2;
   const by = (p.y * f.oh) / f.vh - f.oh / 2;
-  const c = Math.cos(f.theta), s = Math.sin(f.theta);
+  const c = Math.cos(f.theta),
+    s = Math.sin(f.theta);
   return { x: f.cx + f.k * (bx * c - by * s), y: f.cy + f.k * (bx * s + by * c) };
 }
 
 /** Screen (client) coordinates → path units. */
 export function toLocal(f: VFrame, q: Pt): Pt {
-  const dx = (q.x - f.cx) / f.k, dy = (q.y - f.cy) / f.k;
-  const c = Math.cos(-f.theta), s = Math.sin(-f.theta);
-  const bx = dx * c - dy * s + f.ow / 2, by = dx * s + dy * c + f.oh / 2;
+  const dx = (q.x - f.cx) / f.k,
+    dy = (q.y - f.cy) / f.k;
+  const c = Math.cos(-f.theta),
+    s = Math.sin(-f.theta);
+  const bx = dx * c - dy * s + f.ow / 2,
+    by = dx * s + dy * c + f.oh / 2;
   return { x: (bx * f.vw) / f.ow, y: (by * f.vh) / f.oh };
 }
 
@@ -90,8 +133,10 @@ export const pathOf = (id: string): VPath => parsePath(readVector(doc, id)?.d ??
  */
 export function commit(f: VFrame, path: VPath) {
   const b = pathBounds(path) ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 };
-  const sx = f.ow / f.vw, sy = f.oh / f.vh;
-  const W = Math.max(1, (b.maxX - b.minX) * sx), H = Math.max(1, (b.maxY - b.minY) * sy);
+  const sx = f.ow / f.vw,
+    sy = f.oh / f.vh;
+  const W = Math.max(1, (b.maxX - b.minX) * sx),
+    H = Math.max(1, (b.maxY - b.minY) * sy);
   const local = mapPath(path, (p) => ({ x: (p.x - b.minX) * sx, y: (p.y - b.minY) * sy }));
   doc.transact(() => {
     writeVector(doc, f.id, serializePath(local), W, H, LOCAL);
@@ -100,9 +145,12 @@ export function commit(f: VFrame, path: VPath) {
       return;
     }
     // The box's center moves with the path's (turned with the box).
-    const ox = ((b.minX + b.maxX) / 2) * sx - f.ow / 2, oy = ((b.minY + b.maxY) / 2) * sy - f.oh / 2;
-    const c = Math.cos(f.theta), s = Math.sin(f.theta);
-    const ncx = f.left + f.ow / 2 + ox * c - oy * s, ncy = f.top + f.oh / 2 + ox * s + oy * c;
+    const ox = ((b.minX + b.maxX) / 2) * sx - f.ow / 2,
+      oy = ((b.minY + b.maxY) / 2) * sy - f.oh / 2;
+    const c = Math.cos(f.theta),
+      s = Math.sin(f.theta);
+    const ncx = f.left + f.ow / 2 + ox * c - oy * s,
+      ncy = f.top + f.oh / 2 + ox * s + oy * c;
     setStyles(doc, [f.id], placeStyles(f.c, { x: ncx - W / 2, y: ncy - H / 2, w: W, h: H }, f.parent, true), LOCAL);
   }, LOCAL);
 }
@@ -159,9 +207,15 @@ export function vectorPointerDown(e: ReactPointerEvent): boolean {
   const st = useEditor.getState();
   const ve = st.vectorEdit;
   if (!ve) return false;
-  if (st.tool === "pen") return penPointerDown(e, null), true;
+  if (st.tool === "pen") {
+    penPointerDown(e, null);
+    return true;
+  }
   const f = captureFrame(ve.id);
-  if (!f) return stopVectorEdit(), false;
+  if (!f) {
+    stopVectorEdit();
+    return false;
+  }
   const path = pathOf(ve.id);
   const target = e.target as Element;
   const handleAttr = target.closest?.("[data-vhandle]")?.getAttribute("data-vhandle");
@@ -205,7 +259,8 @@ export function vectorPointerDown(e: ReactPointerEvent): boolean {
 }
 
 function moveNode(n: VNode, dx: number, dy: number) {
-  n.x += dx; n.y += dy;
+  n.x += dx;
+  n.y += dy;
   if (n.in) n.in = { x: n.in.x + dx, y: n.in.y + dy };
   if (n.out) n.out = { x: n.out.x + dx, y: n.out.y + dy };
 }
@@ -214,31 +269,34 @@ function dragNodes(e: ReactPointerEvent, f: VFrame, start: VPath, sel: string[],
   const from = toLocal(f, { x: e.clientX, y: e.clientY });
   const g = start[grabbed.si].nodes[grabbed.ni];
   // Other points to snap to (in path units), when moving one point.
-  const others = sel.length === 1
-    ? start.flatMap((sp, si) => sp.nodes.filter((_, ni) => key(si, ni) !== sel[0]).map((n) => ({ x: n.x, y: n.y })))
-    : [];
+  const others =
+    sel.length === 1 ? start.flatMap((sp, si) => sp.nodes.filter((_, ni) => key(si, ni) !== sel[0]).map((n) => ({ x: n.x, y: n.y }))) : [];
   const tol = 5 / unitPx(f);
   track(e, (_dx, _dy, ev) => {
     const to = toLocal(f, { x: ev.clientX, y: ev.clientY });
-    let dx = to.x - from.x, dy = to.y - from.y;
+    let dx = to.x - from.x,
+      dy = to.y - from.y;
     if (ev.shiftKey) {
       if (Math.abs(dx) > Math.abs(dy)) dy = 0;
       else dx = 0;
     }
     const guides: { x1: number; y1: number; x2: number; y2: number }[] = [];
     if (others.length && !ev.ctrlKey && !ev.metaKey) {
-      const nx = g.x + dx, ny = g.y + dy;
+      const nx = g.x + dx,
+        ny = g.y + dy;
       const sx = others.find((o) => Math.abs(o.x - nx) < tol);
       const sy = others.find((o) => Math.abs(o.y - ny) < tol);
       const vr = viewportEl().getBoundingClientRect();
       if (sx && !(ev.shiftKey && dx === 0)) {
         dx = sx.x - g.x;
-        const a = toScreen(f, { x: sx.x, y: sx.y }), b = toScreen(f, { x: sx.x, y: g.y + dy });
+        const a = toScreen(f, { x: sx.x, y: sx.y }),
+          b = toScreen(f, { x: sx.x, y: g.y + dy });
         guides.push({ x1: a.x - vr.left, y1: a.y - vr.top, x2: b.x - vr.left, y2: b.y - vr.top });
       }
       if (sy && !(ev.shiftKey && dy === 0)) {
         dy = sy.y - g.y;
-        const a = toScreen(f, { x: sy.x, y: sy.y }), b = toScreen(f, { x: g.x + dx, y: sy.y });
+        const a = toScreen(f, { x: sy.x, y: sy.y }),
+          b = toScreen(f, { x: g.x + dx, y: sy.y });
         guides.push({ x1: a.x - vr.left, y1: a.y - vr.top, x2: b.x - vr.left, y2: b.y - vr.top });
       }
     }
@@ -268,7 +326,8 @@ export function setHandle(n: VNode, side: "in" | "out", p: Pt, breakPair: boolea
   }
   const other = side === "in" ? "out" : "in";
   if (n.mode === "corner" || !n[other]) return;
-  const dx = n.x - p.x, dy = n.y - p.y;
+  const dx = n.x - p.x,
+    dy = n.y - p.y;
   const len = Math.hypot(dx, dy) || 1;
   const keep = n.mode === "mirror" ? len : Math.hypot(n[other]!.x - n.x, n[other]!.y - n.y);
   n[other] = { x: n.x + (dx / len) * keep, y: n.y + (dy / len) * keep };
@@ -296,7 +355,8 @@ function segmentGesture(e: ReactPointerEvent, f: VFrame, start: VPath, si: numbe
       const to = toLocal(f, { x: ev.clientX, y: ev.clientY });
       const d = { x: to.x - from.x, y: to.y - from.y };
       const path = structuredClone(start);
-      const a = path[si].nodes[ni], b = path[si].nodes[bi];
+      const a = path[si].nodes[ni],
+        b = path[si].nodes[bi];
       // A straight segment gets handles a third of the way along before it bends.
       if (!a.out) a.out = { x: a.x + (b.x - a.x) / 3, y: a.y + (b.y - a.y) / 3 };
       if (!b.in) b.in = { x: a.x + ((b.x - a.x) * 2) / 3, y: a.y + ((b.y - a.y) * 2) / 3 };
@@ -326,11 +386,14 @@ function marqueePoints(e: ReactPointerEvent, f: VFrame, path: VPath, base: strin
       const m = { x: Math.min(start.x, start.x + dx), y: Math.min(start.y, start.y + dy), w: Math.abs(dx), h: Math.abs(dy) };
       useOverlay.getState().set({ marquee: m });
       const hits: string[] = [];
-      path.forEach((sp, si) => sp.nodes.forEach((n, ni) => {
-        const s = toScreen(f, n);
-        const x = s.x - vr.left, y = s.y - vr.top;
-        if (x >= m.x && x <= m.x + m.w && y >= m.y && y <= m.y + m.h) hits.push(key(si, ni));
-      }));
+      path.forEach((sp, si) => {
+        sp.nodes.forEach((n, ni) => {
+          const s = toScreen(f, n);
+          const x = s.x - vr.left,
+            y = s.y - vr.top;
+          if (x >= m.x && x <= m.x + m.w && y >= m.y && y <= m.y + m.h) hits.push(key(si, ni));
+        });
+      });
       setSel([...new Set([...base, ...hits])]);
     },
     (moved) => {
@@ -358,7 +421,7 @@ export function vectorDoubleClick(e: { target: EventTarget | null }): boolean {
 
 function deleteSelectedPoints() {
   const ve = useEditor.getState().vectorEdit;
-  if (!ve || !ve.sel.length) return;
+  if (!ve?.sel.length) return;
   const f = captureFrame(ve.id);
   if (!f) return;
   const path = removeNodes(pathOf(ve.id), ve.sel.map(unkey));
@@ -375,7 +438,7 @@ function deleteSelectedPoints() {
 
 function nudgePoints(dx: number, dy: number) {
   const ve = useEditor.getState().vectorEdit;
-  if (!ve || !ve.sel.length) return;
+  if (!ve?.sel.length) return;
   const f = captureFrame(ve.id);
   if (!f) return;
   const path = pathOf(ve.id);
@@ -388,40 +451,53 @@ function nudgePoints(dx: number, dy: number) {
   commit(f, path);
 }
 
-window.addEventListener("keydown", (e) => {
-  const st = useEditor.getState();
-  if (!st.vectorEdit && !st.pen) return;
-  if (isTyping(e) || st.dialog) return;
-  const stop = () => {
-    e.preventDefault();
-    e.stopImmediatePropagation();
-  };
-  const mod = e.metaKey || e.ctrlKey;
-  if (e.key === "Escape" || e.key === "Enter") {
-    stop();
-    if (st.pen) return finishPen();
-    return stopVectorEdit();
-  }
-  if (!st.vectorEdit) return;
-  if (e.key === "Delete" || e.key === "Backspace") return stop(), deleteSelectedPoints();
-  if (e.key.startsWith("Arrow") && st.vectorEdit.sel.length) {
-    stop();
-    const d = e.shiftKey ? 10 : 1;
-    nudgePoints(e.key === "ArrowLeft" ? -d : e.key === "ArrowRight" ? d : 0, e.key === "ArrowUp" ? -d : e.key === "ArrowDown" ? d : 0);
-    return;
-  }
-  if (e.key.startsWith("Arrow")) return;
-  if (mod && e.key.toLowerCase() === "a") {
-    stop();
-    setSel(pathOf(st.vectorEdit.id).flatMap((sp, si) => sp.nodes.map((_, ni) => key(si, ni))));
-    return;
-  }
-  if (!mod && e.key.toLowerCase() === "p") return stop(), st.setTool("pen");
-  if (!mod && e.key.toLowerCase() === "v") return stop(), st.setTool("move");
-  // Undo and redo still work; other shortcuts wait until editing ends.
-  if (mod && (e.key.toLowerCase() === "z" || e.key.toLowerCase() === "y")) return;
-  if (mod) stop();
-}, true);
+window.addEventListener(
+  "keydown",
+  (e) => {
+    const st = useEditor.getState();
+    if (!st.vectorEdit && !st.pen) return;
+    if (isTyping(e) || st.dialog) return;
+    const stop = () => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    const mod = e.metaKey || e.ctrlKey;
+    if (e.key === "Escape" || e.key === "Enter") {
+      stop();
+      if (st.pen) return finishPen();
+      return stopVectorEdit();
+    }
+    if (!st.vectorEdit) return;
+    if (e.key === "Delete" || e.key === "Backspace") {
+      stop();
+      return deleteSelectedPoints();
+    }
+    if (e.key.startsWith("Arrow") && st.vectorEdit.sel.length) {
+      stop();
+      const d = e.shiftKey ? 10 : 1;
+      nudgePoints(e.key === "ArrowLeft" ? -d : e.key === "ArrowRight" ? d : 0, e.key === "ArrowUp" ? -d : e.key === "ArrowDown" ? d : 0);
+      return;
+    }
+    if (e.key.startsWith("Arrow")) return;
+    if (mod && e.key.toLowerCase() === "a") {
+      stop();
+      setSel(pathOf(st.vectorEdit.id).flatMap((sp, si) => sp.nodes.map((_, ni) => key(si, ni))));
+      return;
+    }
+    if (!mod && e.key.toLowerCase() === "p") {
+      stop();
+      return st.setTool("pen");
+    }
+    if (!mod && e.key.toLowerCase() === "v") {
+      stop();
+      return st.setTool("move");
+    }
+    // Undo and redo still work; other shortcuts wait until editing ends.
+    if (mod && (e.key.toLowerCase() === "z" || e.key.toLowerCase() === "y")) return;
+    if (mod) stop();
+  },
+  true,
+);
 
 // Selecting something else ends edit mode; so does the vector going away.
 useEditor.subscribe((s, prev) => {
@@ -453,7 +529,8 @@ const penFrames = new Set<string>();
  * or the close.
  */
 let penOut: { id: string; si: number; dx: number; dy: number } | null = null;
-export const pendingPenHandle = (id: string, si: number): Pt | null => (penOut && penOut.id === id && penOut.si === si ? { x: penOut.dx, y: penOut.dy } : null);
+export const pendingPenHandle = (id: string, si: number): Pt | null =>
+  penOut && penOut.id === id && penOut.si === si ? { x: penOut.dx, y: penOut.dy } : null;
 
 /** Give the last point its pending out handle (when a segment is about to leave it). */
 function applyPenOut(path: VPath, id: string, si: number) {
@@ -582,10 +659,22 @@ export function penPointerDown(e: ReactPointerEvent, hitId: string | null) {
     const vp = clientToViewport(e.clientX, e.clientY);
     const cam = useEditor.getState().camera;
     const w = { x: (vp.x - cam.x) / cam.zoom, y: (vp.y - cam.y) / cam.zoom };
-    const { ids: [frame] } = createFrame(doc, {
-      name: "Vector", html: vectorHTML({ d: "M0 0", w: 1, h: 1, x: 0, y: 0, style: PEN_STYLE }),
-      x: Math.round(w.x), y: Math.round(w.y), width: 1, height: 1, background: "transparent", page: useEditor.getState().page ?? undefined,
-    }, LOCAL);
+    const {
+      ids: [frame],
+    } = createFrame(
+      doc,
+      {
+        name: "Vector",
+        html: vectorHTML({ d: "M0 0", w: 1, h: 1, x: 0, y: 0, style: PEN_STYLE }),
+        x: Math.round(w.x),
+        y: Math.round(w.y),
+        width: 1,
+        height: 1,
+        background: "transparent",
+        page: useEditor.getState().page ?? undefined,
+      },
+      LOCAL,
+    );
     setStyles(doc, [frame], { position: "relative" }, LOCAL);
     penFrames.add(frame);
     id = elementChildren(frame)[0] ?? null;
@@ -648,7 +737,10 @@ function fitPenFrame(frame: string, id: string) {
   const el = elementFor(id);
   if (!el) return;
   const info = frameInfo(doc, frame);
-  const x = el.offsetLeft, y = el.offsetTop, w = el.offsetWidth, h = el.offsetHeight;
+  const x = el.offsetLeft,
+    y = el.offsetTop,
+    w = el.offsetWidth,
+    h = el.offsetHeight;
   doc.transact(() => {
     updateFrame(doc, frame, { x: info.x + x, y: info.y + y, width: Math.max(1, Math.ceil(w)), height: Math.max(1, Math.ceil(h)) }, LOCAL);
     setStyles(doc, [id], { left: "0px", top: "0px", right: null, bottom: null }, LOCAL);
@@ -662,7 +754,7 @@ export function penPreview(clientX: number, clientY: number, shift: boolean): { 
   if (!pen) return null;
   const f = captureFrame(pen.id);
   const sp = f && pathOf(pen.id)[pen.si];
-  if (!f || !sp || !sp.nodes.length) return null;
+  if (!f || !sp?.nodes.length) return null;
   const last = sp.nodes[sp.nodes.length - 1];
   const out = pendingPenHandle(pen.id, pen.si);
   const from: VNode = out ? { ...last, out: { x: last.x + out.x, y: last.y + out.y } } : last;

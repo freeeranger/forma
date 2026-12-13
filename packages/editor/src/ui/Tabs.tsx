@@ -8,7 +8,15 @@ import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-export function PanelTabs<T extends string>({ label, tabs, value, onChange, end, children, className }: {
+export function PanelTabs<T extends string>({
+  label,
+  tabs,
+  value,
+  onChange,
+  end,
+  children,
+  className,
+}: {
   label: string;
   tabs: { id: T; label: string }[];
   value: T;

@@ -18,9 +18,17 @@ import { isIP, type LookupFunction } from "node:net";
 export function isPrivateAddress(ip: string): boolean {
   if (isIP(ip) === 4) {
     const [a, b] = ip.split(".").map(Number);
-    return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) ||
-      (a === 198 && (b === 18 || b === 19));
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      a >= 224 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 198 && (b === 18 || b === 19))
+    );
   }
   const v6 = ip.toLowerCase().replace(/%.*$/, "");
   const embedded = /^(?:::ffff:|::)(\d+\.\d+\.\d+\.\d+)$/.exec(v6);
@@ -94,15 +102,22 @@ export async function fetchPublic(
   for (let hop = 0; hop < 5; hop++) {
     const url = await assertPublicUrl(current, allowPrivate);
     const res = await new Promise<IncomingMessage>((resolve, reject) => {
-      const req = (url.protocol === "https:" ? httpsRequest : httpRequest)(url, {
-        // Referer: some sites serve fonts and images only to their own pages.
-        headers: { accept: opts.accept ?? "*/*", "user-agent": "design-canvas", ...(opts.referer ? { referer: opts.referer } : {}) },
-        lookup: guardedLookup(allowPrivate),
-        timeout: opts.timeoutMs ?? 20_000,
-      }, resolve);
+      const req = (url.protocol === "https:" ? httpsRequest : httpRequest)(
+        url,
+        {
+          // Referer: some sites serve fonts and images only to their own pages.
+          headers: { accept: opts.accept ?? "*/*", "user-agent": "design-canvas", ...(opts.referer ? { referer: opts.referer } : {}) },
+          lookup: guardedLookup(allowPrivate),
+          timeout: opts.timeoutMs ?? 20_000,
+        },
+        resolve,
+      );
       req.on("timeout", () => req.destroy(new Error(`${url.host} took too long to answer.`)));
       req.on("error", (e: NodeJS.ErrnoException) =>
-        reject(e.code === "EPRIVATE" ? new Error(`Refusing to fetch ${url.hostname}: it resolves to a private or local network address.`) : e));
+        reject(
+          e.code === "EPRIVATE" ? new Error(`Refusing to fetch ${url.hostname}: it resolves to a private or local network address.`) : e,
+        ),
+      );
       req.end();
     });
     const status = res.statusCode ?? 0;

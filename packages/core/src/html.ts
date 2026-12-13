@@ -28,10 +28,24 @@ export type ParseResult = {
 };
 
 const BLOCKED = new Set([
-  "script", "iframe", "object", "embed", "meta", "base", "noscript",
-  "template", "frame", "frameset", "applet", "portal",
+  "script",
+  "iframe",
+  "object",
+  "embed",
+  "meta",
+  "base",
+  "noscript",
+  "template",
+  "frame",
+  "frameset",
+  "applet",
+  "portal",
   // Raw-text elements: their content isn't parsed as HTML, which makes escaping unreliable.
-  "noembed", "noframes", "xmp", "plaintext", "title",
+  "noembed",
+  "noframes",
+  "xmp",
+  "plaintext",
+  "title",
 ]);
 const UNWRAP = new Set(["html", "head", "body"]);
 const URL_ATTRS = new Set(["href", "src", "xlink:href", "action", "formaction", "poster", "srcset"]);
@@ -56,13 +70,12 @@ export function isSafeAttribute(name: string, value: string): boolean {
 }
 
 /** javascript:/vbscript:/data:text/html URLs, including ones hidden with whitespace or control characters. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: browsers ignore control characters in URLs, so they must be stripped before checking
 const isScriptUrl = (value: string) => /^(javascript|vbscript|data:text\/html)/i.test(value.replace(/[\x00-\x20\x7f]+/g, ""));
 
 /** CSS that can sit inside a <style> element without closing it. */
 export const safeCssText = (css: string) => css.replace(/<\/(style)/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
-export const VOID_TAGS = new Set([
-  "area", "br", "col", "hr", "img", "input", "source", "track", "wbr",
-]);
+export const VOID_TAGS = new Set(["area", "br", "col", "hr", "img", "input", "source", "track", "wbr"]);
 
 export function parseHTML(html: string): ParseResult {
   const dom = parseDocument(html, {
@@ -73,8 +86,7 @@ export function parseHTML(html: string): ParseResult {
   const warnings = new Set<string>();
   let css = "";
 
-  const textOf = (el: Element): string =>
-    el.children.map((c) => (c.type === "text" ? c.data : "")).join("");
+  const textOf = (el: Element): string => el.children.map((c) => (c.type === "text" ? c.data : "")).join("");
 
   const convertChildren = (children: ChildNode[], inSvg: boolean, inPre: boolean): ParsedNode[] => {
     const out = children.flatMap((c) => convert(c, inSvg, inPre));
@@ -106,14 +118,14 @@ export function parseHTML(html: string): ParseResult {
     const tag = svg ? el.name : lower;
 
     if (lower === "style" && !inSvg) {
-      css += textOf(el).trim() + "\n";
+      css += `${textOf(el).trim()}\n`;
       return [];
     }
     if (lower === "link") {
       const rel = (el.attribs.rel ?? "").toLowerCase();
       const href = el.attribs.href ?? "";
       if (rel.includes("stylesheet") && /^https:\/\//i.test(href)) {
-        css = `@import url("${href}");\n` + css;
+        css = `@import url("${href}");\n${css}`;
       } else if (rel !== "preconnect") {
         warnings.add("Removed <link> (only https stylesheets are kept, as @import)");
       }
@@ -198,8 +210,8 @@ export function serialize(read: Reader, id: string, opts: SerializeOptions = {})
     const style = serializeStyle(n.style);
     if (style) open += ` style="${escAttr(style)}"`;
 
-    if (!svg && VOID_TAGS.has(n.tag)) return open + ">";
-    if (n.children.length === 0) return svg ? open + " />" : `${open}></${n.tag}>`;
+    if (!svg && VOID_TAGS.has(n.tag)) return `${open}>`;
+    if (n.children.length === 0) return svg ? `${open} />` : `${open}></${n.tag}>`;
 
     const kids = n.children.map((c) => read(c));
     const blockOnly = kids.every((k) => k?.type === "element");

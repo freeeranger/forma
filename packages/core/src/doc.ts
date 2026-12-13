@@ -9,7 +9,7 @@
  *     frame roots also have: { frame: true, x, y, css }
  *   frames: Y.Array<id>       frame order on the canvas
  */
-import * as Y from "yjs";
+import type * as Y from "yjs";
 import type { NodeView, Reader } from "./html";
 import { pxValue, type StyleEntry } from "./styles";
 
@@ -127,5 +127,5 @@ export function textContent(doc: Y.Doc, id: string, max = 60): string {
   };
   walk(id);
   out = out.replace(/\s+/g, " ").trim();
-  return out.length > max ? out.slice(0, max - 1) + "…" : out;
+  return out.length > max ? `${out.slice(0, max - 1)}…` : out;
 }

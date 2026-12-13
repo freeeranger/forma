@@ -2,8 +2,28 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as Y from "yjs";
 import {
-  bezierAt, createFrame, childrenOf, ellipsePath, frameShadowHTML, getNode, nearestOnPath, parsePath, pathBounds, polygonPath,
-  readVector, regenerateShape, removeNodes, segmentsOf, serializePath, splitSegment, starPath, toVector, toggleSmooth, vectorHTML, attrsOf, styleOf,
+  bezierAt,
+  createFrame,
+  childrenOf,
+  ellipsePath,
+  frameShadowHTML,
+  getNode,
+  nearestOnPath,
+  parsePath,
+  pathBounds,
+  polygonPath,
+  readVector,
+  regenerateShape,
+  removeNodes,
+  segmentsOf,
+  serializePath,
+  splitSegment,
+  starPath,
+  toVector,
+  toggleSmooth,
+  vectorHTML,
+  attrsOf,
+  styleOf,
 } from "./index";
 
 test("path data round-trips: lines, curves, closed paths", () => {
@@ -18,7 +38,15 @@ test("path data round-trips: lines, curves, closed paths", () => {
 test("every SVG command parses: relative, H/V, S, Q/T, arcs", () => {
   const p = parsePath("m10 10 h20 v20 h-20 z M50 50 q10 -20 20 0 t20 0 s10 10 20 0 A10 10 0 0 1 120 50");
   assert.equal(p.length, 2);
-  assert.deepEqual(p[0].nodes.map((n) => [n.x, n.y]), [[10, 10], [30, 10], [30, 30], [10, 30]]);
+  assert.deepEqual(
+    p[0].nodes.map((n) => [n.x, n.y]),
+    [
+      [10, 10],
+      [30, 10],
+      [30, 30],
+      [10, 30],
+    ],
+  );
   const last = p[1].nodes.at(-1)!;
   assert.ok(Math.abs(last.x - 120) < 1e-6 && Math.abs(last.y - 50) < 1e-6);
   // Quadratics became cubics with handles.
@@ -67,8 +95,15 @@ test("polygons and stars fill their box", () => {
 
 test("vector layers: generated shapes, regeneration, converting a rectangle", () => {
   const doc = new Y.Doc();
-  const html = vectorHTML({ kind: "star", d: serializePath(starPath(100, 100, 5, 0.4)), w: 100, h: 100, x: 10, y: 10, attrs: { "data-points": "5", "data-ratio": "0.4" } })
-    + `<div data-name="Rectangle" style="width: 80px; height: 40px; background: #ff0000; border-radius: 8px"></div>`;
+  const html = `${vectorHTML({
+    kind: "star",
+    d: serializePath(starPath(100, 100, 5, 0.4)),
+    w: 100,
+    h: 100,
+    x: 10,
+    y: 10,
+    attrs: { "data-points": "5", "data-ratio": "0.4" },
+  })}<div data-name="Rectangle" style="width: 80px; height: 40px; background: #ff0000; border-radius: 8px"></div>`;
   const { ids } = createFrame(doc, { name: "F", width: 400, html }, "t");
   const [star, rect] = childrenOf(getNode(doc, ids[0])!)!.toArray();
   attrsOf(getNode(doc, star)!)!.set("data-points", "7");

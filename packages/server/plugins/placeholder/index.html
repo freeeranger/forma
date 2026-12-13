@@ -23,7 +23,7 @@
   const words = "design build ship team simple faster clear focus plan work every day better together tools ideas launch grow customers feedback".split(" ");
   const sentence = (n) => {
     const w = Array.from({ length: n }, () => pick(words));
-    return w.join(" ").replace(/^./, (c) => c.toUpperCase()) + ".";
+    return `${w.join(" ").replace(/^./, (c) => c.toUpperCase())}.`;
   };
   const KINDS = {
     "Full name": () => `${pick(first)} ${pick(last)}`,

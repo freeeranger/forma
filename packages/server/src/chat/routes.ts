@@ -45,7 +45,8 @@ export function mountChat(router: Router, need: (role: Role) => RequestHandler, 
         settings: opts.settings(req).get(),
         ctx: opts.context(req),
         emit: (e) => {
-          if (e.type === "done") stop = e.stop; // sent after the chat id below
+          if (e.type === "done")
+            stop = e.stop; // sent after the chat id below
           else send(e);
         },
         signal: abort.signal,

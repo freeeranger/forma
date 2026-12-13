@@ -29,7 +29,7 @@ export class AgentHistory extends EventEmitter<{ activity: [AgentActivity]; chan
   /** Label of the step being undone/redone, for the item it creates on the opposite stack. */
   private moving: unknown = null;
 
-  constructor(private doc: Y.Doc) {
+  constructor(doc: Y.Doc) {
     super();
     this.undoManager = new Y.UndoManager([nodesOf(doc), framesOf(doc), pagesOf(doc), tokensOf(doc)], {
       trackedOrigins: new Set([AgentOrigin]),
@@ -195,13 +195,15 @@ export function touchedNodes(doc: Y.Doc, tr: Y.Transaction): string[] {
     if (t) ids.add(String((t as unknown as YNode).get("id")));
   }
   const map = nodesOf(doc);
-  return [...ids].flatMap((id) => {
-    const n = map.get(id);
-    if (!n) return [];
-    if (n.get("type") === "text") {
-      const p = n.get("parent");
-      return typeof p === "string" ? [p] : [];
-    }
-    return [id];
-  }).filter((id, i, all) => all.indexOf(id) === i);
+  return [...ids]
+    .flatMap((id) => {
+      const n = map.get(id);
+      if (!n) return [];
+      if (n.get("type") === "text") {
+        const p = n.get("parent");
+        return typeof p === "string" ? [p] : [];
+      }
+      return [id];
+    })
+    .filter((id, i, all) => all.indexOf(id) === i);
 }

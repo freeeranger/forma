@@ -27,7 +27,8 @@ export type VariationSet = {
 };
 
 const SUFFIX = / — Option ([A-Z]{1,2})$/;
-const letterAt = (i: number) => (i < 26 ? String.fromCharCode(65 + i) : String.fromCharCode(64 + Math.floor(i / 26)) + String.fromCharCode(65 + (i % 26)));
+const letterAt = (i: number) =>
+  i < 26 ? String.fromCharCode(65 + i) : String.fromCharCode(64 + Math.floor(i / 26)) + String.fromCharCode(65 + (i % 26));
 const baseName = (name: string) => name.replace(SUFFIX, "");
 const escAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
@@ -68,7 +69,8 @@ export function variationSetOf(doc: Y.Doc, id: string): VariationSet | undefined
 }
 
 // Styles that place a layer in its parent: an option frame shows the layer on its own, keeping them would offset it.
-const PLACEMENT = /^(position|left|top|right|bottom|inset|z-index|margin(-.*)?|flex|flex-grow|flex-shrink|flex-basis|align-self|justify-self|order|grid-(area|column|row)(-.*)?)$/;
+const PLACEMENT =
+  /^(position|left|top|right|bottom|inset|z-index|margin(-.*)?|flex|flex-grow|flex-shrink|flex-basis|align-self|justify-self|order|grid-(area|column|row)(-.*)?)$/;
 // What a layer inherits from its frame, so it looks the same on its own.
 const INHERITED = ["background", "background-color", "color", "font-family", "font-size", "line-height"];
 
@@ -82,7 +84,8 @@ export type MakeVariationsOptions = {
 };
 
 type Rect = { x: number; y: number; w: number; h: number };
-const overlaps = (a: Rect, b: Rect, gap: number) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+const overlaps = (a: Rect, b: Rect, gap: number) =>
+  a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 
 /**
  * Make `count` options of a frame or layer, side by side to the right of it
@@ -90,7 +93,13 @@ const overlaps = (a: Rect, b: Rect, gap: number) => a.x < b.x + b.w + gap && b.x
  * more options to the same set; asking for options of an option copies that
  * option into its set. Returns the new option frames, left to right.
  */
-export function makeVariations(doc: Y.Doc, id: string, count: number, origin: unknown, opts: MakeVariationsOptions = {}): OpResult & { original: string } {
+export function makeVariations(
+  doc: Y.Doc,
+  id: string,
+  count: number,
+  origin: unknown,
+  opts: MakeVariationsOptions = {},
+): OpResult & { original: string } {
   const gap = opts.gap ?? 120;
   const src = requireNode(doc, id);
   if (src.get("type") === "text") throw new Error(`#${id} is text; make variations of its element or frame.`);
@@ -104,17 +113,26 @@ export function makeVariations(doc: Y.Doc, id: string, count: number, origin: un
     const s = opts.sizeOf?.(f);
     return { x: info.x, y: info.y, w: s?.w ?? info.width ?? 1440, h: s?.h ?? info.height ?? 900 };
   };
-  const existing = page ? variationSets(doc, page).find((s) => s.original === original)?.options.map((o) => o.id) ?? [] : [];
+  const existing = page
+    ? (variationSets(doc, page)
+        .find((s) => s.original === original)
+        ?.options.map((o) => o.id) ?? [])
+    : [];
   const name = baseName(layerName(doc, original === id || !getNode(doc, original) ? id : original));
 
   // The option's size: a frame's own, or for a layer its rendered size.
   const a = sizeOf(anchor);
-  const optSize = isFrame(src) ? sizeOf(id) : { ...a, w: Math.max(40, Math.round(opts.sizeOf?.(id)?.w ?? frameInfo(doc, anchor).width ?? 800)), h: opts.sizeOf?.(id)?.h ?? 400 };
+  const optSize = isFrame(src)
+    ? sizeOf(id)
+    : { ...a, w: Math.max(40, Math.round(opts.sizeOf?.(id)?.w ?? frameInfo(doc, anchor).width ?? 800)), h: opts.sizeOf?.(id)?.h ?? 400 };
 
   // Place: in a row right of the set; if another frame is in the way, in a row under the set.
   const set = [anchor, ...existing].filter((f) => getNode(doc, f)).map(sizeOf);
-  const others = (page ? framesOnPage(doc, page) : framesOf(doc).toArray()).filter((f) => f !== anchor && !existing.includes(f)).map(sizeOf);
-  const row = (x: number, y: number) => Array.from({ length: count }, (_, i) => ({ x: x + i * (optSize.w + gap), y, w: optSize.w, h: optSize.h }));
+  const others = (page ? framesOnPage(doc, page) : framesOf(doc).toArray())
+    .filter((f) => f !== anchor && !existing.includes(f))
+    .map(sizeOf);
+  const row = (x: number, y: number) =>
+    Array.from({ length: count }, (_, i) => ({ x: x + i * (optSize.w + gap), y, w: optSize.w, h: optSize.h }));
   const top = a.y + (layer ? Math.round(opts.layerTop ?? 0) : 0);
   let spots = row(Math.max(...set.map((r) => r.x + r.w)) + gap, top);
   if (spots.some((s) => others.some((o) => overlaps(s, o, gap / 2)))) {
@@ -134,7 +152,9 @@ export function makeVariations(doc: Y.Doc, id: string, count: number, origin: un
       const fstyle = styleOf(frame);
       const inherit = INHERITED.map((p) => [p, fstyle?.get(p)] as const).filter(([, v]) => v);
       const theme = attrsOf(frame)?.get("data-theme");
-      const style = [["position", "relative"], ["overflow", "hidden"], ["width", `${optSize.w}px`], ...inherit].map(([p, v]) => `${p}: ${v}`).join("; ");
+      const style = [["position", "relative"], ["overflow", "hidden"], ["width", `${optSize.w}px`], ...inherit]
+        .map(([p, v]) => `${p}: ${v}`)
+        .join("; ");
       const inner = serialize(reader(doc), id, { ids: false });
       const css = frameInfo(doc, anchor).css;
       html = `${css ? `<style>\n${safeCssText(css)}\n</style>\n` : ""}<div data-frame${theme ? ` data-theme="${escAttr(theme)}"` : ""} style="${escAttr(style)}">${inner}</div>`;

@@ -23,7 +23,17 @@ export function safeHref(url: string | undefined): string | null {
   }
 }
 
-export function CopyButton({ text, label, className, showText = false }: { text: () => string; label: string; className?: string; showText?: boolean }) {
+export function CopyButton({
+  text,
+  label,
+  className,
+  showText = false,
+}: {
+  text: () => string;
+  label: string;
+  className?: string;
+  showText?: boolean;
+}) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -38,7 +48,12 @@ export function CopyButton({ text, label, className, showText = false }: { text:
       className={cn("text-muted-foreground", showText && "px-1.5 text-2xs", className)}
       aria-label={copied ? "Copied" : label}
       title={copied ? "Copied" : label}
-      onClick={() => void navigator.clipboard.writeText(text()).then(() => setCopied(true), () => {})}
+      onClick={() =>
+        void navigator.clipboard.writeText(text()).then(
+          () => setCopied(true),
+          () => {},
+        )
+      }
     >
       <Icon className={cn("size-3.5", copied && "text-ok")} aria-hidden />
       {showText && <span aria-hidden>{copied ? "Copied" : "Copy"}</span>}
@@ -80,12 +95,36 @@ function Heading({ as: Tag, className, children }: { as: "h3" | "h4" | "h5"; cla
 }
 
 const COMPONENTS: Components = {
-  h1: ({ children }) => <Heading as="h3" className="text-base">{children}</Heading>,
-  h2: ({ children }) => <Heading as="h3" className="text-sm">{children}</Heading>,
-  h3: ({ children }) => <Heading as="h4" className="text-sm">{children}</Heading>,
-  h4: ({ children }) => <Heading as="h5" className="text-xs">{children}</Heading>,
-  h5: ({ children }) => <Heading as="h5" className="text-xs text-muted-foreground">{children}</Heading>,
-  h6: ({ children }) => <Heading as="h5" className="text-xs text-muted-foreground">{children}</Heading>,
+  h1: ({ children }) => (
+    <Heading as="h3" className="text-base">
+      {children}
+    </Heading>
+  ),
+  h2: ({ children }) => (
+    <Heading as="h3" className="text-sm">
+      {children}
+    </Heading>
+  ),
+  h3: ({ children }) => (
+    <Heading as="h4" className="text-sm">
+      {children}
+    </Heading>
+  ),
+  h4: ({ children }) => (
+    <Heading as="h5" className="text-xs">
+      {children}
+    </Heading>
+  ),
+  h5: ({ children }) => (
+    <Heading as="h5" className="text-xs text-muted-foreground">
+      {children}
+    </Heading>
+  ),
+  h6: ({ children }) => (
+    <Heading as="h5" className="text-xs text-muted-foreground">
+      {children}
+    </Heading>
+  ),
   // Real <strong>/<em> (Streamdown's default is a styled span): screen readers announce emphasis.
   strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
   em: ({ children }) => <em>{children}</em>,
@@ -98,7 +137,11 @@ const COMPONENTS: Components = {
   a: ({ href, children }) => {
     const safe = safeHref(href);
     if (!safe) return <span>{children}</span>;
-    return <a href={safe} target="_blank" rel="noopener noreferrer" className="text-primary-text underline underline-offset-2">{children}</a>;
+    return (
+      <a href={safe} target="_blank" rel="noopener noreferrer" className="text-primary-text underline underline-offset-2">
+        {children}
+      </a>
+    );
   },
   table: ({ children }) => (
     <div className={cn(GAP, "overflow-x-auto rounded-lg border")}>
@@ -137,7 +180,13 @@ export function Markdown({ text, streaming = false, className }: { text: string;
 /** One line of Markdown without blocks (e.g. an error message that mentions `a command`). */
 export function InlineMarkdown({ text }: { text: string }) {
   return (
-    <Streamdown className="md-inline inline" mode="static" components={{ ...COMPONENTS, p: ({ children }) => <>{children}</> }} controls={false} linkSafety={{ enabled: false }}>
+    <Streamdown
+      className="md-inline inline"
+      mode="static"
+      components={{ ...COMPONENTS, p: ({ children }) => <>{children}</> }}
+      controls={false}
+      linkSafety={{ enabled: false }}
+    >
       {text}
     </Streamdown>
   );

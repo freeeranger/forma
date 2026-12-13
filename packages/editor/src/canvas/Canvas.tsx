@@ -1,38 +1,68 @@
-import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { frameInfo, frameOf, getNode, globalFrameCss, isFrame } from "@design/core";
-import { insertImageFile, zoomToFit } from "../commands";
-import { doc, sendPresence } from "../doc";
-import { currentFrames } from "../page";
+import { insertImageFile, zoomToFit } from "../commands/editing";
+import { doc, sendPresence } from "../state/doc";
+import { currentFrames } from "../state/page";
 import { EmptyState } from "../panels/EmptyState";
-import { canEdit, isTyping, useEditor, type Camera } from "../state";
+import { canEdit, isTyping, useEditor, type Camera } from "../state/store";
 import { ASSET_TYPE, dropAsset } from "../panels/assets/drag";
 import { CommentPins } from "./CommentPins";
 import { FrameHost } from "./FrameHost";
 import { VectorOverlay } from "./VectorOverlay";
 import { penPointerDown, startVectorEdit, vectorDoubleClick, vectorPointerDown } from "./vector";
 import { attrsOf, isVectorShape } from "@design/core";
-import { createTextAt, startDrawPolygon, startDrawLine, startDrawShape, startEndpointDrag, startMarquee, startMove, startPan, startResize, type Handle } from "./gestures";
+import {
+  createTextAt,
+  startDrawPolygon,
+  startDrawLine,
+  startDrawShape,
+  startEndpointDrag,
+  startMarquee,
+  startMove,
+  startPan,
+  startResize,
+  type Handle,
+} from "./gestures";
 import { clientToViewport, toWorld } from "./geometry";
 import { Overlay } from "./Overlay";
 import { PeerCursors } from "./PeerCursors";
 import { elementFor, frameHosts } from "./renderer";
 import { deeper, hitAtPoint, hitFromEvent, isTextEditable, lineNear, resolveClick } from "./selection";
 import { startTextEdit, stopTextEdit } from "./textEdit";
-import { canvasMenu, selectionMenu } from "../contextMenus";
-import { isMac } from "../keys";
+import { canvasMenu, selectionMenu } from "../commands/contextMenus";
+import { isMac } from "../commands/keys";
 import { openContextMenu } from "../ui/Menu";
 import { layerRect } from "./geometry";
 import { SelectionAnnouncer } from "./SelectionAnnouncer";
 import { Variations } from "./Variations";
 import { onCanvasWheel } from "./wheel";
+import { useChanges } from "../state/changes";
 
 // Tool cursors; Space held is a temporary hand.
 /** A pen nib, its tip at the hot spot. */
 const PEN_CURSOR = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M2 2l7 18 3-7 7-3z" fill="white" stroke="black" stroke-width="1.5" stroke-linejoin="round"/><circle cx="11.5" cy="11.5" r="1.6"/></svg>')}") 2 2, crosshair`;
 
 const TOOL_CURSOR: Record<string, string> = {
-  frame: "cursor-crosshair", rect: "cursor-crosshair", ellipse: "cursor-crosshair", line: "cursor-crosshair", arrow: "cursor-crosshair",
-  polygon: "cursor-crosshair", star: "cursor-crosshair", pen: "cursor-crosshair", image: "cursor-crosshair", text: "cursor-text", hand: "cursor-grab",
+  frame: "cursor-crosshair",
+  rect: "cursor-crosshair",
+  ellipse: "cursor-crosshair",
+  line: "cursor-crosshair",
+  arrow: "cursor-crosshair",
+  polygon: "cursor-crosshair",
+  star: "cursor-crosshair",
+  pen: "cursor-crosshair",
+  image: "cursor-crosshair",
+  text: "cursor-text",
+  hand: "cursor-grab",
 };
 // No text selection on the canvas: a stray selection turns the next drag into a native drag-and-drop.
 // The Tab focus ring is drawn inside (an ::after above the frames), since the canvas fills its area.
@@ -55,7 +85,7 @@ function commentSpot(e: ReactPointerEvent) {
   const hit = hitFromEvent(e.nativeEvent);
   const p = clientToViewport(e.clientX, e.clientY);
   const world = toWorld(p.x, p.y);
-  const frame = hit ? frameOf(doc, hit.id) ?? null : null;
+  const frame = hit ? (frameOf(doc, hit.id) ?? null) : null;
   if (!frame) return { frame: null, target: null, x: world.x, y: world.y };
   const f = frameInfo(doc, frame);
   return { frame, target: hit && hit.id !== frame && !hit.label ? hit.id : null, x: world.x - f.x, y: world.y - f.y };
@@ -69,7 +99,7 @@ export function Canvas() {
   const loaded = useEditor((s) => s.loaded);
   const tool = useEditor((s) => s.tool);
   const page = useEditor((s) => s.page);
-  useEditor((s) => s.version);
+  useChanges(["structure"]);
   const [spaceDown, setSpaceDown] = useState(false);
   const fitted = useRef(new Set<string>());
   const frames = currentFrames();
@@ -210,7 +240,12 @@ export function Canvas() {
     if (!hit || hit.label) return;
     const st = useEditor.getState();
     // Double-click a selected vector, polygon or star: edit its points.
-    if (st.selection.length === 1 && st.selection[0] === hit.id && isVectorShape(attrsOf(getNode(doc, hit.id)!)?.get("data-shape")) && canEdit()) {
+    if (
+      st.selection.length === 1 &&
+      st.selection[0] === hit.id &&
+      isVectorShape(attrsOf(getNode(doc, hit.id)!)?.get("data-shape")) &&
+      canEdit()
+    ) {
       startVectorEdit(hit.id);
       return;
     }
@@ -284,7 +319,9 @@ export function Canvas() {
     const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("image/"));
     if (!files.length) return;
     e.preventDefault();
-    files.forEach((f, i) => insertImageFile(f, { x: e.clientX + i * 24, y: e.clientY + i * 24, hit }));
+    files.forEach((f, i) => {
+      insertImageFile(f, { x: e.clientX + i * 24, y: e.clientY + i * 24, hit });
+    });
   };
 
   return (
@@ -314,7 +351,11 @@ export function Canvas() {
     >
       {/* Page-level CSS: only web fonts (tokens and frame CSS stay inside each frame's shadow root). */}
       <style>{globalFrameCss(doc, frames)}</style>
-      <div ref={world} className="world absolute top-0 left-0 origin-top-left" style={{ transform: worldTransform(useEditor.getState().camera) }}>
+      <div
+        ref={world}
+        className="world absolute top-0 left-0 origin-top-left"
+        style={{ transform: worldTransform(useEditor.getState().camera) }}
+      >
         {frames.map((id) => (
           <FrameHost key={id} id={id} />
         ))}
@@ -325,8 +366,8 @@ export function Canvas() {
       <Overlay viewport={viewport} />
       <VectorOverlay />
       <p id="canvas-help" className="sr-only">
-        Tab and Shift+Tab move between layers, Enter goes inside a layer or edits its text, Escape goes to the parent.
-        Arrow keys nudge. Shift+F10 opens the layer menu. Press ? for all shortcuts.
+        Tab and Shift+Tab move between layers, Enter goes inside a layer or edits its text, Escape goes to the parent. Arrow keys nudge.
+        Shift+F10 opens the layer menu. Press ? for all shortcuts.
       </p>
       <SelectionAnnouncer />
       {loaded && frames.length === 0 && <EmptyState />}

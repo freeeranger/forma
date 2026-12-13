@@ -70,8 +70,23 @@ export type FigmaTypeStyle = {
 };
 
 export type FigmaNodeType =
-  | "DOCUMENT" | "CANVAS" | "FRAME" | "GROUP" | "SECTION" | "COMPONENT" | "COMPONENT_SET" | "INSTANCE"
-  | "RECTANGLE" | "ELLIPSE" | "TEXT" | "VECTOR" | "BOOLEAN_OPERATION" | "STAR" | "LINE" | "REGULAR_POLYGON" | "SLICE";
+  | "DOCUMENT"
+  | "CANVAS"
+  | "FRAME"
+  | "GROUP"
+  | "SECTION"
+  | "COMPONENT"
+  | "COMPONENT_SET"
+  | "INSTANCE"
+  | "RECTANGLE"
+  | "ELLIPSE"
+  | "TEXT"
+  | "VECTOR"
+  | "BOOLEAN_OPERATION"
+  | "STAR"
+  | "LINE"
+  | "REGULAR_POLYGON"
+  | "SLICE";
 
 type Sizing = "FIXED" | "HUG" | "FILL";
 
@@ -241,16 +256,20 @@ export function insertFigmaImport(doc: Y.Doc, imp: FigmaImport, origin: unknown)
       const page = createPage(doc, taken ? `${p.name} (Figma)` : p.name, origin).ids[0];
       pages.push(page);
       for (const f of p.frames) {
-        const r = createFrame(doc, {
-          name: f.name,
-          html: f.css ? `<style>${f.css}</style>${f.html}` : f.html,
-          width: f.width,
-          height: f.height,
-          x: f.x,
-          y: f.y,
-          background: f.background,
-          page,
-        }, origin);
+        const r = createFrame(
+          doc,
+          {
+            name: f.name,
+            html: f.css ? `<style>${f.css}</style>${f.html}` : f.html,
+            width: f.width,
+            height: f.height,
+            x: f.x,
+            y: f.y,
+            background: f.background,
+            page,
+          },
+          origin,
+        );
         if (Object.keys(f.style).length) setStyles(doc, r.ids, f.style, origin);
         ids.push(...r.ids);
         for (const w of r.warnings) if (!warnings.includes(w)) warnings.push(w);
@@ -264,8 +283,20 @@ export function insertFigmaImport(doc: Y.Doc, imp: FigmaImport, origin: unknown)
 
 const VECTORS = new Set(["VECTOR", "BOOLEAN_OPERATION", "STAR", "REGULAR_POLYGON"]);
 const KNOWN = new Set([
-  "DOCUMENT", "CANVAS", "FRAME", "GROUP", "SECTION", "COMPONENT", "COMPONENT_SET", "INSTANCE",
-  "RECTANGLE", "ELLIPSE", "TEXT", "LINE", "SLICE", ...VECTORS,
+  "DOCUMENT",
+  "CANVAS",
+  "FRAME",
+  "GROUP",
+  "SECTION",
+  "COMPONENT",
+  "COMPONENT_SET",
+  "INSTANCE",
+  "RECTANGLE",
+  "ELLIPSE",
+  "TEXT",
+  "LINE",
+  "SLICE",
+  ...VECTORS,
 ]);
 /** Top-level nodes whose children go straight into the frame root. */
 const isRootContainer = (n: FigmaNode) => n.type === "FRAME" || n.type === "GROUP" || n.type === "COMPONENT_SET";
@@ -275,8 +306,7 @@ type PagePick = { page: FigmaNode; roots: FigmaNode[] };
 
 /** Canvases and their top-level nodes. Sections are flattened: their children become frames. */
 function selectPages(document: FigmaNode, nodeIds?: string[]): PagePick[] {
-  const tops = (n: FigmaNode): FigmaNode[] =>
-    visibleKids(n).flatMap((c) => (c.type === "SECTION" ? tops(c) : [c]));
+  const tops = (n: FigmaNode): FigmaNode[] => visibleKids(n).flatMap((c) => (c.type === "SECTION" ? tops(c) : [c]));
   const out: PagePick[] = [];
   for (const page of document.children ?? []) {
     if (page.type !== "CANVAS" || page.visible === false) continue;
@@ -313,7 +343,10 @@ function iconLike(n: FigmaNode): boolean {
   const ok = (c: FigmaNode): boolean => {
     if (c.visible === false) return true;
     if (c.fills?.some((p) => p.type === "IMAGE" && p.visible !== false)) return false;
-    if (VECTORS.has(c.type) || c.type === "LINE") return (vector = true);
+    if (VECTORS.has(c.type) || c.type === "LINE") {
+      vector = true;
+      return true;
+    }
     if (c.type === "ELLIPSE" || c.type === "RECTANGLE") return true;
     if (c.type === "GROUP") return visibleKids(c).every(ok);
     return false;
@@ -368,27 +401,59 @@ function hash(s: string, seed: number): string {
 function color(c: FigmaColor, opacity = 1): string {
   const a = Math.round((c.a ?? 1) * opacity * 1000) / 1000;
   const [r, g, b] = [c.r, c.g, c.b].map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255));
-  if (a >= 1) return "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
+  if (a >= 1) return `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
   return `rgba(${r}, ${g}, ${b}, ${a})`;
 }
 
 const BLEND: Record<string, string> = {
-  MULTIPLY: "multiply", SCREEN: "screen", OVERLAY: "overlay", DARKEN: "darken", LIGHTEN: "lighten",
-  COLOR_DODGE: "color-dodge", COLOR_BURN: "color-burn", HARD_LIGHT: "hard-light", SOFT_LIGHT: "soft-light",
-  DIFFERENCE: "difference", EXCLUSION: "exclusion", HUE: "hue", SATURATION: "saturation", COLOR: "color",
-  LUMINOSITY: "luminosity", LINEAR_DODGE: "plus-lighter", LINEAR_BURN: "multiply",
+  MULTIPLY: "multiply",
+  SCREEN: "screen",
+  OVERLAY: "overlay",
+  DARKEN: "darken",
+  LIGHTEN: "lighten",
+  COLOR_DODGE: "color-dodge",
+  COLOR_BURN: "color-burn",
+  HARD_LIGHT: "hard-light",
+  SOFT_LIGHT: "soft-light",
+  DIFFERENCE: "difference",
+  EXCLUSION: "exclusion",
+  HUE: "hue",
+  SATURATION: "saturation",
+  COLOR: "color",
+  LUMINOSITY: "luminosity",
+  LINEAR_DODGE: "plus-lighter",
+  LINEAR_BURN: "multiply",
 };
 
 const SYSTEM_FONTS = new Set([
-  "helvetica", "helvetica neue", "arial", "times", "times new roman", "georgia", "courier", "courier new",
-  "verdana", "tahoma", "trebuchet ms", "segoe ui", "system-ui", "menlo", "monaco", "consolas", "new york",
-  "apple color emoji", "segoe ui emoji",
+  "helvetica",
+  "helvetica neue",
+  "arial",
+  "times",
+  "times new roman",
+  "georgia",
+  "courier",
+  "courier new",
+  "verdana",
+  "tahoma",
+  "trebuchet ms",
+  "segoe ui",
+  "system-ui",
+  "menlo",
+  "monaco",
+  "consolas",
+  "new york",
+  "apple color emoji",
+  "segoe ui emoji",
 ]);
 const isSystemFont = (f: string) => SYSTEM_FONTS.has(f.toLowerCase()) || /^(sf |\.sf)/i.test(f);
 
 function fontStack(family: string): string {
-  const generic = /mono|code|courier|consol/i.test(family) ? "monospace"
-    : /serif/i.test(family) && !/sans/i.test(family) ? "serif" : "sans-serif";
+  const generic = /mono|code|courier|consol/i.test(family)
+    ? "monospace"
+    : /serif/i.test(family) && !/sans/i.test(family)
+      ? "serif"
+      : "sans-serif";
   return `'${family.replace(/['\\]/g, "")}', ${generic}`;
 }
 
@@ -399,8 +464,11 @@ function lineHeight(s: FigmaTypeStyle): string | undefined {
 }
 
 const TEXT_CASE: Record<string, [string, string]> = {
-  ORIGINAL: ["text-transform", "none"], UPPER: ["text-transform", "uppercase"], LOWER: ["text-transform", "lowercase"],
-  TITLE: ["text-transform", "capitalize"], SMALL_CAPS: ["font-variant-caps", "small-caps"],
+  ORIGINAL: ["text-transform", "none"],
+  UPPER: ["text-transform", "uppercase"],
+  LOWER: ["text-transform", "lowercase"],
+  TITLE: ["text-transform", "capitalize"],
+  SMALL_CAPS: ["font-variant-caps", "small-caps"],
   SMALL_CAPS_FORCED: ["font-variant-caps", "all-small-caps"],
 };
 const DECORATION: Record<string, string> = { NONE: "none", UNDERLINE: "underline", STRIKETHROUGH: "line-through" };
@@ -418,7 +486,11 @@ class Converter {
   private mainIds = new Map<string, Set<string>>();
   private prefix: string;
 
-  constructor(private file: FigmaFile, private assets: FigmaAssets, private opts: FigmaOptions) {
+  constructor(
+    private file: FigmaFile,
+    private assets: FigmaAssets,
+    private opts: FigmaOptions,
+  ) {
     this.prefix = opts.idPrefix ?? "fg";
   }
 
@@ -443,7 +515,14 @@ class Converter {
     this.fonts = new Map();
     const b = n.absoluteBoundingBox ?? { x: 0, y: 0, width: 100, height: 100 };
     const box: Box = { cx: b.x + b.width / 2, cy: b.y + b.height / 2, w: b.width, h: b.height, rot: 0 };
-    const base = { figmaId: n.id, name: n.name, x: Math.round(b.x), y: Math.round(b.y), width: Math.max(1, Math.round(b.width)), height: Math.max(1, Math.round(b.height)) };
+    const base = {
+      figmaId: n.id,
+      name: n.name,
+      x: Math.round(b.x),
+      y: Math.round(b.y),
+      width: Math.max(1, Math.round(b.width)),
+      height: Math.max(1, Math.round(b.height)),
+    };
     let html: string;
     let background = "transparent";
     const style: Record<string, string> = {};
@@ -467,7 +546,9 @@ class Converter {
       if (isSystemFont(family)) continue;
       const vs = [...variants].map((v) => v.split(",").map(Number)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
       const spec = vs.some((v) => v[0]) ? `ital,wght@${vs.map((v) => v.join(",")).join(";")}` : `wght@${vs.map((v) => v[1]).join(";")}`;
-      out.push(`@import url("https://fonts.googleapis.com/css2?family=${encodeURIComponent(family).replace(/%20/g, "+")}:${spec}&display=swap");`);
+      out.push(
+        `@import url("https://fonts.googleapis.com/css2?family=${encodeURIComponent(family).replace(/%20/g, "+")}:${spec}&display=swap");`,
+      );
     }
     return out.join("\n");
   }
@@ -476,7 +557,7 @@ class Converter {
     const family = s.fontFamily ?? base?.fontFamily;
     if (!family) return;
     const weight = Math.round(s.fontWeight ?? base?.fontWeight ?? 400);
-    const italic = s.italic ?? base?.italic ? 1 : 0;
+    const italic = (s.italic ?? base?.italic) ? 1 : 0;
     if (!this.fonts.has(family)) this.fonts.set(family, new Set());
     this.fonts.get(family)!.add(`${italic},${weight}`);
   }
@@ -564,7 +645,9 @@ class Converter {
     if (flat) return flatBox;
     let rot = n.relativeTransform
       ? (Math.atan2(n.relativeTransform[1][0], n.relativeTransform[0][0]) * 180) / Math.PI
-      : n.rotation ? (-n.rotation * 180) / Math.PI : 0;
+      : n.rotation
+        ? (-n.rotation * 180) / Math.PI
+        : 0;
     rot = ((((rot + 180) % 360) + 360) % 360) - 180;
     if (Math.abs(rot) < 0.01) return flatBox;
     if (n.size) return { cx, cy, w: n.size.x, h: n.size.y, rot };
@@ -630,7 +713,12 @@ class Converter {
       else if (n.type !== "TEXT") st.push(["width", "max-content"]);
       if (sv !== "HUG") st.push(["height", px(box.h)]);
     }
-    for (const [k, v] of [["min-width", n.minWidth], ["max-width", n.maxWidth], ["min-height", n.minHeight], ["max-height", n.maxHeight]] as const) {
+    for (const [k, v] of [
+      ["min-width", n.minWidth],
+      ["max-width", n.maxWidth],
+      ["min-height", n.minHeight],
+      ["max-height", n.maxHeight],
+    ] as const) {
       if (typeof v === "number") st.push([k, px(v)]);
     }
     if (box.rot) st.push(["transform", `rotate(${num(box.rot)}deg)`]);
@@ -638,7 +726,7 @@ class Converter {
 
   /** Own styles of a frame-like node; returns the context for its children. */
   private containerStyle(n: FigmaNode, box: Box, st: St, positioned: boolean, leaf = false): Omit<Ctx, "absRot"> {
-    let layout: Ctx["layout"] = n.layoutMode === "HORIZONTAL" || n.layoutMode === "VERTICAL" ? n.layoutMode : "NONE";
+    const layout: Ctx["layout"] = n.layoutMode === "HORIZONTAL" || n.layoutMode === "VERTICAL" ? n.layoutMode : "NONE";
     if (n.layoutMode === "GRID") this.warn(`Grid auto layout ("${n.name}") was imported as fixed positions.`);
     const stroke = this.stroke(n);
     if (layout !== "NONE") {
@@ -647,8 +735,8 @@ class Converter {
       if (layout === "VERTICAL") st.push(["flex-direction", "column"]);
       if (wrap) st.push(["flex-wrap", "wrap"]);
       const between = n.primaryAxisAlignItems === "SPACE_BETWEEN";
-      const item = between ? 0 : n.itemSpacing ?? 0;
-      const counter = wrap ? n.counterAxisSpacing ?? 0 : 0;
+      const item = between ? 0 : (n.itemSpacing ?? 0);
+      const counter = wrap ? (n.counterAxisSpacing ?? 0) : 0;
       if (wrap && counter !== item) st.push(["gap", `${px(counter)} ${px(item)}`]);
       else if (item) st.push(["gap", px(item)]);
       if (n.primaryAxisAlignItems && n.primaryAxisAlignItems !== "MIN") st.push(["justify-content", JUSTIFY[n.primaryAxisAlignItems]]);
@@ -656,8 +744,10 @@ class Converter {
       if (wrap) st.push(["align-content", n.counterAxisAlignContent === "SPACE_BETWEEN" ? "space-between" : "flex-start"]);
       const inset = n.strokesIncludedInLayout ? { t: 0, r: 0, b: 0, l: 0 } : stroke.border;
       const pad = [
-        (n.paddingTop ?? 0) - inset.t, (n.paddingRight ?? 0) - inset.r,
-        (n.paddingBottom ?? 0) - inset.b, (n.paddingLeft ?? 0) - inset.l,
+        (n.paddingTop ?? 0) - inset.t,
+        (n.paddingRight ?? 0) - inset.r,
+        (n.paddingBottom ?? 0) - inset.b,
+        (n.paddingLeft ?? 0) - inset.l,
       ].map((p) => px(Math.max(0, p)));
       if (pad.some((p) => p !== "0")) {
         const [t, r, b, l] = pad;
@@ -705,14 +795,23 @@ class Converter {
     if (!paint) return none;
     const col = this.paintColor(paint, n.name);
     if (!col) return none;
-    const w = n.individualStrokeWeights ?? { top: n.strokeWeight ?? 1, right: n.strokeWeight ?? 1, bottom: n.strokeWeight ?? 1, left: n.strokeWeight ?? 1 };
+    const w = n.individualStrokeWeights ?? {
+      top: n.strokeWeight ?? 1,
+      right: n.strokeWeight ?? 1,
+      bottom: n.strokeWeight ?? 1,
+      left: n.strokeWeight ?? 1,
+    };
     const style = n.strokeDashes?.length ? "dashed" : "solid";
     const sides = [w.top, w.right, w.bottom, w.left];
     if (sides.every((s) => !s)) return none;
     if (n.strokeAlign === "OUTSIDE") return { css: [["outline", `${px(Math.max(...sides))} ${style} ${col}`]], border: none.border };
     const css: St = sides.every((s) => s === sides[0])
       ? [["border", `${px(sides[0])} ${style} ${col}`]]
-      : [["border-width", sides.map(px).join(" ")], ["border-style", style], ["border-color", col]];
+      : [
+          ["border-width", sides.map(px).join(" ")],
+          ["border-style", style],
+          ["border-color", col],
+        ];
     return { css, border: { t: w.top, r: w.right, b: w.bottom, l: w.left } };
   }
 
@@ -771,9 +870,7 @@ class Converter {
       }
     }
     if (!layers.length) return undefined;
-    return layers
-      .map((l, i) => l.image ?? (i === layers.length - 1 ? l.color! : `linear-gradient(${l.color}, ${l.color})`))
-      .join(", ");
+    return layers.map((l, i) => l.image ?? (i === layers.length - 1 ? l.color! : `linear-gradient(${l.color}, ${l.color})`)).join(", ");
   }
 
   // ----- leaves -----
@@ -798,11 +895,18 @@ class Converter {
     let { rot } = this.boxOf({ ...n, size: { x: 1, y: 1 } }, false);
     if (!rot && !n.relativeTransform && !n.rotation && b.height > b.width) rot = 90;
     const r = (rot * Math.PI) / 180;
-    const len = n.size?.x ?? (Math.abs(Math.cos(r)) > Math.abs(Math.sin(r)) ? b.width / Math.abs(Math.cos(r)) : b.height / Math.abs(Math.sin(r)));
+    const len =
+      n.size?.x ?? (Math.abs(Math.cos(r)) > Math.abs(Math.sin(r)) ? b.width / Math.abs(Math.cos(r)) : b.height / Math.abs(Math.sin(r)));
     const weight = n.strokeWeight ?? 1;
     const vertical = Math.abs(Math.abs(rot) - 90) < 0.01;
     const horizontal = Math.abs(rot) < 0.01 || Math.abs(Math.abs(rot) - 180) < 0.01;
-    const box: Box = { cx: b.x + b.width / 2, cy: b.y + b.height / 2, w: vertical ? weight : len, h: vertical ? len : weight, rot: vertical || horizontal ? 0 : rot };
+    const box: Box = {
+      cx: b.x + b.width / 2,
+      cy: b.y + b.height / 2,
+      w: vertical ? weight : len,
+      h: vertical ? len : weight,
+      rot: vertical || horizontal ? 0 : rot,
+    };
     const st: St = [];
     this.place(n, box, ctx, st);
     const paint = (n.strokes ?? []).filter((p) => p.visible !== false).pop();
@@ -826,11 +930,20 @@ class Converter {
     let content = this.textRuns(n, s);
     const truncate = s.textTruncation === "ENDING" || s.textAutoResize === "TRUNCATE";
     if (truncate && (s.maxLines ?? 1) > 1) {
-      st.push(["display", "-webkit-box"], ["-webkit-line-clamp", String(s.maxLines)], ["-webkit-box-orient", "vertical"], ["overflow", "hidden"]);
+      st.push(
+        ["display", "-webkit-box"],
+        ["-webkit-line-clamp", String(s.maxLines)],
+        ["-webkit-box-orient", "vertical"],
+        ["overflow", "hidden"],
+      );
     } else if (truncate) {
       st.push(["white-space", "nowrap"], ["overflow", "hidden"], ["text-overflow", "ellipsis"]);
     } else if (s.textAlignVertical && s.textAlignVertical !== "TOP" && this.sizing(n, "v", ctx) === "FIXED") {
-      st.push(["display", "flex"], ["flex-direction", "column"], ["justify-content", s.textAlignVertical === "CENTER" ? "center" : "flex-end"]);
+      st.push(
+        ["display", "flex"],
+        ["flex-direction", "column"],
+        ["justify-content", s.textAlignVertical === "CENTER" ? "center" : "flex-end"],
+      );
       if (/<(span|a)\b/.test(content)) content = `<span>${content}</span>`;
     }
     st.push(...this.effects(n, "text"));
@@ -858,7 +971,8 @@ class Converter {
       const tc = TEXT_CASE[s.textCase!];
       if (tc) st.push(tc);
     }
-    if (differs("textDecoration") && (base || s.textDecoration !== "NONE")) st.push(["text-decoration", DECORATION[s.textDecoration!] ?? "none"]);
+    if (differs("textDecoration") && (base || s.textDecoration !== "NONE"))
+      st.push(["text-decoration", DECORATION[s.textDecoration!] ?? "none"]);
     return st;
   }
 
@@ -869,7 +983,12 @@ class Converter {
     if (visible.length === 1 && top.type === "SOLID" && top.color) return [["color", color(top.color, top.opacity ?? 1)]];
     const bg = this.background(visible, box);
     if (!bg) return [];
-    return [["background", bg], ["-webkit-background-clip", "text"], ["background-clip", "text"], ["color", "transparent"]];
+    return [
+      ["background", bg],
+      ["-webkit-background-clip", "text"],
+      ["background-clip", "text"],
+      ["color", "transparent"],
+    ];
   }
 
   /** Characters as HTML, with a <span> per run of overridden style. */
@@ -879,7 +998,7 @@ class Converter {
     const table = n.styleOverrideTable ?? {};
     const box = this.boxOf(n, false);
     let out = "";
-    for (let i = 0; i < chars.length;) {
+    for (let i = 0; i < chars.length; ) {
       const key = ov[i] ?? 0;
       let j = i + 1;
       while (j < chars.length && (ov[j] ?? 0) === key) j++;
@@ -929,7 +1048,13 @@ function gradient(p: FigmaPaint, w: number, h: number): string | undefined {
   const list = (pos: (t: number) => number) => stops.map((s) => `${color(s.color, p.opacity ?? 1)} ${pct(pos(s.position))}`).join(", ");
 
   if (p.type === "GRADIENT_LINEAR") {
-    const [a, b, c] = P.length >= 2 ? P : [{ x: W / 2, y: 0 }, { x: W / 2, y: H }];
+    const [a, b, c] =
+      P.length >= 2
+        ? P
+        : [
+            { x: W / 2, y: 0 },
+            { x: W / 2, y: H },
+          ];
     const d = { x: b.x - a.x, y: b.y - a.y };
     // Isolines run along the width handle (a→c); the CSS direction is their normal.
     let u = d;
@@ -946,7 +1071,14 @@ function gradient(p: FigmaPaint, w: number, h: number): string | undefined {
     const s1 = along(b);
     return `linear-gradient(${deg((Math.atan2(u.x, -u.y) * 180) / Math.PI)}, ${list((t) => s0 + t * (s1 - s0))})`;
   }
-  const [c0, c1, c2] = P.length >= 3 ? P : [{ x: W / 2, y: H / 2 }, { x: W, y: H / 2 }, { x: W / 2, y: H }];
+  const [c0, c1, c2] =
+    P.length >= 3
+      ? P
+      : [
+          { x: W / 2, y: H / 2 },
+          { x: W, y: H / 2 },
+          { x: W / 2, y: H },
+        ];
   const at = `at ${pct(c0.x / W)} ${pct(c0.y / H)}`;
   if (p.type === "GRADIENT_ANGULAR") {
     return `conic-gradient(from ${deg((Math.atan2(c1.x - c0.x, -(c1.y - c0.y)) * 180) / Math.PI)} ${at}, ${list((t) => t)})`;
@@ -983,7 +1115,8 @@ function inlineSvg(markup: string, attrs: [string, string][], st: St, scope: str
     else if (k === "height") h = v;
     else if (k !== "style" && !k.startsWith("data-")) kept.push([k, v]);
   }
-  if (!kept.some(([k]) => k === "viewBox") && parseFloat(w) && parseFloat(h)) kept.push(["viewBox", `0 0 ${parseFloat(w)} ${parseFloat(h)}`]);
+  if (!kept.some(([k]) => k === "viewBox") && parseFloat(w) && parseFloat(h))
+    kept.push(["viewBox", `0 0 ${parseFloat(w)} ${parseFloat(h)}`]);
   const root = `<svg${attrStr([...attrs, ...kept])}${styleAttr(st)}${open[2] ? " /" : ""}>`;
   const end = svg.lastIndexOf("</svg>");
   return root + (open[2] ? "" : svg.slice(open.index + open[0].length, end < 0 ? undefined : end + 6));

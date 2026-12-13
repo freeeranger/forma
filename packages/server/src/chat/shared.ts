@@ -9,7 +9,7 @@ export function summarize(out: ToolOutput): string {
   const t = out.content.find((c) => c.type === "text");
   const text = t && t.type === "text" ? t.text : out.content.some((c) => c.type === "image") ? "Rendered" : "";
   const first = text.split("\n")[0];
-  return first.length > 160 ? first.slice(0, 159) + "…" : first;
+  return first.length > 160 ? `${first.slice(0, 159)}…` : first;
 }
 
 /** An image the person attached to a message (already downscaled by the editor). */
@@ -26,8 +26,10 @@ export function parseImages(raw: unknown): ChatImage[] {
   if (raw.length > MAX_IMAGES) throw new Error(`Attach at most ${MAX_IMAGES} images to one message.`);
   return raw.map((img) => {
     const { mediaType, data } = (img ?? {}) as { mediaType?: unknown; data?: unknown };
-    if (mediaType !== "image/png" && mediaType !== "image/jpeg" && mediaType !== "image/webp") throw new Error("Images must be PNG, JPEG or WebP.");
-    if (typeof data !== "string" || !data || data.length > MAX_IMAGE_CHARS || !/^[A-Za-z0-9+/]+=*$/.test(data)) throw new Error("An image is too large or unreadable.");
+    if (mediaType !== "image/png" && mediaType !== "image/jpeg" && mediaType !== "image/webp")
+      throw new Error("Images must be PNG, JPEG or WebP.");
+    if (typeof data !== "string" || !data || data.length > MAX_IMAGE_CHARS || !/^[A-Za-z0-9+/]+=*$/.test(data))
+      throw new Error("An image is too large or unreadable.");
     return { mediaType, data };
   });
 }
@@ -38,14 +40,20 @@ export function parseImages(raw: unknown): ChatImage[] {
  */
 export type ChatErrorCode = "auth" | "setup" | "images";
 export class ChatError extends Error {
-  constructor(message: string, readonly code: ChatErrorCode) {
+  constructor(
+    message: string,
+    readonly code: ChatErrorCode,
+  ) {
     super(message);
   }
 }
 
 /** A provider HTTP error; the status tells a rejected key apart from other failures. */
 export class ProviderError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
     super(message);
   }
 }
@@ -55,7 +63,8 @@ export function describeError(e: unknown): { message: string; code?: ChatErrorCo
   if (e instanceof ChatError) return { message: e.message, code: e.code };
   const err = (e ?? {}) as { status?: unknown; apiMessage?: unknown; message?: unknown };
   const status = typeof err.status === "number" ? err.status : undefined;
-  const detail = typeof err.apiMessage === "string" && err.apiMessage ? err.apiMessage : typeof err.message === "string" ? err.message : String(e);
+  const detail =
+    typeof err.apiMessage === "string" && err.apiMessage ? err.apiMessage : typeof err.message === "string" ? err.message : String(e);
   const message = status && !detail.startsWith(String(status)) ? `${detail} (${status})` : detail;
   return status === 401 || status === 403 ? { message, code: "auth" } : { message };
 }
@@ -70,5 +79,8 @@ export function imageError(e: unknown, model: string): unknown {
   const text = `${typeof err.apiMessage === "string" ? err.apiMessage : ""} ${typeof err.message === "string" ? err.message : ""}`;
   if (status < 400 || status >= 500 || status === 401 || status === 403) return e;
   if (!/image|vision|multi-?modal|modalit/i.test(text)) return e;
-  return new ChatError(`${model || "This model"} can't read the attached images (${text.trim().slice(0, 160)}). Choose a model that can, or send the message without them.`, "images");
+  return new ChatError(
+    `${model || "This model"} can't read the attached images (${text.trim().slice(0, 160)}). Choose a model that can, or send the message without them.`,
+    "images",
+  );
 }

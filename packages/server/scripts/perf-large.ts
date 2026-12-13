@@ -30,6 +30,8 @@ const FRAMES = flag("frames") ?? 200;
 const LAYERS = flag("layers") ?? 10_000;
 const PAGES = flag("pages") ?? 25;
 const base = `http://localhost:${port}`;
+/** The frame-timing probe the perf page installs. */
+type Perf = { __perf: { start(): void; stop(): Record<string, number> } };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- server ----------
@@ -38,13 +40,20 @@ const cli = join(import.meta.dirname, "../src/cli.ts");
 let server: ChildProcess | null = null;
 async function startServer(dir: string) {
   const env = {
-    ...process.env, DESIGN_CONFIG_DIR: join(scratch, "cfg"),
-    DESIGN_CLAUDE_BIN: join(import.meta.dirname, "fixtures/fake-claude.mjs"), // never the real `claude`
+    ...process.env,
+    DESIGN_CONFIG_DIR: join(scratch, "cfg"),
+    DESIGN_CLAUDE_BIN: join(import.meta.dirname, "../../../e2e/fixtures/fake-claude.mjs"), // never the real `claude`
   };
   const t0 = performance.now();
   server = spawn(process.execPath, [tsx, cli, dir, "--port", port], { env, stdio: ["ignore", "ignore", "inherit"] });
   for (let i = 0; i < 240; i++) {
-    if (await fetch(`${base}/api/info`).then((r) => r.ok, () => false)) return performance.now() - t0;
+    if (
+      await fetch(`${base}/api/info`).then(
+        (r) => r.ok,
+        () => false,
+      )
+    )
+      return performance.now() - t0;
     await sleep(250);
   }
   throw new Error("server didn't start");
@@ -79,8 +88,10 @@ function report(r: Row) {
   rows.push(r);
   const ok = r.ms <= r.budget;
   if (!ok) over++;
-  const extra = r.longTasks === undefined ? "" :
-    `  busy ${Math.round(r.busy!)} ms  long tasks ${r.longTasks} (${Math.round(r.longMs!)} ms)  max frame ${Math.round(r.maxGap!)} ms${r.inp ? `  input→paint ${Math.round(r.inp)} ms` : ""}`;
+  const extra =
+    r.longTasks === undefined
+      ? ""
+      : `  busy ${Math.round(r.busy!)} ms  long tasks ${r.longTasks} (${Math.round(r.longMs!)} ms)  max frame ${Math.round(r.maxGap!)} ms${r.inp ? `  input→paint ${Math.round(r.inp)} ms` : ""}`;
   console.log(`${ok ? "✔" : "✘"} ${r.name.padEnd(44)} ${String(Math.round(r.ms)).padStart(6)} ms (budget ${r.budget})${extra}`);
 }
 
@@ -126,25 +137,30 @@ async function busyMs(page: Page) {
  */
 async function measure(page: Page, name: string, budget: number, fn: () => Promise<unknown>) {
   const busy0 = await busyMs(page);
-  await page.evaluate(() => (window as any).__perf.start());
+  await page.evaluate(() => (window as unknown as Perf).__perf.start());
   await fn();
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  const r = await page.evaluate(() => (window as any).__perf.stop());
+  const r = await page.evaluate(() => (window as unknown as Perf).__perf.stop());
   report({ name, budget, busy: (await busyMs(page)) - busy0, ...r });
   return r;
 }
 /** Let pending work (renders, saves, the minimap's re-measure) finish before the next measurement. */
-const settle = (page: Page, ms = 400) => page.evaluate((ms) => new Promise((r) => setTimeout(() => requestAnimationFrame(() => r(null)), ms)), ms);
+const settle = (page: Page, ms = 400) =>
+  page.evaluate((ms) => new Promise((r) => setTimeout(() => requestAnimationFrame(() => r(null)), ms)), ms);
 
 async function openEditor(page: Page, frames: number, label: string, budget: number) {
   const t0 = performance.now();
   await page.goto(base);
   await page.waitForSelector(".status.is-on", { timeout: 120_000 });
   const interactive = performance.now() - t0;
-  await page.waitForFunction((n) => {
-    const hosts = document.querySelectorAll(".frame-host");
-    return hosts.length >= n && [...hosts].every((h) => h.shadowRoot && h.shadowRoot.childElementCount > 1);
-  }, frames, { timeout: 120_000, polling: 50 });
+  await page.waitForFunction(
+    (n) => {
+      const hosts = document.querySelectorAll(".frame-host");
+      return hosts.length >= n && [...hosts].every((h) => h.shadowRoot && h.shadowRoot.childElementCount > 1);
+    },
+    frames,
+    { timeout: 120_000, polling: 50 },
+  );
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   report({ name: `${label}: connected`, ms: interactive, budget });
   report({ name: `${label}: every frame rendered`, ms: performance.now() - t0, budget: budget * 2 });
@@ -277,7 +293,11 @@ console.log(`  server memory: ${rssMB()} MB`);
       await opacity.fill("80");
       await opacity.press("Enter");
       // Ctrl+click picked the deepest layer under the pointer (the card's image).
-      await page.waitForFunction(() => [...document.querySelectorAll(".frame-host")].some((h) => h.shadowRoot?.querySelector('[style*="opacity: 0.8"]')), null, { polling: "raf" });
+      await page.waitForFunction(
+        () => [...document.querySelectorAll(".frame-host")].some((h) => h.shadowRoot?.querySelector('[style*="opacity: 0.8"]')),
+        null,
+        { polling: "raf" },
+      );
     });
   } else console.log("  (no opacity field found)");
   await settle(page);
@@ -322,13 +342,17 @@ console.log(`  server memory: ${rssMB()} MB`);
   const ids = big.textIds.slice(-60, -10);
   await measure(page, "agent edits 50 layers (MCP edit, Follow AI)", 6000, async () => {
     await call("edit", { look: false, changes: ids.map((id, i) => ({ id, text: `Edited ${i}` })) });
-    await page.waitForFunction((id) => {
-      for (const h of document.querySelectorAll(".frame-host")) {
-        const el = h.shadowRoot?.querySelector(`[data-id="${id}"]`);
-        if (el) return el.textContent === "Edited 49";
-      }
-      return false;
-    }, ids[49], { polling: 50 });
+    await page.waitForFunction(
+      (id) => {
+        for (const h of document.querySelectorAll(".frame-host")) {
+          const el = h.shadowRoot?.querySelector(`[data-id="${id}"]`);
+          if (el) return el.textContent === "Edited 49";
+        }
+        return false;
+      },
+      ids[49],
+      { polling: 50 },
+    );
     await sleep(800); // the follow glide and agent highlight
   });
   await settle(page, 600);
@@ -340,7 +364,12 @@ console.log(`  server memory: ${rssMB()} MB`);
   await call("edit", { look: false, changes: [{ id: big.textIds[big.textIds.length - 1], text: "Saved?" }] });
   while (statSync(file).mtimeMs === mtime && performance.now() - t0 < 10_000) await sleep(20);
   report({ name: "server: edit until saved to disk", ms: performance.now() - t0, budget: 2000 });
-  for (const [name, a] of [["outline", {}], ["search", { query: "Card" }], ["search", { kind: "instance" }], ["search", { style: { property: "color", value: "#64748b" } }]] as const) {
+  for (const [name, a] of [
+    ["outline", {}],
+    ["search", { query: "Card" }],
+    ["search", { kind: "instance" }],
+    ["search", { style: { property: "color", value: "#64748b" } }],
+  ] as const) {
     const s = performance.now();
     await call(name, a);
     report({ name: `server: MCP ${name} ${JSON.stringify(a)}`, ms: performance.now() - s, budget: 3000 });
@@ -353,17 +382,21 @@ console.log(`  server memory: ${rssMB()} MB`);
 
   // ---- the long Layers tree renders only the rows in view: it must still work like the whole tree ----
   console.log("\n# Layers tree checks");
-  const rowsInView = (id: string) => page.evaluate((id) => {
-    const row = document.querySelector(`.layer-row[data-id="${id}"]`);
-    const panel = document.querySelector("[role=tree]")?.closest("[role=tabpanel]");
-    if (!row || !panel) return false;
-    const r = row.getBoundingClientRect();
-    const p = panel.getBoundingClientRect();
-    return r.top >= p.top - 1 && r.bottom <= p.bottom + 1;
-  }, id);
+  const rowsInView = (id: string) =>
+    page.evaluate((id) => {
+      const row = document.querySelector(`.layer-row[data-id="${id}"]`);
+      const panel = document.querySelector("[role=tree]")?.closest("[role=tabpanel]");
+      if (!row || !panel) return false;
+      const r = row.getBoundingClientRect();
+      const p = panel.getBoundingClientRect();
+      return r.top >= p.top - 1 && r.bottom <= p.bottom + 1;
+    }, id);
   const focusedRow = () => page.evaluate(() => document.activeElement?.closest(".layer-row")?.getAttribute("data-id") ?? null);
   check((await page.locator(".layer-row").count()) < 200, "only the rows in view are in the DOM");
-  await page.locator(".minimap-frame").nth(big.frames - 20).click();
+  await page
+    .locator(".minimap-frame")
+    .nth(big.frames - 20)
+    .click();
   await sleep(600);
   const far = await page.locator(".layer-row.is-selected").first().getAttribute("data-id");
   check(!!far && (await rowsInView(far)), "selecting a far frame (minimap) scrolls its row into view");
@@ -371,12 +404,18 @@ console.log(`  server memory: ${rssMB()} MB`);
   await page.keyboard.press("End");
   await sleep(300);
   const last = await focusedRow();
-  check(!!last && (await page.locator(`.layer-row.is-selected[data-id="${last}"]`).count()) === 1 && (await rowsInView(last)), "End selects and focuses the last row");
+  check(
+    !!last && (await page.locator(`.layer-row.is-selected[data-id="${last}"]`).count()) === 1 && (await rowsInView(last)),
+    "End selects and focuses the last row",
+  );
   await page.keyboard.press("Home");
   await sleep(300);
   const top = await focusedRow();
   check(top === big.firstFrame && (await rowsInView(top)), "Home goes back to the first row");
-  await page.locator(".minimap-frame").nth(big.frames - 40).click();
+  await page
+    .locator(".minimap-frame")
+    .nth(big.frames - 40)
+    .click();
   await sleep(600);
   await page.locator(".viewport").focus();
   await page.keyboard.press("F2");
@@ -401,7 +440,11 @@ report({ name: "server start (load design)", ms: await startServer(dir2), budget
   await measure(page, `switch pages ×${Math.min(10, n - 1)}`, 3000, async () => {
     for (let i = 1; i <= Math.min(10, n - 1); i++) {
       await pageRows.nth(i).click();
-      await page.waitForFunction(() => document.querySelectorAll(".frame-host").length > 0 && [...document.querySelectorAll(".frame-host")].every((h) => (h.shadowRoot?.childElementCount ?? 0) > 1));
+      await page.waitForFunction(
+        () =>
+          document.querySelectorAll(".frame-host").length > 0 &&
+          [...document.querySelectorAll(".frame-host")].every((h) => (h.shadowRoot?.childElementCount ?? 0) > 1),
+      );
     }
   });
   await page.context().close();

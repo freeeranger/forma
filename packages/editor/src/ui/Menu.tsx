@@ -11,7 +11,7 @@ import { Menu as M } from "@base-ui/react/menu";
 import { Check, ChevronRight } from "lucide-react";
 import { create } from "zustand";
 import { cn } from "@/lib/utils";
-import { formatKeys } from "../keys";
+import { formatKeys } from "../commands/keys";
 
 export type MenuItem = {
   label: string;
@@ -80,7 +80,14 @@ function Item({ entry }: { entry: MenuItem }) {
   }
   if (entry.checked !== undefined) {
     return (
-      <M.CheckboxItem className={cn(ITEM, danger)} checked={entry.checked} closeOnClick disabled={entry.disabled} title={entry.title} onClick={entry.run}>
+      <M.CheckboxItem
+        className={cn(ITEM, danger)}
+        checked={entry.checked}
+        closeOnClick
+        disabled={entry.disabled}
+        title={entry.title}
+        onClick={entry.run}
+      >
         <Row entry={entry} />
       </M.CheckboxItem>
     );
@@ -95,7 +102,12 @@ function Item({ entry }: { entry: MenuItem }) {
 function Entry({ entry }: { entry: MenuEntry }) {
   if (entry === "separator") return <M.Separator className="mx-1 my-1 h-px bg-border" />;
   if (isItem(entry)) return <Item entry={entry} />;
-  if ("note" in entry) return <div role="presentation" className="max-w-65 px-2 py-1 whitespace-normal text-muted-foreground">{entry.note}</div>;
+  if ("note" in entry)
+    return (
+      <div role="presentation" className="max-w-65 px-2 py-1 whitespace-normal text-muted-foreground">
+        {entry.note}
+      </div>
+    );
   return null;
 }
 
@@ -106,11 +118,18 @@ function Entries({ items }: { items: MenuEntry[] }) {
     const e = items[i];
     if (typeof e === "object" && "heading" in e) {
       const group: MenuEntry[] = [];
-      while (i + 1 < items.length && items[i + 1] !== "separator" && !(typeof items[i + 1] === "object" && "heading" in (items[i + 1] as object))) group.push(items[++i]);
+      while (
+        i + 1 < items.length &&
+        items[i + 1] !== "separator" &&
+        !(typeof items[i + 1] === "object" && "heading" in (items[i + 1] as object))
+      )
+        group.push(items[++i]);
       out.push(
         <M.Group key={i}>
           <M.GroupLabel className="px-2 pt-1.5 pb-0.5 text-2xs font-semibold text-muted-foreground">{e.heading}</M.GroupLabel>
-          {group.map((g, j) => <Entry key={j} entry={g} />)}
+          {group.map((g, j) => (
+            <Entry key={j} entry={g} />
+          ))}
         </M.Group>,
       );
     } else out.push(<Entry key={i} entry={e} />);
@@ -151,7 +170,13 @@ function Popup({ label, items, anchor, side = "bottom", align = "start", sideOff
   const beside = side === "inline-end";
   return (
     <M.Portal container={popupLayer()}>
-      <M.Positioner className="isolate z-100 outline-none" anchor={anchor} side={side} align={align} sideOffset={sideOffset} alignOffset={alignOffset}
+      <M.Positioner
+        className="isolate z-100 outline-none"
+        anchor={anchor}
+        side={side}
+        align={align}
+        sideOffset={sideOffset}
+        alignOffset={alignOffset}
         collisionPadding={8}
         collisionAvoidance={beside ? BESIDE : undefined}
       >
@@ -164,7 +189,14 @@ function Popup({ label, items, anchor, side = "bottom", align = "start", sideOff
 }
 
 /** A button that opens a dropdown menu (click, Enter, Space or ArrowDown). `items` is read each time it opens. */
-export function MenuButton({ label, items, children, className, align = "start", title }: {
+export function MenuButton({
+  label,
+  items,
+  children,
+  className,
+  align = "start",
+  title,
+}: {
   label: string;
   items: () => MenuEntry[];
   children: ReactNode;
@@ -210,10 +242,13 @@ function ContextMenu({ menu }: { menu: NonNullable<ContextState> }) {
   const [anchor] = useState(() => ({
     getBoundingClientRect: () => DOMRect.fromRect({ x: menu.at.x, y: menu.at.y, width: 0, height: 0 }),
   }));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each opening is a new menu (keyed), so once on mount
   useEffect(() => {
     if (!menu.keyboard) return;
     // From the keyboard the first item gets focus; from the mouse nothing looks picked until you point at one.
-    const id = requestAnimationFrame(() => popup.current?.querySelector<HTMLElement>("[role^=menuitem]:not([aria-disabled=true])")?.focus());
+    const id = requestAnimationFrame(() =>
+      popup.current?.querySelector<HTMLElement>("[role^=menuitem]:not([aria-disabled=true])")?.focus(),
+    );
     return () => cancelAnimationFrame(id);
   }, []);
   return (

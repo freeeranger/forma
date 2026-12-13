@@ -2,13 +2,13 @@
 import { useRef, type ReactNode } from "react";
 import { Upload, X } from "lucide-react";
 import { attrsOf, getNode, isFrame, isOverrideAttr, layerName, overrideLabel, setAttributes, setTag, updateFrame } from "@design/core";
-import { doc, LOCAL, undoManager } from "../../doc";
-import { useEditor } from "../../state";
+import { doc, LOCAL, undoManager } from "../../state/doc";
+import { useEditor } from "../../state/store";
 import { isTextLayer, tagOf } from "../../canvas/selection";
-import { uploadImage } from "../../commands";
+import { uploadImage } from "../../commands/editing";
 import { ConnectCard } from "../EmptyState";
 import { BriefSection } from "./brief";
-import { currentFrames } from "../../page";
+import { currentFrames } from "../../state/page";
 import { IconButton, Row, Section, SelectField, TextField } from "./controls";
 import { cn } from "@/lib/utils";
 import { AppearanceSection, EffectsSection, StrokeSection, styleProps } from "./appearance";
@@ -23,14 +23,60 @@ import { ComponentSection } from "./component";
 import { apply, styleVal } from "./model";
 import { AlignRow } from "./align";
 import { ExportSection } from "./export";
+import { layerTopics, useChanges } from "../../state/changes";
 
 const TAGS = [
-  "div", "section", "header", "footer", "nav", "main", "article", "aside",
-  "h1", "h2", "h3", "h4", "h5", "h6", "p", "span", "strong", "em", "small",
-  "a", "button", "label", "ul", "ol", "li", "blockquote", "figure", "figcaption",
+  "div",
+  "section",
+  "header",
+  "footer",
+  "nav",
+  "main",
+  "article",
+  "aside",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "p",
+  "span",
+  "strong",
+  "em",
+  "small",
+  "a",
+  "button",
+  "label",
+  "ul",
+  "ol",
+  "li",
+  "blockquote",
+  "figure",
+  "figcaption",
 ];
 /** Tags whose content model is too different to swap (void elements, SVG). */
-const FIXED_TAGS = new Set(["img", "input", "br", "hr", "svg", "path", "circle", "rect", "line", "polyline", "polygon", "ellipse", "g", "video", "audio", "source", "picture", "textarea", "select"]);
+const FIXED_TAGS = new Set([
+  "img",
+  "input",
+  "br",
+  "hr",
+  "svg",
+  "path",
+  "circle",
+  "rect",
+  "line",
+  "polyline",
+  "polygon",
+  "ellipse",
+  "g",
+  "video",
+  "audio",
+  "source",
+  "picture",
+  "textarea",
+  "select",
+]);
 
 const setAttrs = (id: string, attrs: Record<string, string | null>) => {
   setAttributes(doc, id, attrs, LOCAL);
@@ -38,7 +84,8 @@ const setAttrs = (id: string, attrs: Record<string, string | null>) => {
 };
 
 function LayerHeader({ ids }: { ids: string[] }) {
-  if (ids.length > 1) return <h2 className="panel-title flex h-12 items-center border-b px-3 text-xs font-semibold">{ids.length} layers</h2>;
+  if (ids.length > 1)
+    return <h2 className="panel-title flex h-12 items-center border-b px-3 text-xs font-semibold">{ids.length} layers</h2>;
   const id = ids[0];
   const frame = isFrame(getNode(doc, id));
   const tag = tagOf(id);
@@ -50,20 +97,25 @@ function LayerHeader({ ids }: { ids: string[] }) {
         title="Layer name"
         onCommit={(v) => (frame ? updateFrame(doc, id, { name: v ?? "Frame" }, LOCAL) : setAttrs(id, { "data-name": v }))}
       />
-      {!frame && (FIXED_TAGS.has(tag) ? (
-        <code className="flex-none px-1 text-muted-foreground" title="HTML tag"><span className="hl-punct">&lt;</span><span className="hl-tag">{tag}</span><span className="hl-punct">&gt;</span></code>
-      ) : (
-        <SelectField
-          className="w-23 flex-none"
-          title="HTML tag"
-          value={tag}
-          options={TAGS.map((t) => ({ value: t, label: `<${t}>` }))}
-          onChange={(t) => {
-            setTag(doc, id, t, LOCAL);
-            undoManager.stopCapturing();
-          }}
-        />
-      ))}
+      {!frame &&
+        (FIXED_TAGS.has(tag) ? (
+          <code className="flex-none px-1 text-muted-foreground" title="HTML tag">
+            <span className="hl-punct">&lt;</span>
+            <span className="hl-tag">{tag}</span>
+            <span className="hl-punct">&gt;</span>
+          </code>
+        ) : (
+          <SelectField
+            className="w-23 flex-none"
+            title="HTML tag"
+            value={tag}
+            options={TAGS.map((t) => ({ value: t, label: `<${t}>` }))}
+            onChange={(t) => {
+              setTag(doc, id, t, LOCAL);
+              undoManager.stopCapturing();
+            }}
+          />
+        ))}
     </div>
   );
 }
@@ -72,7 +124,9 @@ function LayerHeader({ ids }: { ids: string[] }) {
 function KvRow({ name, kind, onRemove, children }: { name: string; kind: string; onRemove: () => void; children: ReactNode }) {
   return (
     <div className="kv-row grid grid-cols-[88px_minmax(0,1fr)_24px] items-center gap-1">
-      <code className={cn("kv-key truncate font-mono text-2xs", kind)} title={name}>{name}</code>
+      <code className={cn("kv-key truncate font-mono text-2xs", kind)} title={name}>
+        {name}
+      </code>
       {children}
       <IconButton label={`Remove ${name}`} onClick={onRemove}>
         <X className="size-3" />
@@ -82,7 +136,20 @@ function KvRow({ name, kind, onRemove, children }: { name: string; kind: string;
 }
 
 /** Attributes shown as their own fields, or managed elsewhere (layers panel). */
-const HANDLED = new Set(["data-name", "hidden", "data-locked", "src", "alt", "href", "target", "data-shape", "data-heads", "data-sides", "data-points", "data-ratio"]);
+const HANDLED = new Set([
+  "data-name",
+  "hidden",
+  "data-locked",
+  "src",
+  "alt",
+  "href",
+  "target",
+  "data-shape",
+  "data-heads",
+  "data-sides",
+  "data-points",
+  "data-ratio",
+]);
 
 function AttributesSection({ id }: { id: string }) {
   const n = getNode(doc, id)!;
@@ -93,7 +160,9 @@ function AttributesSection({ id }: { id: string }) {
   const get = (k: string) => attrsOf(n)?.get(k);
   // Fields and videos edit their attributes in their own sections.
   const managed = tag === "input" || tag === "textarea" || tag === "select" || tag === "video";
-  const others = attrs.filter(([k]) => !HANDLED.has(k) && !isOverrideAttr(k) && !(managed && FIELD_ATTRS.has(k)) && !(tag === "video" && k === "src"));
+  const others = attrs.filter(
+    ([k]) => !HANDLED.has(k) && !isOverrideAttr(k) && !(managed && FIELD_ATTRS.has(k)) && !(tag === "video" && k === "src"),
+  );
 
   return (
     <Section title="Attributes">
@@ -131,7 +200,10 @@ function AttributesSection({ id }: { id: string }) {
             <SelectField
               label="Fit"
               value={styleVal([id], "object-fit") ?? "fill"}
-              options={["cover", "contain", "fill", "none", "scale-down"].map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))}
+              options={["cover", "contain", "fill", "none", "scale-down"].map((v) => ({
+                value: v,
+                label: v[0].toUpperCase() + v.slice(1),
+              }))}
               onChange={(v) => apply([id], { "object-fit": v === "fill" ? null : v })}
             />
           </Row>
@@ -144,7 +216,13 @@ function AttributesSection({ id }: { id: string }) {
       )}
       {others.map(([k, v]) => (
         <KvRow key={k} name={k} kind="hl-attr" onRemove={() => setAttrs(id, { [k]: null })}>
-          <TextField value={v} mono title={k} lang={k === "style" ? "css-decls" : "text"} onCommit={(nv) => setAttrs(id, { [k]: nv ?? "" })} />
+          <TextField
+            value={v}
+            mono
+            title={k}
+            lang={k === "style" ? "css-decls" : "text"}
+            onCommit={(nv) => setAttrs(id, { [k]: nv ?? "" })}
+          />
         </KvRow>
       ))}
       <Row cols={1}>
@@ -194,12 +272,14 @@ function CssSection({ ids }: { ids: string[] }) {
 
 /** The Design tab: every property of the selected layers. Disabled (read-only) for viewers. */
 export function DesignTab() {
-  useEditor((s) => s.version);
   // Values shown depend on the breakpoint or state being edited.
   useEditor((s) => s.styleTarget);
   const selection = useEditor((s) => s.selection);
   const editable = useEditor((s) => s.me?.role !== "view");
+  useChanges(["structure"]);
   const ids = selection.filter((id) => getNode(doc, id)?.get("type") === "element");
+  // The selected layers, their parents and children (computed styles), and tokens (var() values).
+  useChanges([...layerTopics(ids), "tokens"]);
 
   if (ids.length === 0) {
     return (
@@ -224,31 +304,31 @@ export function DesignTab() {
 
   return (
     <>
-    <fieldset className="props-panel group/props m-0 min-w-0 border-0 p-0" disabled={!editable}>
-      <LayerHeader ids={ids} key={`h:${key}`} />
-      <TargetBar ids={ids} />
-      {editable && <AlignRow />}
-      {ids.length === 1 && <ComponentSection id={ids[0]} />}
-      {allFrames && <FrameSection ids={ids} />}
-      {allFrames && ids.length === 1 && <GuidesSection id={ids[0]} />}
-      {noFrames && <PositionSection ids={ids} />}
-      {noFrames && <SizeSection ids={ids} lengthOnly={lines} />}
-      {noFrames && <LayoutItemSection ids={ids} />}
-      {(allFrames || noFrames) && !allImages && !text && !drawn && <AutoLayoutSection ids={ids} />}
-      {lines && <LineSection ids={ids} />}
-      {vectors && <VectorSection ids={ids} />}
-      <AppearanceSection ids={ids} key={`a:${key}`} />
-      {text && <TypographySection ids={ids} />}
-      {!allImages && !drawn && <FillSection ids={ids} />}
-      {!drawn && <StrokeSection ids={ids} />}
-      <EffectsSection ids={ids} />
-      {ids.length === 1 && ["input", "textarea", "select"].includes(tagOf(ids[0])) && <FieldSection id={ids[0]} />}
-      {ids.length === 1 && tagOf(ids[0]) === "video" && <VideoSection id={ids[0]} />}
-      {ids.length === 1 && <AttributesSection id={ids[0]} key={`attr:${key}`} />}
-      <CssSection ids={ids} />
-    </fieldset>
-    {/* Outside the fieldset: viewers can export too. */}
-    <ExportSection ids={ids} />
+      <fieldset className="props-panel group/props m-0 min-w-0 border-0 p-0" disabled={!editable}>
+        <LayerHeader ids={ids} key={`h:${key}`} />
+        <TargetBar ids={ids} />
+        {editable && <AlignRow />}
+        {ids.length === 1 && <ComponentSection id={ids[0]} />}
+        {allFrames && <FrameSection ids={ids} />}
+        {allFrames && ids.length === 1 && <GuidesSection id={ids[0]} />}
+        {noFrames && <PositionSection ids={ids} />}
+        {noFrames && <SizeSection ids={ids} lengthOnly={lines} />}
+        {noFrames && <LayoutItemSection ids={ids} />}
+        {(allFrames || noFrames) && !allImages && !text && !drawn && <AutoLayoutSection ids={ids} />}
+        {lines && <LineSection ids={ids} />}
+        {vectors && <VectorSection ids={ids} />}
+        <AppearanceSection ids={ids} key={`a:${key}`} />
+        {text && <TypographySection ids={ids} />}
+        {!allImages && !drawn && <FillSection ids={ids} />}
+        {!drawn && <StrokeSection ids={ids} />}
+        <EffectsSection ids={ids} />
+        {ids.length === 1 && ["input", "textarea", "select"].includes(tagOf(ids[0])) && <FieldSection id={ids[0]} />}
+        {ids.length === 1 && tagOf(ids[0]) === "video" && <VideoSection id={ids[0]} />}
+        {ids.length === 1 && <AttributesSection id={ids[0]} key={`attr:${key}`} />}
+        <CssSection ids={ids} />
+      </fieldset>
+      {/* Outside the fieldset: viewers can export too. */}
+      <ExportSection ids={ids} />
     </>
   );
 }

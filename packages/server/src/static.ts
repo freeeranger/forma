@@ -6,9 +6,10 @@ import express, { type Express } from "express";
 
 const here = dirname(fileURLToPath(import.meta.url));
 // DESIGN_EDITOR_DIST: serve another editor build (tests building into their own folder).
-export const editorDist = [process.env.DESIGN_EDITOR_DIST, resolve(here, "editor"), resolve(here, "../../editor/dist")]
-  .find((d): d is string => !!d && existsSync(join(d, "index.html")))
-  ?? resolve(here, "../../editor/dist");
+export const editorDist =
+  [process.env.DESIGN_EDITOR_DIST, resolve(here, "editor"), resolve(here, "../../editor/dist")].find(
+    (d): d is string => !!d && existsSync(join(d, "index.html")),
+  ) ?? resolve(here, "../../editor/dist");
 
 /**
  * The editor runs only its own scripts. Designs are sanitized HTML, but this

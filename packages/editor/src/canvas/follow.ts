@@ -6,9 +6,9 @@
  * for a few seconds, so it never fights you.
  */
 import { frameOf, getNode, pageOf } from "@design/core";
-import { doc } from "../doc";
-import { goToPage } from "../page";
-import { useEditor, type Rect } from "../state";
+import { doc } from "../state/doc";
+import { goToPage } from "../state/page";
+import { useEditor, type Rect } from "../state/store";
 import { animateCamera, isOwnCamera } from "./camera";
 import { layerRect, unionRect, viewportEl } from "./geometry";
 
@@ -38,7 +38,12 @@ function pause() {
 function bringIntoView(ids: string[]) {
   const vp = viewportEl();
   const vr = vp.getBoundingClientRect();
-  const u = unionRect(ids.slice(0, 50).map((id) => layerRect(id, vr)).filter((r): r is Rect => !!r));
+  const u = unionRect(
+    ids
+      .slice(0, 50)
+      .map((id) => layerRect(id, vr))
+      .filter((r): r is Rect => !!r),
+  );
   if (!u) return;
   const w = vp.clientWidth;
   const h = vp.clientHeight;

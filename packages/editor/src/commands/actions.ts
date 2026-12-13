@@ -1,0 +1,763 @@
+/**
+ * Every editor command with its label and shortcut, in one list. Menus, the
+ * right-click menu, quick actions (Mod+K) and the shortcuts sheet all read
+ * it, so a command has one name and one shortcut everywhere. Key handling
+ * itself is in App.tsx (useShortcuts); entries without `run` only document
+ * gestures there (pan, zoom with the wheel).
+ */
+import type { ComponentType } from "react";
+import {
+  ArrowDownToLine,
+  ArrowUpToLine,
+  BringToFront,
+  ClipboardCopy,
+  ClipboardPaste,
+  Code,
+  Component,
+  Copy,
+  Crosshair,
+  Eye,
+  Frame,
+  Group,
+  Hand,
+  History,
+  Image,
+  Import,
+  Keyboard,
+  LayoutGrid,
+  Lock,
+  Maximize,
+  MessageSquare,
+  MousePointer2,
+  PanelLeft,
+  PanelLeftClose,
+  PanelRight,
+  Pencil,
+  Play,
+  Redo2,
+  Scissors,
+  SendToBack,
+  Settings,
+  Sparkles,
+  Square,
+  Trash2,
+  Type,
+  Undo2,
+  Ungroup,
+  Unlink,
+  RotateCcw,
+  ZoomIn,
+  ZoomOut,
+  Search,
+  FileText,
+  Map as MapIcon,
+  LocateFixed,
+  Layers2,
+  AlignStartVertical,
+  AlignCenterVertical,
+  AlignEndVertical,
+  AlignStartHorizontal,
+  AlignCenterHorizontal,
+  AlignEndHorizontal,
+  AlignHorizontalSpaceAround,
+  AlignVerticalSpaceAround,
+  ImageDown,
+} from "lucide-react";
+import { frameOf, getNode, instanceMain, instanceRootOf, isComponent, isDirectInstance } from "@design/core";
+import {
+  addAutoLayout,
+  copyAsCode,
+  copySelection,
+  createComponentFromSelection,
+  deleteSelection,
+  detachSelection,
+  duplicate,
+  goToMain,
+  group,
+  pasteFromClipboard,
+  renameSelection,
+  reorderSelection,
+  reorderToEnd,
+  resetSelection,
+  selectAll,
+  toggleAttr,
+  ungroup,
+  zoomBy,
+  zoomToFit,
+  zoomToSelection,
+} from "./editing";
+import { addVariantToSelection, combineAsVariants, variantSource } from "./editing";
+import {
+  AlignLeft,
+  ChevronsUpDown,
+  Circle,
+  CircleDot,
+  Combine,
+  CopyPlus,
+  Minus,
+  MoveUpRight,
+  PenTool,
+  RectangleHorizontal,
+  SlidersHorizontal,
+  SquareCheck,
+  Star,
+  TextCursorInput,
+  ToggleRight,
+  Triangle,
+  Video,
+} from "lucide-react";
+import { insertElement, type ElementKind } from "./insert";
+import { toggleGuides } from "../canvas/guides";
+import { align, distribute, planAlign, planDistribute } from "../canvas/align";
+import { doc, undoManager } from "../state/doc";
+import { canTryVariations, tryVariations } from "../canvas/Variations";
+import { revealExport } from "../panels/properties/export";
+import { currentFrames } from "../state/page";
+import { openPreview } from "../panels/preview/PreviewDialog";
+import { canEdit, setFollowAI, setPanels, useEditor, type Tool } from "../state/store";
+import type { MenuItem } from "../ui/Menu";
+
+export type ActionGroup = "Tools" | "Insert" | "Edit" | "Arrange" | "Components" | "View" | "File";
+export type Action = {
+  id: string;
+  label: string;
+  group: ActionGroup;
+  keys?: string;
+  icon?: ComponentType<{ size?: number; className?: string }>;
+  run?: () => void;
+  /** Can it run right now? (Menus disable it, quick actions hide it.) */
+  when?: () => boolean;
+  /** Needs edit rights. */
+  edit?: boolean;
+  /** Extra words quick actions should match. */
+  aliases?: string;
+};
+
+const st = () => useEditor.getState();
+const sel = () => st().selection.filter((id) => getNode(doc, id));
+const hasSel = () => sel().length > 0;
+const tool = (t: Tool) => () => st().set({ tool: t, ...(t === "comment" ? { commentsOpen: true } : {}) });
+const instanceOf = (id: string) => (instanceMain(doc, id) !== undefined ? id : instanceRootOf(doc, id));
+const selectionFrame = () => {
+  const s = sel()[0];
+  return s ? frameOf(doc, s) : currentFrames()[0];
+};
+
+export function preview() {
+  const frame = selectionFrame();
+  if (frame) openPreview(frame);
+  else st().notify("Add a frame to preview.");
+}
+
+export const ACTIONS: Action[] = [
+  // Tools
+  { id: "tool.move", label: "Move", group: "Tools", keys: "V", icon: MousePointer2, run: tool("move"), aliases: "select pointer" },
+  { id: "tool.hand", label: "Hand", group: "Tools", keys: "H", icon: Hand, run: tool("hand"), aliases: "pan" },
+  { id: "tool.frame", label: "Frame", group: "Tools", keys: "F", icon: Frame, run: tool("frame"), edit: true, aliases: "artboard" },
+  { id: "tool.rect", label: "Rectangle", group: "Tools", keys: "R", icon: Square, run: tool("rect"), edit: true, aliases: "box shape" },
+  {
+    id: "tool.ellipse",
+    label: "Ellipse",
+    group: "Tools",
+    keys: "O",
+    icon: Circle,
+    run: tool("ellipse"),
+    edit: true,
+    aliases: "circle oval shape",
+  },
+  { id: "tool.line", label: "Line", group: "Tools", keys: "L", icon: Minus, run: tool("line"), edit: true, aliases: "divider rule shape" },
+  {
+    id: "tool.polygon",
+    label: "Polygon",
+    group: "Tools",
+    icon: Triangle,
+    run: tool("polygon"),
+    edit: true,
+    aliases: "triangle hexagon shape",
+  },
+  { id: "tool.star", label: "Star", group: "Tools", icon: Star, run: tool("star"), edit: true, aliases: "shape" },
+  {
+    id: "tool.pen",
+    label: "Pen",
+    group: "Tools",
+    keys: "P",
+    icon: PenTool,
+    run: tool("pen"),
+    edit: true,
+    aliases: "vector path bezier draw",
+  },
+  {
+    id: "tool.arrow",
+    label: "Arrow",
+    group: "Tools",
+    keys: "Shift+L",
+    icon: MoveUpRight,
+    run: tool("arrow"),
+    edit: true,
+    aliases: "connector pointer shape",
+  },
+  { id: "tool.text", label: "Text", group: "Tools", keys: "T", icon: Type, run: tool("text"), edit: true },
+  {
+    id: "tool.image",
+    label: "Image",
+    group: "Tools",
+    keys: "Mod+Shift+K",
+    icon: Image,
+    run: tool("image"),
+    edit: true,
+    aliases: "picture photo upload",
+  },
+  { id: "tool.comment", label: "Comment", group: "Tools", keys: "C", icon: MessageSquare, run: tool("comment"), edit: true },
+
+  // Insert: form controls and video
+  ...(
+    [
+      ["input", "Text field", TextCursorInput, "input form email"],
+      ["textarea", "Text area", AlignLeft, "form multiline"],
+      ["select", "Dropdown", ChevronsUpDown, "select form"],
+      ["checkbox", "Checkbox", SquareCheck, "form"],
+      ["radio", "Radio buttons", CircleDot, "form option"],
+      ["toggle", "Toggle", ToggleRight, "switch form"],
+      ["range", "Slider", SlidersHorizontal, "range form"],
+      ["button", "Button", RectangleHorizontal, "cta"],
+      ["video", "Video", Video, "media movie"],
+    ] as const
+  ).map(
+    ([kind, label, icon, aliases]): Action => ({
+      id: `insert.${kind}`,
+      label,
+      group: "Insert",
+      icon,
+      edit: true,
+      aliases,
+      run: () => void insertElement(kind as ElementKind),
+    }),
+  ),
+
+  // Edit
+  {
+    id: "edit.undo",
+    label: "Undo",
+    group: "Edit",
+    keys: "Mod+Z",
+    icon: Undo2,
+    run: () => undoManager.undo(),
+    edit: true,
+    when: () => undoManager.canUndo(),
+  },
+  {
+    id: "edit.redo",
+    label: "Redo",
+    group: "Edit",
+    keys: "Mod+Shift+Z",
+    icon: Redo2,
+    run: () => undoManager.redo(),
+    edit: true,
+    when: () => undoManager.canRedo(),
+  },
+  {
+    id: "edit.cut",
+    label: "Cut",
+    group: "Edit",
+    keys: "Mod+X",
+    icon: Scissors,
+    run: () => void copySelection(true),
+    edit: true,
+    when: hasSel,
+  },
+  { id: "edit.copy", label: "Copy", group: "Edit", keys: "Mod+C", icon: Copy, run: () => void copySelection(), when: hasSel },
+  {
+    id: "edit.paste",
+    label: "Paste",
+    group: "Edit",
+    keys: "Mod+V",
+    icon: ClipboardPaste,
+    run: () => void pasteFromClipboard(),
+    edit: true,
+  },
+  {
+    id: "edit.copyCode",
+    label: "Copy as HTML",
+    group: "Edit",
+    icon: Code,
+    run: () => void copyAsCode(),
+    when: hasSel,
+    aliases: "export code",
+  },
+  { id: "edit.duplicate", label: "Duplicate", group: "Edit", keys: "Mod+D", icon: ClipboardCopy, run: duplicate, edit: true, when: hasSel },
+  {
+    id: "edit.delete",
+    label: "Delete",
+    group: "Edit",
+    keys: "Delete / Backspace",
+    icon: Trash2,
+    run: deleteSelection,
+    edit: true,
+    when: hasSel,
+    aliases: "remove",
+  },
+  {
+    id: "edit.rename",
+    label: "Rename",
+    group: "Edit",
+    keys: "F2",
+    icon: Pencil,
+    run: renameSelection,
+    edit: true,
+    when: () => sel().length === 1,
+  },
+  { id: "edit.selectAll", label: "Select all", group: "Edit", keys: "Mod+A", run: selectAll },
+  { id: "edit.selectChildren", label: "Select children / edit text", group: "Edit", keys: "Enter" },
+  { id: "edit.selectParent", label: "Select parent", group: "Edit", keys: "Shift+Enter / Escape" },
+  { id: "edit.nextLayer", label: "Select next / previous layer", group: "Edit", keys: "Tab / Shift+Tab" },
+  { id: "edit.nudge", label: "Nudge (10px with Shift)", group: "Edit", keys: "Arrow keys" },
+
+  // Arrange
+  { id: "arrange.group", label: "Group", group: "Arrange", keys: "Mod+G", icon: Group, run: () => group(), edit: true, when: hasSel },
+  { id: "arrange.ungroup", label: "Ungroup", group: "Arrange", keys: "Mod+Shift+G", icon: Ungroup, run: ungroup, edit: true, when: hasSel },
+  {
+    id: "arrange.autoLayout",
+    label: "Add auto layout",
+    group: "Arrange",
+    keys: "Shift+A",
+    icon: LayoutGrid,
+    run: addAutoLayout,
+    edit: true,
+    when: hasSel,
+    aliases: "flex stack",
+  },
+  {
+    id: "arrange.forward",
+    label: "Bring forward",
+    group: "Arrange",
+    keys: "Mod+]",
+    icon: ArrowUpToLine,
+    run: () => reorderSelection(1),
+    edit: true,
+    when: hasSel,
+  },
+  {
+    id: "arrange.backward",
+    label: "Send backward",
+    group: "Arrange",
+    keys: "Mod+[",
+    icon: ArrowDownToLine,
+    run: () => reorderSelection(-1),
+    edit: true,
+    when: hasSel,
+  },
+  {
+    id: "arrange.front",
+    label: "Bring to front",
+    group: "Arrange",
+    keys: "Mod+Alt+]",
+    icon: BringToFront,
+    run: () => reorderToEnd(true),
+    edit: true,
+    when: hasSel,
+  },
+  {
+    id: "arrange.back",
+    label: "Send to back",
+    group: "Arrange",
+    keys: "Mod+Alt+[",
+    icon: SendToBack,
+    run: () => reorderToEnd(false),
+    edit: true,
+    when: hasSel,
+  },
+  {
+    id: "arrange.hide",
+    label: "Hide / show",
+    group: "Arrange",
+    keys: "Shift+H",
+    icon: Eye,
+    run: () => toggleAttr(sel(), "hidden"),
+    edit: true,
+    when: hasSel,
+    aliases: "visibility",
+  },
+  {
+    id: "arrange.lock",
+    label: "Lock / unlock",
+    group: "Arrange",
+    keys: "Mod+Shift+L",
+    icon: Lock,
+    run: () => toggleAttr(sel(), "data-locked"),
+    edit: true,
+    when: hasSel,
+  },
+  // Align and distribute (canvas/align.ts): `when` is false (with the reason in the Design tab) when the layers can't move.
+  {
+    id: "align.left",
+    label: "Align left",
+    group: "Arrange",
+    keys: "Alt+A",
+    icon: AlignStartVertical,
+    run: () => align("left"),
+    edit: true,
+    when: () => !planAlign("left").reason,
+  },
+  {
+    id: "align.hcenter",
+    label: "Align horizontal centers",
+    group: "Arrange",
+    keys: "Alt+H",
+    icon: AlignCenterVertical,
+    run: () => align("hcenter"),
+    edit: true,
+    when: () => !planAlign("hcenter").reason,
+    aliases: "center middle",
+  },
+  {
+    id: "align.right",
+    label: "Align right",
+    group: "Arrange",
+    keys: "Alt+D",
+    icon: AlignEndVertical,
+    run: () => align("right"),
+    edit: true,
+    when: () => !planAlign("right").reason,
+  },
+  {
+    id: "align.top",
+    label: "Align top",
+    group: "Arrange",
+    keys: "Alt+W",
+    icon: AlignStartHorizontal,
+    run: () => align("top"),
+    edit: true,
+    when: () => !planAlign("top").reason,
+  },
+  {
+    id: "align.vcenter",
+    label: "Align vertical centers",
+    group: "Arrange",
+    keys: "Alt+V",
+    icon: AlignCenterHorizontal,
+    run: () => align("vcenter"),
+    edit: true,
+    when: () => !planAlign("vcenter").reason,
+    aliases: "center middle",
+  },
+  {
+    id: "align.bottom",
+    label: "Align bottom",
+    group: "Arrange",
+    keys: "Alt+S",
+    icon: AlignEndHorizontal,
+    run: () => align("bottom"),
+    edit: true,
+    when: () => !planAlign("bottom").reason,
+  },
+  {
+    id: "align.distributeX",
+    label: "Distribute horizontal spacing",
+    group: "Arrange",
+    keys: "Alt+Shift+H",
+    icon: AlignHorizontalSpaceAround,
+    run: () => distribute("x"),
+    edit: true,
+    when: () => !planDistribute("x").reason,
+    aliases: "space evenly gap",
+  },
+  {
+    id: "align.distributeY",
+    label: "Distribute vertical spacing",
+    group: "Arrange",
+    keys: "Alt+Shift+V",
+    icon: AlignVerticalSpaceAround,
+    run: () => distribute("y"),
+    edit: true,
+    when: () => !planDistribute("y").reason,
+    aliases: "space evenly gap",
+  },
+
+  // Components
+  {
+    id: "component.create",
+    label: "Create component",
+    group: "Components",
+    keys: "Mod+Alt+K",
+    icon: Component,
+    run: createComponentFromSelection,
+    edit: true,
+    when: () => sel().length === 1 && !isComponent(doc, sel()[0]) && !instanceOf(sel()[0]),
+  },
+  {
+    id: "component.main",
+    label: "Go to main component",
+    group: "Components",
+    icon: Crosshair,
+    run: () => {
+      const inst = sel().map(instanceOf).find(Boolean);
+      const main = inst ? instanceMain(doc, inst) : undefined;
+      if (main) goToMain(main);
+    },
+    when: () => sel().some((id) => !!instanceOf(id)),
+  },
+  {
+    id: "component.detach",
+    label: "Detach instance",
+    group: "Components",
+    keys: "Mod+Alt+B",
+    icon: Unlink,
+    run: detachSelection,
+    edit: true,
+    when: () => sel().some((id) => !!instanceOf(id)),
+  },
+  {
+    id: "component.reset",
+    label: "Reset instance",
+    group: "Components",
+    icon: RotateCcw,
+    run: resetSelection,
+    edit: true,
+    when: () => sel().some((id) => instanceMain(doc, id) !== undefined && isDirectInstance(doc, id)),
+  },
+  {
+    id: "component.addVariant",
+    label: "Add variant",
+    group: "Components",
+    icon: CopyPlus,
+    run: addVariantToSelection,
+    edit: true,
+    when: () => !!variantSource(),
+    aliases: "variants component set state size",
+  },
+  {
+    id: "component.combine",
+    label: "Combine as variants",
+    group: "Components",
+    icon: Combine,
+    run: combineAsVariants,
+    edit: true,
+    when: () => sel().length > 1 && sel().every((id) => !instanceOf(id)),
+    aliases: "variants component set",
+  },
+
+  // View
+  { id: "view.zoomIn", label: "Zoom in", group: "View", keys: "Mod+=", icon: ZoomIn, run: () => zoomBy(1.25) },
+  { id: "view.zoomOut", label: "Zoom out", group: "View", keys: "Mod+-", icon: ZoomOut, run: () => zoomBy(0.8) },
+  {
+    id: "view.zoom100",
+    label: "Zoom to 100%",
+    group: "View",
+    keys: "Shift+0",
+    run: () => st().setCamera({ ...st().camera, zoom: 1 }),
+    aliases: "actual size",
+  },
+  { id: "view.fit", label: "Zoom to fit", group: "View", keys: "Shift+1", icon: Maximize, run: zoomToFit },
+  {
+    id: "view.guides",
+    label: "Layout guides",
+    group: "View",
+    keys: "Shift+G",
+    icon: LayoutGrid,
+    run: () => toggleGuides(),
+    aliases: "columns grid rows show hide",
+  },
+  { id: "view.selection", label: "Zoom to selection", group: "View", keys: "Shift+2", run: zoomToSelection, when: hasSel },
+  { id: "view.pan", label: "Pan", group: "View", keys: "Space+drag / scroll" },
+  { id: "view.wheelZoom", label: "Zoom around the pointer", group: "View", keys: "Mod+scroll / pinch" },
+  { id: "view.panels", label: "Show / hide panels", group: "View", keys: "Mod+\\", run: () => togglePanels(), aliases: "ui sidebar focus" },
+  {
+    id: "view.left",
+    label: "Left panel",
+    group: "View",
+    icon: PanelLeft,
+    run: () => setPanels({ left: !st().panels.left }),
+    aliases: "layers sidebar",
+  },
+  {
+    id: "view.right",
+    label: "Right panel",
+    group: "View",
+    icon: PanelRight,
+    run: () => setPanels({ right: !st().panels.right }),
+    aliases: "properties sidebar",
+  },
+  {
+    id: "view.minimap",
+    label: "Minimap",
+    group: "View",
+    icon: MapIcon,
+    run: () => setPanels({ minimap: !st().panels.minimap }),
+    aliases: "overview navigate map",
+  },
+  {
+    id: "view.followAI",
+    label: "Follow AI",
+    group: "View",
+    icon: LocateFixed,
+    run: () => setFollowAI(!st().followAI),
+    aliases: "follow agent camera watch track",
+  },
+  {
+    id: "view.preview",
+    label: "Preview",
+    group: "View",
+    keys: "Mod+Alt+Enter",
+    icon: Play,
+    run: preview,
+    aliases: "play prototype present",
+  },
+  {
+    id: "view.comments",
+    label: "Comments",
+    group: "View",
+    icon: MessageSquare,
+    run: () => st().set({ commentsOpen: !st().commentsOpen, draftComment: null }),
+  },
+  {
+    id: "view.leftRail",
+    label: "Collapse left panel",
+    group: "View",
+    icon: PanelLeftClose,
+    run: () => toggleLeftRail(),
+    when: () => st().panels.left,
+    aliases: "rail compact sidebar layers",
+  },
+  // Opens the chat (if needed) and goes to its message box; the top bar button and the View menu's check item toggle it.
+  {
+    id: "view.chat",
+    label: "AI chat",
+    group: "View",
+    keys: "Mod+L",
+    icon: Sparkles,
+    run: () => focusChat(),
+    edit: true,
+    when: () => st().features.chat,
+    aliases: "assistant claude ask",
+  },
+  {
+    id: "ai.variations",
+    label: "Try 3 variations",
+    group: "View",
+    icon: Layers2,
+    run: () => tryVariations(),
+    edit: true,
+    when: canTryVariations,
+    aliases: "options alternatives versions ai explore compare",
+  },
+
+  // File and help
+  {
+    id: "file.palette",
+    label: "Quick actions",
+    group: "File",
+    keys: "Mod+K",
+    icon: Search,
+    run: () => st().set({ dialog: "palette" }),
+    aliases: "command",
+  },
+  {
+    id: "file.shortcuts",
+    label: "Keyboard shortcuts",
+    group: "File",
+    keys: "?",
+    icon: Keyboard,
+    run: () => st().set({ dialog: "shortcuts" }),
+    aliases: "help keys",
+  },
+  {
+    id: "file.brief",
+    label: "Design brief…",
+    group: "File",
+    icon: FileText,
+    run: () => st().set({ dialog: "brief" }),
+    aliases: "notes brand rules design.md ai",
+  },
+  {
+    id: "file.export",
+    label: "Export…",
+    group: "File",
+    keys: "Mod+Shift+E",
+    icon: ImageDown,
+    run: revealExport,
+    when: hasSel,
+    aliases: "png jpg jpeg pdf image download save",
+  },
+  {
+    id: "file.import",
+    label: "Import web page or Figma…",
+    group: "File",
+    icon: Import,
+    run: () => st().set({ dialog: "import" }),
+    edit: true,
+    aliases: "capture url",
+  },
+  {
+    id: "file.versions",
+    label: "Version history…",
+    group: "File",
+    icon: History,
+    run: () => st().set({ dialog: "versions" }),
+    aliases: "restore save",
+  },
+  {
+    id: "file.settings",
+    label: "Settings…",
+    group: "File",
+    icon: Settings,
+    run: () => st().set({ dialog: "settings" }),
+    aliases: "api key model name",
+    when: () => !(st().hosted && !st().hosted!.user),
+  },
+];
+
+const byId = new Map(ACTIONS.map((a) => [a.id, a]));
+
+/** Is the action usable by this person right now? */
+export const available = (a: Action) => !!a.run && (!a.edit || canEdit()) && (a.when?.() ?? true);
+
+/**
+ * A menu item for an action, or null when this person can't edit. When it
+ * can't run right now it's disabled, or left out with `onlyIfAvailable`
+ * (right-click menus show only what applies to what was clicked).
+ */
+export function item(id: string, over: Partial<MenuItem> = {}, onlyIfAvailable = false): MenuItem | null {
+  const a = byId.get(id);
+  if (!a?.run || (a.edit && !canEdit())) return null;
+  const ok = a.when?.() ?? true;
+  if (!ok && onlyIfAvailable) return null;
+  return { label: a.label, icon: a.icon, keys: a.keys?.split(" / ")[0], run: a.run, disabled: !ok, ...over };
+}
+
+/** The align and distribute actions, for menus. */
+export const ALIGN_ACTIONS = [
+  "align.left",
+  "align.hcenter",
+  "align.right",
+  "align.top",
+  "align.vcenter",
+  "align.bottom",
+  "align.distributeX",
+  "align.distributeY",
+];
+
+export function runAction(id: string) {
+  const a = byId.get(id);
+  if (a && available(a)) a.run!();
+}
+
+/** Mod+\: hide both side panels for a bigger canvas, or bring them back. */
+export function togglePanels() {
+  const { left, right } = st().panels;
+  const show = !left && !right;
+  setPanels({ left: show, right: show });
+}
+
+/** The left panel as a narrow icon rail, or back to full width. The person's choice: auto-collapse leaves it alone from now on. */
+export function toggleLeftRail() {
+  setPanels({ left: true, leftRail: !st().panels.leftRail, leftRailAuto: false });
+}
+
+/** Open the AI chat if needed and put the cursor in its message box (the chat panel watches `chatFocusRequest`). */
+export function focusChat() {
+  st().set({ chatOpen: true, chatFocusRequest: st().chatFocusRequest + 1 });
+}
+
+export function toggleChat() {
+  st().set({ chatOpen: !st().chatOpen });
+}

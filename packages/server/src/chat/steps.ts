@@ -62,7 +62,7 @@ const step = (verb: Verb, what: string, look: boolean): Step => {
   return { doing: `${verb[0]}${tail}`, title: `${verb[1]}${tail}`, failed: `Couldn't ${verb[2]}${tail}`, look };
 };
 
-const clip = (s: string, n = 32) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
+const clip = (s: string, n = 32) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 const quote = (s: string) => `“${clip(s.replace(/\s+/g, " ").trim())}”`;
 const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 
@@ -124,7 +124,9 @@ function editStep(doc: Y.Doc | undefined, a: Record<string, unknown>): Step {
   const changes = (Array.isArray(a.changes) ? a.changes : []).filter((c): c is Change => !!c && typeof c === "object");
   const swap = a.swap && typeof a.swap === "object" ? (a.swap as Record<string, unknown>) : null;
   if (!changes.length && swap) {
-    const kinds = ["colors", "fonts", "radii"].filter((k) => swap[k] && typeof swap[k] === "object").map((k) => (k === "radii" ? "corners" : k));
+    const kinds = ["colors", "fonts", "radii"]
+      .filter((k) => swap[k] && typeof swap[k] === "object")
+      .map((k) => (k === "radii" ? "corners" : k));
     const where = typeof swap.within === "string" ? nameOf(doc, swap.within) : null;
     return step(V.rebrand, `${kinds.length ? kinds.join(" and ") : "styles"}${where ? ` in ${where}` : ""}`, false);
   }
@@ -148,12 +150,22 @@ export function describeStep(name: string, input: unknown, doc?: Y.Doc): Step {
   const layer = (k = "id") => nameOf(doc, a[k]);
   switch (name) {
     case "outline":
-      return step(V.look, a.id ? layer() ?? "a layer" : a.page ? "a page" : "the page", true);
+      return step(V.look, a.id ? (layer() ?? "a layer") : a.page ? "a page" : "the page", true);
     case "search": {
       const style = a.style && typeof a.style === "object" ? (a.style as Record<string, unknown>) : {};
       const q = str("query") || (typeof style.value === "string" ? style.value : "");
       const kind = str("kind");
-      return step(V.search, q ? quote(q) : kind ? `${kind === "container" ? "container" : kind}s` : typeof style.property === "string" ? style.property : "layers", true);
+      return step(
+        V.search,
+        q
+          ? quote(q)
+          : kind
+            ? `${kind === "container" ? "container" : kind}s`
+            : typeof style.property === "string"
+              ? style.property
+              : "layers",
+        true,
+      );
     }
     case "read":
       return step(V.read, `the code of ${layer() ?? "a layer"}`, true);
@@ -273,7 +285,7 @@ export function describeStep(name: string, input: unknown, doc?: Y.Doc): Step {
   // A tool this list doesn't know yet: its own title, as a step.
   const tool = findTool(name);
   const title = tool?.title ?? name.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
-  const what = str("name") || (ids.length ? layers(doc, ids) : "") || (a.id ? layer() ?? "" : "");
+  const what = str("name") || (ids.length ? layers(doc, ids) : "") || (a.id ? (layer() ?? "") : "");
   const full = what ? `${title}: ${what}` : title;
   return { title: full, doing: full, failed: `${full} (failed)`, look: !!tool?.readOnly };
 }

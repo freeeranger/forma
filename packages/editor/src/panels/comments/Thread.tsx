@@ -2,8 +2,8 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Bot, Check, RotateCcw, Sparkles, Trash2 } from "lucide-react";
 import { addComment, deleteComment, layerName, getNode, mentionsAI, replyToComment, resolveComment, type Comment } from "@design/core";
-import { doc, LOCAL } from "../../doc";
-import { canEdit, useEditor, type DraftComment } from "../../state";
+import { doc, LOCAL } from "../../state/doc";
+import { canEdit, useEditor, type DraftComment } from "../../state/store";
 import { askChat } from "../chat/store";
 import { markRead } from "./unread";
 import { cn } from "@/lib/utils";
@@ -28,7 +28,11 @@ const when = (at: number) => {
 /** Text with @ai mentions highlighted. */
 function Body({ text }: { text: string }) {
   const parts = text.split(/(@ai\b)/i);
-  return <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{parts.map((p, i) => (/^@ai$/i.test(p) ? <Mention key={i} text={p} /> : p))}</p>;
+  return (
+    <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+      {parts.map((p, i) => (/^@ai$/i.test(p) ? <Mention key={i} text={p} /> : p))}
+    </p>
+  );
 }
 
 function Composer({ placeholder, onSubmit, autoFocus }: { placeholder: string; onSubmit: (text: string) => void; autoFocus?: boolean }) {
@@ -63,7 +67,9 @@ function Composer({ placeholder, onSubmit, autoFocus }: { placeholder: string; o
         onChange={(e) => setText(e.target.value)}
         onKeyDown={onKey}
       />
-      <Button size="sm" className="self-end px-3" disabled={!text.trim()} onClick={submit} title="Post (Enter)">Post</Button>
+      <Button size="sm" className="self-end px-3" disabled={!text.trim()} onClick={submit} title="Post (Enter)">
+        Post
+      </Button>
     </div>
   );
 }
@@ -73,7 +79,9 @@ const author = () => useEditor.getState().me?.user.name ?? "You";
 export function NewComment({ draft }: { draft: DraftComment }) {
   return (
     <div className="flex flex-col gap-1.5">
-      {draft.target && getNode(doc, draft.target) && <p className="truncate text-2xs text-muted-foreground">On {layerName(doc, draft.target)}</p>}
+      {draft.target && getNode(doc, draft.target) && (
+        <p className="truncate text-2xs text-muted-foreground">On {layerName(doc, draft.target)}</p>
+      )}
       <Composer
         autoFocus
         placeholder="Add a comment. Mention @ai to ask the AI"
@@ -108,13 +116,26 @@ export function CommentThread({ comment: c, compact = false }: { comment: Commen
     <div className={cn("flex flex-col gap-2", compact && "is-compact")}>
       <div className="-mr-1 flex min-h-6 items-center justify-between gap-2">
         {target ? (
-          <Button variant="link" className="h-auto min-w-0 justify-start p-0 text-2xs font-normal" onClick={() => useEditor.getState().select(target)}>
+          <Button
+            variant="link"
+            className="h-auto min-w-0 justify-start p-0 text-2xs font-normal"
+            onClick={() => useEditor.getState().select(target)}
+          >
             <span className="truncate">On {layerName(doc, target)}</span>
           </Button>
-        ) : <span />}
+        ) : (
+          <span />
+        )}
         <span className="inline-flex flex-none gap-0.5">
           {editable && useEditor.getState().features.chat && lastHuman && (
-            <Button variant="ghost" size="icon-sm" className={cn(ICON, "text-ai hover:text-ai")} title="Ask the built-in AI to handle this" aria-label="Ask AI" onClick={() => askAboutComment(c.id, lastHuman.text)}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className={cn(ICON, "text-ai hover:text-ai")}
+              title="Ask the built-in AI to handle this"
+              aria-label="Ask AI"
+              onClick={() => askAboutComment(c.id, lastHuman.text)}
+            >
               <Sparkles />
             </Button>
           )}
@@ -131,10 +152,17 @@ export function CommentThread({ comment: c, compact = false }: { comment: Commen
             </Button>
           )}
           {editable && (
-            <Button variant="ghost" size="icon-sm" className={cn(ICON, "hover:text-destructive-text")} title="Delete thread" aria-label="Delete thread" onClick={() => {
-              deleteComment(doc, c.id, LOCAL);
-              useEditor.getState().set({ activeComment: null });
-            }}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className={cn(ICON, "hover:text-destructive-text")}
+              title="Delete thread"
+              aria-label="Delete thread"
+              onClick={() => {
+                deleteComment(doc, c.id, LOCAL);
+                useEditor.getState().set({ activeComment: null });
+              }}
+            >
               <Trash2 />
             </Button>
           )}
@@ -147,19 +175,28 @@ export function CommentThread({ comment: c, compact = false }: { comment: Commen
               {m.ai && <Bot className="size-3.5 flex-none text-ai" aria-hidden />}
               <strong className="truncate font-semibold">{m.author}</strong>
               {m.ai && <span className="sr-only">(AI)</span>}
-              <time className="flex-none text-2xs text-muted-foreground" dateTime={new Date(m.at).toISOString()} title={new Date(m.at).toLocaleString()}>{when(m.at)}</time>
+              <time
+                className="flex-none text-2xs text-muted-foreground"
+                dateTime={new Date(m.at).toISOString()}
+                title={new Date(m.at).toLocaleString()}
+              >
+                {when(m.at)}
+              </time>
             </div>
             <Body text={m.text} />
           </li>
         ))}
       </ol>
       {editable && !c.resolved && (
-        <Composer placeholder="Reply" onSubmit={(text) => {
-          replyToComment(doc, c.id, { author: author(), text }, LOCAL);
-          // Replying means you've read the thread.
-          markRead(c.id);
-          if (mentionsAI(text)) sentToAI(c.id, text);
-        }} />
+        <Composer
+          placeholder="Reply"
+          onSubmit={(text) => {
+            replyToComment(doc, c.id, { author: author(), text }, LOCAL);
+            // Replying means you've read the thread.
+            markRead(c.id);
+            if (mentionsAI(text)) sentToAI(c.id, text);
+          }}
+        />
       )}
     </div>
   );

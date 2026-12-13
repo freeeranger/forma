@@ -10,9 +10,10 @@ import { NativeSelect, NativeSelectOption } from "@/ui/native-select";
 import { Segmented } from "@/ui/segmented";
 import { Dialog } from "../../dialogs/Dialog";
 import { exportFramePage, frameInfo, framesOnPage, getNode, isFrame, listPages, tokensCss } from "@design/core";
-import { framesBase } from "../../api";
-import { doc } from "../../doc";
-import { useEditor } from "../../state";
+import { framesBase } from "../../lib/api";
+import { doc } from "../../state/doc";
+import { useEditor } from "../../state/store";
+import { useChanges } from "../../state/changes";
 
 export function openPreview(frameId: string) {
   useEditor.getState().set({ dialog: "preview", previewFrame: frameId });
@@ -38,15 +39,12 @@ const TRANSITIONS: Record<string, string> = {
 
 function pageHtml(frameId: string) {
   const html = exportFramePage(doc, frameId, { tokens: tokensCss(doc), fluid: true, prototype: true });
-  return html.replace("<head>", `<head>\n<base href="${framesBase()}">`).replace(
-    "</style>",
-    "[data-link] { cursor: pointer; }\n</style>",
-  );
+  return html.replace("<head>", `<head>\n<base href="${framesBase()}">`).replace("</style>", "[data-link] { cursor: pointer; }\n</style>");
 }
 
 export function PreviewDialog() {
   const start = useEditor((s) => s.previewFrame);
-  useEditor((s) => s.version); // live: edits show up in the preview
+  useChanges(["any"]); // live: edits show up in the preview
   const [frame, setFrame] = useState(start);
   const [history, setHistory] = useState<string[]>([]);
   const [width, setWidth] = useState<number | null>(null);
@@ -90,25 +88,48 @@ export function PreviewDialog() {
 
   const w = width ?? 1440;
   const scale = stage.w ? Math.min(1, (stage.w - 32) / w) : 1;
-  const frames = listPages(doc).flatMap((p) => framesOnPage(doc, p.id).map((f) => ({ id: f, label: `${p.name} / ${frameInfo(doc, f).name}` })));
+  const frames = listPages(doc).flatMap((p) =>
+    framesOnPage(doc, p.id).map((f) => ({ id: f, label: `${p.name} / ${frameInfo(doc, f).name}` })),
+  );
 
   return (
     <Dialog title="Preview" onClose={close} variant="fullscreen" className="preview">
-      <div className="preview-bar flex flex-none flex-wrap items-center gap-2 border-b bg-background px-3 py-2" role="group" aria-label="Preview controls">
-        <Button variant="ghost" size="icon" aria-label="Back" title="Back" disabled={!history.length} onClick={() => {
-          const prev = history[history.length - 1];
-          setHistory((h) => h.slice(0, -1));
-          setAnim("");
-          setFrame(prev);
-        }}>
+      <div
+        className="preview-bar flex flex-none flex-wrap items-center gap-2 border-b bg-background px-3 py-2"
+        role="group"
+        aria-label="Preview controls"
+      >
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Back"
+          title="Back"
+          disabled={!history.length}
+          onClick={() => {
+            const prev = history[history.length - 1];
+            setHistory((h) => h.slice(0, -1));
+            setAnim("");
+            setFrame(prev);
+          }}
+        >
           <ArrowLeft className="size-4" />
         </Button>
-        <NativeSelect className="preview-frames w-60" value={valid ?? ""} aria-label="Frame" data-autofocus onChange={(e) => {
-          setHistory([]);
-          setAnim("");
-          setFrame(e.target.value);
-        }}>
-          {frames.map((f) => <NativeSelectOption key={f.id} value={f.id}>{f.label}</NativeSelectOption>)}
+        <NativeSelect
+          className="preview-frames w-60"
+          value={valid ?? ""}
+          aria-label="Frame"
+          data-autofocus
+          onChange={(e) => {
+            setHistory([]);
+            setAnim("");
+            setFrame(e.target.value);
+          }}
+        >
+          {frames.map((f) => (
+            <NativeSelectOption key={f.id} value={f.id}>
+              {f.label}
+            </NativeSelectOption>
+          ))}
         </NativeSelect>
         <Segmented
           label="Device width"
@@ -133,15 +154,20 @@ export function PreviewDialog() {
         </label>
         <span className="flex-1" />
         {valid && (
-          <Button variant="ghost" onClick={() => {
-            const url = URL.createObjectURL(new Blob([pageHtml(valid)], { type: "text/html" }));
-            window.open(url, "_blank", "noopener");
-            setTimeout(() => URL.revokeObjectURL(url), 60_000);
-          }}>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              const url = URL.createObjectURL(new Blob([pageHtml(valid)], { type: "text/html" }));
+              window.open(url, "_blank", "noopener");
+              setTimeout(() => URL.revokeObjectURL(url), 60_000);
+            }}
+          >
             <ExternalLink aria-hidden /> Open in tab
           </Button>
         )}
-        <Button variant="ghost" size="icon" aria-label="Close preview" title="Close (Esc)" onClick={close}><X className="size-4" /></Button>
+        <Button variant="ghost" size="icon" aria-label="Close preview" title="Close (Esc)" onClick={close}>
+          <X className="size-4" />
+        </Button>
       </div>
       <div className="preview-stage flex min-h-0 flex-1 justify-center overflow-hidden p-4" ref={stageRef}>
         {valid ? (
@@ -154,7 +180,9 @@ export function PreviewDialog() {
                 sanitized on output, and srcdoc frames inherit the editor's CSP (script-src 'self'). */}
             <iframe ref={iframe} className="block size-full border-0" title="Frame preview" srcDoc={pageHtml(valid)} onLoad={onLoad} />
           </div>
-        ) : <p className="m-auto text-muted-foreground">That frame no longer exists.</p>}
+        ) : (
+          <p className="m-auto text-muted-foreground">That frame no longer exists.</p>
+        )}
       </div>
     </Dialog>
   );

@@ -1,10 +1,10 @@
 /** A running plugin: its UI in a sandboxed frame, floating over the canvas. */
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { apiUrl } from "../api";
+import { apiUrl } from "../lib/api";
 import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
-import { useEditor } from "../state";
+import { useEditor } from "../state/store";
 import { handlePluginMessage } from "./bridge";
 
 export function PluginPanel() {
@@ -52,13 +52,22 @@ export function PluginPanel() {
   return (
     // `plugin-panel`: a test hook. Below the "Show right panel" button when that's there.
     <section
-      className={cn("plugin-panel absolute right-3 z-30 flex flex-col overflow-hidden rounded-xl bg-background shadow-overlay", revealShown ? "top-13" : "top-3")}
+      className={cn(
+        "plugin-panel absolute right-3 z-30 flex flex-col overflow-hidden rounded-xl bg-background shadow-overlay",
+        revealShown ? "top-13" : "top-3",
+      )}
       aria-label={`Plugin: ${plugin.name}`}
       style={{ width: size.w }}
     >
       <header className="flex h-9 flex-none items-center gap-1 border-b pr-1.5 pl-3">
         <h2 className="flex-1 truncate text-xs font-semibold">{plugin.name}</h2>
-        <Button variant="ghost" size="icon-sm" aria-label="Close plugin" title="Close plugin" onClick={() => useEditor.getState().set({ plugin: null })}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Close plugin"
+          title="Close plugin"
+          onClick={() => useEditor.getState().set({ plugin: null })}
+        >
           <X className="size-3.5" />
         </Button>
       </header>

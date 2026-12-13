@@ -9,12 +9,13 @@ import { useEffect, useRef, useState, type SyntheticEvent } from "react";
 import { Check, Layers2, X } from "lucide-react";
 import { frameInfo, frameOf, getNode, keepVariation, discardVariations, layerName, variationSets, type VariationSet } from "@design/core";
 import { cn } from "@/lib/utils";
-import { doc, LOCAL, undoManager } from "../doc";
+import { doc, LOCAL, undoManager } from "../state/doc";
 import { askChat } from "../panels/chat/store";
-import { canEdit, useEditor } from "../state";
+import { canEdit, useEditor } from "../state/store";
 import { Button } from "../ui/button";
 import { elementFor } from "./renderer";
 import { layerRect, toWorld, viewportEl } from "./geometry";
+import { useChanges } from "../state/changes";
 
 type Box = { x: number; y: number; w: number; h: number };
 /** What the pointer (or keyboard focus) is on: an option to keep, or discarding the set. */
@@ -41,7 +42,9 @@ function layerBox(id: string): Box | null {
 function keep(option: string, letter: string) {
   const st = useEditor.getState();
   undoManager.stopCapturing(); // its own undo step, even right after another edit
-  const { ids: [kept] } = keepVariation(doc, option, LOCAL);
+  const {
+    ids: [kept],
+  } = keepVariation(doc, option, LOCAL);
   undoManager.stopCapturing();
   st.select(kept);
   st.notify(`Kept option ${letter}`, { label: "Undo", run: () => undoManager.undo() });
@@ -95,23 +98,48 @@ function SetBar({ set, aim, setAim, zoom }: { set: VariationSet; aim: Aim; setAi
   return (
     <>
       {/* What stays and what goes, while aiming at Keep or Discard. */}
-      {keeping && options.filter((o) => o.id !== keeping).map((o) => (
-        <div key={o.id} className={SHADE} style={{ left: o.box!.x, top: o.box!.y, width: o.box!.w, height: o.box!.h }} aria-hidden />
-      ))}
+      {keeping &&
+        options
+          .filter((o) => o.id !== keeping)
+          .map((o) => (
+            <div key={o.id} className={SHADE} style={{ left: o.box!.x, top: o.box!.y, width: o.box!.w, height: o.box!.h }} aria-hidden />
+          ))}
       {keeping && !set.layer && originalBox && (
-        <div className={SHADE} style={{ left: originalBox.x, top: originalBox.y, width: originalBox.w, height: originalBox.h }} aria-hidden />
+        <div
+          className={SHADE}
+          style={{ left: originalBox.x, top: originalBox.y, width: originalBox.w, height: originalBox.h }}
+          aria-hidden
+        />
       )}
       {keeping && set.layer && originalBox && (
-        <div className={cn(RING, "outline-dashed outline-primary")} style={{ left: originalBox.x, top: originalBox.y, width: originalBox.w, height: originalBox.h, outlineWidth: line }} aria-hidden />
+        <div
+          className={cn(RING, "outline-dashed outline-primary")}
+          style={{ left: originalBox.x, top: originalBox.y, width: originalBox.w, height: originalBox.h, outlineWidth: line }}
+          aria-hidden
+        />
       )}
-      {options.filter((o) => o.id === keeping || (!mine && o.id === hoveredOption)).map((o) => (
-        <div key={o.id} className={cn(RING, "variation-ring outline-primary")} style={{ left: o.box!.x, top: o.box!.y, width: o.box!.w, height: o.box!.h, outlineWidth: line * 1.5, outlineOffset: line * 2 }} aria-hidden />
-      ))}
-      {discarding && options.map((o) => (
-        <div key={o.id} className={cn(SHADE, "bg-destructive/15")} style={{ left: o.box!.x, top: o.box!.y, width: o.box!.w, height: o.box!.h }} aria-hidden />
-      ))}
+      {options
+        .filter((o) => o.id === keeping || (!mine && o.id === hoveredOption))
+        .map((o) => (
+          <div
+            key={o.id}
+            className={cn(RING, "variation-ring outline-primary")}
+            style={{ left: o.box!.x, top: o.box!.y, width: o.box!.w, height: o.box!.h, outlineWidth: line * 1.5, outlineOffset: line * 2 }}
+            aria-hidden
+          />
+        ))}
+      {discarding &&
+        options.map((o) => (
+          <div
+            key={o.id}
+            className={cn(SHADE, "bg-destructive/15")}
+            style={{ left: o.box!.x, top: o.box!.y, width: o.box!.w, height: o.box!.h }}
+            aria-hidden
+          />
+        ))}
 
       {/* The bar: above the set, clear of the frame names. Constant size on screen, like comment pins. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: keeps canvas gestures from starting under the compare bar */}
       <div className="absolute z-6 origin-top-left" style={{ left, top, ...scale }} onPointerDown={stop} onDoubleClick={stop}>
         <div
           ref={barRef}
@@ -127,26 +155,27 @@ function SetBar({ set, aim, setAim, zoom }: { set: VariationSet; aim: Aim; setAi
               <span className="sr-only"> of {name}</span>
             </span>
           </span>
-          {editable && options.map((o) => (
-            <Button
-              key={o.id}
-              variant="ghost"
-              size="sm"
-              className="variation-keep"
-              data-option={o.id}
-              data-active={o.id === keeping || (!mine && o.id === hoveredOption) ? "" : undefined}
-              title={`Keep option ${o.letter}: it replaces ${name}${set.layer ? " in its frame" : ""}, the other options go`}
-              aria-label={`Keep option ${o.letter}`}
-              onClick={() => {
-                setAim(null);
-                keep(o.id, o.letter);
-              }}
-              {...aimAt(o.id)}
-            >
-              <Check aria-hidden />
-              Keep {o.letter}
-            </Button>
-          ))}
+          {editable &&
+            options.map((o) => (
+              <Button
+                key={o.id}
+                variant="ghost"
+                size="sm"
+                className="variation-keep"
+                data-option={o.id}
+                data-active={o.id === keeping || (!mine && o.id === hoveredOption) ? "" : undefined}
+                title={`Keep option ${o.letter}: it replaces ${name}${set.layer ? " in its frame" : ""}, the other options go`}
+                aria-label={`Keep option ${o.letter}`}
+                onClick={() => {
+                  setAim(null);
+                  keep(o.id, o.letter);
+                }}
+                {...aimAt(o.id)}
+              >
+                <Check aria-hidden />
+                Keep {o.letter}
+              </Button>
+            ))}
           {editable && (
             <>
               <span className="mx-0.5 h-4 w-px bg-border" aria-hidden />
@@ -175,11 +204,13 @@ function SetBar({ set, aim, setAim, zoom }: { set: VariationSet; aim: Aim; setAi
 /** Every variation set on the current page, each with its compare bar. Rendered inside the canvas world. */
 export function Variations() {
   const page = useEditor((s) => s.page);
-  const version = useEditor((s) => s.version);
+  // Sets and their frames' places (frame contents don't move the bars).
+  const version = useChanges(["structure", "frames"]);
   const zoom = useEditor((s) => s.camera.zoom);
   const [aim, setAim] = useState<Aim>(null);
   // Frames render after the doc changes; measure them once they have.
   const [, setTick] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measures after the doc or page changes (they are the trigger)
   useEffect(() => {
     const r = requestAnimationFrame(() => setTick((t) => t + 1));
     return () => cancelAnimationFrame(r);

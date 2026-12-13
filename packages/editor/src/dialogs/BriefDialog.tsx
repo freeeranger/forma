@@ -5,11 +5,12 @@
  */
 import { useEffect, useState } from "react";
 import { briefText, setBrief } from "@design/core";
-import { doc, LOCAL } from "../doc";
-import { canEdit, useEditor } from "../state";
+import { doc, LOCAL } from "../state/doc";
+import { canEdit, useEditor } from "../state/store";
 import { Button } from "@/ui/button";
 import { Textarea } from "@/ui/textarea";
 import { Dialog, DialogActions, Hint } from "./Dialog";
+import { useChanges } from "../state/changes";
 
 const PLACEHOLDER = `What is this design for, and who is it for?
 
@@ -19,13 +20,14 @@ Color: primary, accent, surfaces
 Rules: e.g. 8px spacing grid, buttons are pills, photos are warm and natural`;
 
 export function BriefDialog() {
-  useEditor((s) => s.version);
+  useChanges(["brief"]);
   const current = briefText(doc);
   const [draft, setDraft] = useState(current);
   const [base, setBase] = useState(current);
   const close = () => useEditor.getState().set({ dialog: null });
   const editable = canEdit();
   // Someone else (an agent, a collaborator) changed it while it's open and we haven't typed: follow along.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: adopts a change from elsewhere only when it arrives, not on every keystroke
   useEffect(() => {
     if (draft === base && current !== base) {
       setDraft(current);
@@ -49,15 +51,24 @@ export function BriefDialog() {
         data-autofocus
         onChange={(e) => setDraft(e.target.value)}
       />
-      {draft !== current && current !== base && <Hint small>Someone changed the brief while you were editing; saving replaces their version.</Hint>}
+      {draft !== current && current !== base && (
+        <Hint small>Someone changed the brief while you were editing; saving replaces their version.</Hint>
+      )}
       <DialogActions>
-        <Button variant="outline" onClick={close}>{editable && draft !== base ? "Cancel" : "Close"}</Button>
+        <Button variant="outline" onClick={close}>
+          {editable && draft !== base ? "Cancel" : "Close"}
+        </Button>
         {editable && (
-          <Button disabled={draft === current} onClick={() => {
-            setBrief(doc, draft, LOCAL);
-            useEditor.getState().notify("Brief saved");
-            close();
-          }}>Save</Button>
+          <Button
+            disabled={draft === current}
+            onClick={() => {
+              setBrief(doc, draft, LOCAL);
+              useEditor.getState().notify("Brief saved");
+              close();
+            }}
+          >
+            Save
+          </Button>
         )}
       </DialogActions>
     </Dialog>

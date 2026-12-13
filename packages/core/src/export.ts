@@ -13,8 +13,23 @@ import { parseTokens } from "./tokens";
 
 /** Attributes that only mean something to the editor. */
 export const EDITOR_ATTRS = new Set([
-  "data-name", "data-locked", "data-component", "data-instance", "data-ref", "data-link", "data-link-transition",
-  "data-component-set", "data-variant", "data-prop-visible", "data-prop-text", "data-shape", "data-heads", "data-sides", "data-points", "data-ratio", "data-guides",
+  "data-name",
+  "data-locked",
+  "data-component",
+  "data-instance",
+  "data-ref",
+  "data-link",
+  "data-link-transition",
+  "data-component-set",
+  "data-variant",
+  "data-prop-visible",
+  "data-prop-text",
+  "data-shape",
+  "data-heads",
+  "data-sides",
+  "data-points",
+  "data-ratio",
+  "data-guides",
 ]);
 
 /** A reader that drops editor-only attributes (except `keep`). */
@@ -47,7 +62,10 @@ export function usedTokensCss(tokensCss: string, ...sources: string[]): string {
   };
   sources.forEach(visit);
   if (!used.size) return "";
-  return `:root {\n${tokens.filter((t) => used.has(t.name)).map((t) => `  ${t.name}: ${t.value};`).join("\n")}\n}`;
+  return `:root {\n${tokens
+    .filter((t) => used.has(t.name))
+    .map((t) => `  ${t.name}: ${t.value};`)
+    .join("\n")}\n}`;
 }
 
 export type PageOptions = {
@@ -95,7 +113,12 @@ const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;")
 export type CodeMode = "inline" | "classes";
 export type ExportedCode = { html: string; css: string };
 
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32);
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 32);
 
 /**
  * Code for one layer (or frame).
@@ -104,14 +127,16 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(
  */
 export function exportCode(doc: Y.Doc, id: string, mode: CodeMode, tokensCss: string): ExportedCode {
   const n = getNode(doc, id);
-  if (!n || n.get("type") !== "element") throw new Error(`Unknown layer id "${id}".`);
+  if (n?.get("type") !== "element") throw new Error(`Unknown layer id "${id}".`);
   const frame: FrameInfo | null = isFrame(n) ? frameInfo(doc, id) : null;
   const frameCss = frame ? frame.css.trim() : "";
   if (mode === "inline") {
     // Inline styles stay as designed; breakpoints and states need a class and !important to beat them.
     const o = exportOverrides(cleanReader(doc), id, { keepInline: true, nameOf: nameReader(doc) });
     const html = serialize(o.read, id, { ids: false });
-    const css = [usedTokensCss(tokensCss, html, frameCss, o.css), frameCss, o.css, html.includes("data-p") ? PARAGRAPH_CSS : ""].filter(Boolean).join("\n\n");
+    const css = [usedTokensCss(tokensCss, html, frameCss, o.css), frameCss, o.css, html.includes("data-p") ? PARAGRAPH_CSS : ""]
+      .filter(Boolean)
+      .join("\n\n");
     return { html, css };
   }
 
@@ -135,7 +160,12 @@ export function exportCode(doc: Y.Doc, id: string, mode: CodeMode, tokensCss: st
       for (let i = 2; used.has(cls); i++) cls = `${stem}-${i}`;
       used.add(cls);
       classFor.set(style, cls);
-      rules.push(`.${cls} {\n${style.split("; ").map((d) => `  ${d};`).join("\n")}\n}`);
+      rules.push(
+        `.${cls} {\n${style
+          .split("; ")
+          .map((d) => `  ${d};`)
+          .join("\n")}\n}`,
+      );
     }
     const existing = v.attrs.find(([k]) => k === "class")?.[1];
     const attrs = v.attrs.filter(([k]) => k !== "class");
@@ -143,6 +173,14 @@ export function exportCode(doc: Y.Doc, id: string, mode: CodeMode, tokensCss: st
     return { ...v, attrs, style: [] };
   };
   const html = serialize(read, id, { ids: false });
-  const css = [usedTokensCss(tokensCss, rules.join("\n"), frameCss, o.css), rules.join("\n\n"), frameCss, o.css, html.includes("data-p") ? PARAGRAPH_CSS : ""].filter(Boolean).join("\n\n");
+  const css = [
+    usedTokensCss(tokensCss, rules.join("\n"), frameCss, o.css),
+    rules.join("\n\n"),
+    frameCss,
+    o.css,
+    html.includes("data-p") ? PARAGRAPH_CSS : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   return { html, css };
 }

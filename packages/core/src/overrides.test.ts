@@ -2,18 +2,40 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as Y from "yjs";
 import {
-  canvasOverrideCss, clearOverrides, createFrame, editLayers, exportCode, exportFramePage, frameShadowHTML, frameStyleText,
-  lineEnds, lineGeometry, lineHTML, overrideKeys, overrideOf, reader, setOverrides, updateLine, getNode, attrsOf, styleOf, childrenOf,
+  canvasOverrideCss,
+  clearOverrides,
+  createFrame,
+  editLayers,
+  exportCode,
+  exportFramePage,
+  frameShadowHTML,
+  frameStyleText,
+  lineEnds,
+  lineGeometry,
+  lineHTML,
+  overrideKeys,
+  overrideOf,
+  reader,
+  setOverrides,
+  updateLine,
+  getNode,
+  attrsOf,
+  styleOf,
+  childrenOf,
 } from "./index";
 
 const O = "test";
 function setup() {
   const doc = new Y.Doc();
-  const { ids } = createFrame(doc, {
-    name: "Page",
-    width: 1200,
-    html: `<div data-name="Row" style="display: flex; gap: 24px" data-style-phone="flex-direction: column"><a data-name="Buy" style="background: #2563eb">Buy</a></div>`,
-  }, O);
+  const { ids } = createFrame(
+    doc,
+    {
+      name: "Page",
+      width: 1200,
+      html: `<div data-name="Row" style="display: flex; gap: 24px" data-style-phone="flex-direction: column"><a data-name="Buy" style="background: #2563eb">Buy</a></div>`,
+    },
+    O,
+  );
   const frame = ids[0];
   const row = childrenOf(getNode(doc, frame)!)!.get(0);
   const buy = childrenOf(getNode(doc, row)!)!.get(0);
@@ -75,7 +97,7 @@ test("exports: a class per layer, real @media and :hover, no data-style attribut
 
 test("edit's at sets breakpoint and state styles", () => {
   const { doc, buy } = setup();
-  editLayers(doc, [{ id: buy, at: { phone: { width: "100%" }, active: { "background": "#1e40af" } } }], O);
+  editLayers(doc, [{ id: buy, at: { phone: { width: "100%" }, active: { background: "#1e40af" } } }], O);
   assert.equal(attrsOf(getNode(doc, buy)!)!.get("data-style-phone"), "width: 100%");
   assert.equal(attrsOf(getNode(doc, buy)!)!.get("data-style-active"), "background: #1e40af");
 });
@@ -87,7 +109,11 @@ test("lines: geometry round-trips, arrowheads follow the weight", () => {
   assert.ok(Math.abs(ends.b.x - 110) < 0.01 && Math.abs(ends.b.y - 120) < 0.01);
 
   const doc = new Y.Doc();
-  const { ids } = createFrame(doc, { name: "F", width: 400, html: lineHTML({ heads: "end", a: { x: 0, y: 50 }, b: { x: 200, y: 50 } }) }, O);
+  const { ids } = createFrame(
+    doc,
+    { name: "F", width: 400, html: lineHTML({ heads: "end", a: { x: 0, y: 50 }, b: { x: 200, y: 50 } }) },
+    O,
+  );
   const line = childrenOf(getNode(doc, ids[0])!)!.get(0);
   assert.equal(attrsOf(getNode(doc, line)!)!.get("data-shape"), "line");
   updateLine(doc, line, { strokeWidth: 4, heads: "both" }, O);

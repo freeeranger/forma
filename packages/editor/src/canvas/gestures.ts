@@ -11,24 +11,49 @@
  */
 import type { PointerEvent as ReactPointerEvent } from "react";
 import {
-  createFrame, createInstance, frameInfo, getNode, instanceRootOf, layerName, parentOf, wouldNest, isFrame, moveNodes, pasteHTML, setStyles, styleOf, updateFrame,
+  createFrame,
+  createInstance,
+  frameInfo,
+  getNode,
+  instanceRootOf,
+  layerName,
+  parentOf,
+  wouldNest,
+  isFrame,
+  moveNodes,
+  pasteHTML,
+  setStyles,
+  styleOf,
+  updateFrame,
 } from "@design/core";
-import { doc, LOCAL, sendPresence, undoManager } from "../doc";
-import { useEditor, useOverlay, type Rect } from "../state";
+import { doc, LOCAL, sendPresence, undoManager } from "../state/doc";
+import { useEditor, useOverlay, type Rect } from "../state/store";
 import {
-  clientToViewport, containerOf, dropAt, intersects, isAbsoluteEl, layoutAxis, layerRect, rectOf, scaleOf,
-  snapRect, snapTargets, toWorld, unionRect, viewportEl,
+  clientToViewport,
+  containerOf,
+  dropAt,
+  intersects,
+  isAbsoluteEl,
+  layoutAxis,
+  layerRect,
+  rectOf,
+  scaleOf,
+  snapRect,
+  snapTargets,
+  toWorld,
+  unionRect,
+  viewportEl,
 } from "./geometry";
 import { elementFor, frameHosts } from "./renderer";
 import { chainOf, elementChildren, isHidden, isLocked, topLevelOnly } from "./selection";
 import { startTextEdit } from "./textEdit";
-import { currentFrames } from "../page";
-import { revealSelection } from "../commands";
+import { currentFrames } from "../state/page";
+import { revealSelection } from "../commands/editing";
 import { setGesture } from "./shield";
 import { lineGeometry, lineHTML, polygonPath, serializePath, starPath, vectorHTML } from "@design/core";
 import { lineEndsOnScreen } from "./selection";
 import { constraintsOf, measure, placeStyles } from "./constraints";
-import { writeGeometry } from "../styleTarget";
+import { writeGeometry } from "../state/styleTarget";
 
 const THRESHOLD = 3;
 type Point = { clientX: number; clientY: number };
@@ -85,7 +110,10 @@ export function startMove(e: ReactPointerEvent, selection: string[]) {
   const free = ids.filter((id) => isFrame(getNode(doc, id)) || (elementFor(id) && isAbsoluteEl(elementFor(id)!)));
   if (free.length === ids.length) return startFreeMove(e, ids);
   // Anything in normal flow: drag to reorder / reparent.
-  return startReorder(e, ids.filter((id) => !free.includes(id)));
+  return startReorder(
+    e,
+    ids.filter((id) => !free.includes(id)),
+  );
 }
 
 function startFreeMove(e: ReactPointerEvent, ids: string[]) {
@@ -181,11 +209,20 @@ export function startResize(e: ReactPointerEvent, id: string, handle: Handle) {
 
   track(e, (dxs, dys, ev) => {
     // New rect in screen space.
-    let x = r0.x, y = r0.y, w = r0.w, h = r0.h;
+    let x = r0.x,
+      y = r0.y,
+      w = r0.w,
+      h = r0.h;
     if (handle.includes("e")) w = r0.w + dxs;
-    if (handle.includes("w")) { x = r0.x + dxs; w = r0.w - dxs; }
+    if (handle.includes("w")) {
+      x = r0.x + dxs;
+      w = r0.w - dxs;
+    }
     if (handle.includes("s")) h = r0.h + dys;
-    if (handle.includes("n")) { y = r0.y + dys; h = r0.h - dys; }
+    if (handle.includes("n")) {
+      y = r0.y + dys;
+      h = r0.h - dys;
+    }
     if (ev.shiftKey && horiz && vert && r0.w && r0.h) {
       const ratio = r0.w / r0.h;
       if (Math.abs(w / r0.w) > Math.abs(h / r0.h)) {
@@ -204,9 +241,15 @@ export function startResize(e: ReactPointerEvent, id: string, handle: Handle) {
         y: handle.includes("s") ? ["b"] : handle.includes("n") ? ["t"] : [],
       });
       if (handle.includes("e")) w += s.dx;
-      if (handle.includes("w")) { x += s.dx; w -= s.dx; }
+      if (handle.includes("w")) {
+        x += s.dx;
+        w -= s.dx;
+      }
       if (handle.includes("s")) h += s.dy;
-      if (handle.includes("n")) { y += s.dy; h -= s.dy; }
+      if (handle.includes("n")) {
+        y += s.dy;
+        h -= s.dy;
+      }
       useOverlay.getState().set({ guides: s.guides });
     }
     const W = Math.max(1, w / scale);
@@ -215,10 +258,15 @@ export function startResize(e: ReactPointerEvent, id: string, handle: Handle) {
     const oy = (y - r0.y) / scale;
 
     if (frame && f0) {
-      updateFrame(doc, id, {
-        ...(horiz ? { width: W, x: f0.x + (handle.includes("w") ? ox : 0) } : {}),
-        ...(vert ? { height: H, y: f0.y + (handle.includes("n") ? oy : 0) } : {}),
-      }, LOCAL);
+      updateFrame(
+        doc,
+        id,
+        {
+          ...(horiz ? { width: W, x: f0.x + (handle.includes("w") ? ox : 0) } : {}),
+          ...(vert ? { height: H, y: f0.y + (handle.includes("n") ? oy : 0) } : {}),
+        },
+        LOCAL,
+      );
       return;
     }
     const ratio = r0.w && r0.h ? r0.w / r0.h : 1;
@@ -315,7 +363,12 @@ export function startDrawShape(e: ReactPointerEvent, kind: "frame" | "rect" | "e
         (size) => `<div data-name="${d.name}"${d.extra} style="${size}; ${style}; flex-shrink: 0"></div>`,
         // An ellipse on the empty canvas goes in a frame of its size (a frame is a rectangle).
         kind === "ellipse"
-          ? { name: d.name, background: "transparent", width: W, html: `<div data-name="${d.name}"${d.extra} style="width: ${W}px; height: ${H}px; ${style}"></div>` }
+          ? {
+              name: d.name,
+              background: "transparent",
+              width: W,
+              html: `<div data-name="${d.name}"${d.extra} style="width: ${W}px; height: ${H}px; ${style}"></div>`,
+            }
           : { name: d.name, background: d.background },
       );
       finishCreate(id);
@@ -330,24 +383,32 @@ export function startDrawPolygon(e: ReactPointerEvent, kind: "polygon" | "star",
   track(
     e,
     (dx, dy, ev) => {
-      let w = Math.abs(dx), h = Math.abs(dy);
+      let w = Math.abs(dx),
+        h = Math.abs(dy);
       if (ev.shiftKey) w = h = Math.max(w, h);
       useOverlay.getState().set({ draft: { x: dx < 0 ? start.x - w : start.x, y: dy < 0 ? start.y - h : start.y, w, h } });
     },
     (moved, ev) => {
       const zoom = useEditor.getState().camera.zoom;
       const end = clientToViewport(ev.clientX, ev.clientY);
-      let w = moved ? Math.abs(end.x - start.x) : 100 * zoom, h = moved ? Math.abs(end.y - start.y) : 100 * zoom;
+      let w = moved ? Math.abs(end.x - start.x) : 100 * zoom,
+        h = moved ? Math.abs(end.y - start.y) : 100 * zoom;
       if (moved && ev.shiftKey) w = h = Math.max(w, h);
       const screen = { x: moved && end.x < start.x ? start.x - w : start.x, y: moved && end.y < start.y ? start.y - h : start.y, w, h };
-      const W = Math.max(2, Math.round(w / zoom)), H = Math.max(2, Math.round(h / zoom));
+      const W = Math.max(2, Math.round(w / zoom)),
+        H = Math.max(2, Math.round(h / zoom));
       const path = kind === "polygon" ? polygonPath(W, H, 3) : starPath(W, H, 5, 0.38);
       const attrs: Record<string, string> = kind === "polygon" ? { "data-sides": "3" } : { "data-points": "5", "data-ratio": "0.38" };
       const html = (size: string) => {
         const pos = /position: absolute; left: (-?[\d.]+)px; top: (-?[\d.]+)px/.exec(size);
         return vectorHTML({ kind, d: serializePath(path), w: W, h: H, attrs, ...(pos ? { x: Number(pos[1]), y: Number(pos[2]) } : {}) });
       };
-      const id = placeLayer(screen, container, html, { name: kind === "polygon" ? "Polygon" : "Star", background: "transparent", width: W, html: vectorHTML({ kind, d: serializePath(path), w: W, h: H, attrs }) });
+      const id = placeLayer(screen, container, html, {
+        name: kind === "polygon" ? "Polygon" : "Star",
+        background: "transparent",
+        width: W,
+        html: vectorHTML({ kind, d: serializePath(path), w: W, h: H, attrs }),
+      });
       finishCreate(id);
     },
   );
@@ -380,15 +441,22 @@ export function startDrawLine(e: ReactPointerEvent, kind: "line" | "arrow", hit:
         const pad = 8;
         const x0 = Math.min(a.x, b.x) - pad;
         const y0 = Math.min(a.y, b.y) - pad;
-        const { ids: [frame] } = createFrame(doc, {
-          name: kind === "arrow" ? "Arrow" : "Line",
-          html: lineHTML({ heads, a: { x: a.x - x0, y: a.y - y0 }, b: { x: b.x - x0, y: b.y - y0 } }),
-          x: Math.round(x0), y: Math.round(y0),
-          width: Math.max(1, Math.round(Math.abs(b.x - a.x) + pad * 2)),
-          height: Math.max(1, Math.round(Math.abs(b.y - a.y) + pad * 2)),
-          background: "transparent",
-          page: useEditor.getState().page ?? undefined,
-        }, LOCAL);
+        const {
+          ids: [frame],
+        } = createFrame(
+          doc,
+          {
+            name: kind === "arrow" ? "Arrow" : "Line",
+            html: lineHTML({ heads, a: { x: a.x - x0, y: a.y - y0 }, b: { x: b.x - x0, y: b.y - y0 } }),
+            x: Math.round(x0),
+            y: Math.round(y0),
+            width: Math.max(1, Math.round(Math.abs(b.x - a.x) + pad * 2)),
+            height: Math.max(1, Math.round(Math.abs(b.y - a.y) + pad * 2)),
+            background: "transparent",
+            page: useEditor.getState().page ?? undefined,
+          },
+          LOCAL,
+        );
         setStyles(doc, [frame], { position: "relative" }, LOCAL);
         id = elementChildren(frame)[0] ?? frame;
       } else {
@@ -448,7 +516,7 @@ export function createTextAt(e: ReactPointerEvent, hit: string | null) {
   const id = placeLayer(
     { x: p.x, y: p.y, w: 0, h: 0 },
     containerOf(hit),
-    (pos) => `<p data-name="Text" style="${pos ? pos + "; " : ""}font-size: 16px">Text</p>`,
+    (pos) => `<p data-name="Text" style="${pos ? `${pos}; ` : ""}font-size: 16px">Text</p>`,
     { name: "Text", background: "transparent", width: 240, html: `<p data-name="Text" style="font-size: 16px; padding: 4px 0">Text</p>` },
     { sized: false },
   );
@@ -456,7 +524,13 @@ export function createTextAt(e: ReactPointerEvent, hit: string | null) {
 }
 
 /** Insert an uploaded image at a screen point (inside the layer under it, or as a new frame). */
-export function placeImage(src: string, natural: { w: number; h: number }, client: { x: number; y: number }, hit: string | null, name = "Image") {
+export function placeImage(
+  src: string,
+  natural: { w: number; h: number },
+  client: { x: number; y: number },
+  hit: string | null,
+  name = "Image",
+) {
   const p = clientToViewport(client.x, client.y);
   const zoom = useEditor.getState().camera.zoom;
   const w = Math.min(natural.w, 480);
@@ -495,16 +569,22 @@ function placeLayer(
   if (!container) {
     const w = toWorld(screen.x, screen.y);
     const zoom = useEditor.getState().camera.zoom;
-    const { ids: [frame] } = createFrame(doc, {
-      name: asFrame.name,
-      html: asFrame.html ?? "",
-      x: w.x,
-      y: w.y,
-      width: Math.max(1, Math.round(asFrame.width ?? screen.w / zoom)),
-      ...(sized && !asFrame.html ? { height: Math.max(1, Math.round(screen.h / zoom)) } : {}),
-      background: asFrame.background,
-      page: useEditor.getState().page ?? undefined,
-    }, LOCAL);
+    const {
+      ids: [frame],
+    } = createFrame(
+      doc,
+      {
+        name: asFrame.name,
+        html: asFrame.html ?? "",
+        x: w.x,
+        y: w.y,
+        width: Math.max(1, Math.round(asFrame.width ?? screen.w / zoom)),
+        ...(sized && !asFrame.html ? { height: Math.max(1, Math.round(screen.h / zoom)) } : {}),
+        background: asFrame.background,
+        page: useEditor.getState().page ?? undefined,
+      },
+      LOCAL,
+    );
     if (!asFrame.html) return frame;
     return elementChildren(frame)[0] ?? frame;
   }
@@ -514,7 +594,7 @@ function placeLayer(
   const H = Math.round(screen.h / spot.scale);
   const size = sized ? `width: ${W}px; height: ${H}px` : "";
   if (!spot.absolute) return pasteHTML(doc, html(size), { parentId: container, index: spot.index }, LOCAL).ids[0] ?? null;
-  const pos = `position: absolute; left: ${spot.absolute.left}px; top: ${spot.absolute.top}px${size ? "; " + size : ""}`;
+  const pos = `position: absolute; left: ${spot.absolute.left}px; top: ${spot.absolute.top}px${size ? `; ${size}` : ""}`;
   return pasteHTML(doc, html(pos), { parentId: container }, LOCAL).ids[0] ?? null;
 }
 
@@ -565,11 +645,21 @@ export function placeInstance(mainId: string, client: { x: number; y: number }, 
   doc.transact(() => {
     if (!container) {
       const w = toWorld(p.x, p.y);
-      const { ids: [frame] } = createFrame(doc, {
-        name: layerName(doc, mainId), html: "", x: w.x, y: w.y,
-        width: Math.max(1, Math.round(el?.offsetWidth ?? 320)), background: "transparent",
-        page: useEditor.getState().page ?? undefined,
-      }, LOCAL);
+      const {
+        ids: [frame],
+      } = createFrame(
+        doc,
+        {
+          name: layerName(doc, mainId),
+          html: "",
+          x: w.x,
+          y: w.y,
+          width: Math.max(1, Math.round(el?.offsetWidth ?? 320)),
+          background: "transparent",
+          page: useEditor.getState().page ?? undefined,
+        },
+        LOCAL,
+      );
       container = frame;
       id = createInstance(doc, mainId, frame, undefined, LOCAL, { style: PLACE_IN_FLOW }).ids[0];
       return;
@@ -609,10 +699,19 @@ export function insertInstance(mainId: string) {
   doc.transact(() => {
     if (!parent) {
       // A new frame, placed after the page's frames (never over them).
-      const { ids: [frame] } = createFrame(doc, {
-        name: layerName(doc, mainId), html: "", width: Math.max(1, Math.round(main?.offsetWidth ?? 320)), background: "transparent",
-        page: useEditor.getState().page ?? undefined,
-      }, LOCAL);
+      const {
+        ids: [frame],
+      } = createFrame(
+        doc,
+        {
+          name: layerName(doc, mainId),
+          html: "",
+          width: Math.max(1, Math.round(main?.offsetWidth ?? 320)),
+          background: "transparent",
+          page: useEditor.getState().page ?? undefined,
+        },
+        LOCAL,
+      );
       id = createInstance(doc, mainId, frame, undefined, LOCAL, { style: PLACE_IN_FLOW }).ids[0];
       return;
     }
@@ -650,11 +749,19 @@ const isContainerId = (id: string) => containerOf(id) === id;
 export function placeHTMLAt(html: string, client: { x: number; y: number }, hit: string | null, name: string) {
   const p = clientToViewport(client.x, client.y);
   // Placement goes in front of the element's own styles (one style attribute, not two).
-  const place = (pos: string) => !pos ? html : /^<\w+[^>]*\sstyle="/.test(html)
-    ? html.replace(/(^<\w+[^>]*\sstyle=")/, `$1${pos}; `)
-    : html.replace(/^<(\w+)/, `<$1 style="${pos}"`);
-  const id = placeLayer({ x: p.x, y: p.y, w: 0, h: 0 }, containerOf(hit), place,
-    { name, background: "transparent", width: 240, html }, { sized: false });
+  const place = (pos: string) =>
+    !pos
+      ? html
+      : /^<\w+[^>]*\sstyle="/.test(html)
+        ? html.replace(/(^<\w+[^>]*\sstyle=")/, `$1${pos}; `)
+        : html.replace(/^<(\w+)/, `<$1 style="${pos}"`);
+  const id = placeLayer(
+    { x: p.x, y: p.y, w: 0, h: 0 },
+    containerOf(hit),
+    place,
+    { name, background: "transparent", width: 240, html },
+    { sized: false },
+  );
   finishCreate(id);
 }
 

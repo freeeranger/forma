@@ -6,10 +6,11 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
 import { Segmented } from "@/ui/segmented";
-import { doc } from "../../doc";
-import { useEditor } from "../../state";
+import { doc } from "../../state/doc";
+import { useEditor } from "../../state/store";
 import { CommentThread, Mention } from "./Thread";
 import { isUnread, markAllRead, markRead, openThread, useUnreadCount } from "./unread";
+import { useChanges } from "../../state/changes";
 
 type Filter = "open" | "ai" | "resolved";
 
@@ -17,14 +18,14 @@ type Filter = "open" | "ai" | "resolved";
 const UnreadDot = () => <span className="inline-block size-2 flex-none rounded-full bg-destructive" aria-hidden />;
 
 export function CommentsPanel() {
-  useEditor((s) => s.version);
+  useChanges(["comments", "structure"]);
   const page = useEditor((s) => s.page);
   const active = useEditor((s) => s.activeComment);
   const [filter, setFilter] = useState<Filter>("open");
   const [allPages, setAllPages] = useState(false);
   const unreadCount = useUnreadCount();
   // A resolved thread with a reply you haven't read (an agent's "Done") stays under Open until read.
-  const comments = listComments(doc, { includeResolved: filter !== "ai", page: allPages ? undefined : page ?? undefined })
+  const comments = listComments(doc, { includeResolved: filter !== "ai", page: allPages ? undefined : (page ?? undefined) })
     .filter((c) => (filter === "resolved" ? c.resolved : filter === "ai" ? needsAI(c) : !c.resolved || c.id === active || isUnread(c)))
     .reverse();
   const pageName = (id: string | null) => listPages(doc).find((p) => p.id === id)?.name ?? "";
@@ -65,9 +66,17 @@ export function CommentsPanel() {
         Press C and click the canvas to comment. Mention <Mention /> to ask an agent.
       </p>
       {unreadCount > 0 && (
-        <div className="comments-unread mx-3 mb-2 flex flex-none items-center justify-between gap-2 rounded-md bg-muted py-1 pr-1 pl-2" role="status">
-          <span className="inline-flex items-center gap-1.5 font-semibold"><UnreadDot />{unreadCount} unread</span>
-          <Button variant="ghost" size="sm" className="text-primary-text" onClick={markAllRead}>Mark all as read</Button>
+        <div
+          className="comments-unread mx-3 mb-2 flex flex-none items-center justify-between gap-2 rounded-md bg-muted py-1 pr-1 pl-2"
+          role="status"
+        >
+          <span className="inline-flex items-center gap-1.5 font-semibold">
+            <UnreadDot />
+            {unreadCount} unread
+          </span>
+          <Button variant="ghost" size="sm" className="text-primary-text" onClick={markAllRead}>
+            Mark all as read
+          </Button>
         </div>
       )}
       {comments.length === 0 && <p className="px-3 text-xs text-muted-foreground">No comments here.</p>}
@@ -77,6 +86,7 @@ export function CommentsPanel() {
           const current = c.id === active;
           return (
             // Clicking or tabbing into a thread in the list counts as reading it.
+            // biome-ignore lint/a11y/useKeyWithClickEvents: focusing it (Tab) marks it read too
             <li
               key={c.id}
               className={cn(
@@ -90,7 +100,12 @@ export function CommentsPanel() {
             >
               <div className="flex min-h-5 items-center justify-between gap-2">
                 <span className="inline-flex min-w-0 items-center gap-2 text-2xs text-muted-foreground">
-                  {unread && <span className="inline-flex items-center gap-1 font-semibold text-foreground"><UnreadDot />New</span>}
+                  {unread && (
+                    <span className="inline-flex items-center gap-1 font-semibold text-foreground">
+                      <UnreadDot />
+                      New
+                    </span>
+                  )}
                   {c.resolved && filter !== "resolved" && <span>Resolved</span>}
                   {allPages && <span className="truncate">{pageName(c.page)}</span>}
                 </span>
@@ -99,7 +114,9 @@ export function CommentsPanel() {
                   className="h-auto flex-none p-0 text-2xs font-normal"
                   aria-label={`Show on canvas: comment by ${c.author}${unread ? ", unread" : ""}`}
                   onClick={() => openThread(c.id)}
-                >Show on canvas</Button>
+                >
+                  Show on canvas
+                </Button>
               </div>
               <CommentThread comment={c} compact />
             </li>

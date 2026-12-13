@@ -50,7 +50,8 @@ export function outline(doc: Y.Doc, rootId?: string, maxDepth = 6, opts: Outline
     if (attrs?.has("data-component")) bits.push("component");
     const main = attrs?.get("data-instance");
     // A variant's own name is its values (shown next); name the set instead.
-    if (main) bits.push(`instance of ${getNode(doc, main) ? `"${layerName(doc, setOfMain(doc, main) ?? main)}" #${main}` : "a deleted component"}`);
+    if (main)
+      bits.push(`instance of ${getNode(doc, main) ? `"${layerName(doc, setOfMain(doc, main) ?? main)}" #${main}` : "a deleted component"}`);
     // Sets, variant values and component properties (values on instances, definitions on mains).
     const comp = attrs?.has("data-component-set") || attrs?.has("data-component") || main ? componentSummary(doc, id) : "";
     if (comp) bits.push(comp);

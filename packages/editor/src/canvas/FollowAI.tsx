@@ -5,7 +5,7 @@
  */
 import { LocateFixed, LocateOff } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { setFollowAI, useEditor } from "../state";
+import { setFollowAI, useEditor } from "../state/store";
 import { Button } from "../ui/button";
 
 const TITLE = "Follow AI: move the view to what the AI is changing";
@@ -36,9 +36,15 @@ export function FollowIndicator() {
   if (!on || !working) return null;
   return (
     <>
-      <div className={cn("pointer-events-none absolute inset-0 z-20 ring-2 ring-ai/70 ring-inset transition-opacity", paused && "opacity-30")} aria-hidden />
+      <div
+        className={cn("pointer-events-none absolute inset-0 z-20 ring-2 ring-ai/70 ring-inset transition-opacity", paused && "opacity-30")}
+        aria-hidden
+      />
       {/* `follow-indicator`: a test hook. */}
-      <div className="follow-indicator absolute top-2.5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full bg-ai py-0.5 pr-0.5 pl-2.5 text-2xs font-medium whitespace-nowrap text-white shadow-overlay dark:bg-violet-700" role="status">
+      <div
+        className="follow-indicator absolute top-2.5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full bg-ai py-0.5 pr-0.5 pl-2.5 text-2xs font-medium whitespace-nowrap text-white shadow-overlay dark:bg-violet-700"
+        role="status"
+      >
         <LocateFixed className="size-3" aria-hidden />
         <span>{paused ? "Following paused while you look around" : "Following AI"}</span>
         <Button

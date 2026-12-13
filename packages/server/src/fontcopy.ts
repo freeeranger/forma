@@ -41,13 +41,16 @@ const URL_RE = /url\(\s*(['"]?)([^'")]+)\1\s*\)/g;
  * need, and stay linked. `cache` maps source URLs to saved copies, so a file
  * is fetched once even when several rules (or captures) share it.
  */
-export async function copyFonts(faces: string[], opts: {
-  loaded: Set<string>;
-  save: SaveFont;
-  allowPrivate: boolean;
-  referer?: string;
-  cache?: Map<string, string>;
-}): Promise<{ faces: string[]; copied: number; failed: number }> {
+export async function copyFonts(
+  faces: string[],
+  opts: {
+    loaded: Set<string>;
+    save: SaveFont;
+    allowPrivate: boolean;
+    referer?: string;
+    cache?: Map<string, string>;
+  },
+): Promise<{ faces: string[]; copied: number; failed: number }> {
   const wanted = new Map<string, string>(); // rule → the source URL to copy
   for (const rule of faces) {
     const src = /\bsrc\s*:\s*([^;}]+)/i.exec(rule)?.[1] ?? "";
@@ -65,7 +68,10 @@ export async function copyFonts(faces: string[], opts: {
     if (known) return void local.set(url, known);
     try {
       const { data, contentType } = await fetchPublic(url, {
-        allowPrivate: opts.allowPrivate, maxBytes: MAX_FONT_FILE, timeoutMs: 15_000, referer: opts.referer,
+        allowPrivate: opts.allowPrivate,
+        maxBytes: MAX_FONT_FILE,
+        timeoutMs: 15_000,
+        referer: opts.referer,
         accept: "font/woff2,font/woff,font/ttf,font/otf,*/*;q=0.1",
       });
       const ext = fontExt(data);
@@ -85,7 +91,9 @@ export async function copyFonts(faces: string[], opts: {
   const out = faces.map((rule) => {
     const saved = local.get(wanted.get(rule) ?? "");
     if (!saved) return rule;
-    const format = { ".woff2": "woff2", ".woff": "woff", ".ttf": "truetype", ".otf": "opentype" }[saved.slice(saved.lastIndexOf(".")) as FontExt];
+    const format = { ".woff2": "woff2", ".woff": "woff", ".ttf": "truetype", ".otf": "opentype" }[
+      saved.slice(saved.lastIndexOf(".")) as FontExt
+    ];
     return rule.replace(/\bsrc\s*:\s*/i, (m) => `${m}url("${saved}")${format ? ` format("${format}")` : ""}, `);
   });
   return { faces: out, copied: local.size, failed };

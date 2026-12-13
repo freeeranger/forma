@@ -14,10 +14,11 @@ import { Checkbox as CheckboxBox } from "@/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { Segmented as SegmentedBase } from "@/ui/segmented";
 import { highlight, type Lang } from "../../ui/highlight";
-import { doc, undoManager } from "../../doc";
-import { useEditor } from "../../state";
+import { doc, undoManager } from "../../state/doc";
+import { useEditor } from "../../state/store";
 import { setGesture } from "../../canvas/shield";
 import { colorTokens, MIXED, round, toHex, type Val } from "./model";
+import { useChanges } from "../../state/changes";
 
 /** Viewers see the panel but can't change anything (controls that aren't native form elements need telling). */
 const useEditable = () => useEditor((s) => s.me?.role !== "view");
@@ -51,10 +52,28 @@ export function Note({ children, className }: { children: ReactNode; className?:
 const ICON_14 = "[&_svg:not([class*='size-'])]:size-3.5";
 
 export function IconButton({
-  label, onClick, active, children, className,
-}: { label: string; onClick: () => void; active?: boolean; children: ReactNode; className?: string }) {
+  label,
+  onClick,
+  active,
+  children,
+  className,
+}: {
+  label: string;
+  onClick: () => void;
+  active?: boolean;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <Button variant="ghost" size="icon-sm" className={cn(ICON_14, className)} aria-label={label} aria-pressed={active} title={label} onClick={onClick}>
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      className={cn(ICON_14, className)}
+      aria-label={label}
+      aria-pressed={active}
+      title={label}
+      onClick={onClick}
+    >
       {children}
     </Button>
   );
@@ -80,8 +99,10 @@ const FIELD = cn(
   "group-disabled/props:opacity-60 group-disabled/props:hover:border-transparent",
 );
 /** The inline label: a glyph or short word, muted, fixed minimum so values line up. */
-const LABEL = "field-label flex h-full min-w-6 flex-none items-center justify-center pr-0.5 pl-1.5 text-2xs text-muted-foreground select-none [&_svg]:size-3";
-const INPUT = "h-full w-full min-w-0 flex-1 border-0 bg-transparent text-xs text-foreground tabular-nums outline-none placeholder:text-muted-foreground";
+const LABEL =
+  "field-label flex h-full min-w-6 flex-none items-center justify-center pr-0.5 pl-1.5 text-2xs text-muted-foreground select-none [&_svg]:size-3";
+const INPUT =
+  "h-full w-full min-w-0 flex-1 border-0 bg-transparent text-xs text-foreground tabular-nums outline-none placeholder:text-muted-foreground";
 const MONO = "font-mono text-2xs";
 
 // ---------- text-like inputs ----------
@@ -97,7 +118,18 @@ function useDraft(display: string) {
 }
 
 export function TextField({
-  value, placeholder, onCommit, label, mono, list, title, clearOnCommit, ariaLabel, lang, bare, className,
+  value,
+  placeholder,
+  onCommit,
+  label,
+  mono,
+  list,
+  title,
+  clearOnCommit,
+  ariaLabel,
+  lang,
+  bare,
+  className,
 }: {
   value: Val;
   placeholder?: string;
@@ -116,7 +148,7 @@ export function TextField({
   bare?: boolean;
   className?: string;
 }) {
-  const display = value === MIXED ? "" : value ?? "";
+  const display = value === MIXED ? "" : (value ?? "");
   const { draft, setDraft, focused } = useDraft(display);
   const commit = () => {
     focused.current = false;
@@ -127,10 +159,7 @@ export function TextField({
   const hl = !!lang && !!draft;
   const pad = label ? "pr-1.5 pl-1" : "px-2";
   return (
-    <label
-      className={cn(bare ? "relative flex h-full min-w-0 items-center" : FIELD, hl && "has-hl", className)}
-      title={title}
-    >
+    <label className={cn(bare ? "relative flex h-full min-w-0 items-center" : FIELD, hl && "has-hl", className)} title={title}>
       {label && <span className={LABEL}>{label}</span>}
       <span className="relative flex h-full min-w-0 flex-1">
         <input
@@ -153,7 +182,14 @@ export function TextField({
         />
         {/* A highlighted copy of the value, shown until the field is focused. */}
         {hl && (
-          <span className={cn("field-hl pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre peer-focus:hidden", pad, MONO)} aria-hidden>
+          <span
+            className={cn(
+              "field-hl pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre peer-focus:hidden",
+              pad,
+              MONO,
+            )}
+            aria-hidden
+          >
             {highlight(draft, lang)}
           </span>
         )}
@@ -168,7 +204,17 @@ export function TextField({
  * step (Shift = ×10).
  */
 export function NumberField({
-  label, value, placeholder, onChange, unit = "px", step = 1, min, max, title, toDisplay, fromNumber,
+  label,
+  value,
+  placeholder,
+  onChange,
+  unit = "px",
+  step = 1,
+  min,
+  max,
+  title,
+  toDisplay,
+  fromNumber,
 }: {
   label: ReactNode;
   value: Val;
@@ -193,7 +239,7 @@ export function NumberField({
   const clamp = (n: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, n));
   const make = (n: number) => (fromNumber ? fromNumber(clamp(n)) : `${round(clamp(n))}${unit}`);
   const current = () => {
-    const n = parseFloat(draft !== "" ? draft : placeholder ?? "");
+    const n = parseFloat(draft !== "" ? draft : (placeholder ?? ""));
     return Number.isFinite(n) ? n : 0;
   };
   const commit = () => {
@@ -231,7 +277,10 @@ export function NumberField({
   return (
     <label className={FIELD} title={title}>
       <span
-        className={cn(LABEL, "is-scrub cursor-ew-resize hover:text-foreground group-disabled/props:cursor-default group-disabled/props:hover:text-muted-foreground")}
+        className={cn(
+          LABEL,
+          "is-scrub cursor-ew-resize hover:text-foreground group-disabled/props:cursor-default group-disabled/props:hover:text-muted-foreground",
+        )}
         onPointerDown={scrub}
       >
         {label}
@@ -282,7 +331,12 @@ export function Segmented<T extends string>(props: Parameters<typeof SegmentedBa
 
 /** A native select in the field look (the platform menu, keyboard and type-ahead for free). */
 export function SelectField({
-  value, options, onChange, label, title, className,
+  value,
+  options,
+  onChange,
+  label,
+  title,
+  className,
 }: {
   value: string | undefined;
   options: { value: string; label: string }[];
@@ -297,7 +351,7 @@ export function SelectField({
       {label && <span className={LABEL}>{label}</span>}
       <select
         className={cn(INPUT, "cursor-pointer appearance-none pr-6", label ? "pl-1" : "pl-2", "group-disabled/props:cursor-default")}
-        value={value === MIXED ? "" : value ?? ""}
+        value={value === MIXED ? "" : (value ?? "")}
         onChange={(e) => onChange(e.target.value)}
       >
         {value === MIXED && <option value="">Mixed</option>}
@@ -336,7 +390,10 @@ const CHECKER = "repeating-conic-gradient(#d8d8d8 0 25%, #fff 0 50%) 0 0 / 8px 8
 const swatchStyle = (color: string): CSSProperties => ({ background: `linear-gradient(${color}, ${color}), ${CHECKER}` });
 
 export function ColorField({
-  value, computed, onChange, label,
+  value,
+  computed,
+  onChange,
+  label,
 }: {
   value: Val;
   /** Rendered color (for the swatch and picker when the value is a token or keyword). */
@@ -344,14 +401,14 @@ export function ColorField({
   onChange: (v: string | null, final: boolean) => void;
   label?: string;
 }) {
-  useEditor((s) => s.version);
+  useChanges(["tokens"]);
   const editable = useEditable();
   const tokens = colorTokens(tokensCss(doc));
   const shown = value === MIXED ? undefined : value;
   const rendered = computed && computed !== MIXED ? computed : undefined;
   // var(--x) means nothing in the editor's own page: show the token's value (or what it renders as).
   const token = shown && /^var\((--[\w-]+)\)$/.exec(shown.trim())?.[1];
-  const chip = (token ? tokens.find((t) => t.name === token)?.value ?? rendered : shown || rendered) ?? "transparent";
+  const chip = (token ? (tokens.find((t) => t.name === token)?.value ?? rendered) : shown || rendered) ?? "transparent";
   const hex = (shown && toHex(shown)) || (rendered && toHex(rendered)) || "#000000";
 
   return (
@@ -371,6 +428,7 @@ export function ColorField({
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Color tokens">
                 {tokens.map((t) => (
                   <button
+                    type="button"
                     key={t.name}
                     data-active={shown === `var(${t.name})` || undefined}
                     className="token-swatch size-5 rounded-sm shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring data-active:ring-2 data-active:ring-primary data-active:ring-offset-2 data-active:ring-offset-popover dark:shadow-[inset_0_0_0_1px_rgb(255_255_255/0.16)]"
@@ -390,7 +448,7 @@ export function ColorField({
         bare
         className="flex-1"
         value={value}
-        placeholder={rendered ? toHex(rendered) ?? rendered : ""}
+        placeholder={rendered ? (toHex(rendered) ?? rendered) : ""}
         onCommit={(v) => onChange(v, true)}
         mono
         ariaLabel={label ?? "Color"}
@@ -400,7 +458,15 @@ export function ColorField({
 }
 
 /** A "+" button that opens a native menu of things to add. */
-export function AddMenu({ label, options, onPick }: { label: string; options: { value: string; label: string }[]; onPick: (v: string) => void }) {
+export function AddMenu({
+  label,
+  options,
+  onPick,
+}: {
+  label: string;
+  options: { value: string; label: string }[];
+  onPick: (v: string) => void;
+}) {
   return (
     <label
       className="relative grid size-6 flex-none place-items-center rounded-md hover:bg-muted has-focus-visible:outline-2 focus-visible:outline-solid has-focus-visible:outline-offset-1 has-focus-visible:outline-ring has-[select:disabled]:opacity-50"

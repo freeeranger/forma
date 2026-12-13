@@ -28,7 +28,8 @@ function take(el: Element): string | null {
     if (title) {
       el.setAttribute("data-tip", title);
       // Keep it accessible: as the name if there's none, else as a description.
-      if (!el.getAttribute("aria-label") && !el.getAttribute("aria-labelledby") && !el.textContent?.trim()) el.setAttribute("aria-label", title);
+      if (!el.getAttribute("aria-label") && !el.getAttribute("aria-labelledby") && !el.textContent?.trim())
+        el.setAttribute("aria-label", title);
       else if (!el.getAttribute("aria-description") && el.getAttribute("aria-label") !== title && el.textContent?.trim() !== title) {
         el.setAttribute("aria-description", title);
       }
@@ -60,7 +61,13 @@ export function TooltipHost() {
         if (current !== el || !el.isConnected) return;
         const m = TRAILING.exec(text);
         const keys = m && isKeys(m[2]) ? m[2] : undefined;
-        setTip({ text: keys ? m![1] : text, keys, rect: el.getBoundingClientRect(), side: el.getAttribute("data-tip-side") === "right" ? "right" : "below", landmark: el.closest<HTMLElement>(LANDMARK) });
+        setTip({
+          text: keys ? m![1] : text,
+          keys,
+          rect: el.getBoundingClientRect(),
+          side: el.getAttribute("data-tip-side") === "right" ? "right" : "below",
+          landmark: el.closest<HTMLElement>(LANDMARK),
+        });
       };
       if (now || Date.now() - lastHidden < WARM) open();
       else timer = window.setTimeout(open, DELAY);

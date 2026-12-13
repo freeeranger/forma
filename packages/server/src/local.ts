@@ -30,7 +30,7 @@ const isLocalOrigin = (origin: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\
 function reportGap(line: string) {
   console.log(`[design] agent reported a gap: ${line}`);
   void mkdir(configDir(), { recursive: true })
-    .then(() => appendFile(join(configDir(), "agent-gaps.log"), line.replace(/\n/g, " ") + "\n"))
+    .then(() => appendFile(join(configDir(), "agent-gaps.log"), `${line.replace(/\n/g, " ")}\n`))
     .catch(() => {});
 }
 
@@ -82,16 +82,18 @@ export async function startLocal(opts: LocalOptions) {
     }
   });
 
-  app.use(workspaceRouter(ws, {
-    access: () => ({ user: localUser(), role: "edit" }),
-    // Requests from a Claude Code chat turn act as that turn (one undo step, chat highlights).
-    mcpContext: (req) => chatTurnContext(req) ?? toolContext(req),
-    allowedHosts,
-    extend: (router, need) => {
-      mountChat(router, need, { ws, settings: () => settings, context: (req) => toolContext(req, "Chat") });
-      mountImports(router, need, { ws, context: (req) => toolContext(req, "Import"), figmaToken: () => settings.get().figmaToken });
-    },
-  }));
+  app.use(
+    workspaceRouter(ws, {
+      access: () => ({ user: localUser(), role: "edit" }),
+      // Requests from a Claude Code chat turn act as that turn (one undo step, chat highlights).
+      mcpContext: (req) => chatTurnContext(req) ?? toolContext(req),
+      allowedHosts,
+      extend: (router, need) => {
+        mountChat(router, need, { ws, settings: () => settings, context: (req) => toolContext(req, "Chat") });
+        mountImports(router, need, { ws, context: (req) => toolContext(req, "Import"), figmaToken: () => settings.get().figmaToken });
+      },
+    }),
+  );
 
   if (opts.dev) {
     app.get("/", (_req, res) => void res.type("text/plain").send("Dev mode: open the Vite URL (http://localhost:5173)."));

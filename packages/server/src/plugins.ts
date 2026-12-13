@@ -22,8 +22,14 @@ const BUILTIN = [resolve(here, "plugins"), resolve(here, "../plugins")].find((d)
 const SDK = "design-plugin.js";
 
 const TYPES: Record<string, string> = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
-  ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".woff2": "font/woff2",
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".woff2": "font/woff2",
 };
 
 async function readPlugin(root: string, id: string, builtin: boolean): Promise<PluginInfo | null> {
@@ -34,7 +40,9 @@ async function readPlugin(root: string, id: string, builtin: boolean): Promise<P
     const m = JSON.parse(await readFile(manifest, "utf8")) as Partial<PluginInfo>;
     const main = typeof m.main === "string" && /^[\w./-]+$/.test(m.main) && !m.main.includes("..") ? m.main : "index.html";
     return {
-      id, builtin, main,
+      id,
+      builtin,
+      main,
       name: String(m.name ?? id).slice(0, 60),
       description: String(m.description ?? "").slice(0, 300),
       width: Number(m.width) || undefined,
@@ -71,7 +79,7 @@ export async function pluginFile(designDir: string, id: string, rel: string): Pr
     const base = resolve(root, id);
     if (!existsSync(join(base, "manifest.json"))) continue;
     const file = resolve(base, rel || "index.html");
-    if (!file.startsWith(base + "/")) return null;
+    if (!file.startsWith(`${base}/`)) return null;
     const path = existsSync(file) ? file : rel === SDK ? join(BUILTIN, SDK) : null;
     if (!path) return null;
     return { data: await readFile(path), type: TYPES[extname(path).toLowerCase()] ?? "application/octet-stream" };

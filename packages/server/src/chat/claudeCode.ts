@@ -95,7 +95,9 @@ type StreamLine = {
   session_id?: string;
   event?: { type?: string; content_block?: { type?: string }; delta?: { type?: string; text?: string; thinking?: string } };
   parent_tool_use_id?: string | null;
-  message?: { content?: { type?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; is_error?: boolean; content?: unknown }[] };
+  message?: {
+    content?: { type?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; is_error?: boolean; content?: unknown }[];
+  };
   mcp_servers?: { name?: string; status?: string }[];
   rate_limit_info?: { status?: string; resetsAt?: number };
   is_error?: boolean;
@@ -117,17 +119,19 @@ export type ClaudeCodeTurn = {
   mcpUrl: string;
   /** Tool calls in this turn run with this context (origin = the chat turn). */
   ctx: ToolContext;
-  emit: (e:
-    | { type: "text" | "thinking"; delta: string }
-    | ({ type: "tool"; id: string; name: string } & Step)
-    | { type: "tool-result"; id: string; ok: boolean; summary: string }
-    | { type: "notice"; text: string }) => void;
+  emit: (
+    e:
+      | { type: "text" | "thinking"; delta: string }
+      | ({ type: "tool"; id: string; name: string } & Step)
+      | { type: "tool-result"; id: string; ok: boolean; summary: string }
+      | { type: "notice"; text: string },
+  ) => void;
   signal: AbortSignal;
 };
 
 const firstLine = (s: string) => {
   const line = s.split("\n").find((l) => l.trim()) ?? "";
-  return line.length > 160 ? line.slice(0, 159) + "…" : line;
+  return line.length > 160 ? `${line.slice(0, 159)}…` : line;
 };
 
 function resultText(content: unknown): string {
@@ -146,7 +150,7 @@ export function userMessage(text: string, images: ChatImage[]): string {
     ...images.map((img) => ({ type: "image", source: { type: "base64", media_type: img.mediaType, data: img.data } })),
     { type: "text", text },
   ];
-  return JSON.stringify({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, session_id: "" }) + "\n";
+  return `${JSON.stringify({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, session_id: "" })}\n`;
 }
 
 /** Claude Code's own wording for "not signed in" varies by version; match the usual ones. */
@@ -166,13 +170,24 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
   const images = t.images ?? [];
   const args = [
     "-p",
-    "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-    "--input-format", images.length ? "stream-json" : "text",
-    "--mcp-config", JSON.stringify(mcpConfig), "--strict-mcp-config",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-partial-messages",
+    "--input-format",
+    images.length ? "stream-json" : "text",
+    "--mcp-config",
+    JSON.stringify(mcpConfig),
+    "--strict-mcp-config",
     // Only the design's tools: no shell, no file access, no web.
-    "--tools", "", "--allowedTools", "mcp__design",
-    "--append-system-prompt", t.system,
-    "--max-turns", String(MAX_STEPS),
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__design",
+    "--append-system-prompt",
+    t.system,
+    "--max-turns",
+    String(MAX_STEPS),
   ];
   if (t.model) args.push("--model", t.model);
   if (t.sessionId) args.push("--resume", t.sessionId);
@@ -212,7 +227,8 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
             }
             return;
           case "rate_limit_event":
-            if (line.rate_limit_info?.status && line.rate_limit_info.status !== "allowed") limited = { resetsAt: line.rate_limit_info.resetsAt };
+            if (line.rate_limit_info?.status && line.rate_limit_info.status !== "allowed")
+              limited = { resetsAt: line.rate_limit_info.resetsAt };
             return;
           case "stream_event": {
             const d = line.event?.type === "content_block_delta" ? line.event.delta : undefined;
@@ -235,18 +251,23 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
             }
             return;
           case "result": {
-            if (!line.is_error && line.subtype === "success") return finish(() => resolve({ sessionId, stop: line.stop_reason ?? "end_turn" }));
+            if (!line.is_error && line.subtype === "success")
+              return finish(() => resolve({ sessionId, stop: line.stop_reason ?? "end_turn" }));
             if (line.subtype === "error_max_turns") {
               t.emit({ type: "notice", text: `Paused after ${MAX_STEPS} steps. Send “continue” to keep going.` });
               return finish(() => resolve({ sessionId, stop: "max_turns" }));
             }
             const detail = [line.result, ...(line.errors ?? [])].filter(Boolean).join(" ") || "Claude Code stopped with an error.";
             if (limited) {
-              const when = limited.resetsAt ? ` It resets at ${new Date(limited.resetsAt * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` : "";
+              const when = limited.resetsAt
+                ? ` It resets at ${new Date(limited.resetsAt * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`
+                : "";
               return finish(() => reject(new Error(`You've reached your Claude plan's usage limit.${when}`)));
             }
             if (looksSignedOut(detail)) {
-              return finish(() => reject(new ChatError("Claude Code isn't signed in. Run `claude auth login` in a terminal, then try again.", "setup")));
+              return finish(() =>
+                reject(new ChatError("Claude Code isn't signed in. Run `claude auth login` in a terminal, then try again.", "setup")),
+              );
             }
             return finish(() => reject(new Error(detail)));
           }
@@ -256,8 +277,7 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
       child.stdout.setEncoding("utf8");
       child.stdout.on("data", (chunk: string) => {
         buf += chunk;
-        let i: number;
-        while ((i = buf.indexOf("\n")) >= 0) {
+        for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
           const raw = buf.slice(0, i).trim();
           buf = buf.slice(i + 1);
           if (!raw) continue;
@@ -270,9 +290,15 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
       });
       child.stderr.setEncoding("utf8");
       child.stderr.on("data", (c: string) => (stderr = (stderr + c).slice(-4000)));
-      child.on("error", (e: NodeJS.ErrnoException) => finish(() => reject(e.code === "ENOENT"
-        ? new ChatError("Claude Code isn't installed on this computer. Install it, sign in, then try again.", "setup")
-        : e)));
+      child.on("error", (e: NodeJS.ErrnoException) =>
+        finish(() =>
+          reject(
+            e.code === "ENOENT"
+              ? new ChatError("Claude Code isn't installed on this computer. Install it, sign in, then try again.", "setup")
+              : e,
+          ),
+        ),
+      );
       child.on("close", (code) => {
         // A last line without a trailing newline.
         if (buf.trim()) {
@@ -283,8 +309,12 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
           }
         }
         finish(() => {
-        const detail = firstLine(stderr) || `Claude Code exited (code ${code}).`;
-          reject(looksSignedOut(stderr) ? new ChatError("Claude Code isn't signed in. Run `claude auth login` in a terminal, then try again.", "setup") : new Error(detail));
+          const detail = firstLine(stderr) || `Claude Code exited (code ${code}).`;
+          reject(
+            looksSignedOut(stderr)
+              ? new ChatError("Claude Code isn't signed in. Run `claude auth login` in a terminal, then try again.", "setup")
+              : new Error(detail),
+          );
         });
       });
       child.stdin.end(images.length ? userMessage(t.userText, images) : t.userText);

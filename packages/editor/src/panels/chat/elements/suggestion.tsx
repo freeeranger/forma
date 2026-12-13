@@ -5,7 +5,13 @@ import { Button } from "@/ui/button";
 /** A chip: its words, and what it sends when that's longer (`prompt`). */
 export type Suggestion = string | { label: string; prompt: string };
 
-export function Suggestions({ items, onPick, disabled, align = "center", label }: {
+export function Suggestions({
+  items,
+  onPick,
+  disabled,
+  align = "center",
+  label,
+}: {
   items: Suggestion[];
   onPick: (prompt: string) => void;
   disabled?: boolean;
@@ -14,7 +20,10 @@ export function Suggestions({ items, onPick, disabled, align = "center", label }
   label?: string;
 }) {
   return (
-    <div className={cn("flex flex-wrap gap-1.5", align === "center" ? "justify-center" : "justify-start")} role={label ? "group" : undefined} aria-label={label}>
+    <div
+      className={cn("flex flex-wrap gap-1.5", align === "center" ? "justify-center" : "justify-start")}
+      {...(label ? { role: "group", "aria-label": label } : {})}
+    >
       {items.map((s) => {
         const { label: text, prompt } = typeof s === "string" ? { label: s, prompt: s } : s;
         return (

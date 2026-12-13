@@ -4,7 +4,7 @@
  * Keys stay on the server; the editor only learns which providers have one.
  */
 import { create } from "zustand";
-import { api } from "../../api";
+import { api } from "../../lib/api";
 
 export type Provider = "anthropic" | "openai" | "openrouter" | "local" | "claude-code";
 /** The person's own Claude Code CLI, as the server finds it (local mode only). */
@@ -22,13 +22,56 @@ export type SettingsPatch = {
 
 /** The first model listed is the server's default for that provider (server/src/chat/agent.ts). */
 /** `localOnly`: runs on this computer, so a hosted server never offers it. */
-export const PROVIDERS: { id: Provider; label: string; short: string; models: string[]; keyHint: string; keyUrl?: string; localOnly?: boolean }[] = [
-  { id: "claude-code", label: "Claude Code (your Claude plan)", short: "Claude Code", models: ["opus", "sonnet", "haiku", "fable"], localOnly: true,
-    keyHint: "Runs the Claude Code installed on this computer, with its own sign-in. Uses your Claude plan; design never sees your credentials." },
-  { id: "anthropic", label: "Anthropic (Claude)", short: "Anthropic", models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"], keyHint: "console.anthropic.com → API keys", keyUrl: "https://console.anthropic.com/settings/keys" },
-  { id: "openai", label: "OpenAI", short: "OpenAI", models: ["gpt-5", "gpt-5-mini"], keyHint: "platform.openai.com → API keys", keyUrl: "https://platform.openai.com/api-keys" },
-  { id: "openrouter", label: "OpenRouter", short: "OpenRouter", models: [], keyHint: "openrouter.ai → Keys. Model ids look like vendor/model.", keyUrl: "https://openrouter.ai/keys" },
-  { id: "local", label: "Local model (Ollama, LM Studio…)", short: "Local", models: [], keyHint: "Optional: most local servers need no key.", localOnly: true },
+export const PROVIDERS: {
+  id: Provider;
+  label: string;
+  short: string;
+  models: string[];
+  keyHint: string;
+  keyUrl?: string;
+  localOnly?: boolean;
+}[] = [
+  {
+    id: "claude-code",
+    label: "Claude Code (your Claude plan)",
+    short: "Claude Code",
+    models: ["opus", "sonnet", "haiku", "fable"],
+    localOnly: true,
+    keyHint:
+      "Runs the Claude Code installed on this computer, with its own sign-in. Uses your Claude plan; design never sees your credentials.",
+  },
+  {
+    id: "anthropic",
+    label: "Anthropic (Claude)",
+    short: "Anthropic",
+    models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"],
+    keyHint: "console.anthropic.com → API keys",
+    keyUrl: "https://console.anthropic.com/settings/keys",
+  },
+  {
+    id: "openai",
+    label: "OpenAI",
+    short: "OpenAI",
+    models: ["gpt-5", "gpt-5-mini"],
+    keyHint: "platform.openai.com → API keys",
+    keyUrl: "https://platform.openai.com/api-keys",
+  },
+  {
+    id: "openrouter",
+    label: "OpenRouter",
+    short: "OpenRouter",
+    models: [],
+    keyHint: "openrouter.ai → Keys. Model ids look like vendor/model.",
+    keyUrl: "https://openrouter.ai/keys",
+  },
+  {
+    id: "local",
+    label: "Local model (Ollama, LM Studio…)",
+    short: "Local",
+    models: [],
+    keyHint: "Optional: most local servers need no key.",
+    localOnly: true,
+  },
 ];
 export const providerInfo = (p: Provider) => PROVIDERS.find((x) => x.id === p)!;
 
@@ -36,7 +79,8 @@ export const providerInfo = (p: Provider) => PROVIDERS.find((x) => x.id === p)!;
 export const providersFor = (hosted: boolean) => PROVIDERS.filter((p) => !hosted || !p.localOnly);
 
 /** The model the server will use: the saved one, else the provider's default ("" = Claude Code picks). */
-export const modelOf = (s: Settings, p: Provider = s.ai.provider) => s.ai.models[p] || (p === "anthropic" || p === "openai" ? providerInfo(p).models[0] : "");
+export const modelOf = (s: Settings, p: Provider = s.ai.provider) =>
+  s.ai.models[p] || (p === "anthropic" || p === "openai" ? providerInfo(p).models[0] : "");
 
 /** Claude Code is usable: installed and signed in (in its own way; we only ask it). */
 export const claudeCodeReady = (st: ClaudeCodeStatus | null) => !!st?.installed && !!st.loggedIn;
@@ -48,7 +92,14 @@ export function isReady(s: Settings, hosted: boolean, p: Provider = s.ai.provide
   return !!s.ai.keys[p] && !!modelOf(s, p);
 }
 
-const NAMES: Record<string, string> = { "gpt-5": "GPT-5", "gpt-5-mini": "GPT-5 mini", opus: "Opus", sonnet: "Sonnet", haiku: "Haiku", fable: "Fable" };
+const NAMES: Record<string, string> = {
+  "gpt-5": "GPT-5",
+  "gpt-5-mini": "GPT-5 mini",
+  opus: "Opus",
+  sonnet: "Sonnet",
+  haiku: "Haiku",
+  fable: "Fable",
+};
 
 /** What the chat header shows for the current choice. */
 export function currentLabel(s: Settings): string {

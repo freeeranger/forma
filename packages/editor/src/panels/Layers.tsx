@@ -3,24 +3,66 @@
  * A long tree (big designs have thousands of rows) renders only the rows in view, plus the one holding focus.
  */
 import {
-  useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent,
-  type MutableRefObject, type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent,
+  type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type MutableRefObject,
+  type RefObject,
 } from "react";
-import { ChevronDown, ChevronRight, Circle, Minus, MoveUpRight, PenTool, Star, Triangle, Component, Diamond, Shapes, Eye, EyeOff, Frame, Image, Lock, Square, Spline, Type, Unlock } from "lucide-react";
 import {
-  attrsOf, childrenOf, framesOf, getNode, instanceMain, isComponent, isComponentSet, isFrame, isInside, moveFrame, moveNodes, parentOf,
-  setAttributes, textContent,
+  ChevronDown,
+  ChevronRight,
+  Circle,
+  Minus,
+  MoveUpRight,
+  PenTool,
+  Star,
+  Triangle,
+  Component,
+  Diamond,
+  Shapes,
+  Eye,
+  EyeOff,
+  Frame,
+  Image,
+  Lock,
+  Square,
+  Spline,
+  Type,
+  Unlock,
+} from "lucide-react";
+import {
+  attrsOf,
+  childrenOf,
+  framesOf,
+  getNode,
+  instanceMain,
+  isComponent,
+  isComponentSet,
+  isFrame,
+  isInside,
+  moveFrame,
+  moveNodes,
+  parentOf,
+  setAttributes,
+  textContent,
 } from "@design/core";
-import { toggleAttr } from "../commands";
-import { currentFrames } from "../page";
-import { doc, LOCAL, undoManager } from "../doc";
-import { selectionMenu } from "../contextMenus";
-import { canEdit, useEditor } from "../state";
+import { toggleAttr } from "../commands/editing";
+import { currentFrames } from "../state/page";
+import { doc, LOCAL, undoManager } from "../state/doc";
+import { selectionMenu } from "../commands/contextMenus";
+import { canEdit, useEditor } from "../state/store";
 import { openContextMenu } from "../ui/Menu";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { cn } from "@/lib/utils";
 import { elementChildren, hasAttr, isContainer, isTextLayer, tagOf, topLevelOnly } from "../canvas/selection";
+import { useChanges } from "../state/changes";
 
 const DRAG_TYPE = "application/x-design-layers";
 /** Layers opened or closed by hand (against the default), for this session. */
@@ -75,6 +117,7 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
   const row = useRef<HTMLDivElement>(null);
   const n = getNode(doc, id);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scrolls a row into view when it becomes selected
   useEffect(() => {
     if (selected && !ctx.virtual) row.current?.scrollIntoView({ block: "nearest" });
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -85,7 +128,7 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
     setRenaming(true);
   }, [renameRequested]);
 
-  if (!n || n.get("type") !== "element") return null;
+  if (n?.get("type") !== "element") return null;
   const frame = isFrame(n);
   const kids = elementChildren(id);
   const open = kids.length > 0 && ctx.open(id, depth);
@@ -181,6 +224,7 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
   const showTag = name && !frame && !renaming && !(editable && (hidden || locked));
 
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the tree takes the keys (arrows, Enter, F2) for the focused row
     <div
       ref={row}
       role="treeitem"
@@ -201,11 +245,19 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
         "[.is-selected+&.is-selected]:rounded-t-none [&.is-selected:has(+.is-selected)]:rounded-b-none",
         hidden && "is-hidden",
         // Drop targets: a line where the layers land (starting at the row's indent), or a ring to nest inside.
-        dropHere === "before" && "before:pointer-events-none before:absolute before:right-2 before:left-(--indent) before:-top-px before:h-0.5 before:rounded-full before:bg-primary",
-        dropHere === "after" && "after:pointer-events-none after:absolute after:right-2 after:left-(--indent) after:-bottom-px after:h-0.5 after:rounded-full after:bg-primary",
+        dropHere === "before" &&
+          "before:pointer-events-none before:absolute before:right-2 before:left-(--indent) before:-top-px before:h-0.5 before:rounded-full before:bg-primary",
+        dropHere === "after" &&
+          "after:pointer-events-none after:absolute after:right-2 after:left-(--indent) after:-bottom-px after:h-0.5 after:rounded-full after:bg-primary",
         dropHere === "inside" && "ring-2 ring-primary ring-inset",
       )}
-      style={{ paddingLeft: indent, "--indent": `${indent + 16}px`, ...(top !== undefined && { position: "absolute", top, left: 0, right: 0 }) } as CSSProperties}
+      style={
+        {
+          paddingLeft: indent,
+          "--indent": `${indent + 16}px`,
+          ...(top !== undefined && { position: "absolute", top, left: 0, right: 0 }),
+        } as CSSProperties
+      }
       draggable={editable && !renaming}
       onDragStart={onDragStart}
       onDragOver={onDragOver}
@@ -226,7 +278,12 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
         if (!st.selection.includes(id)) st.select(id);
         const r = e.currentTarget.getBoundingClientRect();
         const keyboard = !e.clientX && !e.clientY;
-        openContextMenu(keyboard ? { x: r.left + 32, y: r.bottom } : { x: e.clientX, y: e.clientY }, selectionMenu(), `Layer ${label}`, keyboard);
+        openContextMenu(
+          keyboard ? { x: r.left + 32, y: r.bottom } : { x: e.clientX, y: e.clientY },
+          selectionMenu(),
+          `Layer ${label}`,
+          keyboard,
+        );
       }}
       onMouseEnter={() => useEditor.getState().setHover(id)}
       onMouseLeave={() => useEditor.getState().setHover(null)}
@@ -236,10 +293,16 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
         <span
           aria-hidden
           className="pointer-events-none absolute inset-y-0 opacity-0 transition-opacity group-hover/tree:opacity-100 motion-reduce:transition-none"
-          style={{ left: 14, width: depth * INDENT, backgroundImage: "linear-gradient(to right, var(--color-border) 1px, transparent 1px)", backgroundSize: `${INDENT}px 100%` }}
+          style={{
+            left: 14,
+            width: depth * INDENT,
+            backgroundImage: "linear-gradient(to right, var(--color-border) 1px, transparent 1px)",
+            backgroundSize: `${INDENT}px 100%`,
+          }}
         />
       )}
       <button
+        type="button"
         className={cn(
           "grid size-4 flex-none place-items-center rounded-sm text-muted-foreground outline-hidden hover:text-foreground",
           "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring",
@@ -276,41 +339,50 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
           {label}
         </span>
       )}
-      {showTag && <>{" "}<span className={cn("ml-auto pl-1.5 font-mono text-3xs font-normal text-muted-foreground", editable && "group-hover/row:hidden")}>{tagOf(id)}</span></>}
-      {editable && !renaming && <span className={cn("ml-auto gap-px pl-1", hidden || locked ? "flex" : "hidden group-hover/row:flex focus-within:flex")}>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className={cn("hover:bg-foreground/8", locked ? "text-foreground" : "text-muted-foreground")}
-          aria-label={locked ? "Unlock" : "Lock"}
-          title={locked ? "Unlock (Shift+Cmd+L)" : "Lock (Shift+Cmd+L)"}
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleAttr([id], "data-locked");
-          }}
-        >
-          {locked ? <Lock className="size-3" /> : <Unlock className="size-3" />}
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className={cn("hover:bg-foreground/8", hidden ? "text-foreground" : "text-muted-foreground")}
-          aria-label={hidden ? "Show" : "Hide"}
-          title={hidden ? "Show (Shift+H)" : "Hide (Shift+H)"}
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleAttr([id], "hidden");
-          }}
-        >
-          {hidden ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
-        </Button>
-      </span>}
+      {showTag && (
+        <>
+          {" "}
+          <span className={cn("ml-auto pl-1.5 font-mono text-3xs font-normal text-muted-foreground", editable && "group-hover/row:hidden")}>
+            {tagOf(id)}
+          </span>
+        </>
+      )}
+      {editable && !renaming && (
+        <span className={cn("ml-auto gap-px pl-1", hidden || locked ? "flex" : "hidden group-hover/row:flex focus-within:flex")}>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className={cn("hover:bg-foreground/8", locked ? "text-foreground" : "text-muted-foreground")}
+            aria-label={locked ? "Unlock" : "Lock"}
+            title={locked ? "Unlock (Shift+Cmd+L)" : "Lock (Shift+Cmd+L)"}
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleAttr([id], "data-locked");
+            }}
+          >
+            {locked ? <Lock className="size-3" /> : <Unlock className="size-3" />}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className={cn("hover:bg-foreground/8", hidden ? "text-foreground" : "text-muted-foreground")}
+            aria-label={hidden ? "Show" : "Hide"}
+            title={hidden ? "Show (Shift+H)" : "Hide (Shift+H)"}
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleAttr([id], "hidden");
+            }}
+          >
+            {hidden ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
+          </Button>
+        </span>
+      )}
     </div>
   );
 }
 
 export function LayersPanel() {
-  useEditor((s) => s.version);
+  useChanges(["structure"]);
   const selection = useEditor((s) => s.selection);
   // Kept across mounts, so switching tabs or closing the rail's flyout doesn't collapse the tree.
   const [toggled, setToggledState] = useState(() => keptToggled);
@@ -337,7 +409,9 @@ export function LayersPanel() {
     flat.push({ id, depth });
     if (open(id, depth)) for (const c of elementChildren(id)) walk(c, depth + 1);
   };
-  frames.forEach((f) => walk(f, 0));
+  frames.forEach((f) => {
+    walk(f, 0);
+  });
   const rows = flat.map((r) => r.id);
   const visible = () => rows;
   const selected = new Set(selection);
@@ -366,6 +440,7 @@ export function LayersPanel() {
 
   // A long tree scrolls the selection into view itself (its rows may not be rendered); so does a rename request.
   const renaming = useEditor((s) => s.renaming);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reveals the selection when it changes
   useEffect(() => {
     if (!virtual) return;
     const target = renaming ?? selection[selection.length - 1];
@@ -387,10 +462,18 @@ export function LayersPanel() {
     const kids = elementChildren(id);
     const isOpen = kids.length > 0 && open(id, depthOf(id));
     switch (e.key) {
-      case "ArrowDown": go(rows[i + 1], e.shiftKey); break;
-      case "ArrowUp": go(rows[i - 1], e.shiftKey); break;
-      case "Home": go(rows[0]); break;
-      case "End": go(rows[rows.length - 1]); break;
+      case "ArrowDown":
+        go(rows[i + 1], e.shiftKey);
+        break;
+      case "ArrowUp":
+        go(rows[i - 1], e.shiftKey);
+        break;
+      case "Home":
+        go(rows[0]);
+        break;
+      case "End":
+        go(rows[rows.length - 1]);
+        break;
       case "ArrowRight":
         if (kids.length && !isOpen) ctx.toggle(id);
         else if (isOpen) go(kids[0]);
@@ -439,14 +522,22 @@ export function LayersPanel() {
   };
 
   return (
-    <div className="group/tree px-1.5 pt-1 pb-3 text-xs" role="tree" aria-label="Layers" aria-multiselectable ref={tree} onKeyDown={onKeyDown}>
+    <div
+      className="group/tree px-1.5 pt-1 pb-3 text-xs"
+      role="tree"
+      aria-label="Layers"
+      aria-multiselectable
+      ref={tree}
+      onKeyDown={onKeyDown}
+    >
       {frames.length === 0 && <p className="px-1.5 py-1 text-muted-foreground">No frames on this page yet.</p>}
       {virtual ? (
         <div className="relative" style={{ height: rows.length * view.rowHeight }}>
           {flat.map((r, i) =>
-            (i >= view.start && i < view.end) || r.id === focusRow || r.id === renaming
-              ? <LayerRow key={r.id} id={r.id} depth={r.depth} ctx={ctx} top={i * view.rowHeight} />
-              : null)}
+            (i >= view.start && i < view.end) || r.id === focusRow || r.id === renaming ? (
+              <LayerRow key={r.id} id={r.id} depth={r.depth} ctx={ctx} top={i * view.rowHeight} />
+            ) : null,
+          )}
         </div>
       ) : (
         flat.map((r) => <LayerRow key={r.id} id={r.id} depth={r.depth} ctx={ctx} />)
@@ -491,14 +582,16 @@ function useVirtualRows(tree: RefObject<HTMLDivElement | null>, on: boolean, cou
 
   useLayoutEffect(() => {
     if (!on || !tree.current) return;
-    const sc = (scroller.current = scrollerOf(tree.current));
+    const sc = scrollerOf(tree.current);
+    scroller.current = sc;
     if (!sc) return;
     let frame = 0;
     const onScroll = () => {
-      if (!frame) frame = requestAnimationFrame(() => {
-        frame = 0;
-        updateRef.current();
-      });
+      if (!frame)
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          updateRef.current();
+        });
     };
     updateRef.current();
     sc.addEventListener("scroll", onScroll, { passive: true });
@@ -511,6 +604,7 @@ function useVirtualRows(tree: RefObject<HTMLDivElement | null>, on: boolean, cou
     };
   }, [on, tree]);
   // The row count changed (expanding, collapsing, edits): the range may need to grow.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measures when the number of rows changes
   useLayoutEffect(() => {
     if (on) updateRef.current();
   }, [on, count]);

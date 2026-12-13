@@ -2,7 +2,7 @@
 import { Pilcrow, WrapText } from "lucide-react";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Italic, Strikethrough, Underline } from "lucide-react";
 import { addFrameCss, frameOf } from "@design/core";
-import { doc, LOCAL } from "../../doc";
+import { doc, LOCAL } from "../../state/doc";
 import { ColorField, IconButton, NumberField, Row, Section, Segmented, SelectField, TextField } from "./controls";
 import { apply, computedVal, MIXED, round, splitTop, styleVal } from "./model";
 
@@ -34,8 +34,15 @@ const FONTS: Record<string, "sans-serif" | "serif" | "monospace"> = {
 };
 
 const WEIGHTS = [
-  ["100", "Thin"], ["200", "Extra light"], ["300", "Light"], ["400", "Regular"], ["500", "Medium"],
-  ["600", "Semibold"], ["700", "Bold"], ["800", "Extra bold"], ["900", "Black"],
+  ["100", "Thin"],
+  ["200", "Extra light"],
+  ["300", "Light"],
+  ["400", "Regular"],
+  ["500", "Medium"],
+  ["600", "Semibold"],
+  ["700", "Bold"],
+  ["800", "Extra bold"],
+  ["900", "Black"],
 ].map(([value, label]) => ({ value, label: `${label} ${value}` }));
 
 const firstFamily = (v: string) => (splitTop(v, ",")[0] ?? "").replace(/^["']|["']$/g, "").trim();
@@ -122,7 +129,12 @@ export function TypographySection({ ids }: { ids: string[] }) {
         />
       </Row>
       <Row cols={1}>
-        <ColorField label="Text color" value={styleVal(ids, "color")} computed={computedVal(ids, "color")} onChange={(v, f) => apply(ids, { color: v }, f)} />
+        <ColorField
+          label="Text color"
+          value={styleVal(ids, "color")}
+          computed={computedVal(ids, "color")}
+          onChange={(v, f) => apply(ids, { color: v }, f)}
+        />
       </Row>
       <Row>
         <Segmented
@@ -179,9 +191,19 @@ export function TypographySection({ ids }: { ids: string[] }) {
           placeholder="No limit"
           onChange={(v, f) => {
             const n = Math.round(Number(v));
-            apply(ids, v === null || !n
-              ? { display: null, "-webkit-box-orient": null, "-webkit-line-clamp": null, "line-clamp": null, overflow: null }
-              : { display: "-webkit-box", "-webkit-box-orient": "vertical", "-webkit-line-clamp": String(Math.max(1, n)), "line-clamp": String(Math.max(1, n)), overflow: "hidden" }, f);
+            apply(
+              ids,
+              v === null || !n
+                ? { display: null, "-webkit-box-orient": null, "-webkit-line-clamp": null, "line-clamp": null, overflow: null }
+                : {
+                    display: "-webkit-box",
+                    "-webkit-box-orient": "vertical",
+                    "-webkit-line-clamp": String(Math.max(1, n)),
+                    "line-clamp": String(Math.max(1, n)),
+                    overflow: "hidden",
+                  },
+              f,
+            );
           }}
         />
       </Row>

@@ -9,14 +9,15 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { HexAlphaColorPicker } from "react-colorful";
 import { Image as ImageIcon, Upload } from "lucide-react";
-import { tokensCss } from "@design/core";
+import { leadingUrl, parseFunction, tokensCss } from "@design/core";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
-import { doc, undoManager } from "../../doc";
-import { useEditor } from "../../state";
-import { uploadImage } from "../../commands";
+import { doc, undoManager } from "../../state/doc";
+import { useEditor } from "../../state/store";
+import { uploadImage } from "../../commands/editing";
 import { AddButton, IconButton, Note, NumberField, RemoveButton, Row, Section, Segmented, SelectField, TextField } from "./controls";
 import { apply, colorTokens, computedVal, isColorToken, MIXED, round, splitTop, styleVal, toHex } from "./model";
+import { useChanges, layerTopics } from "../../state/changes";
 
 // ---------- the model ----------
 
@@ -30,8 +31,18 @@ export type Fill =
   | { kind: "raw"; css: string };
 
 const DIRECTIONS: Record<string, number> = {
-  "to top": 0, "to top right": 45, "to right top": 45, "to right": 90, "to bottom right": 135, "to right bottom": 135,
-  "to bottom": 180, "to bottom left": 225, "to left bottom": 225, "to left": 270, "to top left": 315, "to left top": 315,
+  "to top": 0,
+  "to top right": 45,
+  "to right top": 45,
+  "to right": 90,
+  "to bottom right": 135,
+  "to right bottom": 135,
+  "to bottom": 180,
+  "to bottom left": 225,
+  "to left bottom": 225,
+  "to left": 270,
+  "to top left": 315,
+  "to left top": 315,
 };
 
 function parseStops(args: string[]): Stop[] | null {
@@ -58,52 +69,76 @@ function parseStops(args: string[]): Stop[] | null {
   return out as Stop[];
 }
 
+/** The angle a linear gradient's first argument gives (a direction keyword or degrees), if it's one. */
+function linearAngle(first: string): number | undefined {
+  if (/^-?\d*\.?\d+deg$/.test(first)) return parseFloat(first);
+  return first in DIRECTIONS ? DIRECTIONS[first] : undefined;
+}
+
+/** One background layer → a fill (parsed with css-tree: functions, arguments and url() as written). */
 export function parseLayer(layer: string): Fill {
   const t = layer.trim();
-  const fn = /^(repeating-)?(linear|radial|conic)-gradient\((.*)\)$/is.exec(t);
-  if (fn && !fn[1]) {
-    const args = splitTop(fn[3], ",");
-    const kind = fn[2].toLowerCase() as "linear" | "radial" | "conic";
+  const fn = parseFunction(t);
+  const kind = fn && /^(linear|radial|conic)-gradient$/.test(fn.name) ? (fn.name.split("-")[0] as "linear" | "radial" | "conic") : null;
+  if (fn && kind) {
+    const args = [...fn.args];
+    const first = args[0]?.trim() ?? "";
+    const startsWithColor = isColorToken(splitTop(first, " ")[0] ?? "");
     if (kind === "linear") {
-      let angle = 180;
-      const first = args[0]?.trim() ?? "";
-      if (/^-?\d*\.?\d+deg$/.test(first)) (angle = parseFloat(first)), args.shift();
-      else if (first in DIRECTIONS) (angle = DIRECTIONS[first]), args.shift();
+      const angle = linearAngle(first);
+      if (angle !== undefined) args.shift();
       const stops = parseStops(args);
       if (!stops) return { kind: "raw", css: t };
       // linear-gradient(c, c): a solid color in a layer that isn't the bottom one.
-      if (stops.length === 2 && stops[0].color === stops[1].color && stops[0].at === 0 && stops[1].at === 100) return { kind: "solid", color: stops[0].color };
-      return { kind: "linear", angle, stops };
+      if (stops.length === 2 && stops[0].color === stops[1].color && stops[0].at === 0 && stops[1].at === 100) {
+        return { kind: "solid", color: stops[0].color };
+      }
+      return { kind: "linear", angle: angle ?? 180, stops };
     }
     if (kind === "radial") {
       let shape: "circle" | "ellipse" = "ellipse";
-      const first = args[0]?.trim() ?? "";
-      if (/^(circle|ellipse)(\s+at\s+center)?$/.test(first)) (shape = first.startsWith("circle") ? "circle" : "ellipse"), args.shift();
-      else if (/^at\s+center$/.test(first)) args.shift();
-      else if (!isColorToken(splitTop(first, " ")[0])) return { kind: "raw", css: t };
+      if (/^(circle|ellipse)(\s+at\s+center)?$/.test(first)) {
+        shape = first.startsWith("circle") ? "circle" : "ellipse";
+        args.shift();
+      } else if (/^at\s+center$/.test(first)) args.shift();
+      else if (!startsWithColor) return { kind: "raw", css: t };
       const stops = parseStops(args);
       return stops ? { kind: "radial", shape, stops } : { kind: "raw", css: t };
     }
     let angle = 0;
-    const first = args[0]?.trim() ?? "";
-    const m = /^from\s+(-?\d*\.?\d+)deg(\s+at\s+center)?$/.exec(first);
-    if (m) (angle = parseFloat(m[1])), args.shift();
-    else if (/^at\s+center$/.test(first)) args.shift();
-    else if (!isColorToken(splitTop(first, " ")[0])) return { kind: "raw", css: t };
+    const from = /^from\s+(-?\d*\.?\d+)deg(\s+at\s+center)?$/.exec(first);
+    if (from) {
+      angle = parseFloat(from[1]);
+      args.shift();
+    } else if (/^at\s+center$/.test(first)) args.shift();
+    else if (!startsWithColor) return { kind: "raw", css: t };
     const stops = parseStops(args);
     return stops ? { kind: "conic", angle, stops } : { kind: "raw", css: t };
   }
-  const url = /^url\(\s*(["']?)(.*?)\1\s*\)(.*)$/is.exec(t);
+  const url = leadingUrl(t);
   if (url) {
-    const rest = url[3].trim();
-    const fit = /\bcontain\b/.test(rest) ? "contain" : /\bcover\b/.test(rest) ? "cover" : /100%\s+100%/.test(rest) ? "fill" : /\bno-repeat\b/.test(rest) ? "cover" : "tile";
-    return { kind: "image", src: url[2], fit };
+    const words = splitTop(url.rest, " ");
+    const has = (w: string) => words.includes(w);
+    const fit = has("contain")
+      ? "contain"
+      : has("cover")
+        ? "cover"
+        : /100%\s+100%/.test(url.rest)
+          ? "fill"
+          : has("no-repeat")
+            ? "cover"
+            : "tile";
+    return { kind: "image", src: url.url, fit };
   }
   if (splitTop(t, " ").length === 1 && isColorToken(t)) return { kind: "solid", color: t };
   return { kind: "raw", css: t };
 }
 
-const stopsCss = (stops: Stop[]) => [...stops].sort((a, b) => a.at - b.at).map((s) => `${s.color} ${round(s.at)}%`).join(", ");
+const stopsCss = (stops: Stop[]) =>
+  [...stops]
+    .sort((a, b) => a.at - b.at)
+    .map((s) => `${s.color} ${round(s.at)}%`)
+    .join(", ");
 
 export function layerCss(f: Fill, bottom: boolean): string {
   switch (f.kind) {
@@ -117,7 +152,11 @@ export function layerCss(f: Fill, bottom: boolean): string {
       return `conic-gradient(${f.angle ? `from ${round(f.angle)}deg, ` : ""}${stopsCss(f.stops)})`;
     case "image": {
       const src = `url("${f.src.replace(/"/g, "%22")}")`;
-      return f.fit === "tile" ? `${src} repeat` : f.fit === "fill" ? `${src} center / 100% 100% no-repeat` : `${src} center / ${f.fit} no-repeat`;
+      return f.fit === "tile"
+        ? `${src} repeat`
+        : f.fit === "fill"
+          ? `${src} center / 100% 100% no-repeat`
+          : `${src} center / ${f.fit} no-repeat`;
     }
     case "raw":
       return f.css;
@@ -190,9 +229,19 @@ function describe(f: Fill): string {
 
 /** Turn a fill into another kind, keeping its colors where it can. */
 function convert(f: Fill, kind: string): Fill {
-  const colors = f.kind === "solid" ? [f.color, f.color.startsWith("#") ? `${toHex(f.color)?.slice(0, 7) ?? f.color}00` : "transparent"]
-    : "stops" in f ? f.stops.map((s) => s.color) : ["#000000", "#ffffff"];
-  const stops = (f.kind !== "solid" && "stops" in f ? f.stops : [{ color: colors[0], at: 0 }, { color: colors[1] ?? colors[0], at: 100 }]);
+  const colors =
+    f.kind === "solid"
+      ? [f.color, f.color.startsWith("#") ? `${toHex(f.color)?.slice(0, 7) ?? f.color}00` : "transparent"]
+      : "stops" in f
+        ? f.stops.map((s) => s.color)
+        : ["#000000", "#ffffff"];
+  const stops =
+    f.kind !== "solid" && "stops" in f
+      ? f.stops
+      : [
+          { color: colors[0], at: 0 },
+          { color: colors[1] ?? colors[0], at: 100 },
+        ];
   switch (kind) {
     case "solid":
       return { kind: "solid", color: colors[0] };
@@ -208,7 +257,7 @@ function convert(f: Fill, kind: string): Fill {
 }
 
 export function FillSection({ ids }: { ids: string[] }) {
-  useEditor((s) => s.version);
+  useChanges([...layerTopics(ids), "tokens"]);
   const bg = styleVal(ids, "background");
   const img = styleVal(ids, "background-image");
   const bgc = styleVal(ids, "background-color");
@@ -216,10 +265,24 @@ export function FillSection({ ids }: { ids: string[] }) {
 
   if (bg === MIXED || img === MIXED || bgc === MIXED) {
     return (
-      <Section title="Fill" actions={<RemoveButton label="Remove fill" onClick={() => apply(ids, { background: null, "background-color": null, "background-image": null })} />}>
+      <Section
+        title="Fill"
+        actions={
+          <RemoveButton
+            label="Remove fill"
+            onClick={() => apply(ids, { background: null, "background-color": null, "background-image": null })}
+          />
+        }
+      >
         <Note>Mixed fills: changing them sets every selected layer.</Note>
         <Row cols={1}>
-          <TextField value={MIXED} mono title="background" lang="css-value" onCommit={(v) => apply(ids, { background: v, "background-color": null, "background-image": null })} />
+          <TextField
+            value={MIXED}
+            mono
+            title="background"
+            lang="css-value"
+            onCommit={(v) => apply(ids, { background: v, "background-color": null, "background-image": null })}
+          />
         </Row>
       </Section>
     );
@@ -247,7 +310,12 @@ export function FillSection({ ids }: { ids: string[] }) {
           index={i}
           count={fills.length}
           computed={i === fills.length - 1 ? computed : undefined}
-          onChange={(nf, final) => write(fills.map((x, j) => (j === i ? nf : x)), final)}
+          onChange={(nf, final) =>
+            write(
+              fills.map((x, j) => (j === i ? nf : x)),
+              final,
+            )
+          }
           onRemove={() => write(fills.filter((_, j) => j !== i))}
         />
       ))}
@@ -255,16 +323,32 @@ export function FillSection({ ids }: { ids: string[] }) {
   );
 }
 
-function FillRow({ fill, index, count, computed, onChange, onRemove }: {
-  fill: Fill; index: number; count: number; computed?: string;
-  onChange: (f: Fill, final: boolean) => void; onRemove: () => void;
+function FillRow({
+  fill,
+  index,
+  count,
+  computed,
+  onChange,
+  onRemove,
+}: {
+  fill: Fill;
+  index: number;
+  count: number;
+  computed?: string;
+  onChange: (f: Fill, final: boolean) => void;
+  onRemove: () => void;
 }) {
   const editable = useEditor((s) => s.me?.role !== "view");
   const label = count > 1 ? `Fill ${index + 1}` : "Fill";
   const chip = previewCss(fill) ?? computed;
   return (
     <div className="fill-row flex min-w-0 items-center gap-1">
-      <div className={cn("field relative flex h-7 min-w-0 flex-1 items-center rounded-md border border-transparent bg-muted text-xs hover:border-border focus-within:border-ring focus-within:bg-background group-disabled/props:opacity-60", fill.kind === "solid" && "color-field")}>
+      <div
+        className={cn(
+          "field relative flex h-7 min-w-0 flex-1 items-center rounded-md border border-transparent bg-muted text-xs hover:border-border focus-within:border-ring focus-within:bg-background group-disabled/props:opacity-60",
+          fill.kind === "solid" && "color-field",
+        )}
+      >
         <Popover onOpenChange={(open) => !open && undoManager.stopCapturing()}>
           <PopoverTrigger
             className="ml-1.5 grid size-4 flex-none place-items-center rounded-xs shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-default dark:shadow-[inset_0_0_0_1px_rgb(255_255_255/0.16)]"
@@ -279,9 +363,25 @@ function FillRow({ fill, index, count, computed, onChange, onRemove }: {
           </PopoverContent>
         </Popover>
         {fill.kind === "solid" ? (
-          <TextField bare className="flex-1" value={fill.color} mono ariaLabel={label} placeholder={computed && toHex(computed) ? toHex(computed)! : ""} onCommit={(v) => v ? onChange({ kind: "solid", color: v }, true) : onRemove()} />
+          <TextField
+            bare
+            className="flex-1"
+            value={fill.color}
+            mono
+            ariaLabel={label}
+            placeholder={computed && toHex(computed) ? toHex(computed)! : ""}
+            onCommit={(v) => (v ? onChange({ kind: "solid", color: v }, true) : onRemove())}
+          />
         ) : fill.kind === "raw" ? (
-          <TextField bare className="flex-1" value={fill.css} mono lang="css-value" ariaLabel={label} onCommit={(v) => v ? onChange(parseLayer(v), true) : onRemove()} />
+          <TextField
+            bare
+            className="flex-1"
+            value={fill.css}
+            mono
+            lang="css-value"
+            ariaLabel={label}
+            onCommit={(v) => (v ? onChange(parseLayer(v), true) : onRemove())}
+          />
         ) : (
           <span className="min-w-0 flex-1 truncate px-2 text-xs">{describe(fill)}</span>
         )}
@@ -295,7 +395,12 @@ function FillRow({ fill, index, count, computed, onChange, onRemove }: {
 function FillEditor({ fill, label, onChange }: { fill: Fill; label: string; onChange: (f: Fill, final: boolean) => void }) {
   return (
     <div className="flex flex-col gap-3">
-      <SelectField title={`${label} type`} value={fill.kind === "raw" ? "raw" : fill.kind} options={fill.kind === "raw" ? [...KINDS, { value: "raw", label: "CSS" }] : KINDS} onChange={(k) => k !== "raw" && onChange(convert(fill, k), true)} />
+      <SelectField
+        title={`${label} type`}
+        value={fill.kind === "raw" ? "raw" : fill.kind}
+        options={fill.kind === "raw" ? [...KINDS, { value: "raw", label: "CSS" }] : KINDS}
+        onChange={(k) => k !== "raw" && onChange(convert(fill, k), true)}
+      />
       {fill.kind === "solid" && <ColorPicker color={fill.color} onChange={(c, f) => onChange({ kind: "solid", color: c }, f)} />}
       {(fill.kind === "linear" || fill.kind === "radial" || fill.kind === "conic") && <GradientEditor fill={fill} onChange={onChange} />}
       {fill.kind === "image" && <ImageEditor fill={fill} onChange={onChange} />}
@@ -308,7 +413,7 @@ function FillEditor({ fill, label, onChange }: { fill: Fill; label: string; onCh
 function ColorPicker({ color, onChange }: { color: string; onChange: (c: string, final: boolean) => void }) {
   const tokens = colorTokens(tokensCss(doc));
   const token = /^var\((--[\w-]+)\)$/.exec(color.trim())?.[1];
-  const hex = toHex(token ? tokens.find((t) => t.name === token)?.value ?? "#000000" : color) ?? "#000000";
+  const hex = toHex(token ? (tokens.find((t) => t.name === token)?.value ?? "#000000") : color) ?? "#000000";
   return (
     <div className="flex flex-col gap-2 [&_.react-colorful]:h-40 [&_.react-colorful]:w-full">
       <HexAlphaColorPicker color={hex} onChange={(c) => onChange(c, false)} />
@@ -316,6 +421,7 @@ function ColorPicker({ color, onChange }: { color: string; onChange: (c: string,
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Color tokens">
           {tokens.map((t) => (
             <button
+              type="button"
               key={t.name}
               className="size-5 rounded-sm shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring aria-pressed:ring-2 aria-pressed:ring-primary aria-pressed:ring-offset-2 aria-pressed:ring-offset-popover"
               title={t.name}
@@ -353,7 +459,11 @@ function GradientEditor({ fill, onChange }: { fill: GradientFill; onChange: (f: 
     e.stopPropagation();
     setSel(i);
     (e.currentTarget as HTMLElement).focus();
-    const move = (ev: PointerEvent) => setStops(stops.map((s, j) => (j === i ? { ...s, at: atOf(ev.clientX) } : s)), false);
+    const move = (ev: PointerEvent) =>
+      setStops(
+        stops.map((s, j) => (j === i ? { ...s, at: atOf(ev.clientX) } : s)),
+        false,
+      );
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
@@ -379,6 +489,7 @@ function GradientEditor({ fill, onChange }: { fill: GradientFill; onChange: (f: 
       >
         {stops.map((s, i) => (
           <button
+            type="button"
             key={i}
             className={cn(
               "gradient-stop absolute top-1/2 size-4 -translate-1/2 cursor-ew-resize rounded-full border-2 border-white shadow-[0_0_0_1px_rgb(0_0_0/0.35)] outline-none",
@@ -393,13 +504,19 @@ function GradientEditor({ fill, onChange }: { fill: GradientFill; onChange: (f: 
               if ((e.key === "Delete" || e.key === "Backspace") && stops.length > 2) {
                 e.preventDefault();
                 e.stopPropagation();
-                setStops(stops.filter((_, j) => j !== i), true);
+                setStops(
+                  stops.filter((_, j) => j !== i),
+                  true,
+                );
                 setSel(0);
               }
               if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
                 e.preventDefault();
                 const d = (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 10 : 1);
-                setStops(stops.map((x, j) => (j === i ? { ...x, at: Math.max(0, Math.min(100, x.at + d)) } : x)), true);
+                setStops(
+                  stops.map((x, j) => (j === i ? { ...x, at: Math.max(0, Math.min(100, x.at + d)) } : x)),
+                  true,
+                );
               }
             }}
           />
@@ -411,7 +528,10 @@ function GradientEditor({ fill, onChange }: { fill: GradientFill; onChange: (f: 
             label="Shape"
             size="sm"
             value={fill.shape}
-            options={[{ value: "ellipse", label: "Ellipse" }, { value: "circle", label: "Circle" }]}
+            options={[
+              { value: "ellipse", label: "Ellipse" },
+              { value: "circle", label: "Circle" },
+            ]}
             onChange={(shape) => onChange({ ...fill, shape }, true)}
           />
         ) : (
@@ -432,12 +552,46 @@ function GradientEditor({ fill, onChange }: { fill: GradientFill; onChange: (f: 
           min={0}
           max={100}
           value={`${round(stops[current].at)}%`}
-          onChange={(v, f) => setStops(stops.map((s, j) => (j === current ? { ...s, at: Math.max(0, Math.min(100, parseFloat(v ?? "0") || 0)) } : s)), f)}
+          onChange={(v, f) =>
+            setStops(
+              stops.map((s, j) => (j === current ? { ...s, at: Math.max(0, Math.min(100, parseFloat(v ?? "0") || 0)) } : s)),
+              f,
+            )
+          }
         />
-        <RemoveButton label="Remove stop" onClick={() => stops.length > 2 && (setStops(stops.filter((_, j) => j !== current), true), setSel(0))} />
+        <RemoveButton
+          label="Remove stop"
+          onClick={() => {
+            if (stops.length <= 2) return;
+            setStops(
+              stops.filter((_, j) => j !== current),
+              true,
+            );
+            setSel(0);
+          }}
+        />
       </Row>
-      <ColorPicker color={stops[current].color} onChange={(c, f) => setStops(stops.map((s, j) => (j === current ? { ...s, color: c } : s)), f)} />
-      <TextField value={stops[current].color} mono ariaLabel="Stop color" onCommit={(v) => v && setStops(stops.map((s, j) => (j === current ? { ...s, color: v } : s)), true)} />
+      <ColorPicker
+        color={stops[current].color}
+        onChange={(c, f) =>
+          setStops(
+            stops.map((s, j) => (j === current ? { ...s, color: c } : s)),
+            f,
+          )
+        }
+      />
+      <TextField
+        value={stops[current].color}
+        mono
+        ariaLabel="Stop color"
+        onCommit={(v) =>
+          v &&
+          setStops(
+            stops.map((s, j) => (j === current ? { ...s, color: v } : s)),
+            true,
+          )
+        }
+      />
     </div>
   );
 }
@@ -454,7 +608,14 @@ function ImageEditor({ fill, onChange }: { fill: Extract<Fill, { kind: "image" }
         {!fill.src && <span className="text-2xs text-muted-foreground">No image yet</span>}
       </div>
       <div className="flex min-w-0 items-center gap-1">
-        <TextField className="flex-1" label="src" value={fill.src} mono placeholder="https://…" onCommit={(v) => onChange({ ...fill, src: v ?? "" }, true)} />
+        <TextField
+          className="flex-1"
+          label="src"
+          value={fill.src}
+          mono
+          placeholder="https://…"
+          onCommit={(v) => onChange({ ...fill, src: v ?? "" }, true)}
+        />
         <IconButton label="Upload image" onClick={() => file.current?.click()}>
           <Upload />
         </IconButton>

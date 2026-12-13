@@ -22,8 +22,17 @@ export type ViewSource = { doc: Y.Doc; assets?: (name: string) => Promise<Buffer
 /** Frames reference images as ../assets/<file>; the page resolves them against this made-up origin. */
 const ASSET_ORIGIN = "https://design.invalid";
 const MIME: Record<string, string> = {
-  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif", svg: "image/svg+xml",
-  woff2: "font/woff2", woff: "font/woff", ttf: "font/ttf", otf: "font/otf",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  avif: "image/avif",
+  svg: "image/svg+xml",
+  woff2: "font/woff2",
+  woff: "font/woff",
+  ttf: "font/ttf",
+  otf: "font/otf",
 };
 const jsonForScript = (s: string) => JSON.stringify(s).replace(/</g, "\\u003c");
 /** Height of one picture chunk in image pixels: models read tall images better in pieces. */
@@ -31,7 +40,12 @@ const CHUNK = 1500;
 
 function pageHTML(doc: Y.Doc, frames: string[], width?: number): string {
   const hosts = frames.map((id) => `<div class="host" data-host="${id}"></div>`).join("");
-  const fill = frames.map((id) => `document.querySelector('[data-host="${id}"]').attachShadow({ mode: "open" }).innerHTML = ${jsonForScript(frameShadowHTML(doc, id, { width }))};`).join("\n");
+  const fill = frames
+    .map(
+      (id) =>
+        `document.querySelector('[data-host="${id}"]').attachShadow({ mode: "open" }).innerHTML = ${jsonForScript(frameShadowHTML(doc, id, { width }))};`,
+    )
+    .join("\n");
   return `<!doctype html><html><head><meta charset="utf-8"><base href="${ASSET_ORIGIN}/frames/">
 <style>${safeCssText(globalFrameCss(doc, frames))}
 html, body { margin: 0; background: transparent; }
@@ -43,14 +57,20 @@ async function newContext(src: ViewSource, width: number, scale: number): Promis
   const ctx = await (await getBrowser()).newContext({ deviceScaleFactor: scale, viewport: { width, height: 1000 } });
   if (!src.allowPrivate) {
     const checked = new Map<string, Promise<boolean>>();
-    await ctx.route((url) => !url.href.startsWith(ASSET_ORIGIN), async (route) => {
-      const url = new URL(route.request().url());
-      if (/^(data|blob|about):$/.test(url.protocol)) return route.continue();
-      if (!/^https?:$/.test(url.protocol)) return route.abort("blockedbyclient");
-      let ok = checked.get(url.hostname);
-      if (!ok) checked.set(url.hostname, (ok = isPublicHost(url.hostname)));
-      return (await ok) ? route.continue() : route.abort("blockedbyclient");
-    });
+    await ctx.route(
+      (url) => !url.href.startsWith(ASSET_ORIGIN),
+      async (route) => {
+        const url = new URL(route.request().url());
+        if (/^(data|blob|about):$/.test(url.protocol)) return route.continue();
+        if (!/^https?:$/.test(url.protocol)) return route.abort("blockedbyclient");
+        let ok = checked.get(url.hostname);
+        if (!ok) {
+          ok = isPublicHost(url.hostname);
+          checked.set(url.hostname, ok);
+        }
+        return (await ok) ? route.continue() : route.abort("blockedbyclient");
+      },
+    );
   }
   await ctx.route(`${ASSET_ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -63,14 +83,21 @@ async function newContext(src: ViewSource, width: number, scale: number): Promis
 }
 
 export class View {
-  private constructor(private ctx: BrowserContext, private page: Page, readonly scale: number, private doc: Y.Doc) {}
+  private constructor(
+    private ctx: BrowserContext,
+    private page: Page,
+    readonly scale: number,
+    private doc: Y.Doc,
+  ) {}
 
   /**
    * Render these frames (or the frames holding these layers). `pictureWidth`
    * sets the device scale so the widest frame comes out about that many pixels wide.
    */
   static async open(src: ViewSource, ids: string[], opts: ViewOptions = {}): Promise<View> {
-    const frames = [...new Set(ids.map((id) => (isFrame(getNode(src.doc, id)) ? id : frameOf(src.doc, id))).filter((f): f is string => !!f))];
+    const frames = [
+      ...new Set(ids.map((id) => (isFrame(getNode(src.doc, id)) ? id : frameOf(src.doc, id))).filter((f): f is string => !!f)),
+    ];
     if (!frames.length) throw new Error("Nothing to render: no such frame or layer.");
     const widest = opts.width ?? Math.max(...frames.map((f) => frameInfo(src.doc, f).width ?? 1440));
     const scale = opts.scale ?? (opts.pictureWidth ? Math.min(1, opts.pictureWidth / widest) : 1);
@@ -95,7 +122,12 @@ export class View {
     const chunks: Picture[] = [];
     for (let top = 0; top < box.height && chunks.length < maxChunks; top += chunkCss) {
       const height = Math.min(chunkCss, box.height - top);
-      const png = await this.page.screenshot({ clip: { x: box.x, y: box.y + top, width: box.width, height }, fullPage: true, animations: "disabled", timeout: 15_000 });
+      const png = await this.page.screenshot({
+        clip: { x: box.x, y: box.y + top, width: box.width, height },
+        fullPage: true,
+        animations: "disabled",
+        timeout: 15_000,
+      });
       chunks.push({ png, width: png.readUInt32BE(16), height: png.readUInt32BE(20) });
     }
     return { chunks, cut: chunks.length * chunkCss < box.height - 1 };
@@ -121,7 +153,11 @@ export class View {
     const loc = this.page.locator(`[data-id="${id}"]`).first();
     const sel = isFrame(getNode(this.doc, id)) ? null : `[data-id="${id}"]`;
     await this.page.evaluate((sel) => {
-      document.querySelectorAll(".host").forEach((h) => h.shadowRoot?.querySelectorAll("style[data-export]").forEach((s) => s.remove()));
+      document.querySelectorAll(".host").forEach((h) => {
+        h.shadowRoot?.querySelectorAll("style[data-export]").forEach((s) => {
+          s.remove();
+        });
+      });
       document.body.removeAttribute("style");
       const el = sel ? [...document.querySelectorAll(".host")].map((h) => h.shadowRoot?.querySelector(sel)).find(Boolean) : null;
       if (!el) return;
@@ -134,23 +170,35 @@ export class View {
     const box = await loc.boundingBox();
     if (!box || box.width < 1 || box.height < 1) throw new Error(`"${id}" isn't visible (hidden, or it has no size).`);
     if (format !== "pdf") {
-      return loc.screenshot({ animations: "disabled", timeout: 30_000, ...(format === "jpg" ? { type: "jpeg", quality: 92 } : { omitBackground: true }) });
+      return loc.screenshot({
+        animations: "disabled",
+        timeout: 30_000,
+        ...(format === "jpg" ? { type: "jpeg", quality: 92 } : { omitBackground: true }),
+      });
     }
     // Print on one page the layer's size, the page shifted so the layer sits at its origin. Fixed, so
     // printing doesn't split the page into page-sized pieces first (a shifted layer would land on a later page).
     await this.page.emulateMedia({ media: "screen" });
-    await this.page.evaluate(({ x, y }) => {
-      Object.assign(document.body.style, { position: "fixed", left: `${-(x + scrollX)}px`, top: `${-(y + scrollY)}px` });
-    }, { x: box.x, y: box.y });
+    await this.page.evaluate(
+      ({ x, y }) => {
+        Object.assign(document.body.style, { position: "fixed", left: `${-(x + scrollX)}px`, top: `${-(y + scrollY)}px` });
+      },
+      { x: box.x, y: box.y },
+    );
     return this.page.pdf({
-      width: `${Math.ceil(box.width)}px`, height: `${Math.ceil(box.height)}px`, printBackground: true, pageRanges: "1",
+      width: `${Math.ceil(box.width)}px`,
+      height: `${Math.ceil(box.height)}px`,
+      printBackground: true,
+      pageRanges: "1",
       margin: { top: "0", right: "0", bottom: "0", left: "0" },
     });
   }
 
   async inspect(frameId: string): Promise<Inspection> {
     const r = (await this.page.evaluate(`(${INSPECT_SOURCE})(${JSON.stringify({ frameId })})`)) as {
-      boxes: Record<string, Box>; problems: Problem[]; fonts: { family: string; loaded: boolean }[];
+      boxes: Record<string, Box>;
+      problems: Problem[];
+      fonts: { family: string; loaded: boolean }[];
     };
     return { boxes: new Map(Object.entries(r.boxes)), problems: r.problems, fonts: r.fonts };
   }

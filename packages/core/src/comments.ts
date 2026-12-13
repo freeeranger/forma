@@ -52,7 +52,7 @@ export function readComment(doc: Y.Doc, id: string): Comment | undefined {
     frame,
     target: (m.get("target") as string | null) ?? null,
     // A pin on a frame is on that frame's page, wherever the frame has moved since.
-    page: frame && getNode(doc, frame) ? pageOf(doc, frame) ?? null : ((m.get("page") as string | null) ?? null),
+    page: frame && getNode(doc, frame) ? (pageOf(doc, frame) ?? null) : ((m.get("page") as string | null) ?? null),
     x: Number(m.get("x") ?? 0),
     y: Number(m.get("y") ?? 0),
     author: String(m.get("author") ?? ""),
@@ -105,7 +105,7 @@ export function addComment(doc: Y.Doc, c: NewComment, origin: unknown): string {
     m.set("id", id);
     m.set("frame", c.frame);
     m.set("target", c.target ?? null);
-    m.set("page", c.page ?? (c.frame ? pageOf(doc, c.frame) ?? null : null));
+    m.set("page", c.page ?? (c.frame ? (pageOf(doc, c.frame) ?? null) : null));
     m.set("x", Math.round(c.x));
     m.set("y", Math.round(c.y));
     m.set("author", c.author);
@@ -179,11 +179,13 @@ export function loadComments(doc: Y.Doc, comments: Comment[], origin: unknown) {
         m.set(k, c[k] ?? null);
       }
       const replies = new Y.Array<Y.Map<unknown>>();
-      replies.push((c.replies ?? []).map((r) => {
-        const rm = new Y.Map<unknown>();
-        for (const k of ["id", "author", "text", "at", "ai"] as const) rm.set(k, r[k] ?? null);
-        return rm;
-      }));
+      replies.push(
+        (c.replies ?? []).map((r) => {
+          const rm = new Y.Map<unknown>();
+          for (const k of ["id", "author", "text", "at", "ai"] as const) rm.set(k, r[k] ?? null);
+          return rm;
+        }),
+      );
       m.set("replies", replies);
       map.set(c.id, m);
     }

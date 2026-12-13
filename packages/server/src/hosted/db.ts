@@ -56,18 +56,23 @@ export class Collection<T> {
   data: T;
   private writing: Promise<void> = Promise.resolve();
 
-  constructor(private file: string, initial: () => T) {
+  constructor(
+    private file: string,
+    initial: () => T,
+  ) {
     this.data = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as T) : initial();
   }
 
   /** Save the current data. One failed write doesn't block later ones. */
   save(): Promise<void> {
-    const snapshot = JSON.stringify(this.data, null, 2) + "\n";
-    this.writing = this.writing.catch(() => {}).then(async () => {
-      const tmp = `${this.file}.${process.pid}.tmp`;
-      await writeFile(tmp, snapshot, { mode: 0o600 });
-      await rename(tmp, this.file);
-    });
+    const snapshot = `${JSON.stringify(this.data, null, 2)}\n`;
+    this.writing = this.writing
+      .catch(() => {})
+      .then(async () => {
+        const tmp = `${this.file}.${process.pid}.tmp`;
+        await writeFile(tmp, snapshot, { mode: 0o600 });
+        await rename(tmp, this.file);
+      });
     return this.writing;
   }
 }
@@ -114,7 +119,11 @@ export class HostedDb {
     if (password.length < 8) throw new Error("Use a password of at least 8 characters.");
     if (this.userByEmail(e)) throw new Error("There's already an account with that email.");
     const user: UserRecord = {
-      id: shortId(), email: e, name: name.trim().slice(0, 60) || e.split("@")[0], password: await hashPassword(password), createdAt: Date.now(),
+      id: shortId(),
+      email: e,
+      name: name.trim().slice(0, 60) || e.split("@")[0],
+      password: await hashPassword(password),
+      createdAt: Date.now(),
     };
     this.users.data.users.push(user);
     await this.users.save();
@@ -163,8 +172,13 @@ export class HostedDb {
 
   async createFile(ownerId: string, name: string): Promise<FileRecord> {
     const f: FileRecord = {
-      id: shortId(), name: name.trim().slice(0, 100) || "Untitled", ownerId, members: {}, shares: [],
-      createdAt: Date.now(), updatedAt: Date.now(),
+      id: shortId(),
+      name: name.trim().slice(0, 100) || "Untitled",
+      ownerId,
+      members: {},
+      shares: [],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
     };
     this.files.data.files.push(f);
     await this.files.save();

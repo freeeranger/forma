@@ -8,14 +8,15 @@ import { useState, type KeyboardEvent } from "react";
 import { ArrowUp, FileText, Sparkles } from "lucide-react";
 import { briefText } from "@design/core";
 import { cn } from "@/lib/utils";
-import { doc } from "../doc";
-import { canEdit, useEditor } from "../state";
+import { doc } from "../state/doc";
+import { canEdit, useEditor } from "../state/store";
 import { Button } from "../ui/button";
 import { Code } from "../ui/highlight";
 import { Textarea } from "../ui/textarea";
 import { IDEAS } from "./chat/ideas";
 import { useChat } from "./chat/store";
 import { Suggestions } from "./chat/elements/suggestion";
+import { useChanges } from "../state/changes";
 
 function useMcpCommand() {
   const server = useEditor((s) => s.server);
@@ -34,12 +35,12 @@ export function ConnectCard({ compact = false, title = "Connect your AI" }: { co
   return (
     <div className={cn("flex flex-col gap-1.5", compact && "mx-3 mt-4 border-t pt-3")}>
       <p className="font-semibold">{title}</p>
-      <p className="text-muted-foreground">
-        Add this canvas to Claude Code (or any MCP client) using your own subscription:
-      </p>
+      <p className="text-muted-foreground">Add this canvas to Claude Code (or any MCP client) using your own subscription:</p>
       <div className="flex items-center gap-2 rounded-md bg-muted py-1.5 pr-1.5 pl-2.5">
         <Code code={cmd} lang="shell" className="min-w-0 flex-1 wrap-anywhere select-all" />
-        <Button variant="outline" size="sm" onClick={copy}>{copied ? "Copied" : "Copy"}</Button>
+        <Button variant="outline" size="sm" onClick={copy}>
+          {copied ? "Copied" : "Copy"}
+        </Button>
       </div>
     </div>
   );
@@ -54,12 +55,14 @@ function startWith(text: string) {
 
 /** One line about the brief, with a button to write or edit it. */
 export function BriefNote() {
-  useEditor((s) => s.version);
+  useChanges(["structure"]);
   const has = !!briefText(doc).trim();
   return (
     <p className="m-0 flex items-center gap-2 text-xs text-muted-foreground">
       <FileText className="size-3.5 flex-none" aria-hidden />
-      <span className="flex-1">{has ? "The AI follows your design brief." : "Tell the AI what this is for, the brand and the rules: it reads the brief first."}</span>
+      <span className="flex-1">
+        {has ? "The AI follows your design brief." : "Tell the AI what this is for, the brand and the rules: it reads the brief first."}
+      </span>
       <Button variant="link" size="xs" className="text-xs" onClick={() => useEditor.getState().set({ dialog: "brief" })}>
         {has ? "Edit brief" : "Write a brief"}
       </Button>
@@ -90,7 +93,9 @@ export function EmptyState() {
             <h1 className="m-0 flex items-center gap-2 text-lg font-semibold">
               <Sparkles className="size-4 text-ai" aria-hidden /> What do you want to design?
             </h1>
-            <p className="m-0 text-sm text-muted-foreground">Frames appear here as the AI works. Then select anything to refine it, by hand or by asking.</p>
+            <p className="m-0 text-sm text-muted-foreground">
+              Frames appear here as the AI works. Then select anything to refine it, by hand or by asking.
+            </p>
           </div>
           <div className="relative">
             <Textarea
@@ -101,7 +106,14 @@ export function EmptyState() {
               onChange={(e) => setText(e.target.value)}
               onKeyDown={onKeyDown}
             />
-            <Button size="icon-sm" className="absolute right-2 bottom-2 rounded-full" aria-label="Start designing" title="Send to the AI chat (Enter)" disabled={!text.trim()} onClick={() => startWith(text)}>
+            <Button
+              size="icon-sm"
+              className="absolute right-2 bottom-2 rounded-full"
+              aria-label="Start designing"
+              title="Send to the AI chat (Enter)"
+              disabled={!text.trim()}
+              onClick={() => startWith(text)}
+            >
               <ArrowUp />
             </Button>
           </div>
@@ -113,14 +125,17 @@ export function EmptyState() {
           <h1 className="m-0 flex items-center gap-2 text-lg font-semibold">
             <Sparkles className="size-4 text-ai" aria-hidden /> Describe it in the chat
           </h1>
-          <p className="m-0 text-sm text-muted-foreground">Frames appear here as the AI works. Then select anything to refine it, by hand or by asking.</p>
+          <p className="m-0 text-sm text-muted-foreground">
+            Frames appear here as the AI works. Then select anything to refine it, by hand or by asking.
+          </p>
         </div>
       )}
       {!chat && (
         <div className="flex flex-col gap-1">
           <h1 className="m-0 text-lg font-semibold">Empty canvas</h1>
           <p className="m-0 text-sm text-muted-foreground">
-            Ask your agent to design something, for example “Design a landing page for a coffee subscription.” Frames appear here as it works.
+            Ask your agent to design something, for example “Design a landing page for a coffee subscription.” Frames appear here as it
+            works.
           </p>
         </div>
       )}

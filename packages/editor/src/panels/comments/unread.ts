@@ -6,11 +6,12 @@
  */
 import { create } from "zustand";
 import { commentsOf, listComments, listPages, readComment, type Comment } from "@design/core";
-import { fileId } from "../../api";
-import { zoomToSelection } from "../../commands";
-import { doc } from "../../doc";
-import { goToPage } from "../../page";
-import { useEditor } from "../../state";
+import { fileId } from "../../lib/api";
+import { zoomToSelection } from "../../commands/editing";
+import { doc } from "../../state/doc";
+import { goToPage } from "../../state/page";
+import { useEditor } from "../../state/store";
+import { useChanges } from "../../state/changes";
 
 type Message = { id: string; author: string; text: string; ai: boolean };
 /** Thread id → id of the last message this viewer has seen. */
@@ -44,7 +45,7 @@ const countUnread = (seen = useSeen.getState().seen) => (seen ? allThreads().fil
 
 /** Unread threads in the whole design (for a badge on the Comments button). */
 export function useUnreadCount(): number {
-  useEditor((s) => s.version);
+  useChanges(["comments"]);
   useEditor((s) => s.me?.user.name);
   const seen = useSeen((s) => s.seen);
   return countUnread(seen);
@@ -222,4 +223,3 @@ export function startNotifier() {
   };
   return stopOnce();
 }
-

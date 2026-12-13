@@ -28,12 +28,14 @@ export function UserMessage({ text, images, actions }: { text: string; images?: 
       {!!images?.length && (
         <div className="chat-msg-images flex flex-wrap justify-end gap-1">
           {images.map((src, i) => (
-            <img key={i} src={src} alt={`Attached image ${i + 1}`} className="size-16 rounded-md border bg-muted object-cover" />
+            <img key={i} src={src} alt={`Attachment ${i + 1}`} className="size-16 rounded-md border bg-muted object-cover" />
           ))}
         </div>
       )}
       <div className="flex min-w-0 max-w-full flex-row-reverse items-end gap-1">
-        <div className="chat-bubble min-w-0 rounded-xl rounded-br-sm bg-muted px-3 py-2 text-sm/relaxed whitespace-pre-wrap wrap-anywhere">{text}</div>
+        <div className="chat-bubble min-w-0 rounded-xl rounded-br-sm bg-muted px-3 py-2 text-sm/relaxed whitespace-pre-wrap wrap-anywhere">
+          {text}
+        </div>
         {actions}
       </div>
     </div>
@@ -59,7 +61,13 @@ export function Notice({ children }: { children: ReactNode }) {
 }
 
 /** An inline block for errors and other stops (usage limit, signed out), with what to do next. */
-export function Alert({ icon: Icon, tone, title, children, actions }: {
+export function Alert({
+  icon: Icon,
+  tone,
+  title,
+  children,
+  actions,
+}: {
   icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
   tone: "error" | "info";
   title: string;

@@ -14,16 +14,25 @@ export type ConversationHandle = { toBottom: (smooth?: boolean) => void };
 
 const reduce = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function Conversation({ ref, label, className, children }: {
+export function Conversation({
+  ref,
+  label,
+  className,
+  children,
+}: {
   ref?: Ref<ConversationHandle>;
   label: string;
   className?: string;
   children: ReactNode;
 }) {
   const ctx = useRef<StickToBottomContext>(null);
-  useImperativeHandle(ref, () => ({
-    toBottom: (smooth = false) => void ctx.current?.scrollToBottom(smooth && !reduce() ? "smooth" : "instant"),
-  }), []);
+  useImperativeHandle(
+    ref,
+    () => ({
+      toBottom: (smooth = false) => void ctx.current?.scrollToBottom(smooth && !reduce() ? "smooth" : "instant"),
+    }),
+    [],
+  );
   // Name the scroller as a region and make it a tab stop (StickToBottom renders that element).
   useEffect(() => {
     const el = ctx.current?.scrollRef.current;

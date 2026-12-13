@@ -19,9 +19,32 @@ import { basename, dirname, join, relative } from "node:path";
 import { watch, type FSWatcher } from "chokidar";
 import * as Y from "yjs";
 import {
-  commentsOf, commentsToJSON, DEFAULT_TOKENS, deleteNodes, ensurePage, frameInfo, frameOf, framesOf, getNode, listPages, nodesOf,
-  loadComments, loadFrame, reloadFrame, briefText, setBrief, pageOf, safeCssText, pagesOf, reader, serialize, setTokensCss, tokensCss, updateFrame,
-  type Comment, type PageInfo,
+  commentsOf,
+  commentsToJSON,
+  DEFAULT_TOKENS,
+  deleteNodes,
+  ensurePage,
+  frameInfo,
+  frameOf,
+  framesOf,
+  getNode,
+  listPages,
+  nodesOf,
+  loadComments,
+  loadFrame,
+  reloadFrame,
+  briefText,
+  setBrief,
+  pageOf,
+  safeCssText,
+  pagesOf,
+  reader,
+  serialize,
+  setTokensCss,
+  tokensCss,
+  updateFrame,
+  type Comment,
+  type PageInfo,
 } from "@design/core";
 
 export const DISK = "disk";
@@ -30,7 +53,11 @@ type FrameEntry = { id: string; file: string; x: number; y: number; page?: strin
 type DesignJson = { version: 2; pages: PageInfo[]; frames: FrameEntry[] };
 
 const slug = (s: string) =>
-  s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "frame";
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 40) || "frame";
 
 export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloaded: [string] }> {
   readonly doc = new Y.Doc();
@@ -101,12 +128,14 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
     this.doc.transact(() => {
       const list = pagesOf(this.doc);
       list.delete(0, list.length);
-      list.push(pages.map((p) => {
-        const m = new Y.Map<string>();
-        m.set("id", p.id);
-        m.set("name", p.name ?? "Page");
-        return m;
-      }));
+      list.push(
+        pages.map((p) => {
+          const m = new Y.Map<string>();
+          m.set("id", p.id);
+          m.set("name", p.name ?? "Page");
+          return m;
+        }),
+      );
     }, DISK);
   }
 
@@ -119,7 +148,9 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
     const html = await readFile(path, "utf8");
     this.lastWritten.set(entry.file, html);
     try {
-      const { ids: [id] } = loadFrame(this.doc, html, { x: entry.x, y: entry.y }, DISK, index, entry.page);
+      const {
+        ids: [id],
+      } = loadFrame(this.doc, html, { x: entry.x, y: entry.y }, DISK, index, entry.page);
       this.fileFor.set(id, entry.file);
     } catch (e) {
       console.warn(`[design] could not load ${entry.file}: ${(e as Error).message}`);
@@ -178,7 +209,7 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
   frameFileHTML(id: string): string {
     const { css } = frameInfo(this.doc, id);
     const body = serialize(reader(this.doc), id);
-    return (css ? `<style>\n${safeCssText(css)}\n</style>\n` : "") + body + "\n";
+    return `${(css ? `<style>\n${safeCssText(css)}\n</style>\n` : "") + body}\n`;
   }
 
   /** Write everything that changed. Saves never overlap. */
@@ -221,7 +252,7 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
     await this.write("tokens.css", tokensCss(this.doc));
     if (briefText(this.doc) || this.lastWritten.has("design.md")) await this.write("design.md", briefText(this.doc));
     if (commentsOf(this.doc).size || this.lastWritten.has("comments.json")) {
-      await this.write("comments.json", JSON.stringify({ comments: commentsToJSON(this.doc) }, null, 2) + "\n");
+      await this.write("comments.json", `${JSON.stringify({ comments: commentsToJSON(this.doc) }, null, 2)}\n`);
     }
     this.emit("saved");
   }
@@ -280,6 +311,16 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
     this.watcher.on("add", onChange).on("change", onChange).on("unlink", onChange);
   }
 
+  /**
+   * The file now holds content we didn't write (merged in): our earlier writes can no longer be
+   * the watcher catching up (the file has held other content since), so they stop counting as
+   * ours. Otherwise putting a file back to an earlier saved version (git checkout) would be ignored.
+   */
+  private tookOutside(rel: string, content: string) {
+    this.lastWritten.set(rel, content);
+    this.recentWrites.delete(rel);
+  }
+
   /** Has this file changed on disk in a way we didn't write? Then return what's there. */
   private async outsideContent(rel: string): Promise<string | null> {
     const written = this.lastWritten.get(rel);
@@ -293,7 +334,7 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
     const content = await this.outsideContent(rel);
     if (content === null) return;
     const base = this.lastWritten.get(rel);
-    this.lastWritten.set(rel, content);
+    this.tookOutside(rel, content);
     if (reloadFrame(this.doc, id, content, DISK, base)?.changes) {
       console.log(`[design] merged ${rel} (changed on disk)`);
       this.emit("reloaded", rel);
@@ -306,12 +347,12 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
     if (content !== null && (this.lastWritten.get(rel) === content || this.recentWrites.get(rel)?.includes(content))) return; // our own write
     try {
       if (rel === "tokens.css" && content !== null) {
-        this.lastWritten.set(rel, content);
+        this.tookOutside(rel, content);
         setTokensCss(this.doc, content, DISK);
       } else if (rel === "comments.json" && content !== null) {
         await this.loadCommentsFile();
       } else if (rel === "design.md" && content !== null) {
-        this.lastWritten.set(rel, content);
+        this.tookOutside(rel, content);
         setBrief(this.doc, content, DISK);
       } else if (rel === "design.json" && content !== null) {
         await this.reconcileDesignJson();
@@ -325,7 +366,7 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
         }
         // Merge only what changed on disk since our last write, so edits made meanwhile survive.
         const base = this.lastWritten.get(rel);
-        this.lastWritten.set(rel, content);
+        this.tookOutside(rel, content);
         const r = reloadFrame(this.doc, id, content, DISK, base);
         if (r) {
           if (!r.changes) return;
@@ -358,7 +399,9 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
         await this.loadFrameFile(entry);
       }
     }
-    const gone = framesOf(this.doc).toArray().filter((id) => !listed.has(id));
+    const gone = framesOf(this.doc)
+      .toArray()
+      .filter((id) => !listed.has(id));
     if (gone.length) deleteNodes(this.doc, gone, DISK);
     for (const id of gone) this.fileFor.delete(id);
     ensurePage(this.doc, DISK);
@@ -371,4 +414,4 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
   }
 }
 
-const designJson = (d: DesignJson) => JSON.stringify(d, null, 2) + "\n";
+const designJson = (d: DesignJson) => `${JSON.stringify(d, null, 2)}\n`;

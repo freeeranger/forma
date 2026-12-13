@@ -19,8 +19,8 @@
 @import "tw-animate-css";
 @import "./shadcn.css";
 /* Streamdown (chat replies): its classes, and the keyframes for words fading in as they stream. */
-@source "../../../../node_modules/streamdown/dist/*.js";
 @import "streamdown/styles.css";
+@source "../../../../node_modules/streamdown/dist/*.js";
 
 :root {
   --of-bg: #ffffff;
@@ -47,9 +47,18 @@
   --of-danger-text: #d92d20;
   --of-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), 0 10px 32px rgb(0 0 0 / 0.16);
   /* Syntax highlighting (4.5:1 or better on code backgrounds) */
-  --hl-tag: #116329; --hl-attr: #6639ba; --hl-string: #0a3069; --hl-prop: #0550ae; --hl-keyword: #cf222e;
-  --hl-number: #0550ae; --hl-comment: #59636e; --hl-selector: #6639ba; --hl-fn: #8250df; --hl-var: #953800;
-  --hl-punct: #57606a; --hl-value: #1f2328;
+  --hl-tag: #116329;
+  --hl-attr: #6639ba;
+  --hl-string: #0a3069;
+  --hl-prop: #0550ae;
+  --hl-keyword: #cf222e;
+  --hl-number: #0550ae;
+  --hl-comment: #59636e;
+  --hl-selector: #6639ba;
+  --hl-fn: #8250df;
+  --hl-var: #953800;
+  --hl-punct: #57606a;
+  --hl-value: #1f2328;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -67,9 +76,18 @@
     --of-ai-soft: #2c2142;
     --of-component: #b68cff;
     --of-shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 10px 32px rgb(0 0 0 / 0.5);
-    --hl-tag: #7ee787; --hl-attr: #d2a8ff; --hl-string: #a5d6ff; --hl-prop: #79c0ff; --hl-keyword: #ff7b72;
-    --hl-number: #79c0ff; --hl-comment: #8b949e; --hl-selector: #d2a8ff; --hl-fn: #d2a8ff; --hl-var: #ffa657;
-    --hl-punct: #a0a7b0; --hl-value: #e6edf3;
+    --hl-tag: #7ee787;
+    --hl-attr: #d2a8ff;
+    --hl-string: #a5d6ff;
+    --hl-prop: #79c0ff;
+    --hl-keyword: #ff7b72;
+    --hl-number: #79c0ff;
+    --hl-comment: #8b949e;
+    --hl-selector: #d2a8ff;
+    --hl-fn: #d2a8ff;
+    --hl-var: #ffa657;
+    --hl-punct: #a0a7b0;
+    --hl-value: #e6edf3;
     color-scheme: dark;
   }
 }
@@ -136,42 +154,99 @@
 }
 
 @layer base {
-  *, ::before, ::after { border-color: var(--of-border); }
-  html, body, #root { height: 100%; margin: 0; }
+  *,
+  ::before,
+  ::after {
+    border-color: var(--of-border);
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+  }
   body {
-    font: 12px/1.4 var(--of-font);
+    font: 12px / 1.4 var(--of-font);
     color: var(--of-text);
     background: var(--of-bg);
     -webkit-font-smoothing: antialiased;
     overflow: hidden;
   }
-  button:not(:disabled), [role="button"]:not(:disabled) { cursor: pointer; }
-  code { font-family: var(--of-mono); font-size: 11px; }
-  ::placeholder { color: var(--of-muted); opacity: 1; }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  code {
+    font-family: var(--of-mono);
+    font-size: 11px;
+  }
+  ::placeholder {
+    color: var(--of-muted);
+    opacity: 1;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *:not(.spin, .pulse), ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  *:not(.spin, .pulse),
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* Syntax highlighting colors (ui/highlight.tsx renders `hl-<kind>` spans; token colors above). */
 @layer components {
-  .hl-tag { color: var(--hl-tag); }
-  .hl-attr { color: var(--hl-attr); }
-  .hl-string { color: var(--hl-string); }
-  .hl-prop { color: var(--hl-prop); }
-  .hl-keyword { color: var(--hl-keyword); }
-  .hl-number { color: var(--hl-number); }
-  .hl-comment { color: var(--hl-comment); font-style: italic; }
-  .hl-selector { color: var(--hl-selector); }
-  .hl-fn { color: var(--hl-fn); }
-  .hl-var { color: var(--hl-var); }
-  .hl-punct { color: var(--hl-punct); }
-  .hl-value { color: var(--hl-value); }
-  .hl-color { color: var(--hl-number); white-space: nowrap; }
+  .hl-tag {
+    color: var(--hl-tag);
+  }
+  .hl-attr {
+    color: var(--hl-attr);
+  }
+  .hl-string {
+    color: var(--hl-string);
+  }
+  .hl-prop {
+    color: var(--hl-prop);
+  }
+  .hl-keyword {
+    color: var(--hl-keyword);
+  }
+  .hl-number {
+    color: var(--hl-number);
+  }
+  .hl-comment {
+    color: var(--hl-comment);
+    font-style: italic;
+  }
+  .hl-selector {
+    color: var(--hl-selector);
+  }
+  .hl-fn {
+    color: var(--hl-fn);
+  }
+  .hl-var {
+    color: var(--hl-var);
+  }
+  .hl-punct {
+    color: var(--hl-punct);
+  }
+  .hl-value {
+    color: var(--hl-value);
+  }
+  .hl-color {
+    color: var(--hl-number);
+    white-space: nowrap;
+  }
   .hl-swatch {
-    display: inline-block; width: 0.8em; height: 0.8em; margin: 0 0.25em 0 0.05em; vertical-align: -0.08em;
-    border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px rgb(127 127 127 / 0.45);
+    display: inline-block;
+    width: 0.8em;
+    height: 0.8em;
+    margin: 0 0.25em 0 0.05em;
+    vertical-align: -0.08em;
+    border-radius: var(--radius-xs);
+    box-shadow: inset 0 0 0 1px rgb(127 127 127 / 0.45);
   }
 }
 
@@ -182,14 +257,49 @@
  * over the window (canvas/shield.ts): a rule on every element (`.is-dragging *`) would restyle
  * every layer of every frame at the start and end of each drag.
  */
-.gesture-shield { display: none; position: fixed; inset: 0; z-index: 2147483647; }
-:is(.is-panning, .is-dragging) .gesture-shield { display: block; cursor: grabbing; }
-.is-scrubbing .gesture-shield { display: block; cursor: ew-resize; }
-body.is-resizing { cursor: col-resize; user-select: none; }
-body.is-resizing iframe { pointer-events: none; }
+.gesture-shield {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+}
+:is(.is-panning, .is-dragging) .gesture-shield {
+  display: block;
+  cursor: grabbing;
+}
+.is-scrubbing .gesture-shield {
+  display: block;
+  cursor: ew-resize;
+}
+body.is-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+body.is-resizing iframe {
+  pointer-events: none;
+}
 
 /* Prototype transitions in the preview. They animate `translate`, so they combine with the device frame's scale(). */
-@keyframes preview-dissolve { from { opacity: 0; } }
-@keyframes preview-slide-left { from { translate: 40% 0; opacity: 0; } }
-@keyframes preview-slide-right { from { translate: -40% 0; opacity: 0; } }
-@keyframes preview-slide-up { from { translate: 0 30%; opacity: 0; } }
+@keyframes preview-dissolve {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes preview-slide-left {
+  from {
+    translate: 40% 0;
+    opacity: 0;
+  }
+}
+@keyframes preview-slide-right {
+  from {
+    translate: -40% 0;
+    opacity: 0;
+  }
+}
+@keyframes preview-slide-up {
+  from {
+    translate: 0 30%;
+    opacity: 0;
+  }
+}

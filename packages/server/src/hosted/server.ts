@@ -62,7 +62,11 @@ class WorkspacePool {
   private open = new Map<string, { ws: Promise<Workspace>; router?: Router; used: number }>();
   private sweeper: NodeJS.Timeout;
 
-  constructor(private db: HostedDb, private publicUrl: string, private routerFor: (ws: Workspace, file: FileRecord) => Router) {
+  constructor(
+    private db: HostedDb,
+    private publicUrl: string,
+    private routerFor: (ws: Workspace, file: FileRecord) => Router,
+  ) {
     this.sweeper = setInterval(() => void this.sweep(), 60_000);
     this.sweeper.unref();
   }
@@ -143,7 +147,10 @@ export async function startHosted(opts: HostedOptions) {
   const settingsCache = new Map<string, SettingsStore>();
   const settingsFor = (userId: string) => {
     let s = settingsCache.get(userId);
-    if (!s) settingsCache.set(userId, (s = new SettingsStore(db.settingsFile(userId))));
+    if (!s) {
+      s = new SettingsStore(db.settingsFile(userId));
+      settingsCache.set(userId, s);
+    }
     return s;
   };
 
@@ -179,9 +186,14 @@ export async function startHosted(opts: HostedOptions) {
   };
 
   const fileAccess = (user: UserRecord, active: string): FileAccess => ({
-    list: () => db.filesFor(user.id).map((f) => ({
-      id: f.id, name: f.name, role: db.roleOf(f, user.id)!, active: f.id === active, url: `${publicUrl}/d/${f.id}`,
-    })),
+    list: () =>
+      db.filesFor(user.id).map((f) => ({
+        id: f.id,
+        name: f.name,
+        role: db.roleOf(f, user.id)!,
+        active: f.id === active,
+        url: `${publicUrl}/d/${f.id}`,
+      })),
     open: async (id) => {
       const f = db.file(id);
       if (!f || !db.roleOf(f, user.id)) throw new Error(`No file #${id} (call list_files).`);
@@ -200,39 +212,45 @@ export async function startHosted(opts: HostedOptions) {
   };
 
   const toolContext = (ws: Workspace, user: UserRecord, agent: string, files?: FileAccess): ToolContext => ({
-    ws, agent, user: toUser(user), allowPrivateUrls: false, files,
+    ws,
+    agent,
+    user: toUser(user),
+    allowPrivateUrls: false,
+    files,
     figmaToken: () => settingsFor(user.id).get().figmaToken,
-    reportGap: (line) => void appendFile(join(opts.dataDir, "agent-gaps.log"), line.replace(/\n/g, " ") + "\n").catch(() => {}),
+    reportGap: (line) => void appendFile(join(opts.dataDir, "agent-gaps.log"), `${line.replace(/\n/g, " ")}\n`).catch(() => {}),
   });
 
-  const pool = new WorkspacePool(db, publicUrl, (ws, file) => workspaceRouter(ws, {
-    access: (req) => {
-      const f = db.file(file.id);
-      return f ? accessTo(req, f) : null;
-    },
-    // /d/<id>/mcp is answered before this router (it needs bearer auth, not cookies).
-    mcpContext: (_req, res) => {
-      res.status(404).end();
-      return null;
-    },
-    extend: (router, need) => {
-      const userOf = (req: Request) => {
-        const u = sessionUser(req);
-        if (!u) throw new Error("Sign in first.");
-        return u;
-      };
-      mountChat(router, need, {
-        ws,
-        settings: (req) => settingsFor(userOf(req).id),
-        context: (req) => toolContext(ws, userOf(req), "Chat"),
-      });
-      mountImports(router, need, {
-        ws,
-        context: (req) => toolContext(ws, userOf(req), "Import"),
-        figmaToken: (req) => settingsFor(userOf(req).id).get().figmaToken,
-      });
-    },
-  }));
+  const pool = new WorkspacePool(db, publicUrl, (ws, file) =>
+    workspaceRouter(ws, {
+      access: (req) => {
+        const f = db.file(file.id);
+        return f ? accessTo(req, f) : null;
+      },
+      // /d/<id>/mcp is answered before this router (it needs bearer auth, not cookies).
+      mcpContext: (_req, res) => {
+        res.status(404).end();
+        return null;
+      },
+      extend: (router, need) => {
+        const userOf = (req: Request) => {
+          const u = sessionUser(req);
+          if (!u) throw new Error("Sign in first.");
+          return u;
+        };
+        mountChat(router, need, {
+          ws,
+          settings: (req) => settingsFor(userOf(req).id),
+          context: (req) => toolContext(ws, userOf(req), "Chat"),
+        });
+        mountImports(router, need, {
+          ws,
+          context: (req) => toolContext(ws, userOf(req), "Import"),
+          figmaToken: (req) => settingsFor(userOf(req).id).get().figmaToken,
+        });
+      },
+    }),
+  );
 
   const app = express();
   app.disable("x-powered-by");
@@ -249,23 +267,31 @@ export async function startHosted(opts: HostedOptions) {
   });
 
   // OAuth authorization server + metadata for the account-level MCP endpoint.
-  app.use(mcpAuthRouter({
-    provider: oauth,
-    issuerUrl: base,
-    resourceServerUrl: new URL("/mcp", base),
-    scopesSupported: [SCOPE],
-    resourceName: "design",
-  }));
+  app.use(
+    mcpAuthRouter({
+      provider: oauth,
+      issuerUrl: base,
+      resourceServerUrl: new URL("/mcp", base),
+      scopesSupported: [SCOPE],
+      resourceName: "design",
+    }),
+  );
   app.get("/.well-known/oauth-protected-resource/d/:id/mcp", (req, res) => {
-    res.json({ resource: `${publicUrl}/d/${req.params.id}/mcp`, authorization_servers: [base.href], scopes_supported: [SCOPE], resource_name: "design" });
+    res.json({
+      resource: `${publicUrl}/d/${req.params.id}/mcp`,
+      authorization_servers: [base.href],
+      scopes_supported: [SCOPE],
+      resource_name: "design",
+    });
   });
 
-  const bearer = (path: string) => requireBearerAuth({ verifier: oauth, resourceMetadataUrl: `${publicUrl}/.well-known/oauth-protected-resource${path}` });
+  const bearer = (path: string) =>
+    requireBearerAuth({ verifier: oauth, resourceMetadataUrl: `${publicUrl}/.well-known/oauth-protected-resource${path}` });
   const mcpUser = (req: Request): UserRecord | null => {
     const userId = req.auth?.extra?.userId;
     const resource = req.auth?.resource;
     if (resource && !resource.href.startsWith(publicUrl)) return null; // token minted for another server
-    return typeof userId === "string" ? db.userById(userId) ?? null : null;
+    return typeof userId === "string" ? (db.userById(userId) ?? null) : null;
   };
   app.all("/mcp", bearer("/mcp"), async (req, res) => {
     const user = mcpUser(req);
@@ -275,15 +301,19 @@ export async function startHosted(opts: HostedOptions) {
     const ctx = toolContext(ws, user, agentName(req.headers["user-agent"]), fileAccess(user, active));
     await serveMcp({ ...ctx, readOnly: db.roleOf(db.file(active)!, user.id) === "view" }, req, res);
   });
-  app.all("/d/:id/mcp", (req, res, next) => bearer(`/d/${req.params.id}/mcp`)(req, res, next), async (req, res) => {
-    const user = mcpUser(req);
-    const file = db.file(String(req.params.id));
-    if (!user || !file || !db.roleOf(file, user.id)) return void res.status(404).json({ error: "No such file." });
-    const ws = await pool.get(file.id);
-    // A view-only member's agent can read but not edit.
-    const ctx = toolContext(ws, user, agentName(req.headers["user-agent"]));
-    await serveMcp(db.roleOf(file, user.id) === "view" ? { ...ctx, readOnly: true } : ctx, req, res);
-  });
+  app.all(
+    "/d/:id/mcp",
+    (req, res, next) => bearer(`/d/${req.params.id}/mcp`)(req, res, next),
+    async (req, res) => {
+      const user = mcpUser(req);
+      const file = db.file(String(req.params.id));
+      if (!user || !file || !db.roleOf(file, user.id)) return void res.status(404).json({ error: "No such file." });
+      const ws = await pool.get(file.id);
+      // A view-only member's agent can read but not edit.
+      const ctx = toolContext(ws, user, agentName(req.headers["user-agent"]));
+      await serveMcp(db.roleOf(file, user.id) === "view" ? { ...ctx, readOnly: true } : ctx, req, res);
+    },
+  );
 
   // ---------- sign in ----------
 
@@ -303,7 +333,11 @@ export async function startHosted(opts: HostedOptions) {
     const user = db.userByEmail(email);
     // Always hash, so response time doesn't reveal whether the account exists.
     const ok = await verifyPassword(String(req.body.password ?? ""), user?.password ?? "scrypt:00:00");
-    if (!user || !ok) return void res.status(401).type("html").send(loginPage({ next, email, allowSignup, error: "Wrong email or password." }));
+    if (!user || !ok)
+      return void res
+        .status(401)
+        .type("html")
+        .send(loginPage({ next, email, allowSignup, error: "Wrong email or password." }));
     await signIn(res, user, next);
   });
   app.get("/signup", (req, res) => {
@@ -317,7 +351,10 @@ export async function startHosted(opts: HostedOptions) {
       const user = await db.createUser(String(req.body.email ?? ""), String(req.body.name ?? ""), String(req.body.password ?? ""));
       await signIn(res, user, next);
     } catch (e) {
-      res.status(400).type("html").send(signupPage({ next, email: req.body.email, name: req.body.name, error: (e as Error).message }));
+      res
+        .status(400)
+        .type("html")
+        .send(signupPage({ next, email: req.body.email, name: req.body.name, error: (e as Error).message }));
     }
   });
   app.post("/logout", async (req, res) => {
@@ -334,10 +371,14 @@ export async function startHosted(opts: HostedOptions) {
     if (!user) return void res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
     const p = oauth.pending(String(req.query.request ?? ""));
     if (!p) return void res.status(400).type("html").send(messagePage("Link expired", "Start connecting again from your AI app."));
-    res.type("html").send(consentPage({
-      request: String(req.query.request), client: p.client.client_name ?? "An MCP client",
-      redirectHost: new URL(p.params.redirectUri).host, user: `${user.name} (${user.email})`,
-    }));
+    res.type("html").send(
+      consentPage({
+        request: String(req.query.request),
+        client: p.client.client_name ?? "An MCP client",
+        redirectHost: new URL(p.params.redirectUri).host,
+        user: `${user.name} (${user.email})`,
+      }),
+    );
   });
   app.post("/oauth/consent", form, async (req, res) => {
     const user = sessionUser(req);
@@ -345,7 +386,10 @@ export async function startHosted(opts: HostedOptions) {
     try {
       res.redirect(303, await oauth.decide(String(req.body.request ?? ""), user.id, req.body.decision === "allow"));
     } catch (e) {
-      res.status(400).type("html").send(messagePage("Couldn't connect", (e as Error).message));
+      res
+        .status(400)
+        .type("html")
+        .send(messagePage("Couldn't connect", (e as Error).message));
     }
   });
 
@@ -369,13 +413,26 @@ export async function startHosted(opts: HostedOptions) {
     return f;
   };
   const fileView = (f: FileRecord, userId: string) => ({
-    id: f.id, name: f.name, role: db.roleOf(f, userId), owner: db.userById(f.ownerId)?.name ?? "?", isOwner: f.ownerId === userId,
-    createdAt: f.createdAt, updatedAt: f.updatedAt, url: `/d/${f.id}`, mcpUrl: `${publicUrl}/d/${f.id}/mcp`,
+    id: f.id,
+    name: f.name,
+    role: db.roleOf(f, userId),
+    owner: db.userById(f.ownerId)?.name ?? "?",
+    isOwner: f.ownerId === userId,
+    createdAt: f.createdAt,
+    updatedAt: f.updatedAt,
+    url: `/d/${f.id}`,
+    mcpUrl: `${publicUrl}/d/${f.id}/mcp`,
   });
 
   api.get("/info", (req, res) => {
     const user = sessionUser(req);
-    res.json({ mode: "hosted", publicUrl, mcpUrl: `${publicUrl}/mcp`, user: user ? { ...toUser(user), email: user.email } : null, allowSignup });
+    res.json({
+      mode: "hosted",
+      publicUrl,
+      mcpUrl: `${publicUrl}/mcp`,
+      user: user ? { ...toUser(user), email: user.email } : null,
+      allowSignup,
+    });
   });
   api.get("/files", requireUser, (_req, res) => {
     const user = res.locals.user as UserRecord;
@@ -388,8 +445,12 @@ export async function startHosted(opts: HostedOptions) {
   api.patch("/files/:id", requireUser, async (req, res) => {
     const f = owned(req, res);
     if (!f) return;
-    if (db.roleOf(f, (res.locals.user as UserRecord).id) !== "edit") return void res.status(403).json({ error: "You can only view this file." });
-    f.name = String(req.body?.name ?? f.name).trim().slice(0, 100) || f.name;
+    if (db.roleOf(f, (res.locals.user as UserRecord).id) !== "edit")
+      return void res.status(403).json({ error: "You can only view this file." });
+    f.name =
+      String(req.body?.name ?? f.name)
+        .trim()
+        .slice(0, 100) || f.name;
     await db.files.save();
     res.json({ file: fileView(f, (res.locals.user as UserRecord).id) });
   });
@@ -422,8 +483,16 @@ export async function startHosted(opts: HostedOptions) {
   };
   // Link tokens are capabilities: only the owner sees them.
   const sharingView = (f: FileRecord, userId: string) => ({
-    shares: f.ownerId !== userId ? [] : f.shares.map((s) => ({ token: s.token, role: s.role, url: `${publicUrl}/s/${s.token}`, createdAt: s.createdAt })),
-    members: Object.entries(f.members).map(([id, role]) => ({ id, role, name: db.userById(id)?.name ?? "?", email: db.userById(id)?.email ?? "" })),
+    shares:
+      f.ownerId !== userId
+        ? []
+        : f.shares.map((s) => ({ token: s.token, role: s.role, url: `${publicUrl}/s/${s.token}`, createdAt: s.createdAt })),
+    members: Object.entries(f.members).map(([id, role]) => ({
+      id,
+      role,
+      name: db.userById(id)?.name ?? "?",
+      email: db.userById(id)?.email ?? "",
+    })),
     owner: { id: f.ownerId, name: db.userById(f.ownerId)?.name ?? "?", email: db.userById(f.ownerId)?.email ?? "" },
   });
   api.get("/files/:id/sharing", requireUser, (req, res) => {
@@ -475,7 +544,11 @@ export async function startHosted(opts: HostedOptions) {
       res.status(400).json({ error: (e as Error).message });
     }
   });
-  api.get("/connections", requireUser, (_req, res) => void res.json({ connections: oauth.connections((res.locals.user as UserRecord).id) }));
+  api.get(
+    "/connections",
+    requireUser,
+    (_req, res) => void res.json({ connections: oauth.connections((res.locals.user as UserRecord).id) }),
+  );
   api.delete("/connections/:clientId", requireUser, async (req, res) => {
     await oauth.disconnect((res.locals.user as UserRecord).id, String(req.params.clientId));
     res.json({ ok: true });
@@ -486,22 +559,29 @@ export async function startHosted(opts: HostedOptions) {
 
   app.get("/s/:token", async (req, res) => {
     const found = db.shareByToken(String(req.params.token));
-    if (!found) return void res.status(404).type("html").send(messagePage("Link not found", "This share link was removed or never existed."));
+    if (!found)
+      return void res.status(404).type("html").send(messagePage("Link not found", "This share link was removed or never existed."));
     const { file, share } = found;
     const user = sessionUser(req);
     if (share.role === "edit") {
       // Joining changes your access, so it takes a click (a POST), not just a visit.
       if (!user) return void res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
       if (db.roleOf(file, user.id) === "edit") return void res.redirect(302, `/d/${file.id}`);
-      return void res.type("html").send(joinPage({ token: share.token, file: file.name, owner: db.userById(file.ownerId)?.name ?? "someone" }));
+      return void res
+        .type("html")
+        .send(joinPage({ token: share.token, file: file.name, owner: db.userById(file.ownerId)?.name ?? "someone" }));
     }
-    res.setHeader("set-cookie", `${shareCookie(file.id)}=${share.token}; Path=/d/${file.id}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}; Max-Age=${365 * 86400}`);
+    res.setHeader(
+      "set-cookie",
+      `${shareCookie(file.id)}=${share.token}; Path=/d/${file.id}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}; Max-Age=${365 * 86400}`,
+    );
     res.redirect(302, `/d/${file.id}`);
   });
   app.post("/s/:token", async (req, res) => {
     const found = db.shareByToken(String(req.params.token));
     const user = sessionUser(req);
-    if (!found || found.share.role !== "edit") return void res.status(404).type("html").send(messagePage("Link not found", "This share link was removed or never existed."));
+    if (found?.share.role !== "edit")
+      return void res.status(404).type("html").send(messagePage("Link not found", "This share link was removed or never existed."));
     if (!user) return void res.redirect(303, `/login?next=${encodeURIComponent(`/s/${found.share.token}`)}`);
     if (db.roleOf(found.file, user.id) !== "edit" && found.file.ownerId !== user.id) {
       found.file.members[user.id] = "edit";

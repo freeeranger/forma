@@ -46,10 +46,7 @@ export function setTokensCss(doc: Y.Doc, css: string, origin: unknown) {
   let start = 0;
   while (start < prev.length && start < css.length && prev[start] === css[start]) start++;
   let end = 0;
-  while (
-    end < prev.length - start && end < css.length - start &&
-    prev[prev.length - 1 - end] === css[css.length - 1 - end]
-  ) end++;
+  while (end < prev.length - start && end < css.length - start && prev[prev.length - 1 - end] === css[css.length - 1 - end]) end++;
   doc.transact(() => {
     text.delete(start, prev.length - start - end);
     text.insert(start, css.slice(start, css.length - end));

@@ -2,10 +2,42 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as Y from "yjs";
 import {
-  ComponentSync, childrenOf, createComponent, createFrame, createInstance, deleteNodes, detachInstance, getNode,
-  insertHTML, instanceMain, isDirectInstance, listComponents, reader, refOf, resetInstance, serialize, setAttributes,
-  setStyles, setText, styleOf, groupNodes, addVariant, attrsOf, bindProperty, componentProps, componentSummary, createComponentSet,
-  framesOf, isFrame, listComponentSets, parentOf, setInstanceProps, setVariantValues, variantOf, variantProps, variantsOf,
+  ComponentSync,
+  childrenOf,
+  createComponent,
+  createFrame,
+  createInstance,
+  deleteNodes,
+  detachInstance,
+  getNode,
+  insertHTML,
+  instanceMain,
+  isDirectInstance,
+  listComponents,
+  reader,
+  refOf,
+  resetInstance,
+  serialize,
+  setAttributes,
+  setStyles,
+  setText,
+  styleOf,
+  groupNodes,
+  addVariant,
+  attrsOf,
+  bindProperty,
+  componentProps,
+  componentSummary,
+  createComponentSet,
+  framesOf,
+  isFrame,
+  listComponentSets,
+  parentOf,
+  setInstanceProps,
+  setVariantValues,
+  variantOf,
+  variantProps,
+  variantsOf,
 } from "./index";
 
 const kids = (doc: Y.Doc, id: string) => childrenOf(getNode(doc, id)!)!.toArray();
@@ -14,15 +46,25 @@ const html = (doc: Y.Doc, id: string) => serialize(reader(doc), id, { ids: false
 
 function setup() {
   const doc = new Y.Doc();
-  const { ids: [f] } = createFrame(doc, {
-    name: "Page",
-    html: `<button data-name="Button" style="padding: 8px; background: blue"><span data-name="Label" style="color: white">Buy</span></button><div data-name="Row" style="display: flex"></div>`,
-  }, "t");
+  const {
+    ids: [f],
+  } = createFrame(
+    doc,
+    {
+      name: "Page",
+      html: `<button data-name="Button" style="padding: 8px; background: blue"><span data-name="Label" style="color: white">Buy</span></button><div data-name="Row" style="display: flex"></div>`,
+    },
+    "t",
+  );
   const [button, row] = kids(doc, f);
   createComponent(doc, button, "t");
   const sync = new ComponentSync(doc);
-  const { ids: [a] } = createInstance(doc, button, row, undefined, "t");
-  const { ids: [b] } = createInstance(doc, button, row, undefined, "t");
+  const {
+    ids: [a],
+  } = createInstance(doc, button, row, undefined, "t");
+  const {
+    ids: [b],
+  } = createInstance(doc, button, row, undefined, "t");
   return { doc, f, button, row, a, b, sync, label: kids(doc, button)[0] };
 }
 
@@ -31,9 +73,14 @@ test("instances copy the main and point back at it", () => {
   assert.equal(instanceMain(doc, a), button);
   assert.ok(isDirectInstance(doc, a));
   assert.equal(refOf(doc, kids(doc, a)[0]), label);
-  assert.equal(html(doc, a).replace(/data-ref="\w+"/, 'data-ref="L"'),
-    `<button data-instance="${button}" data-name="Button" style="padding: 8px; background: blue"><span data-ref="L" data-name="Label" style="color: white">Buy</span></button>`);
-  assert.deepEqual(listComponents(doc).map((c) => [c.name, c.instances]), [["Button", 2]]);
+  assert.equal(
+    html(doc, a).replace(/data-ref="\w+"/, 'data-ref="L"'),
+    `<button data-instance="${button}" data-name="Button" style="padding: 8px; background: blue"><span data-ref="L" data-name="Label" style="color: white">Buy</span></button>`,
+  );
+  assert.deepEqual(
+    listComponents(doc).map((c) => [c.name, c.instances]),
+    [["Button", 2]],
+  );
 });
 
 test("main changes reach instances; overrides survive", () => {
@@ -61,11 +108,16 @@ test("main changes reach instances; overrides survive", () => {
 test("structure changes: added and removed layers propagate", () => {
   const { doc, button, a, sync, label } = setup();
   const off = sync.track((fn) => fn());
-  const { ids: [icon] } = insertHTML(doc, button, `<svg data-name="Icon" viewBox="0 0 24 24"></svg>`, 0, "t");
+  const {
+    ids: [icon],
+  } = insertHTML(doc, button, `<svg data-name="Icon" viewBox="0 0 24 24"></svg>`, 0, "t");
   assert.equal(kids(doc, a).length, 2);
   assert.equal(refOf(doc, kids(doc, a)[0]), icon);
   deleteNodes(doc, [label], "t");
-  assert.deepEqual(kids(doc, a).map((k) => refOf(doc, k)), [icon]);
+  assert.deepEqual(
+    kids(doc, a).map((k) => refOf(doc, k)),
+    [icon],
+  );
   setAttributes(doc, icon, { "aria-hidden": "true" }, "t");
   assert.match(html(doc, a), /aria-hidden="true"/);
   off();
@@ -74,10 +126,16 @@ test("structure changes: added and removed layers propagate", () => {
 test("nested instances update through the outer component", () => {
   const { doc, f, button, sync } = setup();
   const off = sync.track((fn) => fn());
-  const { ids: [card] } = insertHTML(doc, f, `<div data-name="Card" style="padding: 16px"></div>`, undefined, "t");
+  const {
+    ids: [card],
+  } = insertHTML(doc, f, `<div data-name="Card" style="padding: 16px"></div>`, undefined, "t");
   createComponent(doc, card, "t");
-  const { ids: [inner] } = createInstance(doc, button, card, undefined, "t");
-  const { ids: [cardCopy] } = createInstance(doc, card, f, undefined, "t");
+  const {
+    ids: [inner],
+  } = createInstance(doc, button, card, undefined, "t");
+  const {
+    ids: [cardCopy],
+  } = createInstance(doc, card, f, undefined, "t");
   const nested = kids(doc, cardCopy)[0];
   assert.equal(refOf(doc, nested), inner);
   assert.equal(isDirectInstance(doc, nested), false);
@@ -109,12 +167,16 @@ test("reset, detach and guard rails", () => {
 test("cycles: can't nest a component in itself through others, and sync never grows the doc", () => {
   const { doc, f, button, sync } = setup();
   const off = sync.track((fn) => fn());
-  const { ids: [card] } = insertHTML(doc, f, `<div data-name="Card"></div>`, undefined, "t");
+  const {
+    ids: [card],
+  } = insertHTML(doc, f, `<div data-name="Card"></div>`, undefined, "t");
   createComponent(doc, card, "t");
   createInstance(doc, button, card, undefined, "t");
   assert.throws(() => createInstance(doc, card, button, undefined, "t"), /contain an instance of itself/);
   // Force the cycle with a raw move (like a raw sync update could), then edit: no growth.
-  const { ids: [cardCopy] } = createInstance(doc, card, f, undefined, "t");
+  const {
+    ids: [cardCopy],
+  } = createInstance(doc, card, f, undefined, "t");
   doc.transact(() => {
     const kids = childrenOf(getNode(doc, f)!)!;
     kids.delete(kids.toArray().indexOf(cardCopy), 1);
@@ -151,10 +213,14 @@ test("regrouping layers in the main keeps instance overrides", () => {
 test("nested instances: detach keeps them linked, reset is refused, no instances inside instances", () => {
   const { doc, f, button, sync } = setup();
   const off = sync.track((fn) => fn());
-  const { ids: [card] } = insertHTML(doc, f, `<div data-name="Card"></div>`, undefined, "t");
+  const {
+    ids: [card],
+  } = insertHTML(doc, f, `<div data-name="Card"></div>`, undefined, "t");
   createComponent(doc, card, "t");
   createInstance(doc, button, card, undefined, "t");
-  const { ids: [cardCopy] } = createInstance(doc, card, f, undefined, "t");
+  const {
+    ids: [cardCopy],
+  } = createInstance(doc, card, f, undefined, "t");
   const nested = kids(doc, cardCopy)[0];
   assert.throws(() => resetInstance(doc, nested, "t"), /part of another instance/);
   assert.throws(() => createInstance(doc, button, cardCopy, undefined, "t"), /inside another instance/);
@@ -171,12 +237,16 @@ function setupSet() {
   const t = setup();
   const { doc, button, label } = t;
   const off = t.sync.track((fn) => fn());
-  const { ids: [icon] } = insertHTML(doc, button, `<svg data-name="Icon" viewBox="0 0 24 24"></svg>`, 0, "t");
+  const {
+    ids: [icon],
+  } = insertHTML(doc, button, `<svg data-name="Icon" viewBox="0 0 24 24"></svg>`, 0, "t");
   bindProperty(doc, label, "text", "Label", "t");
   bindProperty(doc, icon, "boolean", "Show icon", "t");
   const r = createComponentSet(doc, [button], "t", { name: "Button" });
   setVariantValues(doc, button, { Size: "Small", "Property 1": null }, "t");
-  const { ids: [large] } = addVariant(doc, button, "t", { Size: "Large" });
+  const {
+    ids: [large],
+  } = addVariant(doc, button, "t", { Size: "Large" });
   setStyles(doc, [large], { padding: "16px" }, "t");
   setStyles(doc, [kids(doc, large)[1]], { "font-size": "20px" }, "t");
   off();
@@ -192,7 +262,9 @@ test("variants: a set is a container of mains with data-variant; instances are n
   assert.deepEqual(variantOf(doc, large), [["Size", "Large"]]);
   assert.deepEqual(variantProps(doc, set), [{ name: "Size", values: ["Small", "Large"] }]);
   assert.deepEqual(variantsOf(doc, set), [button, large]);
-  const { ids: [inst] } = createInstance(doc, set, row, undefined, "t");
+  const {
+    ids: [inst],
+  } = createInstance(doc, set, row, undefined, "t");
   assert.equal(instanceMain(doc, inst), button, "a set places its default (first) variant");
   assert.equal(attrsOf(getNode(doc, inst)!)!.get("data-name"), "Button");
   assert.equal(attrsOf(getNode(doc, inst)!)!.get("data-variant"), undefined, "variant values stay on the main");
@@ -242,16 +314,37 @@ test("variants: switching keeps overrides where layers correspond, and property 
 test("component properties: values are overrides that survive main edits", () => {
   const { doc, a, b, button, label, icon, sync } = setupSet();
   const off = sync.track((fn) => fn());
-  assert.deepEqual(componentProps(doc, button).map((p) => [p.name, p.type, p.value]), [["Show icon", "boolean", true], ["Label", "text", "Buy"]]);
+  assert.deepEqual(
+    componentProps(doc, button).map((p) => [p.name, p.type, p.value]),
+    [
+      ["Show icon", "boolean", true],
+      ["Label", "text", "Buy"],
+    ],
+  );
   setInstanceProps(doc, a, { Label: "Go", "Show icon": "off" }, "t");
-  assert.deepEqual(componentProps(doc, a).map((p) => p.value), [false, "Go"]);
+  assert.deepEqual(
+    componentProps(doc, a).map((p) => p.value),
+    [false, "Go"],
+  );
   // Main edits: new default text, a new layer, styles on bound layers, renaming the property.
   setText(doc, label, "Buy now", "t");
   insertHTML(doc, button, `<span data-name="Badge">New</span>`, undefined, "t");
   setStyles(doc, [icon], { width: "16px" }, "t");
   bindProperty(doc, label, "text", "Title", "t");
-  assert.deepEqual(componentProps(doc, a).map((p) => [p.name, p.value]), [["Show icon", false], ["Title", "Go"]]);
-  assert.deepEqual(componentProps(doc, b).map((p) => [p.name, p.value]), [["Show icon", true], ["Title", "Buy now"]]);
+  assert.deepEqual(
+    componentProps(doc, a).map((p) => [p.name, p.value]),
+    [
+      ["Show icon", false],
+      ["Title", "Go"],
+    ],
+  );
+  assert.deepEqual(
+    componentProps(doc, b).map((p) => [p.name, p.value]),
+    [
+      ["Show icon", true],
+      ["Title", "Buy now"],
+    ],
+  );
   assert.equal(style(doc, kids(doc, a)[0], "width"), "16px");
   assert.equal(kids(doc, a).length, 3);
   // Hiding the icon in the main is the new default; a's explicit "off" stays off.
@@ -266,7 +359,10 @@ test("component properties: values are overrides that survive main edits", () =>
 test("component properties: bindings apply across a set's variants; guard rails", () => {
   const { doc, button, large, label, f } = setupSet();
   // Bound before the duplicate: the Large variant has them too.
-  assert.deepEqual(componentProps(doc, large).map((p) => p.name), ["Show icon", "Label"]);
+  assert.deepEqual(
+    componentProps(doc, large).map((p) => p.name),
+    ["Show icon", "Label"],
+  );
   bindProperty(doc, label, "text", "Caption", "t");
   assert.equal(componentProps(doc, large)[1].name, "Caption", "rebinding reaches the matching layer in other variants");
   assert.throws(() => bindProperty(doc, button, "boolean", "X", "t"), /not the main itself/);
@@ -276,9 +372,15 @@ test("component properties: bindings apply across a set's variants; guard rails"
 
 test("variants: frames combine into one set frame; nested variant switches reach outer instances", () => {
   const doc = new Y.Doc();
-  const { ids: [s] } = createFrame(doc, { name: "Small", html: `<span data-name="Label">S</span>`, width: 100 }, "t");
-  const { ids: [l] } = createFrame(doc, { name: "Large", html: `<span data-name="Label">L</span>`, width: 200 }, "t");
-  const { ids: [page] } = createFrame(doc, { name: "Page", html: "" }, "t");
+  const {
+    ids: [s],
+  } = createFrame(doc, { name: "Small", html: `<span data-name="Label">S</span>`, width: 100 }, "t");
+  const {
+    ids: [l],
+  } = createFrame(doc, { name: "Large", html: `<span data-name="Label">L</span>`, width: 200 }, "t");
+  const {
+    ids: [page],
+  } = createFrame(doc, { name: "Page", html: "" }, "t");
   const sync = new ComponentSync(doc);
   const off = sync.track((fn) => fn());
   const { set } = createComponentSet(doc, [s, l], "t", { name: "Chip", values: { [s]: "Size=S", [l]: "Size=L" } });
@@ -287,10 +389,16 @@ test("variants: frames combine into one set frame; nested variant switches reach
   assert.deepEqual(framesOf(doc).toArray(), [page, set]);
   assert.deepEqual(variantProps(doc, set), [{ name: "Size", values: ["S", "L"] }]);
   // A card main holding a chip instance; an instance of the card.
-  const { ids: [card] } = insertHTML(doc, page, `<div data-name="Card"></div>`, undefined, "t");
-  const { ids: [chip] } = createInstance(doc, set, card, undefined, "t");
+  const {
+    ids: [card],
+  } = insertHTML(doc, page, `<div data-name="Card"></div>`, undefined, "t");
+  const {
+    ids: [chip],
+  } = createInstance(doc, set, card, undefined, "t");
   createComponent(doc, card, "t");
-  const { ids: [cardCopy] } = createInstance(doc, card, page, undefined, "t");
+  const {
+    ids: [cardCopy],
+  } = createInstance(doc, card, page, undefined, "t");
   setInstanceProps(doc, chip, { Size: "L" }, "t");
   const nested = kids(doc, cardCopy)[0];
   assert.equal(instanceMain(doc, nested), l, "the copy in the card instance switched too");

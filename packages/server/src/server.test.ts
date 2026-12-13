@@ -48,7 +48,10 @@ test("store: saves pages, frames, tokens; reloads them; migrates v1 design.json"
   writeFileSync(join(old, "design.json"), JSON.stringify({ version: 1, frames: [{ id: "fold1", file: "frames/a.html", x: 5, y: 6 }] }));
   const migrated = new DesignStore(old);
   await migrated.open({ watch: false });
-  assert.deepEqual(listPages(migrated.doc).map((p) => p.name), ["Page 1"]);
+  assert.deepEqual(
+    listPages(migrated.doc).map((p) => p.name),
+    ["Page 1"],
+  );
   assert.deepEqual(framesOf(migrated.doc).toArray(), ["fold1"]);
   await migrated.save();
   assert.equal(JSON.parse(readFileSync(join(old, "design.json"), "utf8")).frames[0].page, listPages(migrated.doc)[0].id);
@@ -58,8 +61,12 @@ test("store: a save writes only the frames that changed; others keep their files
   const dir = tmp();
   const store = new DesignStore(dir);
   await store.open({ watch: false });
-  const { ids: [a] } = createFrame(store.doc, { name: "A", html: "<p>a</p>" }, "t");
-  const { ids: [b] } = createFrame(store.doc, { name: "B", html: "<p>b</p>" }, "t");
+  const {
+    ids: [a],
+  } = createFrame(store.doc, { name: "A", html: "<p>a</p>" }, "t");
+  const {
+    ids: [b],
+  } = createFrame(store.doc, { name: "B", html: "<p>b</p>" }, "t");
   await store.save();
   const fileA = join(dir, "frames", "a.html");
   const fileB = join(dir, "frames", "b.html");
@@ -98,7 +105,10 @@ test("versions: snapshot, restore saves the current state first", async () => {
 test("settings: keys are stored privately and never returned", async () => {
   const file = join(tmp(), "settings.json");
   const s = new SettingsStore(file);
-  const view = await s.update({ ai: { provider: "openai", keys: { openai: "sk-secret" }, models: { openai: "gpt-x" } }, figmaToken: "figd_x" });
+  const view = await s.update({
+    ai: { provider: "openai", keys: { openai: "sk-secret" }, models: { openai: "gpt-x" } },
+    figmaToken: "figd_x",
+  });
   assert.deepEqual(view.ai.keys.openai, true);
   assert.equal(JSON.stringify(view).includes("sk-secret"), false);
   assert.equal(view.figmaToken, true);
@@ -110,7 +120,19 @@ test("settings: keys are stored privately and never returned", async () => {
 });
 
 test("net: private ranges, including IPv4-mapped IPv6 in hex", async () => {
-  for (const ip of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "::1", "fd00::1", "fe80::1", "::ffff:7f00:1", "::ffff:127.0.0.1"]) {
+  for (const ip of [
+    "127.0.0.1",
+    "10.1.2.3",
+    "172.20.0.1",
+    "192.168.1.1",
+    "169.254.169.254",
+    "100.64.0.1",
+    "::1",
+    "fd00::1",
+    "fe80::1",
+    "::ffff:7f00:1",
+    "::ffff:127.0.0.1",
+  ]) {
     assert.equal(isPrivateAddress(ip), true, ip);
   }
   for (const ip of ["8.8.8.8", "1.1.1.1", "2606:4700::1111", "::ffff:808:808"]) assert.equal(isPrivateAddress(ip), false, ip);
@@ -122,22 +144,40 @@ test("net: private ranges, including IPv4-mapped IPv6 in hex", async () => {
 test("tools: validation errors are readable; view-only contexts can only read", async () => {
   const doc = new Y.Doc();
   const agents = new AgentHistory(doc);
-  const ws = { doc, agents, tasks: new AgentTasks(agents), sync: { currentPage: () => null, selection: () => [], editorCount: 0 } } as unknown as Workspace;
+  const ws = {
+    doc,
+    agents,
+    tasks: new AgentTasks(agents),
+    sync: { currentPage: () => null, selection: () => [], editorCount: 0 },
+  } as unknown as Workspace;
   const bad = await callTool("edit", { changes: [{ style: { color: "red" } }] }, { ws, agent: "t", allowPrivateUrls: false });
   assert.equal(bad.isError, true);
   assert.match((bad.content[0] as { text: string }).text, /changes\.0\.id/);
-  const viewOnly = await callTool("draw", { html: `<div data-name="x"></div>` }, { ws, agent: "t", allowPrivateUrls: false, readOnly: true });
+  const viewOnly = await callTool(
+    "draw",
+    { html: `<div data-name="x"></div>` },
+    { ws, agent: "t", allowPrivateUrls: false, readOnly: true },
+  );
   assert.match((viewOnly.content[0] as { text: string }).text, /view-only/);
-  const ok = await callTool("draw", { html: `<div data-name="x"><p>a</p></div>`, look: false }, { ws, agent: "t", allowPrivateUrls: false });
+  const ok = await callTool(
+    "draw",
+    { html: `<div data-name="x"><p>a</p></div>`, look: false },
+    { ws, agent: "t", allowPrivateUrls: false },
+  );
   assert.equal(ok.isError, undefined, JSON.stringify(ok));
   assert.equal(framesOf(doc).length, 1);
-  assert.ok(allTools().every((t) => t.description.length > 20), "every tool explains itself");
+  assert.ok(
+    allTools().every((t) => t.description.length > 20),
+    "every tool explains itself",
+  );
 });
 
 test("agent history: one step per action, undo only touches agent edits", async () => {
   const doc = new Y.Doc();
   const h = new AgentHistory(doc);
-  const { ids: [f] } = createFrame(doc, { name: "A", html: "" }, "person");
+  const {
+    ids: [f],
+  } = createFrame(doc, { name: "A", html: "" }, "person");
   await h.step(() => setStyles(doc, [f], { color: "red" }, new AgentOrigin("Claude", "set_styles")));
   setStyles(doc, [f], { padding: "4px" }, "person");
   assert.equal(h.state.undo, "Claude: set_styles");
@@ -163,16 +203,20 @@ test("oauth: codes are single-use and bound to their client; refresh rotates", a
   await assert.rejects(oauth.exchangeAuthorizationCode(client, code), /Invalid/, "a failed exchange burns the code");
 
   await oauth.authorize(client, { codeChallenge: "c", redirectUri: "https://app.example/cb" }, res as never);
-  const code2 = new URL(await oauth.decide(new URL(res.url, "https://x").searchParams.get("request")!, "user1", true)).searchParams.get("code")!;
+  const code2 = new URL(await oauth.decide(new URL(res.url, "https://x").searchParams.get("request")!, "user1", true)).searchParams.get(
+    "code",
+  )!;
   const tokens = await oauth.exchangeAuthorizationCode(client, code2, undefined, "https://app.example/cb");
   assert.equal((await oauth.verifyAccessToken(tokens.access_token)).extra?.userId, "user1");
   const next = await oauth.exchangeRefreshToken(client, tokens.refresh_token!);
   await assert.rejects(oauth.exchangeRefreshToken(client, tokens.refresh_token!), /Invalid/, "old refresh token is gone");
   assert.ok(next.access_token);
-  const denied = new URL(await (async () => {
-    await oauth.authorize(client, { codeChallenge: "c", redirectUri: "https://app.example/cb" }, res as never);
-    return oauth.decide(new URL(res.url, "https://x").searchParams.get("request")!, "user1", false);
-  })());
+  const denied = new URL(
+    await (async () => {
+      await oauth.authorize(client, { codeChallenge: "c", redirectUri: "https://app.example/cb" }, res as never);
+      return oauth.decide(new URL(res.url, "https://x").searchParams.get("request")!, "user1", false);
+    })(),
+  );
   assert.equal(denied.searchParams.get("error"), "access_denied");
 });
 
@@ -200,10 +244,16 @@ test("lock: a second server can't open a design that's already open; a crashed o
   await a.open();
   // Another process holds it (pid 1 is always alive).
   await a.close();
-  writeFileSync(join(dir, LOCK_FILE), JSON.stringify({ pid: 1, host: (await import("node:os")).hostname(), url: "http://localhost:7001", at: "" }));
+  writeFileSync(
+    join(dir, LOCK_FILE),
+    JSON.stringify({ pid: 1, host: (await import("node:os")).hostname(), url: "http://localhost:7001", at: "" }),
+  );
   await assert.rejects(new Workspace(dir, opts).open(), /already open in another design server: http:\/\/localhost:7001 \(process 1\)/);
   // A lock whose process is gone is stale.
-  writeFileSync(join(dir, LOCK_FILE), JSON.stringify({ pid: 2 ** 22 + 12345, host: (await import("node:os")).hostname(), url: "x", at: "" }));
+  writeFileSync(
+    join(dir, LOCK_FILE),
+    JSON.stringify({ pid: 2 ** 22 + 12345, host: (await import("node:os")).hostname(), url: "x", at: "" }),
+  );
   const b = new Workspace(dir, opts);
   await b.open();
   assert.equal(JSON.parse(readFileSync(join(dir, LOCK_FILE), "utf8")).pid, process.pid);
@@ -217,7 +267,9 @@ test("store: a frame file edited outside the app is merged in place; edits to ot
   const dir = tmp();
   const store = new DesignStore(dir);
   await store.open();
-  const { ids: [f] } = createFrame(store.doc, { name: "Docs", html: "<h1>Docs</h1><p>Body</p>" }, "t");
+  const {
+    ids: [f],
+  } = createFrame(store.doc, { name: "Docs", html: "<h1>Docs</h1><p>Body</p>" }, "t");
   await store.save();
   const [h1, p] = childrenOf(getNode(store.doc, f)!)!.toArray();
   const file = join(dir, "frames", "docs.html");
@@ -242,9 +294,16 @@ test("store: a frame file edited outside the app is merged in place; edits to ot
 test("duplicate copies layers next to the original and frames beside the page's frames", async () => {
   const { childrenOf, getNode, frameInfo } = await import("@design/core");
   const doc = new Y.Doc();
-  const { ids: [f] } = createFrame(doc, { name: "Docs", width: 400, html: "<h1>A</h1><p>B</p>" }, "t");
+  const {
+    ids: [f],
+  } = createFrame(doc, { name: "Docs", width: 400, html: "<h1>A</h1><p>B</p>" }, "t");
   const agents = new AgentHistory(doc);
-  const ws = { doc, agents, tasks: new AgentTasks(agents), sync: { currentPage: () => undefined, selection: () => [] } } as unknown as Workspace;
+  const ws = {
+    doc,
+    agents,
+    tasks: new AgentTasks(agents),
+    sync: { currentPage: () => undefined, selection: () => [] },
+  } as unknown as Workspace;
   const ctx = { ws, agent: "Test", allowPrivateUrls: false };
   const [h1] = childrenOf(getNode(doc, f)!)!.toArray();
   const r1 = await callTool("duplicate", { ids: [h1] }, ctx);
@@ -262,11 +321,20 @@ test("duplicate copies layers next to the original and frames beside the page's 
 test("variations: options side by side as a set; keep one in the original's place; discard; layer options", async () => {
   const { childrenOf, getNode, frameInfo, layerName, attrsOf, styleOf, variationSets, pageOf, textContent } = await import("@design/core");
   const doc = new Y.Doc();
-  const { ids: [f] } = createFrame(doc, { name: "Hero", width: 400, height: 300, x: 0, y: 0, html: "<h1 data-name=\"Title\">Old</h1><p>B</p>" }, "t");
-  setStyles(doc, [f], { "font-family": "\"DM Sans\", sans-serif" }, "t");
-  const { ids: [g] } = createFrame(doc, { name: "Other", width: 400, height: 300, x: 0, y: 1000, html: "<p>x</p>" }, "t");
+  const {
+    ids: [f],
+  } = createFrame(doc, { name: "Hero", width: 400, height: 300, x: 0, y: 0, html: '<h1 data-name="Title">Old</h1><p>B</p>' }, "t");
+  setStyles(doc, [f], { "font-family": '"DM Sans", sans-serif' }, "t");
+  const {
+    ids: [g],
+  } = createFrame(doc, { name: "Other", width: 400, height: 300, x: 0, y: 1000, html: "<p>x</p>" }, "t");
   const agents = new AgentHistory(doc);
-  const ws = { doc, agents, tasks: new AgentTasks(agents), sync: { currentPage: () => undefined, selection: () => [] } } as unknown as Workspace;
+  const ws = {
+    doc,
+    agents,
+    tasks: new AgentTasks(agents),
+    sync: { currentPage: () => undefined, selection: () => [] },
+  } as unknown as Workspace;
   const ctx = { ws, agent: "Test", allowPrivateUrls: false };
   const out = (r: Awaited<ReturnType<typeof callTool>>) => (r.content[0] as { text: string }).text;
 
@@ -275,8 +343,11 @@ test("variations: options side by side as a set; keep one in the original's plac
   const page = pageOf(doc, f)!;
   const [set] = variationSets(doc, page);
   assert.equal(set.original, f);
-  assert.deepEqual(set.options.map((o) => o.letter), ["A", "B", "C"]);
-  const [a, b, c] = set.options.map((o) => o.id);
+  assert.deepEqual(
+    set.options.map((o) => o.letter),
+    ["A", "B", "C"],
+  );
+  const [a, b] = set.options.map((o) => o.id);
   assert.equal(layerName(doc, b), "Hero — Option B");
   assert.equal(attrsOf(getNode(doc, b)!)!.get("data-variation-of"), f);
   assert.ok(frameInfo(doc, a).x >= 400 + 100 && frameInfo(doc, b).x > frameInfo(doc, a).x, "side by side, right of the original");
@@ -286,7 +357,11 @@ test("variations: options side by side as a set; keep one in the original's plac
 
   // Edit option B, keep it: it replaces the original (id, place, name); the rest go.
   const bTitle = childrenOf(getNode(doc, b)!)!.get(0);
-  childrenOf(getNode(doc, bTitle)!)!.toArray().forEach((t) => getNode(doc, t)!.set("text", "New"));
+  childrenOf(getNode(doc, bTitle)!)!
+    .toArray()
+    .forEach((t) => {
+      getNode(doc, t)!.set("text", "New");
+    });
   const k = await callTool("variations", { keep: b }, ctx);
   assert.ok(!k.isError, out(k));
   assert.match(out(k), /Kept option B/);
@@ -314,7 +389,11 @@ test("variations: options side by side as a set; keep one in the original's plac
   const opt = ls.options[1].id;
   const copy = childrenOf(getNode(doc, opt)!)!.get(0);
   assert.equal(styleOf(getNode(doc, copy)!)!.get("margin-top"), undefined, "the copy stands on its own in its option frame");
-  assert.match(styleOf(getNode(doc, opt)!)!.get("font-family") ?? "", /^["']DM Sans["'], sans-serif$/, "the option frame looks like the layer's frame");
+  assert.match(
+    styleOf(getNode(doc, opt)!)!.get("font-family") ?? "",
+    /^["']DM Sans["'], sans-serif$/,
+    "the option frame looks like the layer's frame",
+  );
   styleOf(getNode(doc, copy)!)!.set("color", "red");
   await callTool("variations", { keep: opt }, ctx);
   assert.deepEqual(framesOf(doc).toArray(), [f, g]);
@@ -336,13 +415,25 @@ test("components: sets, variants and properties through the tools; saved as plai
   const stop = new ComponentSync(doc, "components").track((fn) => fn());
   try {
     const agents = new AgentHistory(doc);
-    const ws = { doc, agents, tasks: new AgentTasks(agents), sync: { currentPage: () => undefined, selection: () => [], editorCount: 0 } } as unknown as Workspace;
+    const ws = {
+      doc,
+      agents,
+      tasks: new AgentTasks(agents),
+      sync: { currentPage: () => undefined, selection: () => [], editorCount: 0 },
+    } as unknown as Workspace;
     const ctx = { ws, agent: "Test", allowPrivateUrls: false };
     const out = (r: Awaited<ReturnType<typeof callTool>>) => (r.content[0] as { text: string }).text;
-    const { ids: [f] } = createFrame(doc, {
-      name: "Kit", width: 600,
-      html: `<button data-name="Small" style="padding: 4px"><span data-name="Label">Buy</span></button><button data-name="Large" style="padding: 12px"><span data-name="Label">Buy</span></button><div data-name="Row"></div>`,
-    }, "t");
+    const {
+      ids: [f],
+    } = createFrame(
+      doc,
+      {
+        name: "Kit",
+        width: 600,
+        html: `<button data-name="Small" style="padding: 4px"><span data-name="Label">Buy</span></button><button data-name="Large" style="padding: 12px"><span data-name="Label">Buy</span></button><div data-name="Row"></div>`,
+      },
+      "t",
+    );
     const [small, large, row] = childrenOf(getNode(doc, f)!)!.toArray();
     const made = await callTool("make_component", { name: "Button", variants: { [small]: "Size=Small", [large]: "Size=Large" } }, ctx);
     assert.ok(!made.isError, out(made));
@@ -353,7 +444,11 @@ test("components: sets, variants and properties through the tools; saved as plai
     const label = childrenOf(getNode(doc, small)!)!.get(0);
     const bound = await callTool("edit", { changes: [{ id: label, bind: { text: "Label" } }], look: false }, ctx);
     assert.ok(!bound.isError, out(bound));
-    assert.deepEqual(componentProps(doc, large).map((p) => p.name), ["Label"], "bound in every variant");
+    assert.deepEqual(
+      componentProps(doc, large).map((p) => p.name),
+      ["Label"],
+      "bound in every variant",
+    );
     const drawn = await callTool("draw", { html: `<div data-instance="${set}"></div>`, parent: row, look: false }, ctx);
     assert.ok(!drawn.isError, out(drawn));
     const inst = childrenOf(getNode(doc, row)!)!.get(0);

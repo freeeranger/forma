@@ -22,8 +22,9 @@ export const modalOpen = () => stack.length > 0;
 function returnTarget() {
   let el = document.activeElement as HTMLElement | null;
   for (let menu = el?.closest<HTMLElement>("[role=menu]"); menu; menu = el?.closest<HTMLElement>("[role=menu]")) {
-    const opener = (menu.id && document.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(menu.id)}"]`))
-      || document.querySelector<HTMLElement>("[aria-haspopup=menu][aria-expanded=true]:not([role=menu] *)");
+    const opener =
+      (menu.id && document.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(menu.id)}"]`)) ||
+      document.querySelector<HTMLElement>("[aria-haspopup=menu][aria-expanded=true]:not([role=menu] *)");
     if (!opener || opener === el) break;
     el = opener;
   }
@@ -44,7 +45,16 @@ const BODY = {
   fullscreen: "",
 };
 
-export function Dialog({ title, description, onClose, children, wide, variant = wide ? "wide" : "default", alert, className }: {
+export function Dialog({
+  title,
+  description,
+  onClose,
+  children,
+  wide,
+  variant = wide ? "wide" : "default",
+  alert,
+  className,
+}: {
   title: string;
   /** A sentence under the title, read out with it (aria-describedby). */
   description?: ReactNode;
@@ -68,6 +78,7 @@ export function Dialog({ title, description, onClose, children, wide, variant = 
   // Where focus goes back to: read during the first render, before focus moves into the dialog.
   const [previous] = useState(returnTarget);
   const isTop = () => stack[stack.length - 1] === me;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: registers the dialog on mount and restores focus on unmount, once
   useEffect(() => {
     stack.push(me);
     // Our own Escape (capture, before anything else): dialogs opened from different places
@@ -102,21 +113,25 @@ export function Dialog({ title, description, onClose, children, wide, variant = 
           ref={box}
           role={alert ? "alertdialog" : "dialog"}
           initialFocus={() =>
-            box.current?.querySelector<HTMLElement>("[data-autofocus]")
-            ?? box.current?.querySelector<HTMLElement>("input, select, textarea, button:not(.dialog-close)")
-            ?? true}
+            box.current?.querySelector<HTMLElement>("[data-autofocus]") ??
+            box.current?.querySelector<HTMLElement>("input, select, textarea, button:not(.dialog-close)") ??
+            true
+          }
           finalFocus={false}
           className={cn(
             // .dialog / .is-wide: hooks for tests, no styles.
             "dialog fixed z-80 flex flex-col overflow-hidden bg-background text-xs text-foreground outline-none",
-            variant !== "fullscreen" && "duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.98] motion-reduce:animate-none",
+            variant !== "fullscreen" &&
+              "duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.98] motion-reduce:animate-none",
             variant === "wide" && "is-wide",
             POPUP[variant],
             className,
           )}
           onKeyDown={(e) => e.stopPropagation()}
         >
-          {bare ? <Base.Title className="sr-only">{title}</Base.Title> : (
+          {bare ? (
+            <Base.Title className="sr-only">{title}</Base.Title>
+          ) : (
             <div className="dialog-head flex flex-none items-center justify-between gap-2 pt-3 pr-2.5 pb-1 pl-4">
               <Base.Title className="m-0 min-w-0 truncate text-base font-semibold">{title}</Base.Title>
               <Base.Close render={<Button variant="ghost" size="icon-sm" className="dialog-close" aria-label="Close" />}>
@@ -135,10 +150,24 @@ export function Dialog({ title, description, onClose, children, wide, variant = 
 }
 
 /** A labelled form control: the label on top, an optional note beside it, then the control. */
-export function Field({ label, note, children, className }: { label: ReactNode; note?: ReactNode; children: ReactNode; className?: string }) {
+export function Field({
+  label,
+  note,
+  children,
+  className,
+}: {
+  label: ReactNode;
+  note?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
+    // biome-ignore lint/a11y/noLabelWithoutControl: the field passed in as children is the control
     <label className={cn("flex min-w-0 flex-col gap-1.5", className)}>
-      <span className="flex min-h-4 items-center gap-1.5 font-medium">{label}{note}</span>
+      <span className="flex min-h-4 items-center gap-1.5 font-medium">
+        {label}
+        {note}
+      </span>
       {children}
     </label>
   );
@@ -151,7 +180,11 @@ export function Hint({ children, className, small }: { children: ReactNode; clas
 
 /** A form's error, announced when it appears. */
 export function FormError({ children }: { children: ReactNode }) {
-  return <p className="m-0 text-destructive-text" role="alert">{children}</p>;
+  return (
+    <p className="m-0 text-destructive-text" role="alert">
+      {children}
+    </p>
+  );
 }
 
 /** A heading for a group of fields inside a dialog. */

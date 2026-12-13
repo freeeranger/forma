@@ -85,18 +85,23 @@ const error = (text?: string) => (text ? `<p class="error" id="form-error" role=
 const invalid = (text?: string) => (text ? ` aria-invalid="true" aria-describedby="form-error"` : "");
 
 export function loginPage(opts: { next: string; error?: string; email?: string; allowSignup: boolean }): string {
-  return page("Sign in", `${head("Sign in", "Open your files and connect your AI.")}
+  return page(
+    "Sign in",
+    `${head("Sign in", "Open your files and connect your AI.")}
 ${error(opts.error)}
 <form method="post" action="/login">
 <input type="hidden" name="next" value="${esc(opts.next)}">
 <label>Email<input name="email" type="email" autocomplete="email" required value="${esc(opts.email ?? "")}" autofocus${invalid(opts.error)}></label>
 <label>Password<input name="password" type="password" autocomplete="current-password" required${invalid(opts.error)}></label>
 <button>Sign in</button></form>
-${opts.allowSignup ? `<p class="alt">New here? <a href="/signup?next=${encodeURIComponent(opts.next)}">Create an account</a></p>` : ""}`);
+${opts.allowSignup ? `<p class="alt">New here? <a href="/signup?next=${encodeURIComponent(opts.next)}">Create an account</a></p>` : ""}`,
+  );
 }
 
 export function signupPage(opts: { next: string; error?: string; email?: string; name?: string }): string {
-  return page("Create account", `${head("Create an account", "Your designs, shared with your team.")}
+  return page(
+    "Create account",
+    `${head("Create an account", "Your designs, shared with your team.")}
 ${error(opts.error)}
 <form method="post" action="/signup">
 <input type="hidden" name="next" value="${esc(opts.next)}">
@@ -104,24 +109,31 @@ ${error(opts.error)}
 <label>Email<input name="email" type="email" autocomplete="email" required value="${esc(opts.email ?? "")}"${invalid(opts.error)}></label>
 <label>Password<input name="password" type="password" autocomplete="new-password" minlength="8" required${invalid(opts.error)}></label>
 <button>Create account</button></form>
-<p class="alt">Have an account? <a href="/login?next=${encodeURIComponent(opts.next)}">Sign in</a></p>`);
+<p class="alt">Have an account? <a href="/login?next=${encodeURIComponent(opts.next)}">Sign in</a></p>`,
+  );
 }
 
 export function consentPage(opts: { request: string; client: string; redirectHost: string; user: string }): string {
-  return page("Connect", `${head("Connect an app")}
+  return page(
+    "Connect",
+    `${head("Connect an app")}
 <div class="stack"><p><span class="client">${esc(opts.client)}</span> wants to use your designs as <strong>${esc(opts.user)}</strong>. It will be able to:</p>
 <ul><li>see your files and their layers</li><li>create and edit designs</li><li>read and reply to comments</li></ul></div>
 <p>You'll be sent back to <span class="client">${esc(opts.redirectHost)}</span>. Only allow apps you trust.</p>
 <form method="post" action="/oauth/consent" class="actions">
 <input type="hidden" name="request" value="${esc(opts.request)}">
 <button name="decision" value="deny" class="secondary">Deny</button>
-<button name="decision" value="allow">Allow</button></form>`);
+<button name="decision" value="allow">Allow</button></form>`,
+  );
 }
 
 export function joinPage(opts: { token: string; file: string; owner: string }): string {
-  return page("Join file", `${head(`Join “${esc(opts.file)}”`, `${esc(opts.owner)} shared this file with an edit link. Joining adds it to your files and lets you edit it.`)}
+  return page(
+    "Join file",
+    `${head(`Join “${esc(opts.file)}”`, `${esc(opts.owner)} shared this file with an edit link. Joining adds it to your files and lets you edit it.`)}
 <form method="post" action="/s/${encodeURIComponent(opts.token)}"><button>Join and open</button></form>
-<p class="alt"><a href="/">Not now</a></p>`);
+<p class="alt"><a href="/">Not now</a></p>`,
+  );
 }
 
 export function messagePage(title: string, text: string): string {

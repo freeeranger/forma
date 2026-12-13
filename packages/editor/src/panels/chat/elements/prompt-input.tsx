@@ -16,7 +16,22 @@ const MAX_HEIGHT = 200;
 /** An attached image as the composer shows it. */
 export type PromptAttachment = { id: string; name: string; thumb: string };
 
-export function PromptInput({ inputRef: ref, value, onChange, onSubmit, onStop, busy, waiting = false, placeholder, toolbar, attachments = [], onAttach, onRemove, maxAttachments = 4, error }: {
+export function PromptInput({
+  inputRef: ref,
+  value,
+  onChange,
+  onSubmit,
+  onStop,
+  busy,
+  waiting = false,
+  placeholder,
+  toolbar,
+  attachments = [],
+  onAttach,
+  onRemove,
+  maxAttachments = 4,
+  error,
+}: {
   inputRef: RefObject<HTMLTextAreaElement | null>;
   value: string;
   onChange: (v: string) => void;
@@ -38,6 +53,7 @@ export function PromptInput({ inputRef: ref, value, onChange, onSubmit, onStop, 
 }) {
   const picker = useRef<HTMLInputElement>(null);
   // Grow with the text, up to a limit (then it scrolls). Measured, since field-sizing isn't everywhere yet.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: resizes the box to its text when the text changes
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -74,6 +90,7 @@ export function PromptInput({ inputRef: ref, value, onChange, onSubmit, onStop, 
         if (!busy) onSubmit();
       }}
     >
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: a click on the box's padding focuses the text (the textarea itself takes the keys) */}
       <div
         className="flex cursor-text flex-col rounded-xl border bg-background shadow-xs transition-[border-color,box-shadow] duration-150 has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-3 has-[textarea:focus-visible]:ring-ring/15"
         // Clicks on the box's padding focus the text, like one big field.
@@ -124,7 +141,15 @@ export function PromptInput({ inputRef: ref, value, onChange, onSubmit, onStop, 
           className="field-sizing-fixed min-h-11 overflow-y-auto rounded-xl border-0 bg-transparent px-3 pt-2.5 pb-1 text-sm/relaxed hover:border-0 focus-visible:bg-transparent"
           style={{ maxHeight: MAX_HEIGHT }}
         />
-        <div className="flex min-w-0 items-center gap-1 px-2 pb-2" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), ref.current?.focus())}>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: a click between the buttons focuses the text */}
+        <div
+          className="flex min-w-0 items-center gap-1 px-2 pb-2"
+          onMouseDown={(e) => {
+            if (e.target !== e.currentTarget) return;
+            e.preventDefault();
+            ref.current?.focus();
+          }}
+        >
           {onAttach && (
             <>
               <Button
@@ -133,7 +158,11 @@ export function PromptInput({ inputRef: ref, value, onChange, onSubmit, onStop, 
                 size="icon-sm"
                 className="chat-attach size-6 flex-none rounded-full text-muted-foreground [&_svg]:size-3.5"
                 aria-label="Attach images"
-                title={attachments.length >= maxAttachments ? `Up to ${maxAttachments} images per message` : "Attach images (or paste or drop them)"}
+                title={
+                  attachments.length >= maxAttachments
+                    ? `Up to ${maxAttachments} images per message`
+                    : "Attach images (or paste or drop them)"
+                }
                 disabled={attachments.length >= maxAttachments}
                 onClick={() => picker.current?.click()}
               >
@@ -157,10 +186,21 @@ export function PromptInput({ inputRef: ref, value, onChange, onSubmit, onStop, 
           <span className="flex-1" />
           {busy ? (
             <Button type="button" size="icon" className="rounded-full" aria-label="Stop" title="Stop (Esc)" onClick={onStop}>
-              {waiting ? <LoaderCircle className="spin size-4 animate-spin" aria-hidden /> : <Square className="size-2.5 fill-current" aria-hidden />}
+              {waiting ? (
+                <LoaderCircle className="spin size-4 animate-spin" aria-hidden />
+              ) : (
+                <Square className="size-2.5 fill-current" aria-hidden />
+              )}
             </Button>
           ) : (
-            <Button type="submit" size="icon" className="rounded-full transition-opacity" aria-label="Send" title="Send (Enter)" disabled={!value.trim()}>
+            <Button
+              type="submit"
+              size="icon"
+              className="rounded-full transition-opacity"
+              aria-label="Send"
+              title="Send (Enter)"
+              disabled={!value.trim()}
+            >
               <ArrowUp className="size-4" aria-hidden />
             </Button>
           )}

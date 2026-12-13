@@ -5,7 +5,7 @@
  * exist when a turn starts, so new layers can be told apart from edited ones.
  */
 import { attrsOf, frameOf, getNode, isFrame, layerName, nodesOf, parentOf, styleOf, textContent } from "@design/core";
-import { doc } from "../../doc";
+import { doc } from "../../state/doc";
 
 type Assistant = { changed?: string[]; made?: string[]; removed?: string[]; summary?: string; undone?: boolean };
 
@@ -21,7 +21,7 @@ export function snapshot(): Snapshot {
   return out;
 }
 
-const clip = (s: string, n = 28) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
+const clip = (s: string, n = 28) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
 /** A layer as a person names it: its name, else its text in quotes, else nothing. */
 function nameOf(id: string): string | null {
@@ -89,10 +89,17 @@ export function settle(item: Assistant, before: Snapshot, deletes: boolean): Pic
   if (changed.length) {
     const inFrames = new Set(changed.map((id) => frameOf(doc, id)));
     const [frame] = inFrames;
-    const where = changed.length > 2 && inFrames.size === 1 && frame && !changed.includes(frame) ? ` in ${clip(layerName(doc, frame))}` : "";
+    const where =
+      changed.length > 2 && inFrames.size === 1 && frame && !changed.includes(frame) ? ` in ${clip(layerName(doc, frame))}` : "";
     phrases.push(`changed ${list(changed.map(nameOf), "layer")}${where}`);
   }
-  if (removed.length) phrases.push(`deleted ${list(removed.map((n) => n || null), "layer")}`);
+  if (removed.length)
+    phrases.push(
+      `deleted ${list(
+        removed.map((n) => n || null),
+        "layer",
+      )}`,
+    );
   const sentence = phrases.join(", ");
   return { made, removed, summary: sentence ? sentence[0].toUpperCase() + sentence.slice(1) : undefined };
 }
@@ -118,13 +125,19 @@ const widthOf = (id: string) => Number.parseFloat(String(styleOf(getNode(doc, id
 /** Two or three next steps after a turn that changed the design (no model call: rules on what it did). */
 export function followUps(item: Assistant): FollowUp[] {
   if (item.undone || !item.changed?.length) return [];
-  const variations = (name: string): FollowUp => ({ label: "Try 3 variations", prompt: `Make 3 distinct variations of ${name} side by side so I can pick one` });
+  const variations = (name: string): FollowUp => ({
+    label: "Try 3 variations",
+    prompt: `Make 3 distinct variations of ${name} side by side so I can pick one`,
+  });
   const frames = madeRoots(item).filter((id) => isFrame(getNode(doc, id)));
   // Options to compare (the variations tool names them "… — Option A"): push them apart, or more of them.
   if (frames.length > 1 && frames.every((id) => / — Option [A-Z]{1,2}$/.test(layerName(doc, id)))) {
     return [
       { label: "Make them more different", prompt: "Make the options more different from each other" },
-      { label: "Try 3 more", prompt: `Make 3 more distinct variations of ${layerName(doc, frames[0]).replace(/ — Option [A-Z]{1,2}$/, "")} side by side so I can pick one` },
+      {
+        label: "Try 3 more",
+        prompt: `Make 3 more distinct variations of ${layerName(doc, frames[0]).replace(/ — Option [A-Z]{1,2}$/, "")} side by side so I can pick one`,
+      },
     ];
   }
   if (frames.length) {

@@ -57,7 +57,11 @@ export class DesignOAuth implements OAuthServerProvider {
     return {
       getClient: (id) => this.d.clients.find((c) => c.client_id === id),
       registerClient: async (client) => {
-        const full = { ...client, client_id: randomUUID(), client_id_issued_at: Math.floor(Date.now() / 1000) } as OAuthClientInformationFull;
+        const full = {
+          ...client,
+          client_id: randomUUID(),
+          client_id_issued_at: Math.floor(Date.now() / 1000),
+        } as OAuthClientInformationFull;
         this.d.clients.push(full);
         if (this.d.clients.length > 5000) this.d.clients.splice(0, this.d.clients.length - 5000);
         await this.store.save();
@@ -125,7 +129,11 @@ export class DesignOAuth implements OAuthServerProvider {
   }
 
   async exchangeAuthorizationCode(
-    client: OAuthClientInformationFull, code: string, _verifier?: string, redirectUri?: string, resource?: URL,
+    client: OAuthClientInformationFull,
+    code: string,
+    _verifier?: string,
+    redirectUri?: string,
+    resource?: URL,
   ): Promise<OAuthTokens> {
     this.prune();
     const key = hashToken(code);
@@ -133,15 +141,22 @@ export class DesignOAuth implements OAuthServerProvider {
     delete this.d.codes[key]; // single use, even when the exchange fails
     if (!c || c.clientId !== client.client_id || c.expires < Date.now()) throw new InvalidGrantError("Invalid authorization code");
     if (redirectUri && redirectUri !== c.redirectUri) throw new InvalidGrantError("redirect_uri doesn't match the authorization request");
-    if (resource && c.resource && resource.href !== c.resource) throw new InvalidGrantError("resource doesn't match the authorization request");
+    if (resource && c.resource && resource.href !== c.resource)
+      throw new InvalidGrantError("resource doesn't match the authorization request");
     return this.issue(client.client_id, c.userId, c.scopes?.length ? c.scopes : [SCOPE], c.resource ?? resource?.href);
   }
 
-  async exchangeRefreshToken(client: OAuthClientInformationFull, refreshToken: string, scopes?: string[], resource?: URL): Promise<OAuthTokens> {
+  async exchangeRefreshToken(
+    client: OAuthClientInformationFull,
+    refreshToken: string,
+    scopes?: string[],
+    resource?: URL,
+  ): Promise<OAuthTokens> {
     this.prune();
     const key = hashToken(refreshToken);
     const t = this.d.tokens[key];
-    if (!t || t.kind !== "refresh" || t.clientId !== client.client_id || t.expires < Date.now()) throw new InvalidGrantError("Invalid refresh token");
+    if (t?.kind !== "refresh" || t.clientId !== client.client_id || t.expires < Date.now())
+      throw new InvalidGrantError("Invalid refresh token");
     if (scopes?.some((s) => !t.scopes.includes(s))) throw new InvalidGrantError("Can't widen scopes on refresh");
     delete this.d.tokens[key]; // rotate
     return this.issue(client.client_id, t.userId, scopes?.length ? scopes : t.scopes, t.resource ?? resource?.href);
@@ -149,10 +164,14 @@ export class DesignOAuth implements OAuthServerProvider {
 
   async verifyAccessToken(token: string): Promise<AuthInfo> {
     const t = this.d.tokens[hashToken(token)];
-    if (!t || t.kind !== "access" || t.expires < Date.now()) throw new InvalidTokenError("Invalid or expired token");
+    if (t?.kind !== "access" || t.expires < Date.now()) throw new InvalidTokenError("Invalid or expired token");
     return {
-      token, clientId: t.clientId, scopes: t.scopes, expiresAt: Math.floor(t.expires / 1000),
-      resource: t.resource ? new URL(t.resource) : undefined, extra: { userId: t.userId },
+      token,
+      clientId: t.clientId,
+      scopes: t.scopes,
+      expiresAt: Math.floor(t.expires / 1000),
+      resource: t.resource ? new URL(t.resource) : undefined,
+      extra: { userId: t.userId },
     };
   }
 
@@ -166,7 +185,11 @@ export class DesignOAuth implements OAuthServerProvider {
 
   /** Connected apps for a person (for the account page), and revoking them. */
   connections(userId: string): { clientId: string; name: string }[] {
-    const ids = new Set(Object.values(this.d.tokens).filter((t) => t.userId === userId && t.expires > Date.now()).map((t) => t.clientId));
+    const ids = new Set(
+      Object.values(this.d.tokens)
+        .filter((t) => t.userId === userId && t.expires > Date.now())
+        .map((t) => t.clientId),
+    );
     return [...ids].map((id) => ({ clientId: id, name: this.client(id)?.client_name ?? "MCP client" }));
   }
 

@@ -1,8 +1,8 @@
 /** Tells screen readers what got selected (the canvas itself is visual only). */
 import { useEffect, useState } from "react";
 import { frameOf, getNode, isFrame, layerName } from "@design/core";
-import { doc } from "../doc";
-import { useEditor } from "../state";
+import { doc } from "../state/doc";
+import { useEditor } from "../state/store";
 import { tagOf } from "./selection";
 
 function describe(ids: string[]): string {
@@ -23,5 +23,9 @@ export function SelectionAnnouncer() {
     const t = setTimeout(() => setText(describe(selection)), 250);
     return () => clearTimeout(t);
   }, [selection]);
-  return <div className="sr-only" role="status" aria-live="polite">{text}</div>;
+  return (
+    <div className="sr-only" role="status" aria-live="polite">
+      {text}
+    </div>
+  );
 }

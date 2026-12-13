@@ -51,7 +51,9 @@ function ConfirmView({ a }: { a: Extract<Ask, { kind: "confirm" }> }) {
   return (
     <Dialog title={a.title} description={a.message} onClose={() => answer(false)} alert>
       <DialogActions>
-        <Button variant="outline" onClick={() => answer(false)}>{a.cancel ?? "Cancel"}</Button>
+        <Button variant="outline" onClick={() => answer(false)}>
+          {a.cancel ?? "Cancel"}
+        </Button>
         <Button variant={a.danger ? "destructive" : "default"} data-autofocus onClick={() => answer(true)}>
           {a.confirm ?? "OK"}
         </Button>
@@ -69,13 +71,16 @@ function PromptView({ a }: { a: Extract<Ask, { kind: "prompt" }> }) {
   };
   return (
     <Dialog title={a.title} onClose={() => answer(null)}>
-      <form className="flex flex-col gap-2.5" onSubmit={(e) => {
-        e.preventDefault();
-        const v = value.trim();
-        const problem = !v ? `${a.label} can't be empty.` : a.validate?.(v) ?? null;
-        if (problem) return setError(problem);
-        answer(v);
-      }}>
+      <form
+        className="flex flex-col gap-2.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const v = value.trim();
+          const problem = !v ? `${a.label} can't be empty.` : (a.validate?.(v) ?? null);
+          if (problem) return setError(problem);
+          answer(v);
+        }}
+      >
         <Field label={a.label}>
           <Input
             value={value}
@@ -91,7 +96,9 @@ function PromptView({ a }: { a: Extract<Ask, { kind: "prompt" }> }) {
         </Field>
         {error && <FormError>{error}</FormError>}
         <DialogActions>
-          <Button type="button" variant="outline" onClick={() => answer(null)}>Cancel</Button>
+          <Button type="button" variant="outline" onClick={() => answer(null)}>
+            Cancel
+          </Button>
           <Button type="submit">{a.confirm ?? "OK"}</Button>
         </DialogActions>
       </form>

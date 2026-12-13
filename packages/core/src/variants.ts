@@ -29,12 +29,35 @@
 import type * as Y from "yjs";
 import { attrsOf, childrenOf, frameInfo, frameOf, getNode, isFrame, layerName, nodesOf, parentOf, requireNode, styleOf } from "./doc";
 import {
-  appendCss, addFrame, detach, deleteSubtree, insertParsed, pasteHTML, serializeForClipboard, setText, targetPage, type OpResult,
+  appendCss,
+  addFrame,
+  detach,
+  deleteSubtree,
+  insertParsed,
+  pasteHTML,
+  serializeForClipboard,
+  setText,
+  targetPage,
+  type OpResult,
 } from "./ops";
 import { pageOf } from "./pages";
 import {
-  COMPONENT_ATTR, INSTANCE_ATTR, REF_ATTR, SET_ATTR, VARIANT_ATTR, componentRootOf, createComponent, instanceCopy,
-  instanceMain, instanceRootOf, isComponent, isComponentSet, isDirectInstance, refOf, setOfMain, variantsOf,
+  COMPONENT_ATTR,
+  INSTANCE_ATTR,
+  REF_ATTR,
+  SET_ATTR,
+  VARIANT_ATTR,
+  componentRootOf,
+  createComponent,
+  instanceCopy,
+  instanceMain,
+  instanceRootOf,
+  isComponent,
+  isComponentSet,
+  isDirectInstance,
+  refOf,
+  setOfMain,
+  variantsOf,
 } from "./components";
 
 export const PROP_VISIBLE_ATTR = "data-prop-visible";
@@ -72,7 +95,10 @@ export function variantProps(doc: Y.Doc, setId: string): VariantProp[] {
   for (const m of variantsOf(doc, setId)) {
     for (const [k, v] of variantOf(doc, m)) {
       let p = props.find((x) => x.name === k);
-      if (!p) props.push((p = { name: k, values: [] }));
+      if (!p) {
+        p = { name: k, values: [] };
+        props.push(p);
+      }
       if (!p.values.includes(v)) p.values.push(v);
     }
   }
@@ -98,10 +124,17 @@ export function listComponentSets(doc: Y.Doc): ComponentSetInfo[] {
   for (const [id, n] of nodesOf(doc).entries()) {
     if (n.get("type") !== "element" || !attrsOf(n)?.has(SET_ATTR)) continue;
     const variants = variantsOf(doc, id).map((m) => ({
-      id: m, name: layerName(doc, m), values: variantOf(doc, m), instances: counts.get(m) ?? 0,
+      id: m,
+      name: layerName(doc, m),
+      values: variantOf(doc, m),
+      instances: counts.get(m) ?? 0,
     }));
     out.push({
-      id, name: layerName(doc, id), frame: frameOf(doc, id), variants, props: variantProps(doc, id),
+      id,
+      name: layerName(doc, id),
+      frame: frameOf(doc, id),
+      variants,
+      props: variantProps(doc, id),
       instances: variants.reduce((a, v) => a + v.instances, 0),
     });
   }
@@ -178,11 +211,17 @@ export function addVariantProperty(doc: Y.Doc, setId: string, name: string, valu
 
 /** How a new set looks on the canvas: the variants side by side in a dashed box, like Figma. */
 const SET_STYLE: [string, string][] = [
-  ["display", "flex"], ["flex-wrap", "wrap"], ["align-items", "flex-start"], ["gap", "24px"], ["padding", "24px"],
-  ["border", "1px dashed #9747ff"], ["border-radius", "8px"],
+  ["display", "flex"],
+  ["flex-wrap", "wrap"],
+  ["align-items", "flex-start"],
+  ["gap", "24px"],
+  ["padding", "24px"],
+  ["border", "1px dashed #9747ff"],
+  ["border-radius", "8px"],
 ];
 /** Styles that place a layer in its parent: they move from the first main to a new set around it. */
-const PLACEMENT = /^(position|left|top|right|bottom|inset|margin.*|flex|flex-grow|flex-shrink|flex-basis|align-self|justify-self|order|grid-.*|z-index)$/;
+const PLACEMENT =
+  /^(position|left|top|right|bottom|inset|margin.*|flex|flex-grow|flex-shrink|flex-basis|align-self|justify-self|order|grid-.*|z-index)$/;
 
 /** Turn a top-level frame into a layer inside `parentId` (keeping its id, so instances still point at it). */
 function unframe(doc: Y.Doc, id: string, parentId: string, index: number) {
@@ -203,7 +242,10 @@ function unframe(doc: Y.Doc, id: string, parentId: string, index: number) {
  * each layer's variant values ("Size=Small"); otherwise its name is used.
  */
 export function createComponentSet(
-  doc: Y.Doc, ids: string[], origin: unknown, opts: { name?: string; values?: Record<string, string> } = {},
+  doc: Y.Doc,
+  ids: string[],
+  origin: unknown,
+  opts: { name?: string; values?: Record<string, string> } = {},
 ): OpResult & { set: string } {
   if (!ids.length) throw new Error("Give the layers to combine.");
   const nodes = ids.map((id) => requireNode(doc, id));
@@ -217,7 +259,8 @@ export function createComponentSet(
   const parents = new Set(nodes.map(parentOf));
   if (!frames && parents.size !== 1) throw new Error("Variants made from layers must share the same parent.");
   const parent = frames ? null : [...parents][0]!;
-  if (parent && (componentRootOf(doc, parent) || instanceRootOf(doc, parent))) throw new Error("A component set can't go inside a component or an instance.");
+  if (parent && (componentRootOf(doc, parent) || instanceRootOf(doc, parent)))
+    throw new Error("A component set can't go inside a component or an instance.");
   const name = opts.name?.trim() || layerName(doc, ids[0]);
   let setId = "";
   const warnings: string[] = [];
@@ -228,17 +271,43 @@ export function createComponentSet(
       setId = addFrame(
         doc,
         // On the canvas a frame that hugs has no width to wrap in: keep the variants in one row.
-        { type: "element", tag: "div", attrs: [["data-name", name], [SET_ATTR, ""]], style: [["position", "relative"], ["width", "max-content"], ...SET_STYLE.filter(([k]) => k !== "flex-wrap")], children: [] },
-        { x: first.x, y: first.y }, "", targetPage(doc, pageOf(doc, ids[0]), origin),
+        {
+          type: "element",
+          tag: "div",
+          attrs: [
+            ["data-name", name],
+            [SET_ATTR, ""],
+          ],
+          style: [["position", "relative"], ["width", "max-content"], ...SET_STYLE.filter(([k]) => k !== "flex-wrap")],
+          children: [],
+        },
+        { x: first.x, y: first.y },
+        "",
+        targetPage(doc, pageOf(doc, ids[0]), origin),
       );
-      ids.forEach((id, i) => unframe(doc, id, setId, i));
+      ids.forEach((id, i) => {
+        unframe(doc, id, setId, i);
+      });
     } else {
       const kids = childrenOf(requireNode(doc, parent!))!;
       const order = kids.toArray();
       const sorted = [...ids].sort((a, b) => order.indexOf(a) - order.indexOf(b));
       const firstStyle = styleOf(requireNode(doc, sorted[0]))!;
       const placement = [...firstStyle.entries()].filter(([k]) => PLACEMENT.test(k));
-      setId = insertParsed(doc, { type: "element", tag: "div", attrs: [["data-name", name], [SET_ATTR, ""]], style: [...SET_STYLE, ...placement], children: [] }, parent);
+      setId = insertParsed(
+        doc,
+        {
+          type: "element",
+          tag: "div",
+          attrs: [
+            ["data-name", name],
+            [SET_ATTR, ""],
+          ],
+          style: [...SET_STYLE, ...placement],
+          children: [],
+        },
+        parent,
+      );
       const at = order.indexOf(sorted[0]);
       for (const id of sorted) detach(doc, id);
       kids.insert(Math.min(at, kids.length), [setId]);
@@ -310,8 +379,12 @@ export type ComponentProp = { name: string; type: PropType; layers: string[]; va
 const NOT_TEXT = new Set(["svg", "img", "video", "audio", "iframe", "canvas", "input", "textarea", "select", "hr", "br", "picture"]);
 const isTextLeaf = (doc: Y.Doc, id: string) => {
   const n = getNode(doc, id);
-  return !!n && n.get("type") === "element" && !NOT_TEXT.has(String(n.get("tag")))
-    && (childrenOf(n)?.toArray() ?? []).every((c) => getNode(doc, c)?.get("type") === "text");
+  return (
+    !!n &&
+    n.get("type") === "element" &&
+    !NOT_TEXT.has(String(n.get("tag"))) &&
+    (childrenOf(n)?.toArray() ?? []).every((c) => getNode(doc, c)?.get("type") === "text")
+  );
 };
 const fullText = (doc: Y.Doc, id: string) =>
   (childrenOf(requireNode(doc, id))?.toArray() ?? []).map((c) => String(getNode(doc, c)?.get("text") ?? "")).join("");
@@ -325,13 +398,16 @@ export function componentProps(doc: Y.Doc, rootId: string): ComponentProp[] {
   const props: ComponentProp[] = [];
   const add = (name: string, type: PropType, id: string) => {
     let p = props.find((x) => x.name === name && x.type === type);
-    if (!p) props.push((p = { name, type, layers: [], value: type === "boolean" ? true : fullText(doc, id) }));
+    if (!p) {
+      p = { name, type, layers: [], value: type === "boolean" ? true : fullText(doc, id) };
+      props.push(p);
+    }
     p.layers.push(id);
     if (type === "boolean") p.value = p.value && !attrsOf(getNode(doc, id)!)?.has("hidden");
   };
   const walk = (id: string, root: boolean) => {
     const n = getNode(doc, id);
-    if (!n || n.get("type") !== "element") return;
+    if (n?.get("type") !== "element") return;
     const attrs = attrsOf(n);
     if (!root) {
       const vis = attrs?.get(PROP_VISIBLE_ATTR);
@@ -353,10 +429,12 @@ function siblingsOf(doc: Y.Doc, layerId: string): string[] {
   if (!main || !set) return [];
   const path = pathsOf(doc, main).get(layerId);
   if (path === undefined) return [];
-  return variantsOf(doc, set).filter((m) => m !== main).flatMap((m) => {
-    for (const [id, p] of pathsOf(doc, m)) if (p === path) return [id];
-    return [];
-  });
+  return variantsOf(doc, set)
+    .filter((m) => m !== main)
+    .flatMap((m) => {
+      for (const [id, p] of pathsOf(doc, m)) if (p === path) return [id];
+      return [];
+    });
 }
 
 /**
@@ -369,7 +447,8 @@ export function bindProperty(doc: Y.Doc, layerId: string, type: PropType, name: 
   if (!main) throw new Error("Properties are defined on layers inside a main component.");
   if (main === layerId) throw new Error("Bind a layer inside the main, not the main itself.");
   const around = instanceRootOf(doc, layerId);
-  if (around && around !== layerId) throw new Error("This layer belongs to a nested instance; bind the instance itself (show/hide) or edit its own main.");
+  if (around && around !== layerId)
+    throw new Error("This layer belongs to a nested instance; bind the instance itself (show/hide) or edit its own main.");
   if (type === "text" && !isTextLeaf(doc, layerId)) throw new Error("Text properties go on a text layer.");
   const attr = type === "boolean" ? PROP_VISIBLE_ATTR : PROP_TEXT_ATTR;
   const value = name === null ? null : clean(name);
@@ -394,7 +473,7 @@ function pathsOf(doc: Y.Doc, rootId: string): Map<string, string> {
     const seen = new Map<string, number>();
     for (const c of childrenOf(requireNode(doc, id))?.toArray() ?? []) {
       const n = getNode(doc, c);
-      if (!n || n.get("type") !== "element") continue;
+      if (n?.get("type") !== "element") continue;
       const name = attrsOf(n)?.get("data-name") ?? String(n.get("tag"));
       const k = seen.get(name) ?? 0;
       seen.set(name, k + 1);
@@ -475,7 +554,8 @@ function copiesOf(doc: Y.Doc, instId: string, mainId: string): Map<string, strin
 export function switchVariant(doc: Y.Doc, instId: string, mainId: string, origin: unknown): OpResult {
   const old = instanceMain(doc, instId);
   if (old === undefined) throw new Error(`#${instId} isn't an instance.`);
-  if (!isDirectInstance(doc, instId)) throw new Error("This instance is part of another instance: switch variants in that one's main instead.");
+  if (!isDirectInstance(doc, instId))
+    throw new Error("This instance is part of another instance: switch variants in that one's main instead.");
   if (!isComponent(doc, mainId)) throw new Error(`#${mainId} isn't a main component.`);
   if (old === mainId) return { ids: [instId], warnings: [] };
   const hadMain = isComponent(doc, old);
@@ -527,7 +607,13 @@ function setProp(doc: Y.Doc, p: ComponentProp, value: boolean | string, origin: 
 }
 
 const asBool = (v: boolean | string): boolean | undefined =>
-  typeof v === "boolean" ? v : /^(true|on|yes|show|shown|visible|1)$/i.test(v) ? true : /^(false|off|no|hide|hidden|0)$/i.test(v) ? false : undefined;
+  typeof v === "boolean"
+    ? v
+    : /^(true|on|yes|show|shown|visible|1)$/i.test(v)
+      ? true
+      : /^(false|off|no|hide|hidden|0)$/i.test(v)
+        ? false
+        : undefined;
 
 /** The variant main of `setId` that best matches `want` (every wanted value, then as many current ones as possible). */
 export function findVariant(doc: Y.Doc, setId: string, want: Record<string, string>, current: VariantValues = []): string | undefined {
@@ -562,9 +648,14 @@ export function setInstanceProps(doc: Y.Doc, instId: string, values: Record<stri
   doc.transact(() => {
     if (Object.keys(want).length) {
       const target = findVariant(doc, set!, want, variantOf(doc, main));
-      if (!isDirectInstance(doc, instId)) warnings.push("This instance is part of another instance; switch its variant in that component's main.");
+      if (!isDirectInstance(doc, instId))
+        warnings.push("This instance is part of another instance; switch its variant in that component's main.");
       else if (!target) {
-        warnings.push(`No variant has ${Object.entries(want).map(([k, v]) => `${k}=${v}`).join(", ")}. Values: ${vprops.map((p) => `${p.name} (${p.values.join(", ")})`).join("; ")}.`);
+        warnings.push(
+          `No variant has ${Object.entries(want)
+            .map(([k, v]) => `${k}=${v}`)
+            .join(", ")}. Values: ${vprops.map((p) => `${p.name} (${p.values.join(", ")})`).join("; ")}.`,
+        );
       } else switchVariant(doc, instId, target, origin);
     }
     const props = componentProps(doc, instId);
@@ -589,7 +680,9 @@ export function setInstanceProps(doc: Y.Doc, instId: string, values: Record<stri
 export function componentSummary(doc: Y.Doc, id: string): string {
   const bits: string[] = [];
   const fmtProps = (props: ComponentProp[]) =>
-    props.map((p) => (p.type === "boolean" ? `${p.name}=${p.value ? "on" : "off"}` : `${p.name}=“${String(p.value).slice(0, 40)}”`)).join(", ");
+    props
+      .map((p) => (p.type === "boolean" ? `${p.name}=${p.value ? "on" : "off"}` : `${p.name}=“${String(p.value).slice(0, 40)}”`))
+      .join(", ");
   if (isComponentSet(doc, id)) {
     const props = variantProps(doc, id);
     bits.push(`component set (${props.map((p) => `${p.name}: ${p.values.join("|")}`).join("; ")})`);

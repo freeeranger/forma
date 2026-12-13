@@ -11,10 +11,10 @@
  * Every action is one undo step.
  */
 import { constraintsOf, measure, placeStyles } from "./constraints";
-import { writeGeometry } from "../styleTarget";
+import { writeGeometry } from "../state/styleTarget";
 import { frameInfo, getNode, isFrame, parentOf, updateFrame } from "@design/core";
-import { doc, LOCAL, undoManager } from "../doc";
-import { canEdit, useEditor, type Rect } from "../state";
+import { doc, LOCAL, undoManager } from "../state/doc";
+import { canEdit, useEditor, type Rect } from "../state/store";
 import { isAbsoluteEl, layerRect, scaleOf, unionRect, viewportEl } from "./geometry";
 import { elementFor } from "./renderer";
 import { elementChildren, isHidden, isLocked, topLevelOnly } from "./selection";
@@ -62,23 +62,29 @@ function measureItems(): Item[] | string {
 
 /** Move free layers (frames, absolute layers) by screen-pixel deltas, in one undo step. */
 function moveBy(moves: { id: string; dx: number; dy: number }[]) {
-  const writes = moves.filter((m) => Math.abs(m.dx) > 0.01 || Math.abs(m.dy) > 0.01).map((m) => {
-    const n = getNode(doc, m.id)!;
-    if (isFrame(n)) {
-      const f = frameInfo(doc, m.id);
-      const zoom = useEditor.getState().camera.zoom;
-      return () => updateFrame(doc, m.id, { x: Math.round(f.x + m.dx / zoom), y: Math.round(f.y + m.dy / zoom) }, LOCAL);
-    }
-    const el = elementFor(m.id)!;
-    const scale = scaleOf(el);
-    const at = measure(m.id);
-    if (!at) return () => {};
-    // In the layer's own constraints (a layer pinned right stays pinned right).
-    const box = { ...at.box, x: at.box.x + m.dx / scale, y: at.box.y + m.dy / scale };
-    const styles = placeStyles(constraintsOf(m.id), box, at.parent, false);
-    return () => writeGeometry([m.id], styles);
-  });
-  commit(() => writes.forEach((w) => w()));
+  const writes = moves
+    .filter((m) => Math.abs(m.dx) > 0.01 || Math.abs(m.dy) > 0.01)
+    .map((m) => {
+      const n = getNode(doc, m.id)!;
+      if (isFrame(n)) {
+        const f = frameInfo(doc, m.id);
+        const zoom = useEditor.getState().camera.zoom;
+        return () => updateFrame(doc, m.id, { x: Math.round(f.x + m.dx / zoom), y: Math.round(f.y + m.dy / zoom) }, LOCAL);
+      }
+      const el = elementFor(m.id)!;
+      const scale = scaleOf(el);
+      const at = measure(m.id);
+      if (!at) return () => {};
+      // In the layer's own constraints (a layer pinned right stays pinned right).
+      const box = { ...at.box, x: at.box.x + m.dx / scale, y: at.box.y + m.dy / scale };
+      const styles = placeStyles(constraintsOf(m.id), box, at.parent, false);
+      return () => writeGeometry([m.id], styles);
+    });
+  commit(() =>
+    writes.forEach((w) => {
+      w();
+    }),
+  );
 }
 
 function commit(fn: () => void) {
@@ -102,17 +108,19 @@ export function planAlign(kind: AlignKind): Plan {
   if (typeof list === "string") return { reason: list };
   const axis = AXIS[kind];
   const at = AT[kind];
-  const place = (r: Rect, target: Rect) =>
-    axis === "x" ? target.x + (target.w - r.w) * at - r.x : target.y + (target.h - r.h) * at - r.y;
+  const place = (r: Rect, target: Rect) => (axis === "x" ? target.x + (target.w - r.w) * at - r.x : target.y + (target.h - r.h) * at - r.y);
 
   if (list.length > 1) {
     if (list.some((i) => i.kind === "flow")) return { reason: NOT_FREE };
     const bounds = unionRect(list.map((i) => i.rect))!;
     return {
-      apply: () => moveBy(list.map((i) => {
-        const d = place(i.rect, bounds);
-        return { id: i.id, dx: axis === "x" ? d : 0, dy: axis === "y" ? d : 0 };
-      })),
+      apply: () =>
+        moveBy(
+          list.map((i) => {
+            const d = place(i.rect, bounds);
+            return { id: i.id, dx: axis === "x" ? d : 0, dy: axis === "y" ? d : 0 };
+          }),
+        ),
     };
   }
 

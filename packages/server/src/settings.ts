@@ -102,7 +102,7 @@ export class SettingsStore {
     if (typeof patch.figmaToken === "string") this.data.figmaToken = patch.figmaToken.trim() || undefined;
     if (typeof patch.name === "string") this.data.name = patch.name.trim().slice(0, 60) || undefined;
     await mkdir(dirname(this.file), { recursive: true });
-    await writeFile(this.file, JSON.stringify(this.data, null, 2) + "\n", { mode: 0o600 });
+    await writeFile(this.file, `${JSON.stringify(this.data, null, 2)}\n`, { mode: 0o600 });
     await chmod(this.file, 0o600);
     return this.view();
   }

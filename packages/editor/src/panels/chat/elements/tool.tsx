@@ -48,19 +48,32 @@ function Step({ part, last }: { part: ToolPart; last: boolean }) {
   const label = stepText(part);
   return (
     // `chat-tool is-<status>`: test hooks.
-    <div className={cn("chat-tool relative flex min-w-0 gap-2.5 animate-in fade-in-0 slide-in-from-top-1 duration-200", `is-${part.status}`, part.look && "is-look")}>
+    <div
+      className={cn(
+        "chat-tool relative flex min-w-0 gap-2.5 animate-in fade-in-0 slide-in-from-top-1 duration-200",
+        `is-${part.status}`,
+        part.look && "is-look",
+      )}
+    >
       <Rail status={part.status} look={part.look} last={last} />
       <div className={cn("flex min-w-0 flex-1 flex-col pb-2.5", last && "pb-0")}>
-        {part.status === "running"
-          ? <Shimmer className="chat-tool-title truncate text-xs leading-5">{label}</Shimmer>
-          : <span className={cn("chat-tool-title truncate text-xs leading-5", part.status === "error" ? "text-foreground" : "text-muted-foreground")} title={label}>{label}</span>}
+        {part.status === "running" ? (
+          <Shimmer className="chat-tool-title truncate text-xs leading-5">{label}</Shimmer>
+        ) : (
+          <span
+            className={cn(
+              "chat-tool-title truncate text-xs leading-5",
+              part.status === "error" ? "text-foreground" : "text-muted-foreground",
+            )}
+            title={label}
+          >
+            {label}
+          </span>
+        )}
         <span className="sr-only">({SAID[part.status]})</span>
         {/* What came back matters when it failed; a success is already said by the step. */}
         {part.summary && part.status === "error" && (
-          <span
-            className="chat-tool-result line-clamp-2 text-2xs/relaxed text-muted-foreground wrap-anywhere"
-            title={part.summary}
-          >
+          <span className="chat-tool-result line-clamp-2 text-2xs/relaxed text-muted-foreground wrap-anywhere" title={part.summary}>
             {part.summary}
           </span>
         )}
@@ -79,15 +92,21 @@ function LookRun({ tools, last }: { tools: ToolPart[]; last: boolean }) {
       <Rail status={status} look last={last} />
       <div className={cn("flex min-w-0 flex-1 flex-col items-start pb-2.5", last && "pb-0")}>
         <CollapsibleTrigger className={cn(stepTrigger, "h-5 gap-1")}>
-          {current
-            ? <Shimmer className="chat-tool-title truncate leading-5">{stepText(current)}</Shimmer>
-            : <span className="chat-tool-title truncate leading-5">Looked around ({tools.length})</span>}
+          {current ? (
+            <Shimmer className="chat-tool-title truncate leading-5">{stepText(current)}</Shimmer>
+          ) : (
+            <span className="chat-tool-title truncate leading-5">Looked around ({tools.length})</span>
+          )}
           <ChevronDown className={chevron} aria-hidden />
         </CollapsibleTrigger>
         <CollapsibleContent className={cn("w-full", collapsibleMotion)}>
           <ul className="m-0 flex list-none flex-col gap-0.5 py-1 pl-0">
             {tools.map((t) => (
-              <li key={t.id} className={cn("truncate text-2xs/relaxed", t.status === "error" ? "text-foreground" : "text-muted-foreground")} title={t.summary}>
+              <li
+                key={t.id}
+                className={cn("truncate text-2xs/relaxed", t.status === "error" ? "text-foreground" : "text-muted-foreground")}
+                title={t.summary}
+              >
                 {stepText(t)}
               </li>
             ))}
@@ -113,9 +132,12 @@ function runsOf(tools: ToolPart[]): ToolPart[][] {
 function headline(tools: ToolPart[]): string {
   const said = runsOf(tools).map((run) => (run.length > 1 ? "looked around" : stepText(run[0])));
   const phrases = said.map((p, i) => (i === 0 ? p : p[0].toLowerCase() + p.slice(1)));
-  const text = phrases.length <= 3
-    ? phrases.length > 1 ? `${phrases.slice(0, -1).join(", ")} and ${phrases.at(-1)}` : phrases[0]
-    : `${phrases[0]}, ${phrases[1]} and ${phrases.length - 2} more`;
+  const text =
+    phrases.length <= 3
+      ? phrases.length > 1
+        ? `${phrases.slice(0, -1).join(", ")} and ${phrases.at(-1)}`
+        : phrases[0]
+      : `${phrases[0]}, ${phrases[1]} and ${phrases.length - 2} more`;
   return text[0].toUpperCase() + text.slice(1);
 }
 
@@ -124,9 +146,13 @@ function Steps({ tools }: { tools: ToolPart[] }) {
   const runs = runsOf(tools);
   return (
     <div className="flex flex-col pt-1.5">
-      {runs.map((run, i) => run.length > 1
-        ? <LookRun key={run[0].id} tools={run} last={i === runs.length - 1} />
-        : <Step key={run[0].id} part={run[0]} last={i === runs.length - 1} />)}
+      {runs.map((run, i) =>
+        run.length > 1 ? (
+          <LookRun key={run[0].id} tools={run} last={i === runs.length - 1} />
+        ) : (
+          <Step key={run[0].id} part={run[0]} last={i === runs.length - 1} />
+        ),
+      )}
     </div>
   );
 }
@@ -152,18 +178,29 @@ export function ToolGroup({ tools, live }: { tools: ToolPart[]; live: boolean })
   }, [running, open, folded]);
 
   // One step, or only looking (which folds itself): no header needed.
-  if (tools.length === 1 || tools.every((t) => t.look)) return <div className="chat-tools"><Steps tools={tools} /></div>;
+  if (tools.length === 1 || tools.every((t) => t.look))
+    return (
+      <div className="chat-tools">
+        <Steps tools={tools} />
+      </div>
+    );
 
   const failed = tools.filter((t) => t.status === "error").length;
   const status: Status = current ? "running" : failed ? "error" : "ok";
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className={cn("chat-tools flex min-w-0 flex-col items-stretch", failed > 0 && "has-error")}>
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      className={cn("chat-tools flex min-w-0 flex-col items-stretch", failed > 0 && "has-error")}
+    >
       <CollapsibleTrigger className={stepTrigger}>
         <StatusIcon status={status} />
         {current ? (
           <>
             <Shimmer className="truncate">{stepText(current)}</Shimmer>
-            <span className="flex-none tabular-nums">{tools.indexOf(current) + 1}/{tools.length}</span>
+            <span className="flex-none tabular-nums">
+              {tools.indexOf(current) + 1}/{tools.length}
+            </span>
           </>
         ) : (
           <span className="truncate" title={headline(tools)}>
@@ -176,7 +213,9 @@ export function ToolGroup({ tools, live }: { tools: ToolPart[]; live: boolean })
       </CollapsibleTrigger>
       {/* Kept mounted (hidden) so the steps stay in the page while folded. */}
       <CollapsibleContent keepMounted className={cn("chat-tools-list w-full", collapsibleMotion)}>
-        <div className="ml-0.5"><Steps tools={tools} /></div>
+        <div className="ml-0.5">
+          <Steps tools={tools} />
+        </div>
       </CollapsibleContent>
     </Collapsible>
   );

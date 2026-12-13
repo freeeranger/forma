@@ -10,7 +10,7 @@
  * position in the same terms, so a layer pinned to the right stays pinned to the right.
  */
 import { elementFor } from "./renderer";
-import { geometryStyle, isUnset } from "../styleTarget";
+import { geometryStyle, isUnset } from "../state/styleTarget";
 
 export type HConstraint = "left" | "right" | "left-right" | "center" | "scale";
 export type VConstraint = "top" | "bottom" | "top-bottom" | "center" | "scale";
@@ -54,35 +54,46 @@ const center = (offset: number) => {
  * constraint is defined by them (stretch clears the size, scale keeps it in %).
  */
 export function placeStyles(
-  c: Constraints, box: Box, parent: { w: number; h: number }, sizes: boolean | { w: boolean; h: boolean } = true,
+  c: Constraints,
+  box: Box,
+  parent: { w: number; h: number },
+  sizes: boolean | { w: boolean; h: boolean } = true,
 ): Record<string, string | null> {
   const out: Record<string, string | null> = {};
   const want = typeof sizes === "boolean" ? { w: sizes, h: sizes } : sizes;
   const axis = (
     kind: "start" | "end" | "both" | "center" | "scale",
-    pos: number, len: number, total: number,
+    pos: number,
+    len: number,
+    total: number,
     [start, end, dim]: [string, string, string],
   ) => {
     const size = dim === "width" ? want.w : want.h;
     switch (kind) {
       case "start":
-        out[start] = px(pos); out[end] = null;
+        out[start] = px(pos);
+        out[end] = null;
         if (size) out[dim] = px(len);
         break;
       case "end":
-        out[end] = px(total - pos - len); out[start] = null;
+        out[end] = px(total - pos - len);
+        out[start] = null;
         if (size) out[dim] = px(len);
         break;
       case "both":
-        out[start] = px(pos); out[end] = px(total - pos - len); out[dim] = null;
+        out[start] = px(pos);
+        out[end] = px(total - pos - len);
+        out[dim] = null;
         break;
       case "center":
         // The layer's left edge, measured from the parent's center: stays put as the parent grows.
-        out[start] = center(pos - total / 2); out[end] = null;
+        out[start] = center(pos - total / 2);
+        out[end] = null;
         if (size) out[dim] = px(len);
         break;
       case "scale":
-        out[start] = total ? pct((pos / total) * 100) : px(pos); out[end] = null;
+        out[start] = total ? pct((pos / total) * 100) : px(pos);
+        out[end] = null;
         out[dim] = total ? pct((len / total) * 100) : px(len);
         break;
     }

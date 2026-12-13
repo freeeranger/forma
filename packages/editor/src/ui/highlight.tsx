@@ -14,25 +14,47 @@ type Tok = { t: string; c?: string };
 const COLOR = /^(#[0-9a-fA-F]{3,8}\b|(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\([^()]*\))/;
 const NUMBER = /^-?(\d+\.?\d*|\.\d+)(px|rem|em|%|vh|vw|vmin|vmax|ch|ex|fr|deg|turn|rad|s|ms|dpi|x)?(?![\w-])/;
 
-/** A CSS value: functions, var(--x), colors, numbers with units, strings, !important. */
-function cssValue(src: string, out: Tok[]) {
+/** A token rule: a pattern anchored at the current position, and the token's kind (or a function choosing it). */
+type Rule = [RegExp, string | undefined | ((m: RegExpExecArray, rest: string) => string | undefined)];
+
+/** Tokenize with the first rule that matches at each position; a character no rule takes is plain text. */
+function lex(src: string, rules: Rule[], out: Tok[]) {
   let i = 0;
   while (i < src.length) {
     const rest = src.slice(i);
-    let m: RegExpExecArray | null;
-    if ((m = /^\/\*[\s\S]*?(\*\/|$)/.exec(rest))) out.push({ t: m[0], c: "comment" });
-    else if ((m = /^("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)/.exec(rest))) out.push({ t: m[0], c: "string" });
-    else if ((m = /^var(?=\()/.exec(rest))) out.push({ t: m[0], c: "fn" });
-    else if ((m = /^--[\w-]+/.exec(rest))) out.push({ t: m[0], c: "var" });
-    else if ((m = COLOR.exec(rest))) out.push({ t: m[0], c: "color" });
-    else if ((m = /^[a-zA-Z-]+(?=\()/.exec(rest))) out.push({ t: m[0], c: "fn" });
-    else if ((m = NUMBER.exec(rest))) out.push({ t: m[0], c: "number" });
-    else if ((m = /^!important\b/.exec(rest))) out.push({ t: m[0], c: "keyword" });
-    else if ((m = /^[a-zA-Z_][\w-]*/.exec(rest))) out.push({ t: m[0], c: "value" });
-    else if ((m = /^[(),/:;{}]/.exec(rest))) out.push({ t: m[0], c: "punct" });
-    else m = /^[^]/.exec(rest)! as RegExpExecArray, out.push({ t: m[0] });
-    i += m[0].length;
+    let len = 0;
+    for (const [re, kind] of rules) {
+      const m = re.exec(rest);
+      if (!m?.[0]) continue;
+      const c = typeof kind === "function" ? kind(m, rest) : kind;
+      out.push(c ? { t: m[0], c } : { t: m[0] });
+      len = m[0].length;
+      break;
+    }
+    if (!len) {
+      out.push({ t: rest[0] });
+      len = 1;
+    }
+    i += len;
   }
+}
+
+const CSS_VALUE: Rule[] = [
+  [/^\/\*[\s\S]*?(\*\/|$)/, "comment"],
+  [/^("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)/, "string"],
+  [/^var(?=\()/, "fn"],
+  [/^--[\w-]+/, "var"],
+  [COLOR, "color"],
+  [/^[a-zA-Z-]+(?=\()/, "fn"],
+  [NUMBER, "number"],
+  [/^!important\b/, "keyword"],
+  [/^[a-zA-Z_][\w-]*/, "value"],
+  [/^[(),/:;{}]/, "punct"],
+];
+
+/** A CSS value: functions, var(--x), colors, numbers with units, strings, !important. */
+function cssValue(src: string, out: Tok[]) {
+  lex(src, CSS_VALUE, out);
 }
 
 /** Declarations: `prop: value; prop: value` (a style attribute, or inside a rule). */
@@ -92,34 +114,43 @@ function css(src: string, out: Tok[]) {
 }
 
 function html(src: string, out: Tok[]) {
-  let i = 0;
-  while (i < src.length) {
-    const rest = src.slice(i);
-    let m: RegExpExecArray | null;
-    if ((m = /^<!--[\s\S]*?(-->|$)/.exec(rest))) {
-      out.push({ t: m[0], c: "comment" });
-    } else if ((m = /^<style\b[^>]*>([\s\S]*?)(<\/style>|$)/i.exec(rest))) {
-      const open = m[0].slice(0, m[0].length - m[1].length - m[2].length);
-      tag(open, out);
-      css(m[1], out);
-      if (m[2]) tag(m[2], out);
-    } else if ((m = /^<\/?[a-zA-Z][\w-]*(?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"?|'[^']*'?|[^\s>]+))?)*\s*\/?>?/.exec(rest))) {
-      tag(m[0], out);
-    } else if ((m = /^&[#\w]+;/.exec(rest))) {
-      out.push({ t: m[0], c: "keyword" });
-    } else {
-      m = /^[^<&]+|^[<&]/.exec(rest)!;
-      out.push({ t: m[0], c: "text" });
-    }
-    i += m[0].length;
+  for (let i = 0; i < src.length; ) i += htmlToken(src.slice(i), out);
+}
+
+/** The HTML token at the start of `rest` (pushed to `out`); returns its length. */
+function htmlToken(rest: string, out: Tok[]): number {
+  const comment = /^<!--[\s\S]*?(-->|$)/.exec(rest);
+  if (comment) {
+    out.push({ t: comment[0], c: "comment" });
+    return comment[0].length;
   }
+  const style = /^<style\b[^>]*>([\s\S]*?)(<\/style>|$)/i.exec(rest);
+  if (style) {
+    tag(style[0].slice(0, style[0].length - style[1].length - style[2].length), out);
+    css(style[1], out);
+    if (style[2]) tag(style[2], out);
+    return style[0].length;
+  }
+  const element = /^<\/?[a-zA-Z][\w-]*(?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"?|'[^']*'?|[^\s>]+))?)*\s*\/?>?/.exec(rest);
+  if (element) {
+    tag(element[0], out);
+    return element[0].length;
+  }
+  const entity = /^&[#\w]+;/.exec(rest);
+  if (entity) {
+    out.push({ t: entity[0], c: "keyword" });
+    return entity[0].length;
+  }
+  const text = /^[^<&]+|^[<&]/.exec(rest)!;
+  out.push({ t: text[0], c: "text" });
+  return text[0].length;
 }
 
 function tag(src: string, out: Tok[]) {
   const head = /^(<\/?)([a-zA-Z][\w-]*)/.exec(src);
   if (!head) return void out.push({ t: src });
   out.push({ t: head[1], c: "punct" }, { t: head[2], c: "tag" });
-  const re = /(\s+)([^\s=>/]+)(?:(\s*=\s*)("[^"]*"?|'[^']*'?|[^\s>]+))?|(\s*\/?>)|([^]+?)/g;
+  const re = /(\s+)([^\s=>/]+)(?:(\s*=\s*)("[^"]*"?|'[^']*'?|[^\s>]+))?|(\s*\/?>)|([\s\S]+?)/g;
   re.lastIndex = head[0].length;
   for (let m = re.exec(src); m; m = re.exec(src)) {
     if (m[5]) out.push({ t: m[5], c: "punct" });
@@ -140,24 +171,26 @@ function tag(src: string, out: Tok[]) {
   }
 }
 
-const JS_KEYWORDS = /^(const|let|var|function|return|if|else|for|while|import|export|from|default|class|new|async|await|true|false|null|undefined|typeof|interface|type)\b/;
+const JS_KEYWORDS =
+  /^(const|let|var|function|return|if|else|for|while|import|export|from|default|class|new|async|await|true|false|null|undefined|typeof|interface|type)\b/;
+const jsRules = (json: boolean): Rule[] => [
+  [/^\/\/[^\n]*|^\/\*[\s\S]*?(\*\/|$)/, "comment"],
+  // A JSON key ("name": …) reads differently from a string value.
+  [
+    /^("(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|`(?:[^`\\]|\\.)*`?)/,
+    (m, rest) => (json && /^\s*:/.test(rest.slice(m[0].length)) ? "prop" : "string"),
+  ],
+  [/^-?\d+\.?\d*(e[+-]?\d+)?/i, "number"],
+  [JS_KEYWORDS, "keyword"],
+  [/^[A-Za-z_$][\w$]*(?=\s*\()/, "fn"],
+  [/^[A-Za-z_$][\w$]*/, undefined],
+  [/^[{}()[\].,;:=<>+\-*/!?&|]/, "punct"],
+];
+const JS = jsRules(false);
+const JSON_RULES = jsRules(true);
+
 function js(src: string, out: Tok[], json = false) {
-  let i = 0;
-  while (i < src.length) {
-    const rest = src.slice(i);
-    let m: RegExpExecArray | null;
-    if ((m = /^\/\/[^\n]*|^\/\*[\s\S]*?(\*\/|$)/.exec(rest))) out.push({ t: m[0], c: "comment" });
-    else if ((m = /^("(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|`(?:[^`\\]|\\.)*`?)/.exec(rest))) {
-      // A JSON key ("name": …) reads differently from a string value.
-      out.push({ t: m[0], c: json && /^\s*:/.test(rest.slice(m[0].length)) ? "prop" : "string" });
-    } else if ((m = /^-?\d+\.?\d*(e[+-]?\d+)?/i.exec(rest))) out.push({ t: m[0], c: "number" });
-    else if ((m = JS_KEYWORDS.exec(rest))) out.push({ t: m[0], c: "keyword" });
-    else if ((m = /^[A-Za-z_$][\w$]*(?=\s*\()/.exec(rest))) out.push({ t: m[0], c: "fn" });
-    else if ((m = /^[A-Za-z_$][\w$]*/.exec(rest))) out.push({ t: m[0] });
-    else if ((m = /^[{}()[\].,;:=<>+\-*/!?&|]/.exec(rest))) out.push({ t: m[0], c: "punct" });
-    else m = /^[^]/.exec(rest)! as RegExpExecArray, out.push({ t: m[0] });
-    i += m[0].length;
-  }
+  lex(src, json ? JSON_RULES : JS, out);
 }
 
 function shell(src: string, out: Tok[]) {
@@ -220,13 +253,17 @@ export function highlight(code: string, lang: Lang, opts: { swatches?: boolean }
         </span>
       );
     }
-    return <span key={i} className={`hl-${tok.c}`}>{tok.t}</span>;
+    return (
+      <span key={i} className={`hl-${tok.c}`}>
+        {tok.t}
+      </span>
+    );
   });
 }
 
 /** Highlighted code: inline (a command, a property) or a block (wrap it in <pre>). */
 export function Code({ code, lang, className }: { code: string; lang: Lang; className?: string }) {
-  return <code className={"hl" + (className ? ` ${className}` : "")}>{highlight(code, lang)}</code>;
+  return <code className={`hl${className ? ` ${className}` : ""}`}>{highlight(code, lang)}</code>;
 }
 
 const TEXT = "m-0 px-2.5 py-2 font-mono text-2xs/normal tracking-normal whitespace-pre [tab-size:2]";
@@ -235,7 +272,14 @@ const TEXT = "m-0 px-2.5 py-2 font-mono text-2xs/normal tracking-normal whitespa
  * An editable, highlighted code box: a transparent textarea over the highlighted text,
  * kept scrolled together (the textarea stays the real control for typing, selection and screen readers).
  */
-export function CodeEditor({ value, onChange, lang, ariaLabel, readOnly, onKeyDown }: {
+export function CodeEditor({
+  value,
+  onChange,
+  lang,
+  ariaLabel,
+  readOnly,
+  onKeyDown,
+}: {
   value: string;
   onChange: (v: string) => void;
   lang: Lang;
@@ -248,7 +292,12 @@ export function CodeEditor({ value, onChange, lang, ariaLabel, readOnly, onKeyDo
     // `code-editor*`: test hooks. Both layers must share every text metric, or the highlighting drifts from the caret.
     <div className="code-editor relative rounded-md border border-transparent bg-muted focus-within:border-ring focus-within:bg-background">
       {/* The trailing newline keeps the last line's height when the text ends with one. */}
-      <pre ref={under} className={cn(TEXT, "code-editor-under pointer-events-none absolute inset-0 overflow-hidden")} aria-hidden><code className="hl">{highlight(value, lang, { swatches: false })}{"\n"}</code></pre>
+      <pre ref={under} className={cn(TEXT, "code-editor-under pointer-events-none absolute inset-0 overflow-hidden")} aria-hidden>
+        <code className="hl">
+          {highlight(value, lang, { swatches: false })}
+          {"\n"}
+        </code>
+      </pre>
       <textarea
         className={cn(
           TEXT,

@@ -71,11 +71,13 @@ ${CHAT_ROLE}`;
 
 let toolCache: ChatTool[] | null = null;
 export function chatTools(): ChatTool[] {
-  toolCache ??= allTools().filter((t) => !t.hostedOnly).map((t) => {
-    const schema = z.toJSONSchema(z.object(t.input)) as Record<string, unknown>;
-    delete schema.$schema;
-    return { name: t.name, description: t.description, schema };
-  });
+  toolCache ??= allTools()
+    .filter((t) => !t.hostedOnly)
+    .map((t) => {
+      const schema = z.toJSONSchema(z.object(t.input)) as Record<string, unknown>;
+      delete schema.$schema;
+      return { name: t.name, description: t.description, schema };
+    });
   return toolCache;
 }
 
@@ -91,7 +93,14 @@ export class Conversations {
       existing.at = Date.now();
       return { conv: existing, restarted: false };
     }
-    const conv: Conversation = { id: id && /^[\w-]{8,64}$/.test(id) ? id : randomUUID(), provider, model, history: [], busy: false, at: Date.now() };
+    const conv: Conversation = {
+      id: id && /^[\w-]{8,64}$/.test(id) ? id : randomUUID(),
+      provider,
+      model,
+      history: [],
+      busy: false,
+      at: Date.now(),
+    };
     this.map.set(conv.id, conv);
     this.prune();
     return { conv, restarted: !!existing || !!id };
@@ -114,7 +123,12 @@ function contextLine(ctx: ToolContext): string {
   const pageId = ctx.ws.sync.currentPage(ctx.user?.id);
   const page = listPages(doc).find((p) => p.id === pageId) ?? listPages(doc)[0];
   const sel = ctx.ws.sync.selection(ctx.user?.id).filter((id) => getNode(doc, id));
-  const selected = sel.length ? sel.slice(0, 20).map((id) => `#${id} (${layerName(doc, id)})`).join(", ") : "nothing";
+  const selected = sel.length
+    ? sel
+        .slice(0, 20)
+        .map((id) => `#${id} (${layerName(doc, id)})`)
+        .join(", ")
+    : "nothing";
   return `[Context: viewing page "${page?.name ?? "Page 1"}" #${page?.id ?? "?"}; selected: ${selected}]`;
 }
 
@@ -139,11 +153,17 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
   const apiKey = settings.ai.keys[provider] ?? (provider === "local" ? "local" : "");
   // A local model or Claude Code means "a program on this machine": fine locally. On a hosted server the
   // first would let people make the server call into its own network, the second would run Claude for others.
-  if (provider === "local" && !opts.ctx.allowPrivateUrls) throw new ChatError("Local models aren't available on hosted servers. Choose Anthropic, OpenAI or OpenRouter.", "setup");
-  if (provider === "claude-code" && !opts.ctx.allowPrivateUrls) throw new ChatError("Claude Code works only when you run design on your own computer.", "setup");
+  if (provider === "local" && !opts.ctx.allowPrivateUrls)
+    throw new ChatError("Local models aren't available on hosted servers. Choose Anthropic, OpenAI or OpenRouter.", "setup");
+  if (provider === "claude-code" && !opts.ctx.allowPrivateUrls)
+    throw new ChatError("Claude Code works only when you run design on your own computer.", "setup");
   if (provider !== "claude-code") {
     if (!model) throw new ChatError(`Choose a model for ${provider} in chat settings.`, "setup");
-    if (!apiKey) throw new ChatError(`Add your ${provider === "openrouter" ? "OpenRouter" : provider === "openai" ? "OpenAI" : "Anthropic"} API key in chat settings.`, "setup");
+    if (!apiKey)
+      throw new ChatError(
+        `Add your ${provider === "openrouter" ? "OpenRouter" : provider === "openai" ? "OpenAI" : "Anthropic"} API key in chat settings.`,
+        "setup",
+      );
   }
 
   const { conv, restarted } = opts.conversations.get(opts.chatId, provider, model);
@@ -182,7 +202,12 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
     const input: TurnInput = {
       apiKey,
       model,
-      baseUrl: provider === "openrouter" ? "https://openrouter.ai/api/v1" : provider === "openai" ? "https://api.openai.com/v1" : settings.ai.localUrl,
+      baseUrl:
+        provider === "openrouter"
+          ? "https://openrouter.ai/api/v1"
+          : provider === "openai"
+            ? "https://api.openai.com/v1"
+            : settings.ai.localUrl,
       system: SYSTEM_PROMPT,
       tools: chatTools(),
       history: conv.history,

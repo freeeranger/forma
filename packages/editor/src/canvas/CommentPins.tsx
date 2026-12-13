@@ -1,10 +1,11 @@
 /** Comment pins on the canvas (a dot marks unread ones) and the thread popover next to the open one. */
 import type { PointerEvent } from "react";
 import { frameInfo, getNode, listComments, type Comment } from "@design/core";
-import { doc } from "../doc";
+import { doc } from "../state/doc";
 import { CommentThread, NewComment } from "../panels/comments/Thread";
 import { isUnread, useUnreadCount } from "../panels/comments/unread";
-import { useEditor } from "../state";
+import { useEditor } from "../state/store";
+import { useChanges } from "../state/changes";
 
 /** Canvas position of a pin (frames move, their comments move with them). */
 export function pinPosition(c: { frame: string | null; x: number; y: number }): { x: number; y: number } | null {
@@ -20,12 +21,20 @@ const PIN =
   "comment-pin absolute bottom-0 left-0 h-7 min-w-7 rounded-full rounded-bl-xs border-2 border-white px-1.5 text-center text-2xs leading-6 font-semibold " +
   "shadow-[0_2px_8px_rgb(0_0_0/0.25)] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring";
 const OPEN = "is-open origin-bottom-left scale-110";
-const POPOVER = "comment-popover absolute -top-7 left-8.5 w-70 cursor-auto rounded-xl bg-popover p-2.5 text-xs text-popover-foreground shadow-overlay select-text";
+const POPOVER =
+  "comment-popover absolute -top-7 left-8.5 w-70 cursor-auto rounded-xl bg-popover p-2.5 text-xs text-popover-foreground shadow-overlay select-text";
 
-const initials = (name: string) => name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase() || "?";
+const initials = (name: string) =>
+  name
+    .trim()
+    .split(/\s+/)
+    .map((w) => w[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase() || "?";
 
 export function CommentPins() {
-  useEditor((s) => s.version);
+  useChanges(["comments", "any"]);
   useUnreadCount(); // re-render when read state changes
   const page = useEditor((s) => s.page);
   const zoom = useEditor((s) => s.camera.zoom);
@@ -47,6 +56,7 @@ export function CommentPins() {
     return (
       <div key={c.id} className={ANCHOR} style={{ left: at.x, top: at.y, ...scale }} onPointerDown={stop}>
         <button
+          type="button"
           className={
             PIN +
             (open ? ` ${OPEN}` : "") +
@@ -61,11 +71,19 @@ export function CommentPins() {
         >
           {c.ai ? "AI" : initials(c.author)}
           {count > 1 && (
-            <span className="pin-count absolute -top-2 -right-2 h-4 min-w-4 rounded-full bg-foreground px-1 text-3xs leading-4 text-background" aria-hidden>
+            <span
+              className="pin-count absolute -top-2 -right-2 h-4 min-w-4 rounded-full bg-foreground px-1 text-3xs leading-4 text-background"
+              aria-hidden
+            >
               {count}
             </span>
           )}
-          {unread && <span className="pin-unread pointer-events-none absolute -top-1 -left-1 size-2.5 rounded-full bg-destructive ring-2 ring-white" aria-hidden />}
+          {unread && (
+            <span
+              className="pin-unread pointer-events-none absolute -top-1 -left-1 size-2.5 rounded-full bg-destructive ring-2 ring-white"
+              aria-hidden
+            />
+          )}
         </button>
         {open && (
           <div className={POPOVER} role="group" aria-label={`Comment thread by ${c.author}`}>
@@ -82,7 +100,9 @@ export function CommentPins() {
       {comments.map(pin)}
       {draft && draftAt && (
         <div className={ANCHOR} style={{ left: draftAt.x, top: draftAt.y, ...scale }} onPointerDown={stop}>
-          <span className={`${PIN} ${OPEN} is-draft bg-foreground text-background`} aria-hidden>+</span>
+          <span className={`${PIN} ${OPEN} is-draft bg-foreground text-background`} aria-hidden>
+            +
+          </span>
           <div className={POPOVER}>
             <NewComment draft={draft} />
           </div>

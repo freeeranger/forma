@@ -1,8 +1,8 @@
 /** Reading and writing styles for the properties panel (one or many layers). */
 import { getNode, isFrame, parentOf } from "@design/core";
-import { doc, undoManager } from "../../doc";
+import { doc, undoManager } from "../../state/doc";
 import { elementFor } from "../../canvas/renderer";
-import { effectiveStyle, writeStyles } from "../../styleTarget";
+import { effectiveStyle, writeStyles } from "../../state/styleTarget";
 
 export const MIXED = "\u0000mixed";
 export type Val = string | undefined;
@@ -33,7 +33,11 @@ export function apply(ids: string[], styles: Record<string, string | null>, fina
 
 /** Per-layer writes (when each layer needs its own values). */
 export function applyEach(ids: string[], fn: (id: string) => Record<string, string | null>, final = true) {
-  doc.transact(() => ids.forEach((id) => writeStyles([id], fn(id))));
+  doc.transact(() =>
+    ids.forEach((id) => {
+      writeStyles([id], fn(id));
+    }),
+  );
   if (final) undoManager.stopCapturing();
 }
 
@@ -58,22 +62,8 @@ export const num = (v: string | undefined) => {
 };
 export const round = (n: number, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
 
-/** Split a CSS value on top-level separators (spaces or commas outside parentheses). */
-export function splitTop(value: string, sep: "," | " "): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let buf = "";
-  for (const ch of value) {
-    if (ch === "(") depth++;
-    if (ch === ")") depth--;
-    if (depth === 0 && (sep === " " ? /\s/.test(ch) : ch === sep)) {
-      if (buf.trim()) out.push(buf.trim());
-      buf = "";
-    } else buf += ch;
-  }
-  if (buf.trim()) out.push(buf.trim());
-  return out;
-}
+/** Split a CSS value at top-level commas or spaces, parts as written (core/css.ts, on css-tree). */
+export { splitTop } from "@design/core";
 
 export const isColorToken = (t: string) =>
   /^(#|rgb|hsl|hwb|lab|lch|oklab|oklch|color\(|var\()/i.test(t) ||
@@ -83,12 +73,15 @@ export const isColorToken = (t: string) =>
 export function toHex(color: string): string | null {
   const c = color.trim();
   if (/^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(c)) {
-    if (c.length <= 5) return "#" + [...c.slice(1)].map((x) => x + x).join("");
+    if (c.length <= 5) return `#${[...c.slice(1)].map((x) => x + x).join("")}`;
     return c.toLowerCase();
   }
   const m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i.exec(c);
   if (!m) return null;
-  const h = (n: number) => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, "0");
+  const h = (n: number) =>
+    Math.round(Math.max(0, Math.min(255, n)))
+      .toString(16)
+      .padStart(2, "0");
   let a = m[4] === undefined ? 1 : m[4].endsWith("%") ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
   a = Math.max(0, Math.min(1, a));
   return `#${h(+m[1])}${h(+m[2])}${h(+m[3])}${a < 1 ? h(a * 255) : ""}`;

@@ -4,15 +4,28 @@
  * content as a flyout over the canvas.
  */
 import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
-import { ChevronDown, ChevronRight, FileText, Layers, PanelLeftClose, PanelLeftOpen, Pin, Plus, Shapes, SwatchBook, Trash2, X } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  Layers,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Pin,
+  Plus,
+  Shapes,
+  SwatchBook,
+  Trash2,
+  X,
+} from "lucide-react";
 import { createPage, deletePage, framesOnPage, listPages, movePage, renamePage } from "@design/core";
 import { cn } from "@/lib/utils";
-import { doc, LOCAL, undoManager } from "../doc";
-import { goToPage } from "../page";
-import { pageMenu } from "../contextMenus";
+import { doc, LOCAL, undoManager } from "../state/doc";
+import { goToPage } from "../state/page";
+import { pageMenu } from "../commands/contextMenus";
 import { confirmDialog } from "../dialogs/ask";
-import { withKeys } from "../keys";
-import { canEdit, setPanels, useEditor, type LeftTab } from "../state";
+import { withKeys } from "../commands/keys";
+import { canEdit, setPanels, useEditor, type LeftTab } from "../state/store";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { openContextMenu } from "../ui/Menu";
@@ -20,6 +33,7 @@ import { PanelTabs } from "../ui/Tabs";
 import { AssetsPanel } from "./assets/AssetsPanel";
 import { LayersPanel } from "./Layers";
 import { VariablesPanel } from "./VariablesPanel";
+import { useChanges } from "../state/changes";
 
 const PAGE_TYPE = "application/x-design-page";
 
@@ -44,12 +58,14 @@ function PageRow({ id, name, index }: { id: string; name: string; index: number 
     if (v.trim() && v.trim() !== name) run(() => renamePage(doc, id, v, LOCAL));
   };
   const remove = async () => {
-    const ok = !count || await confirmDialog({
-      title: `Delete “${name}”?`,
-      message: `Its ${count} frame${count === 1 ? "" : "s"} will be deleted too. You can undo this.`,
-      confirm: "Delete page",
-      danger: true,
-    });
+    const ok =
+      !count ||
+      (await confirmDialog({
+        title: `Delete “${name}”?`,
+        message: `Its ${count} frame${count === 1 ? "" : "s"} will be deleted too. You can undo this.`,
+        confirm: "Delete page",
+        danger: true,
+      }));
     if (ok) run(() => deletePage(doc, id, LOCAL));
   };
   const canDelete = listPages(doc).length > 1;
@@ -64,8 +80,10 @@ function PageRow({ id, name, index }: { id: string; name: string; index: number 
         "page-row group/page relative flex h-7 items-center rounded-md pr-1",
         current ? "is-current bg-primary-soft" : "hover:bg-muted",
         // Drop line between pages (the row is the positioning box).
-        drop === "before" && "before:pointer-events-none before:absolute before:inset-x-2 before:-top-px before:h-0.5 before:rounded-full before:bg-primary",
-        drop === "after" && "after:pointer-events-none after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full after:bg-primary",
+        drop === "before" &&
+          "before:pointer-events-none before:absolute before:inset-x-2 before:-top-px before:h-0.5 before:rounded-full before:bg-primary",
+        drop === "after" &&
+          "after:pointer-events-none after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full after:bg-primary",
       )}
       draggable={editable && !renaming}
       onDragStart={(e) => e.dataTransfer.setData(PAGE_TYPE, id)}
@@ -80,8 +98,12 @@ function PageRow({ id, name, index }: { id: string; name: string; index: number 
         e.preventDefault();
         const r = e.currentTarget.getBoundingClientRect();
         const keyboard = !e.clientX && !e.clientY;
-        openContextMenu(keyboard ? { x: r.left + 24, y: r.bottom } : { x: e.clientX, y: e.clientY },
-          pageMenu({ go: () => goToPage(id), rename: () => setRenaming(true), remove: () => void remove(), canDelete }), `Page ${name}`, keyboard);
+        openContextMenu(
+          keyboard ? { x: r.left + 24, y: r.bottom } : { x: e.clientX, y: e.clientY },
+          pageMenu({ go: () => goToPage(id), rename: () => setRenaming(true), remove: () => void remove(), canDelete }),
+          `Page ${name}`,
+          keyboard,
+        );
       }}
       onDrop={(e) => {
         const dragged = e.dataTransfer.getData(PAGE_TYPE);
@@ -113,6 +135,7 @@ function PageRow({ id, name, index }: { id: string; name: string; index: number 
         </span>
       ) : (
         <button
+          type="button"
           className={cn(
             "page-btn flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md pr-1 pl-2 text-left outline-hidden",
             "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
@@ -131,8 +154,12 @@ function PageRow({ id, name, index }: { id: string; name: string; index: number 
               e.preventDefault();
               e.stopPropagation();
               const r = e.currentTarget.getBoundingClientRect();
-              openContextMenu({ x: r.left + 24, y: r.bottom },
-                pageMenu({ go: () => goToPage(id), rename: () => setRenaming(true), remove: () => void remove(), canDelete }), `Page ${name}`, true);
+              openContextMenu(
+                { x: r.left + 24, y: r.bottom },
+                pageMenu({ go: () => goToPage(id), rename: () => setRenaming(true), remove: () => void remove(), canDelete }),
+                `Page ${name}`,
+                true,
+              );
             }
           }}
           title={editable ? "Double-click to rename" : undefined}
@@ -159,18 +186,23 @@ function PageRow({ id, name, index }: { id: string; name: string; index: number 
 }
 
 function Pages() {
-  useEditor((s) => s.version);
+  useChanges(["structure"]);
   const [open, setOpen] = useState(true);
   const pages = listPages(doc);
   return (
     <section className="flex max-h-[30%] flex-none flex-col border-b" aria-label="Pages">
       <header className="flex h-9 flex-none items-center justify-between pr-1.5 pl-1.5">
         <button
+          type="button"
           className="flex h-7 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs font-semibold outline-hidden hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
-          {open ? <ChevronDown aria-hidden className="size-3 text-muted-foreground" /> : <ChevronRight aria-hidden className="size-3 text-muted-foreground" />}
+          {open ? (
+            <ChevronDown aria-hidden className="size-3 text-muted-foreground" />
+          ) : (
+            <ChevronRight aria-hidden className="size-3 text-muted-foreground" />
+          )}
           Pages
         </button>
         {canEdit() && (
@@ -179,10 +211,14 @@ function Pages() {
             size="icon-sm"
             aria-label="Add page"
             title="Add page"
-            onClick={() => run(() => {
-              const { ids: [id] } = createPage(doc, `Page ${pages.length + 1}`, LOCAL);
-              goToPage(id);
-            })}
+            onClick={() =>
+              run(() => {
+                const {
+                  ids: [id],
+                } = createPage(doc, `Page ${pages.length + 1}`, LOCAL);
+                goToPage(id);
+              })
+            }
           >
             <Plus className="size-3.5" />
           </Button>
@@ -190,7 +226,9 @@ function Pages() {
       </header>
       {open && (
         <ul className="min-h-0 overflow-y-auto px-1.5 pb-1.5">
-          {pages.map((p, i) => <PageRow key={p.id} id={p.id} name={p.name} index={i} />)}
+          {pages.map((p, i) => (
+            <PageRow key={p.id} id={p.id} name={p.name} index={i} />
+          ))}
         </ul>
       )}
     </section>
@@ -221,7 +259,13 @@ export function LeftPanel() {
         value={tab}
         onChange={(t) => useEditor.getState().set({ leftTab: t })}
         end={
-          <Button variant="ghost" size="icon-sm" aria-label="Hide left panel" title={withKeys("Hide left panel", "Mod+\\")} onClick={() => setPanels({ left: false })}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Hide left panel"
+            title={withKeys("Hide left panel", "Mod+\\")}
+            onClick={() => setPanels({ left: false })}
+          >
             <PanelLeftClose className="size-3.5" />
           </Button>
         }
@@ -288,6 +332,7 @@ export function LeftRail() {
   };
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Escape closes the flyout from anywhere inside it
     <div ref={wrap} className="relative z-40 flex flex-none" onKeyDown={onKeyDown}>
       <nav aria-label="Pages and layers" className="flex w-11 flex-col items-center gap-1 border-r bg-background py-2">
         {TABS.map(({ id, label, icon: Icon }) => (

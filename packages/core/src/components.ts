@@ -19,9 +19,7 @@
  * container; an instance of the set is an instance of one of its mains.
  */
 import type * as Y from "yjs";
-import {
-  attrsOf, childrenOf, frameOf, getNode, isFrame, isInside, nodesOf, parentOf, requireNode, styleOf, type YNode,
-} from "./doc";
+import { attrsOf, childrenOf, frameOf, getNode, isFrame, nodesOf, parentOf, requireNode, styleOf, type YNode } from "./doc";
 import type { ParsedElement, ParsedNode } from "./html";
 import { deleteSubtree, insertParsed, type OpResult } from "./ops";
 
@@ -35,7 +33,8 @@ export const VARIANT_ATTR = "data-variant";
 /** Attributes that describe component structure and are never copied or merged. */
 const STRUCTURAL = new Set([COMPONENT_ATTR, INSTANCE_ATTR, REF_ATTR]);
 /** Root styles that place an instance in its parent; reset keeps them. */
-const PLACEMENT = /^(position|left|top|right|bottom|inset|margin.*|flex|flex-grow|flex-shrink|flex-basis|align-self|justify-self|order|grid-.*|z-index)$/;
+const PLACEMENT =
+  /^(position|left|top|right|bottom|inset|margin.*|flex|flex-grow|flex-shrink|flex-basis|align-self|justify-self|order|grid-.*|z-index)$/;
 
 const attr = (doc: Y.Doc, id: string, name: string) => {
   const n = getNode(doc, id);
@@ -60,7 +59,7 @@ export function variantsOf(doc: Y.Doc, setId: string): string[] {
 }
 
 /** The main to instance for `id`: itself, or a set's default variant. */
-export const resolveMain = (doc: Y.Doc, id: string) => (isComponentSet(doc, id) ? variantsOf(doc, id)[0] ?? id : id);
+export const resolveMain = (doc: Y.Doc, id: string) => (isComponentSet(doc, id) ? (variantsOf(doc, id)[0] ?? id) : id);
 
 /** The nearest instance root at or above `id` (or undefined). */
 export function instanceRootOf(doc: Y.Doc, id: string): string | undefined {
@@ -107,7 +106,13 @@ export function listComponents(doc: Y.Doc): ComponentInfo[] {
   for (const [id, n] of nodesOf(doc).entries()) {
     if (n.get("type") !== "element" || !attrsOf(n)?.has(COMPONENT_ATTR)) continue;
     const set = setOfMain(doc, id);
-    out.push({ id, name: attrsOf(n)?.get("data-name") ?? "Component", frame: frameOf(doc, id), instances: counts.get(id) ?? 0, ...(set ? { set } : {}) });
+    out.push({
+      id,
+      name: attrsOf(n)?.get("data-name") ?? "Component",
+      frame: frameOf(doc, id),
+      instances: counts.get(id) ?? 0,
+      ...(set ? { set } : {}),
+    });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -163,9 +168,10 @@ function copyOf(doc: Y.Doc, srcId: string, root: boolean): ParsedNode {
     if (k === COMPONENT_ATTR || k === REF_ATTR) continue;
     if (root && (k === INSTANCE_ATTR || k === VARIANT_ATTR)) continue;
     // A variant's name is its values ("Size=Large"); its instances are named after the set.
-    attrs.push([k, set && k === "data-name" ? attrsOf(getNode(doc, set)!)?.get("data-name") ?? v : v]);
+    attrs.push([k, set && k === "data-name" ? (attrsOf(getNode(doc, set)!)?.get("data-name") ?? v) : v]);
   }
-  if (set && !attrs.some(([k]) => k === "data-name")) attrs.push(["data-name", attrsOf(getNode(doc, set)!)?.get("data-name") ?? "Component"]);
+  if (set && !attrs.some(([k]) => k === "data-name"))
+    attrs.push(["data-name", attrsOf(getNode(doc, set)!)?.get("data-name") ?? "Component"]);
   if (root) attrs.unshift([INSTANCE_ATTR, srcId]);
   else attrs.unshift([REF_ATTR, srcId]);
   return {
@@ -187,7 +193,12 @@ export type InstanceOptions = {
 
 /** Insert an instance of a main component (or of a set: its default variant) into `parentId` at `index` (default: end). */
 export function createInstance(
-  doc: Y.Doc, mainOrSet: string, parentId: string, index: number | undefined, origin: unknown, opts: InstanceOptions = {},
+  doc: Y.Doc,
+  mainOrSet: string,
+  parentId: string,
+  index: number | undefined,
+  origin: unknown,
+  opts: InstanceOptions = {},
 ): OpResult {
   const mainId = resolveMain(doc, mainOrSet);
   if (!isComponent(doc, mainId)) throw new Error(`"${mainId}" is not a component. Call components to see them.`);
@@ -196,7 +207,8 @@ export function createInstance(
   if (instanceRootOf(doc, parentId)) {
     throw new Error("Instances can't go inside another instance. Add it to the main component, or detach the instance first.");
   }
-  if (wouldNest(doc, parentId, mainId)) throw new Error("A component can't contain an instance of itself (directly or through other components).");
+  if (wouldNest(doc, parentId, mainId))
+    throw new Error("A component can't contain an instance of itself (directly or through other components).");
   const copy = copyOf(doc, mainId, true) as ParsedElement;
   for (const [k, v] of Object.entries(opts.style ?? {})) {
     copy.style = copy.style.filter(([p]) => p !== k);
@@ -311,7 +323,7 @@ function snapshotOf(doc: Y.Doc, mainId: string): Snapshot {
   const snap: Snapshot = new Map();
   const walk = (id: string) => {
     const n = getNode(doc, id);
-    if (!n || n.get("type") !== "element") return;
+    if (n?.get("type") !== "element") return;
     const attrs = new Map([...(attrsOf(n)?.entries() ?? [])].filter(([k]) => k !== COMPONENT_ATTR));
     const kids: SnapKid[] = [];
     for (const c of childrenOf(n)?.toArray() ?? []) {
@@ -398,12 +410,20 @@ function materialize(doc: Y.Doc, ctx: MergeCtx, ref: string, parentId: string): 
   const src = requireNode(doc, ref);
   const attrs: [string, string][] = [[REF_ATTR, ref]];
   for (const [k, v] of attrsOf(src)?.entries() ?? []) if (k !== COMPONENT_ATTR && k !== REF_ATTR) attrs.push([k, v]);
-  const id = insertParsed(doc, { type: "element", tag: String(src.get("tag")), attrs, style: [...(styleOf(src)?.entries() ?? [])], children: [] }, parentId);
+  const id = insertParsed(
+    doc,
+    { type: "element", tag: String(src.get("tag")), attrs, style: [...(styleOf(src)?.entries() ?? [])], children: [] },
+    parentId,
+  );
   const kids = childrenOf(getNode(doc, id)!)!;
   for (const c of childrenOf(src)?.toArray() ?? []) {
     const cn = getNode(doc, c);
     if (!cn) continue;
-    kids.push([cn.get("type") === "text" ? insertParsed(doc, { type: "text", text: String(cn.get("text") ?? "") }, id) : materialize(doc, ctx, c, id)]);
+    kids.push([
+      cn.get("type") === "text"
+        ? insertParsed(doc, { type: "text", text: String(cn.get("text") ?? "") }, id)
+        : materialize(doc, ctx, c, id),
+    ]);
   }
   return id;
 }
@@ -461,7 +481,10 @@ function mergeInto(doc: Y.Doc, ctx: MergeCtx, instId: string, srcId: string, bas
         if (!("ref" in k) || baseRefs.has(k.ref)) return;
         if (children.toArray().some((c) => refOf(doc, c) === k.ref)) return;
         // After the copy of the previous main sibling, else first.
-        const prev = nx.kids.slice(0, i).reverse().find((p): p is { ref: string } => "ref" in p);
+        const prev = nx.kids
+          .slice(0, i)
+          .reverse()
+          .find((p): p is { ref: string } => "ref" in p);
         const after = prev ? children.toArray().findIndex((c) => refOf(doc, c) === prev.ref) : -1;
         children.insert(after + 1, [materialize(doc, ctx, k.ref, instId)]);
       });
@@ -491,7 +514,10 @@ export class ComponentSync {
   private scheduled = false;
   private chain = 0;
 
-  constructor(private doc: Y.Doc, readonly origin: unknown = "components") {
+  constructor(
+    private doc: Y.Doc,
+    readonly origin: unknown = "components",
+  ) {
     for (const c of listComponents(doc)) this.snapshots.set(c.id, snapshotOf(doc, c.id));
   }
 

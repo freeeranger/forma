@@ -5,7 +5,7 @@
  * those glide to where they lead over a few frames instead of jumping, and
  * notches in a row add up. Zoom keeps the point under the pointer still.
  */
-import { useEditor, type Camera } from "../state";
+import { useEditor, type Camera } from "../state/store";
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const MIN_ZOOM = 0.02;
@@ -28,9 +28,7 @@ const isNotch = (e: WheelEvent) => {
   return Number.isInteger(e.deltaY) || (!!legacy && legacy % 120 === 0);
 };
 
-type Glide =
-  | { kind: "pan"; x: number; y: number }
-  | { kind: "zoom"; zoom: number; px: number; py: number };
+type Glide = { kind: "pan"; x: number; y: number } | { kind: "zoom"; zoom: number; px: number; py: number };
 
 let glide: Glide | null = null;
 let frame = 0;
@@ -107,7 +105,7 @@ export function onCanvasWheel(e: WheelEvent, el: HTMLElement) {
     const from = gliding?.kind === "zoom" ? gliding.zoom : camera.zoom;
     // Lines come three to a notch (Firefox); pixels 100.
     const notches = clamp(e.deltaMode === 1 ? e.deltaY / 3 : (e.deltaY * unit) / 100, -4, 4);
-    const zoom = clamp(from * Math.pow(1.25, -notches), MIN_ZOOM, MAX_ZOOM);
+    const zoom = clamp(from * 1.25 ** -notches, MIN_ZOOM, MAX_ZOOM);
     // Restarting from the current camera: a pan in flight lands where it is.
     return start({ kind: "zoom", zoom, px, py });
   }

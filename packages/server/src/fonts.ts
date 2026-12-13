@@ -29,16 +29,25 @@ async function loadCatalog(): Promise<FontFamily[]> {
   const raw = JSON.parse(data.toString("utf8").replace(/^\)\]\}'\s*/, "")) as {
     familyMetadataList: { family: string; category: string; fonts: Record<string, unknown>; popularity: number }[];
   };
-  const fonts = raw.familyMetadataList.map((f) => {
-    const keys = Object.keys(f.fonts);
-    return {
-      family: f.family,
-      category: f.category.toLowerCase().replace(/_/g, "-"),
-      weights: [...new Set(keys.filter((k) => !k.endsWith("i")).map((k) => Number(k)).filter(Number.isFinite))].sort((a, b) => a - b),
-      italic: keys.some((k) => k.endsWith("i")),
-      popularity: f.popularity,
-    };
-  }).sort((a, b) => a.popularity - b.popularity);
+  const fonts = raw.familyMetadataList
+    .map((f) => {
+      const keys = Object.keys(f.fonts);
+      return {
+        family: f.family,
+        category: f.category.toLowerCase().replace(/_/g, "-"),
+        weights: [
+          ...new Set(
+            keys
+              .filter((k) => !k.endsWith("i"))
+              .map((k) => Number(k))
+              .filter(Number.isFinite),
+          ),
+        ].sort((a, b) => a - b),
+        italic: keys.some((k) => k.endsWith("i")),
+        popularity: f.popularity,
+      };
+    })
+    .sort((a, b) => a.popularity - b.popularity);
   await mkdir(join(configDir(), "cache"), { recursive: true }).catch(() => {});
   await writeFile(cache, JSON.stringify({ at: Date.now(), fonts })).catch(() => {});
   return fonts;
@@ -69,8 +78,13 @@ export function importUrl(f: FontFamily): string {
   return `https://fonts.googleapis.com/css2?family=${name}:${spec}&display=swap`;
 }
 
-const GENERIC = /^(system-ui|-apple-system|blinkmacsystemfont|ui-[\w-]+|sans-serif|serif|monospace|cursive|fantasy|emoji|math|inherit|initial|unset|arial|helvetica|helvetica neue|georgia|times|times new roman|courier|courier new|verdana|tahoma|trebuchet ms|segoe ui|menlo|monaco|consolas|sf pro.*|sf mono)$/i;
-const familiesIn = (value: string) => value.split(",").map((s) => s.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
+const GENERIC =
+  /^(system-ui|-apple-system|blinkmacsystemfont|ui-[\w-]+|sans-serif|serif|monospace|cursive|fantasy|emoji|math|inherit|initial|unset|arial|helvetica|helvetica neue|georgia|times|times new roman|courier|courier new|verdana|tahoma|trebuchet ms|segoe ui|menlo|monaco|consolas|sf pro.*|sf mono)$/i;
+const familiesIn = (value: string) =>
+  value
+    .split(",")
+    .map((s) => s.trim().replace(/^["']|["']$/g, ""))
+    .filter(Boolean);
 
 /**
  * Import the Google fonts that these frames use (in styles, their CSS or the
@@ -93,13 +107,19 @@ export async function importUsedFonts(doc: Y.Doc, frameIds: string[], origin: un
     const used = new Set<string>();
     const walk = (id: string) => {
       const n = getNode(doc, id);
-      if (!n || n.get("type") !== "element") return;
+      if (n?.get("type") !== "element") return;
       const ff = styleOf(n)?.get("font-family");
-      if (ff) familiesIn(ff).forEach((f) => used.add(f));
+      if (ff)
+        familiesIn(ff).forEach((f) => {
+          used.add(f);
+        });
       for (const c of childrenOf(n)?.toArray() ?? []) walk(c);
     };
     walk(frame);
-    for (const m of (css + "\n" + tokens).matchAll(/font-family\s*:\s*([^;}]+)/g)) familiesIn(m[1]).forEach((f) => used.add(f));
+    for (const m of `${css}\n${tokens}`.matchAll(/font-family\s*:\s*([^;}]+)/g))
+      familiesIn(m[1]).forEach((f) => {
+        used.add(f);
+      });
     // var(--font-x) values: the families declared in tokens are covered by scanning the tokens above.
     for (const family of used) {
       if (/^var\(/.test(family) || GENERIC.test(family)) continue;

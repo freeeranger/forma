@@ -1,10 +1,10 @@
 import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { api, ApiError, fileId, installBase, type ServerInfo } from "./api";
-import { App } from "./App";
+import { api, ApiError, fileId, installBase, type ServerInfo } from "./lib/api";
+import { App } from "./app/App";
 import { Dashboard } from "./dashboard/Dashboard";
-import { connect } from "./doc";
-import { useEditor } from "./state";
+import { connect } from "./state/doc";
+import { useEditor } from "./state/store";
 import "./styles/index.css";
 
 const root = createRoot(document.getElementById("root")!);
@@ -28,10 +28,20 @@ async function boot() {
       await api("/assets");
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
-        if (info.user) return render(<BootError>You don't have access to this file. <a href="/">Your files</a></BootError>);
+        if (info.user)
+          return render(
+            <BootError>
+              You don't have access to this file. <a href="/">Your files</a>
+            </BootError>,
+          );
         return location.assign(`/login?next=${encodeURIComponent(location.pathname)}`);
       }
-      if (e instanceof ApiError && e.status === 404) return render(<BootError>This file doesn't exist or was deleted. <a href="/">Your files</a></BootError>);
+      if (e instanceof ApiError && e.status === 404)
+        return render(
+          <BootError>
+            This file doesn't exist or was deleted. <a href="/">Your files</a>
+          </BootError>,
+        );
     }
   } else useEditor.getState().set({ features: info.features });
   connect();

@@ -50,17 +50,26 @@ function tokenize(d: string): (string | number)[] {
 function arcToCubics(p0: Pt, rx: number, ry: number, phiDeg: number, large: boolean, sweep: boolean, p: Pt): [Pt, Pt, Pt][] {
   if (!rx || !ry) return [[p0, p, p]];
   const phi = (phiDeg * Math.PI) / 180;
-  const cos = Math.cos(phi), sin = Math.sin(phi);
-  const dx = (p0.x - p.x) / 2, dy = (p0.y - p.y) / 2;
-  const x1 = cos * dx + sin * dy, y1 = -sin * dx + cos * dy;
-  rx = Math.abs(rx); ry = Math.abs(ry);
+  const cos = Math.cos(phi),
+    sin = Math.sin(phi);
+  const dx = (p0.x - p.x) / 2,
+    dy = (p0.y - p.y) / 2;
+  const x1 = cos * dx + sin * dy,
+    y1 = -sin * dx + cos * dy;
+  rx = Math.abs(rx);
+  ry = Math.abs(ry);
   const lambda = (x1 * x1) / (rx * rx) + (y1 * y1) / (ry * ry);
-  if (lambda > 1) { rx *= Math.sqrt(lambda); ry *= Math.sqrt(lambda); }
+  if (lambda > 1) {
+    rx *= Math.sqrt(lambda);
+    ry *= Math.sqrt(lambda);
+  }
   const sign = large === sweep ? -1 : 1;
   const num = rx * rx * ry * ry - rx * rx * y1 * y1 - ry * ry * x1 * x1;
   const co = sign * Math.sqrt(Math.max(0, num / (rx * rx * y1 * y1 + ry * ry * x1 * x1)));
-  const cx1 = (co * rx * y1) / ry, cy1 = (-co * ry * x1) / rx;
-  const cx = cos * cx1 - sin * cy1 + (p0.x + p.x) / 2, cy = sin * cx1 + cos * cy1 + (p0.y + p.y) / 2;
+  const cx1 = (co * rx * y1) / ry,
+    cy1 = (-co * ry * x1) / rx;
+  const cx = cos * cx1 - sin * cy1 + (p0.x + p.x) / 2,
+    cy = sin * cx1 + cos * cy1 + (p0.y + p.y) / 2;
   const ang = (ux: number, uy: number, vx: number, vy: number) => {
     const a = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
     return a;
@@ -73,11 +82,18 @@ function arcToCubics(p0: Pt, rx: number, ry: number, phiDeg: number, large: bool
   const step = dt / segs;
   const k = (4 / 3) * Math.tan(step / 4);
   const out: [Pt, Pt, Pt][] = [];
-  const at = (t: number) => ({ x: cx + rx * Math.cos(t) * cos - ry * Math.sin(t) * sin, y: cy + rx * Math.cos(t) * sin + ry * Math.sin(t) * cos });
+  const at = (t: number) => ({
+    x: cx + rx * Math.cos(t) * cos - ry * Math.sin(t) * sin,
+    y: cy + rx * Math.cos(t) * sin + ry * Math.sin(t) * cos,
+  });
   const dAt = (t: number) => ({ x: -rx * Math.sin(t) * cos - ry * Math.cos(t) * sin, y: -rx * Math.sin(t) * sin + ry * Math.cos(t) * cos });
   for (let i = 0; i < segs; i++) {
-    const a = t1 + i * step, b = a + step;
-    const pa = at(a), pb = at(b), da = dAt(a), db = dAt(b);
+    const a = t1 + i * step,
+      b = a + step;
+    const pa = at(a),
+      pb = at(b),
+      da = dAt(a),
+      db = dAt(b);
     out.push([{ x: pa.x + k * da.x, y: pa.y + k * da.y }, { x: pb.x - k * db.x, y: pb.y - k * db.y }, i === segs - 1 ? p : pb]);
   }
   return out;
@@ -86,8 +102,10 @@ function arcToCubics(p0: Pt, rx: number, ry: number, phiDeg: number, large: bool
 /** How a node's handles relate (for dragging them later). */
 export function inferMode(n: VNode): NodeMode {
   if (!n.in || !n.out) return n.in || n.out ? "corner" : "corner";
-  const a = { x: n.in.x - n.x, y: n.in.y - n.y }, b = { x: n.out.x - n.x, y: n.out.y - n.y };
-  const la = Math.hypot(a.x, a.y), lb = Math.hypot(b.x, b.y);
+  const a = { x: n.in.x - n.x, y: n.in.y - n.y },
+    b = { x: n.out.x - n.x, y: n.out.y - n.y };
+  const la = Math.hypot(a.x, a.y),
+    lb = Math.hypot(b.x, b.y);
   if (la < 1e-6 || lb < 1e-6) return "corner";
   const cross = (a.x * b.y - a.y * b.x) / (la * lb);
   const dot = (a.x * b.x + a.y * b.y) / (la * lb);
@@ -100,8 +118,13 @@ export function parsePath(d: string): VPath {
   const t = tokenize(d);
   const paths: VPath = [];
   let cur: SubPath | null = null;
-  let i = 0, cmd = "", pos: Pt = { x: 0, y: 0 }, start: Pt = { x: 0, y: 0 };
-  let lastCtrl = null as Pt | null, lastQ = null as Pt | null, lastCmd = "";
+  let i = 0,
+    cmd = "",
+    pos: Pt = { x: 0, y: 0 },
+    start: Pt = { x: 0, y: 0 };
+  let lastCtrl = null as Pt | null,
+    lastQ = null as Pt | null,
+    lastCmd = "";
   const num = () => (typeof t[i] === "number" ? (t[i++] as number) : NaN);
   const last = () => cur!.nodes[cur!.nodes.length - 1];
   const lineTo = (p: Pt) => {
@@ -116,16 +139,21 @@ export function parsePath(d: string): VPath {
   };
   while (i < t.length) {
     if (typeof t[i] === "string") cmd = t[i++] as string;
-    else if (!cmd) { i++; continue; }
-    const rel = cmd === cmd.toLowerCase() && cmd !== "z" ? true : cmd === "z" ? false : false;
+    else if (!cmd) {
+      i++;
+      continue;
+    }
+    const rel = cmd === cmd.toLowerCase() && cmd !== "z";
     const R = (p: Pt) => (rel ? { x: pos.x + p.x, y: pos.y + p.y } : p);
     const C = cmd.toUpperCase();
-    let ctrlSet = false, qSet = false;
+    let ctrlSet = false,
+      qSet = false;
     if (C === "Z") {
       if (cur) {
         cur.closed = true;
         // A closing segment back onto the start point folds into the start node.
-        const f = cur.nodes[0], l = cur.nodes[cur.nodes.length - 1];
+        const f = cur.nodes[0],
+          l = cur.nodes[cur.nodes.length - 1];
         if (cur.nodes.length > 1 && Math.abs(f.x - l.x) < 1e-6 && Math.abs(f.y - l.y) < 1e-6) {
           f.in = l.in;
           cur.nodes.pop();
@@ -164,26 +192,42 @@ export function parsePath(d: string): VPath {
       if (!Number.isFinite(y)) break;
       lineTo({ x: pos.x, y: rel ? pos.y + y : y });
     } else if (C === "C") {
-      const c1 = R({ x: num(), y: num() }), c2 = R({ x: num(), y: num() }), p = R({ x: num(), y: num() });
+      const c1 = R({ x: num(), y: num() }),
+        c2 = R({ x: num(), y: num() }),
+        p = R({ x: num(), y: num() });
       if (!Number.isFinite(p.y)) break;
       curveTo(c1, c2, p);
       ctrlSet = true;
     } else if (C === "S") {
       const c1 = lastCtrl && (lastCmd === "C" || lastCmd === "S") ? { x: 2 * pos.x - lastCtrl.x, y: 2 * pos.y - lastCtrl.y } : pos;
-      const c2 = R({ x: num(), y: num() }), p = R({ x: num(), y: num() });
+      const c2 = R({ x: num(), y: num() }),
+        p = R({ x: num(), y: num() });
       if (!Number.isFinite(p.y)) break;
       curveTo(c1, c2, p);
       ctrlSet = true;
     } else if (C === "Q" || C === "T") {
-      const q = C === "Q" ? R({ x: num(), y: num() }) : lastQ && (lastCmd === "Q" || lastCmd === "T") ? { x: 2 * pos.x - lastQ.x, y: 2 * pos.y - lastQ.y } : pos;
+      const q =
+        C === "Q"
+          ? R({ x: num(), y: num() })
+          : lastQ && (lastCmd === "Q" || lastCmd === "T")
+            ? { x: 2 * pos.x - lastQ.x, y: 2 * pos.y - lastQ.y }
+            : pos;
       const p = R({ x: num(), y: num() });
       if (!Number.isFinite(p.y)) break;
       const p0 = pos;
-      curveTo({ x: p0.x + (2 / 3) * (q.x - p0.x), y: p0.y + (2 / 3) * (q.y - p0.y) }, { x: p.x + (2 / 3) * (q.x - p.x), y: p.y + (2 / 3) * (q.y - p.y) }, p);
+      curveTo(
+        { x: p0.x + (2 / 3) * (q.x - p0.x), y: p0.y + (2 / 3) * (q.y - p0.y) },
+        { x: p.x + (2 / 3) * (q.x - p.x), y: p.y + (2 / 3) * (q.y - p.y) },
+        p,
+      );
       lastQ = q;
       qSet = true;
     } else if (C === "A") {
-      const rx = num(), ry = num(), rot = num(), large = num(), sweep = num();
+      const rx = num(),
+        ry = num(),
+        rot = num(),
+        large = num(),
+        sweep = num();
       const p = R({ x: num(), y: num() });
       if (!Number.isFinite(p.y)) break;
       for (const [c1, c2, e] of arcToCubics(pos, rx, ry, rot, !!large, !!sweep, p)) curveTo(c1, c2, e);
@@ -211,23 +255,27 @@ const same = (a: Pt | undefined, b: Pt) => !a || (Math.abs(a.x - b.x) < 1e-6 && 
 
 function segmentD(a: VNode, b: VNode): string {
   if (same(a.out, a) && same(b.in, b)) return `L${fmt(b.x)} ${fmt(b.y)}`;
-  const c1 = a.out ?? a, c2 = b.in ?? b;
+  const c1 = a.out ?? a,
+    c2 = b.in ?? b;
   return `C${fmt(c1.x)} ${fmt(c1.y)} ${fmt(c2.x)} ${fmt(c2.y)} ${fmt(b.x)} ${fmt(b.y)}`;
 }
 
 export function serializePath(p: VPath): string {
-  return p.map((sp) => {
-    if (!sp.nodes.length) return "";
-    const n = sp.nodes;
-    let d = `M${fmt(n[0].x)} ${fmt(n[0].y)}`;
-    for (let i = 1; i < n.length; i++) d += segmentD(n[i - 1], n[i]);
-    if (sp.closed && n.length > 1) {
-      const a = n[n.length - 1], b = n[0];
-      if (!(same(a.out, a) && same(b.in, b))) d += segmentD(a, b);
-      d += "Z";
-    }
-    return d;
-  }).join("");
+  return p
+    .map((sp) => {
+      if (!sp.nodes.length) return "";
+      const n = sp.nodes;
+      let d = `M${fmt(n[0].x)} ${fmt(n[0].y)}`;
+      for (let i = 1; i < n.length; i++) d += segmentD(n[i - 1], n[i]);
+      if (sp.closed && n.length > 1) {
+        const a = n[n.length - 1],
+          b = n[0];
+        if (!(same(a.out, a) && same(b.in, b))) d += segmentD(a, b);
+        d += "Z";
+      }
+      return d;
+    })
+    .join("");
 }
 
 // ---------- geometry ----------
@@ -240,7 +288,8 @@ export function segmentsOf(sp: SubPath): Segment[] {
   const out: Segment[] = [];
   const count = sp.closed ? n.length : n.length - 1;
   for (let i = 0; i < count; i++) {
-    const a = n[i], b = n[(i + 1) % n.length];
+    const a = n[i],
+      b = n[(i + 1) % n.length];
     out.push({ p0: a, c1: a.out ?? a, c2: b.in ?? b, p1: b });
   }
   return out;
@@ -257,7 +306,9 @@ export function bezierAt(s: Segment, t: number): Pt {
 /** Parameters where a cubic turns around on one axis (for exact bounds). */
 function extrema(a: number, b: number, c: number, d: number): number[] {
   // Derivative: 3[(b-a)(1-t)² + 2(c-b)(1-t)t + (d-c)t²]
-  const A = -a + 3 * b - 3 * c + d, B = 2 * (a - 2 * b + c), C = b - a;
+  const A = -a + 3 * b - 3 * c + d,
+    B = 2 * (a - 2 * b + c),
+    C = b - a;
   const out: number[] = [];
   if (Math.abs(A) < 1e-9) {
     if (Math.abs(B) > 1e-9) out.push(-C / B);
@@ -278,7 +329,12 @@ export function pathBounds(p: VPath): Bounds | null {
   let b: Bounds | null = null;
   const add = (q: Pt) => {
     if (!b) b = { minX: q.x, minY: q.y, maxX: q.x, maxY: q.y };
-    else { b.minX = Math.min(b.minX, q.x); b.minY = Math.min(b.minY, q.y); b.maxX = Math.max(b.maxX, q.x); b.maxY = Math.max(b.maxY, q.y); }
+    else {
+      b.minX = Math.min(b.minX, q.x);
+      b.minY = Math.min(b.minY, q.y);
+      b.maxX = Math.max(b.maxX, q.x);
+      b.maxY = Math.max(b.maxY, q.y);
+    }
   };
   for (const sp of p) {
     for (const n of sp.nodes) add(n);
@@ -303,19 +359,26 @@ export function nearestOnPath(p: VPath, q: Pt): { si: number; ni: number; t: num
   p.forEach((sp, si) => {
     segmentsOf(sp).forEach((s, ni) => {
       // Coarse samples, then refine around the best one.
-      let bt = 0, bd = Infinity;
+      let bt = 0,
+        bd = Infinity;
       const N = 48;
       for (let k = 0; k <= N; k++) {
         const pt = bezierAt(s, k / N);
         const d = Math.hypot(pt.x - q.x, pt.y - q.y);
-        if (d < bd) { bd = d; bt = k / N; }
+        if (d < bd) {
+          bd = d;
+          bt = k / N;
+        }
       }
-      let lo = Math.max(0, bt - 1 / N), hi = Math.min(1, bt + 1 / N);
+      let lo = Math.max(0, bt - 1 / N),
+        hi = Math.min(1, bt + 1 / N);
       for (let k = 0; k < 24; k++) {
-        const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3;
+        const m1 = lo + (hi - lo) / 3,
+          m2 = hi - (hi - lo) / 3;
         const d1 = Math.hypot(bezierAt(s, m1).x - q.x, bezierAt(s, m1).y - q.y);
         const d2 = Math.hypot(bezierAt(s, m2).x - q.x, bezierAt(s, m2).y - q.y);
-        if (d1 < d2) hi = m2; else lo = m1;
+        if (d1 < d2) hi = m2;
+        else lo = m1;
       }
       const t = (lo + hi) / 2;
       const at = bezierAt(s, t);
@@ -330,11 +393,17 @@ export function nearestOnPath(p: VPath, q: Pt): { si: number; ni: number; t: num
 export function splitSegment(p: VPath, si: number, ni: number, t: number): { path: VPath; index: number } {
   const path = structuredClone(p);
   const sp = path[si];
-  const a = sp.nodes[ni], bIndex = (ni + 1) % sp.nodes.length, b = sp.nodes[bIndex];
+  const a = sp.nodes[ni],
+    bIndex = (ni + 1) % sp.nodes.length,
+    b = sp.nodes[bIndex];
   const s: Segment = { p0: a, c1: a.out ?? a, c2: b.in ?? b, p1: b };
   const lerp = (u: Pt, v: Pt) => ({ x: u.x + (v.x - u.x) * t, y: u.y + (v.y - u.y) * t });
-  const ab = lerp(s.p0, s.c1), bc = lerp(s.c1, s.c2), cd = lerp(s.c2, s.p1);
-  const abc = lerp(ab, bc), bcd = lerp(bc, cd), mid = lerp(abc, bcd);
+  const ab = lerp(s.p0, s.c1),
+    bc = lerp(s.c1, s.c2),
+    cd = lerp(s.c2, s.p1);
+  const abc = lerp(ab, bc),
+    bcd = lerp(bc, cd),
+    mid = lerp(abc, bcd);
   const curved = !same(a.out, a) || !same(b.in, b);
   const node: VNode = curved ? { x: mid.x, y: mid.y, in: abc, out: bcd, mode: "smooth" } : { x: mid.x, y: mid.y, mode: "corner" };
   if (curved) {
@@ -368,9 +437,17 @@ export function toggleSmooth(p: VPath, si: number, ni: number): VPath {
   const count = sp.nodes.length;
   const prev = sp.nodes[ni - 1] ?? (sp.closed ? sp.nodes[count - 1] : undefined);
   const next = sp.nodes[ni + 1] ?? (sp.closed ? sp.nodes[0] : undefined);
-  const dir = prev && next ? { x: next.x - prev.x, y: next.y - prev.y } : prev ? { x: n.x - prev.x, y: n.y - prev.y } : next ? { x: next.x - n.x, y: next.y - n.y } : { x: 1, y: 0 };
+  const dir =
+    prev && next
+      ? { x: next.x - prev.x, y: next.y - prev.y }
+      : prev
+        ? { x: n.x - prev.x, y: n.y - prev.y }
+        : next
+          ? { x: next.x - n.x, y: next.y - n.y }
+          : { x: 1, y: 0 };
   const len = Math.hypot(dir.x, dir.y) || 1;
-  const ux = dir.x / len, uy = dir.y / len;
+  const ux = dir.x / len,
+    uy = dir.y / len;
   const lin = prev ? Math.hypot(n.x - prev.x, n.y - prev.y) / 3 : 20;
   const lout = next ? Math.hypot(next.x - n.x, next.y - n.y) / 3 : 20;
   const l = Math.min(lin, lout) || 20;
@@ -408,8 +485,10 @@ export function starPath(w: number, h: number, points: number, ratio: number): V
 
 /** Scale points so their bounds fill the box exactly. */
 function fitToBox(pts: Pt[], w: number, h: number): Pt[] {
-  const minX = Math.min(...pts.map((q) => q.x)), maxX = Math.max(...pts.map((q) => q.x));
-  const minY = Math.min(...pts.map((q) => q.y)), maxY = Math.max(...pts.map((q) => q.y));
+  const minX = Math.min(...pts.map((q) => q.x)),
+    maxX = Math.max(...pts.map((q) => q.x));
+  const minY = Math.min(...pts.map((q) => q.y)),
+    maxY = Math.max(...pts.map((q) => q.y));
   return pts.map((q) => ({ x: ((q.x - minX) / (maxX - minX || 1)) * w, y: ((q.y - minY) / (maxY - minY || 1)) * h }));
 }
 
@@ -418,32 +497,60 @@ const K = 0.5522847498;
 /** A rectangle (with rounded corners) or an ellipse as a path, for "edit points" on boxes. */
 export function rectPath(w: number, h: number, radius = 0): VPath {
   const r = Math.max(0, Math.min(radius, w / 2, h / 2));
-  if (!r) return [{ closed: true, nodes: [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }].map((q) => ({ ...q, mode: "corner" as const })) }];
+  if (!r)
+    return [
+      {
+        closed: true,
+        nodes: [
+          { x: 0, y: 0 },
+          { x: w, y: 0 },
+          { x: w, y: h },
+          { x: 0, y: h },
+        ].map((q) => ({ ...q, mode: "corner" as const })),
+      },
+    ];
   const k = r * (1 - K);
-  const c = (x: number, y: number, inn?: Pt, out?: Pt): VNode => ({ x, y, ...(inn ? { in: inn } : {}), ...(out ? { out } : {}), mode: "corner" });
-  return [{
-    closed: true,
-    nodes: [
-      c(r, 0, { x: k, y: 0 }), c(w - r, 0, undefined, { x: w - k, y: 0 }),
-      c(w, r, { x: w, y: k }), c(w, h - r, undefined, { x: w, y: h - k }),
-      c(w - r, h, { x: w - k, y: h }), c(r, h, undefined, { x: k, y: h }),
-      c(0, h - r, { x: 0, y: h - k }), c(0, r, undefined, { x: 0, y: k }),
-    ],
-  }];
+  const c = (x: number, y: number, inn?: Pt, out?: Pt): VNode => ({
+    x,
+    y,
+    ...(inn ? { in: inn } : {}),
+    ...(out ? { out } : {}),
+    mode: "corner",
+  });
+  return [
+    {
+      closed: true,
+      nodes: [
+        c(r, 0, { x: k, y: 0 }),
+        c(w - r, 0, undefined, { x: w - k, y: 0 }),
+        c(w, r, { x: w, y: k }),
+        c(w, h - r, undefined, { x: w, y: h - k }),
+        c(w - r, h, { x: w - k, y: h }),
+        c(r, h, undefined, { x: k, y: h }),
+        c(0, h - r, { x: 0, y: h - k }),
+        c(0, r, undefined, { x: 0, y: k }),
+      ],
+    },
+  ];
 }
 
 export function ellipsePath(w: number, h: number): VPath {
-  const rx = w / 2, ry = h / 2, kx = rx * K, ky = ry * K;
+  const rx = w / 2,
+    ry = h / 2,
+    kx = rx * K,
+    ky = ry * K;
   const n = (x: number, y: number, inn: Pt, out: Pt): VNode => ({ x, y, in: inn, out, mode: "mirror" });
-  return [{
-    closed: true,
-    nodes: [
-      n(rx, 0, { x: rx - kx, y: 0 }, { x: rx + kx, y: 0 }),
-      n(w, ry, { x: w, y: ry - ky }, { x: w, y: ry + ky }),
-      n(rx, h, { x: rx + kx, y: h }, { x: rx - kx, y: h }),
-      n(0, ry, { x: 0, y: ry + ky }, { x: 0, y: ry - ky }),
-    ],
-  }];
+  return [
+    {
+      closed: true,
+      nodes: [
+        n(rx, 0, { x: rx - kx, y: 0 }, { x: rx + kx, y: 0 }),
+        n(w, ry, { x: w, y: ry - ky }, { x: w, y: ry + ky }),
+        n(rx, h, { x: rx + kx, y: h }, { x: rx - kx, y: h }),
+        n(0, ry, { x: 0, y: ry + ky }, { x: 0, y: ry - ky }),
+      ],
+    },
+  ];
 }
 
 // ---------- layers ----------
@@ -459,12 +566,22 @@ export type VectorKind = "vector" | "polygon" | "star";
 
 /** A whole vector layer at (x, y) in its parent, `w`×`h`, with path data in those units. */
 export function vectorHTML(opts: {
-  kind?: VectorKind; name?: string; d: string; w: number; h: number; x?: number; y?: number; style?: string; attrs?: Record<string, string>;
+  kind?: VectorKind;
+  name?: string;
+  d: string;
+  w: number;
+  h: number;
+  x?: number;
+  y?: number;
+  style?: string;
+  attrs?: Record<string, string>;
 }): string {
   const kind = opts.kind ?? "vector";
   const pos = opts.x !== undefined && opts.y !== undefined ? `position: absolute; left: ${fmt(opts.x)}px; top: ${fmt(opts.y)}px; ` : "";
   const style = `${pos}width: ${fmt(Math.max(1, opts.w))}px; height: ${fmt(Math.max(1, opts.h))}px; flex-shrink: 0; ${opts.style ?? VECTOR_STYLE}`;
-  const attrs = Object.entries(opts.attrs ?? {}).map(([k, v]) => ` ${k}="${v}"`).join("");
+  const attrs = Object.entries(opts.attrs ?? {})
+    .map(([k, v]) => ` ${k}="${v}"`)
+    .join("");
   const name = opts.name ?? (kind === "polygon" ? "Polygon" : kind === "star" ? "Star" : "Vector");
   return `<div data-name="${name}" data-shape="${kind}"${attrs} style="${style}">${vectorInnerHTML(opts.d, opts.w, opts.h)}</div>`;
 }
@@ -474,8 +591,16 @@ export const isVectorShape = (shape: string | undefined) => shape === "vector" |
 /** The svg and path nodes of a vector layer. */
 export function vectorParts(doc: Y.Doc, id: string): { svg: string; path: string } | null {
   const n = getNode(doc, id);
-  const svg = n && childrenOf(n)?.toArray().find((c) => getNode(doc, c)?.get("tag") === "svg");
-  const path = svg && childrenOf(getNode(doc, svg)!)?.toArray().find((c) => getNode(doc, c)?.get("tag") === "path");
+  const svg =
+    n &&
+    childrenOf(n)
+      ?.toArray()
+      .find((c) => getNode(doc, c)?.get("tag") === "svg");
+  const path =
+    svg &&
+    childrenOf(getNode(doc, svg)!)
+      ?.toArray()
+      .find((c) => getNode(doc, c)?.get("tag") === "path");
   return svg && path ? { svg, path } : null;
 }
 
@@ -505,9 +630,10 @@ export function regenerateShape(doc: Y.Doc, id: string, origin: unknown) {
   const kind = a.get("data-shape");
   const v = readVector(doc, id);
   if (!v || (kind !== "polygon" && kind !== "star")) return;
-  const path = kind === "polygon"
-    ? polygonPath(v.vw, v.vh, Number(a.get("data-sides") ?? 3))
-    : starPath(v.vw, v.vh, Number(a.get("data-points") ?? 5), Number(a.get("data-ratio") ?? 0.38));
+  const path =
+    kind === "polygon"
+      ? polygonPath(v.vw, v.vh, Number(a.get("data-sides") ?? 3))
+      : starPath(v.vw, v.vh, Number(a.get("data-points") ?? 5), Number(a.get("data-ratio") ?? 0.38));
   writeVector(doc, id, serializePath(path), v.vw, v.vh, origin);
 }
 

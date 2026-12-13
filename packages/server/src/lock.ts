@@ -39,7 +39,7 @@ export async function acquireLock(dir: string, url: string): Promise<() => void>
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const fd = openSync(file, "wx", 0o644); // fails if it exists: no race between two starting servers
-      writeSync(fd, JSON.stringify(mine, null, 2) + "\n");
+      writeSync(fd, `${JSON.stringify(mine, null, 2)}\n`);
       closeSync(fd);
       held.add(file);
       if (!exitHook) {
@@ -67,7 +67,7 @@ export async function acquireLock(dir: string, url: string): Promise<() => void>
         const where = sameHost ? `${other.url} (process ${other.pid})` : `${other.url} on ${other.host}`;
         throw new LockedError(
           `This design is already open in another design server: ${where}. Use that one, or stop it first. ` +
-          `(Two servers on the same folder overwrite each other's changes.) If no such server is running, delete ${file}.`,
+            `(Two servers on the same folder overwrite each other's changes.) If no such server is running, delete ${file}.`,
         );
       }
       unlinkSync(file); // stale: its process is gone

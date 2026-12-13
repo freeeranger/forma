@@ -7,7 +7,7 @@
  * Locked layers can't be picked on the canvas; the click goes to their parent.
  */
 import { attrsOf, childrenOf, getNode, isFrame, isVectorShape, parentOf } from "@design/core";
-import { doc } from "../doc";
+import { doc } from "../state/doc";
 import { frameHosts } from "./renderer";
 
 /** Ancestors from the frame down to `id` (inclusive). */
@@ -66,18 +66,23 @@ export function hitFromEvent(e: Event): { id: string; label: boolean } | null {
  * engines about CSS transforms).
  */
 export function lineEndsOnScreen(id: string): { a: DOMPoint; b: DOMPoint } | null {
-  const el = [...frameHosts()].map((h) => h.shadowRoot?.querySelector(`[data-id="${CSS.escape(id)}"]`)).find(Boolean) as HTMLElement | undefined;
+  const el = [...frameHosts()].map((h) => h.shadowRoot?.querySelector(`[data-id="${CSS.escape(id)}"]`)).find(Boolean) as
+    | HTMLElement
+    | undefined;
   if (!el) return null;
   const r = el.getBoundingClientRect();
   const parent = el.parentElement;
-  const k = parent && parent.offsetWidth ? parent.getBoundingClientRect().width / parent.offsetWidth : 1;
+  const k = parent?.offsetWidth ? parent.getBoundingClientRect().width / parent.offsetWidth : 1;
   const rot = getComputedStyle(el).rotate;
   const deg = rot && rot !== "none" ? parseFloat(rot.split(" ").pop()!) || 0 : 0;
   const t = (deg * Math.PI) / 180;
   const half = (el.offsetWidth * k) / 2;
   const cx = r.left + r.width / 2;
   const cy = r.top + r.height / 2;
-  return { a: new DOMPoint(cx - half * Math.cos(t), cy - half * Math.sin(t)), b: new DOMPoint(cx + half * Math.cos(t), cy + half * Math.sin(t)) };
+  return {
+    a: new DOMPoint(cx - half * Math.cos(t), cy - half * Math.sin(t)),
+    b: new DOMPoint(cx + half * Math.cos(t), cy + half * Math.sin(t)),
+  };
 }
 
 /** A line layer within `tolerance` screen pixels of a point, if any (the nearest). */
@@ -91,7 +96,8 @@ export function lineNear(x: number, y: number, tolerance = 6): string | null {
       const ends = lineEndsOnScreen(id);
       if (!ends) continue;
       const { a, b } = ends;
-      const dx = b.x - a.x, dy = b.y - a.y;
+      const dx = b.x - a.x,
+        dy = b.y - a.y;
       const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)));
       const d = Math.hypot(x - (a.x + t * dx), y - (a.y + t * dy));
       if (d <= bestD) {
@@ -149,28 +155,52 @@ export function deeper(hit: string, selection: string[]): string {
   return resolveClick(hit, selection);
 }
 
-const NOT_CONTAINERS = new Set([
-  "img", "svg", "video", "canvas", "input", "textarea", "select", "br", "hr", "iframe", "picture", "audio",
-]);
+const NOT_CONTAINERS = new Set(["img", "svg", "video", "canvas", "input", "textarea", "select", "br", "hr", "iframe", "picture", "audio"]);
 const TEXT_TAGS = new Set([
-  "p", "h1", "h2", "h3", "h4", "h5", "h6", "span", "a", "label", "li", "strong", "em", "b", "i", "small",
-  "button", "blockquote", "figcaption", "code", "dt", "dd", "td", "th",
+  "p",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "span",
+  "a",
+  "label",
+  "li",
+  "strong",
+  "em",
+  "b",
+  "i",
+  "small",
+  "button",
+  "blockquote",
+  "figcaption",
+  "code",
+  "dt",
+  "dd",
+  "td",
+  "th",
 ]);
 
 export const tagOf = (id: string) => String(getNode(doc, id)?.get("tag") ?? "");
 const isText = (id: string) => getNode(doc, id)?.get("type") === "text";
 /** A layer's child layers (a line's insides aren't layers). */
 export const elementChildren = (id: string) =>
-  isDrawnShape(id) || tagOf(id) === "select" ? [] : (childrenOf(getNode(doc, id)!)?.toArray() ?? []).filter((c) => getNode(doc, c)?.get("type") === "element" && !isParagraph(c));
+  isDrawnShape(id) || tagOf(id) === "select"
+    ? []
+    : (childrenOf(getNode(doc, id)!)?.toArray() ?? []).filter((c) => getNode(doc, c)?.get("type") === "element" && !isParagraph(c));
 
 function insideSvg(id: string): boolean {
-  return chainOf(id).slice(0, -1).some((a) => tagOf(a) === "svg");
+  return chainOf(id)
+    .slice(0, -1)
+    .some((a) => tagOf(a) === "svg");
 }
 
 /** Can other layers be dropped into this one? */
 export function isContainer(id: string): boolean {
   const n = getNode(doc, id);
-  if (!n || n.get("type") !== "element") return false;
+  if (n?.get("type") !== "element") return false;
   if (isFrame(n)) return true;
   if (NOT_CONTAINERS.has(tagOf(id)) || insideSvg(id) || isDrawnShape(id) || attrsOf(n)?.get("data-shape") === "ellipse") return false;
   const kids = childrenOf(n)?.toArray() ?? [];
@@ -181,7 +211,7 @@ export function isContainer(id: string): boolean {
 /** Can this layer's text be edited in place? */
 export function isTextEditable(id: string): boolean {
   const n = getNode(doc, id);
-  if (!n || n.get("type") !== "element" || isFrame(n)) return false;
+  if (n?.get("type") !== "element" || isFrame(n)) return false;
   if (NOT_CONTAINERS.has(tagOf(id)) || insideSvg(id)) return false;
   const kids = childrenOf(n)?.toArray() ?? [];
   if (kids.length === 0) return TEXT_TAGS.has(tagOf(id));
@@ -198,5 +228,10 @@ export function isTextLayer(id: string): boolean {
 /** Keep only the outermost of the given layers (drop ones inside others), in document order. */
 export function topLevelOnly(ids: string[]): string[] {
   const set = new Set(ids);
-  return ids.filter((id) => !chainOf(id).slice(0, -1).some((a) => set.has(a)));
+  return ids.filter(
+    (id) =>
+      !chainOf(id)
+        .slice(0, -1)
+        .some((a) => set.has(a)),
+  );
 }

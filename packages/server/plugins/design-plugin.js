@@ -15,8 +15,11 @@
   window.addEventListener("message", (e) => {
     if (e.source !== window.parent) return;
     const m = e.data;
-    if (!m || m.source !== "design") return;
-    if (m.event) return (listeners[m.event] || []).forEach((fn) => fn());
+    if (m?.source !== "design") return;
+    if (m.event)
+      return (listeners[m.event] || []).forEach((fn) => {
+        fn();
+      });
     const p = pending.get(m.id);
     if (!p) return;
     pending.delete(m.id);
@@ -32,7 +35,8 @@
   window.design = {
     call,
     on(event, fn) {
-      (listeners[event] = listeners[event] || []).push(fn);
+      listeners[event] ??= [];
+      listeners[event].push(fn);
     },
     getSelection: () => call("getSelection"),
     setSelection: (ids) => call("setSelection", { ids }),

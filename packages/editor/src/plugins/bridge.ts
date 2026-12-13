@@ -6,13 +6,32 @@
  * Edits run as your own (undoable) changes; view-only editors can only read.
  */
 import {
-  attrsOf, childrenOf, createFrame, createInstance, deleteNodes, getNode, insertHTML, isFrame, layerName, listComponents,
-  outline, parseTokens, reader, replaceNode, serialize, setAttributes, setStyles, setText, setToken, styleOf, tokensCss,
+  attrsOf,
+  childrenOf,
+  createFrame,
+  createInstance,
+  deleteNodes,
+  getNode,
+  insertHTML,
+  isFrame,
+  layerName,
+  listComponents,
+  outline,
+  parseTokens,
+  reader,
+  replaceNode,
+  serialize,
+  setAttributes,
+  setStyles,
+  setText,
+  setToken,
+  styleOf,
+  tokensCss,
   type CreateFrameInput,
 } from "@design/core";
 import { elementFor } from "../canvas/renderer";
-import { doc, LOCAL, undoManager } from "../doc";
-import { canEdit, useEditor } from "../state";
+import { doc, LOCAL, undoManager } from "../state/doc";
+import { canEdit, useEditor } from "../state/store";
 
 type Params = Record<string, unknown>;
 const str = (v: unknown, name: string) => {
@@ -67,12 +86,21 @@ const WRITE: Record<string, (p: Params) => unknown> = {
   setStyles: (p) => setStyles(doc, strs(p.ids, "ids"), record(p.styles, "styles"), LOCAL).ids,
   setText: (p) => setText(doc, str(p.id, "id"), str(p.text, "text"), LOCAL).ids,
   setAttributes: (p) => setAttributes(doc, str(p.id, "id"), record(p.attributes, "attributes"), LOCAL).ids,
-  insertHTML: (p) => insertHTML(doc, str(p.parentId, "parentId"), str(p.html, "html"), typeof p.index === "number" ? p.index : undefined, LOCAL).ids,
+  insertHTML: (p) =>
+    insertHTML(doc, str(p.parentId, "parentId"), str(p.html, "html"), typeof p.index === "number" ? p.index : undefined, LOCAL).ids,
   replaceNode: (p) => replaceNode(doc, str(p.id, "id"), str(p.html, "html"), LOCAL).ids,
   deleteNodes: (p) => deleteNodes(doc, strs(p.ids, "ids"), LOCAL).ids,
-  createFrame: (p) => createFrame(doc, { ...(record(p, "input") as unknown as CreateFrameInput), page: useEditor.getState().page ?? undefined }, LOCAL).ids,
+  createFrame: (p) =>
+    createFrame(doc, { ...(record(p, "input") as unknown as CreateFrameInput), page: useEditor.getState().page ?? undefined }, LOCAL).ids,
   setToken: (p) => setToken(doc, str(p.name, "name"), str(p.value, "value"), LOCAL),
-  createInstance: (p) => createInstance(doc, str(p.componentId, "componentId"), str(p.parentId, "parentId"), typeof p.index === "number" ? p.index : undefined, LOCAL).ids,
+  createInstance: (p) =>
+    createInstance(
+      doc,
+      str(p.componentId, "componentId"),
+      str(p.parentId, "parentId"),
+      typeof p.index === "number" ? p.index : undefined,
+      LOCAL,
+    ).ids,
 };
 
 const UI: Record<string, (p: Params, host: PluginHost) => unknown> = {

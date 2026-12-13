@@ -20,7 +20,11 @@ export async function runStdioBridge(url: string, opts: { token?: string } = {})
       log(`can't reach ${target.href}: ${e.message}. Is the design server running?`);
       // Answer requests so the client doesn't hang waiting.
       if ("id" in message && "method" in message) {
-        void stdio.send({ jsonrpc: "2.0", id: message.id, error: { code: -32000, message: `design server unreachable at ${target.href}` } });
+        void stdio.send({
+          jsonrpc: "2.0",
+          id: message.id,
+          error: { code: -32000, message: `design server unreachable at ${target.href}` },
+        });
       }
     });
   };

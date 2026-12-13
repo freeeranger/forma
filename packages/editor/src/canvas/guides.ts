@@ -4,8 +4,8 @@
  * undoable; Shift+G shows or hides them. Moving and resizing layers snaps to column and row edges.
  */
 import { attrsOf, getNode, setAttributes } from "@design/core";
-import { doc, LOCAL, undoManager } from "../doc";
-import { useEditor, type Rect } from "../state";
+import { doc, LOCAL, undoManager } from "../state/doc";
+import { useEditor, type Rect } from "../state/store";
 
 export type Band = { type: "columns" | "rows"; count: number; gutter: number; margin: number; color: string };
 export type GridGuide = { type: "grid"; size: number; color: string };
@@ -30,7 +30,9 @@ export function setGuides(frameId: string, guides: LayoutGuide[], final = true) 
 }
 
 export const newGuide = (type: LayoutGuide["type"]): LayoutGuide =>
-  type === "grid" ? { type, size: 8, color: GUIDE_COLORS.grid } : { type, count: type === "columns" ? 12 : 6, gutter: 24, margin: type === "columns" ? 80 : 0, color: GUIDE_COLORS[type] };
+  type === "grid"
+    ? { type, size: 8, color: GUIDE_COLORS.grid }
+    : { type, count: type === "columns" ? 12 : 6, gutter: 24, margin: type === "columns" ? 80 : 0, color: GUIDE_COLORS[type] };
 
 /** Column or row bands across `len` px (with margins and gutters): [start, size] pairs. */
 export function bands(len: number, g: Band): [number, number][] {
@@ -42,16 +44,26 @@ export function bands(len: number, g: Band): [number, number][] {
 }
 
 /** A frame element's guides in screen terms (relative to `vr`), for drawing and snapping. */
-export function guideShapes(el: HTMLElement, vr: DOMRect): { cols: (Rect & { color: string })[]; rows: (Rect & { color: string })[]; grids: { rect: Rect; step: number; color: string }[] } {
+export function guideShapes(
+  el: HTMLElement,
+  vr: DOMRect,
+): { cols: (Rect & { color: string })[]; rows: (Rect & { color: string })[]; grids: { rect: Rect; step: number; color: string }[] } {
   const id = el.getAttribute("data-id");
-  const out = { cols: [] as (Rect & { color: string })[], rows: [] as (Rect & { color: string })[], grids: [] as { rect: Rect; step: number; color: string }[] };
+  const out = {
+    cols: [] as (Rect & { color: string })[],
+    rows: [] as (Rect & { color: string })[],
+    grids: [] as { rect: Rect; step: number; color: string }[],
+  };
   if (!id || !getNode(doc, id)) return out;
   const r = el.getBoundingClientRect();
   const k = el.offsetWidth ? r.width / el.offsetWidth : 1;
-  const x0 = r.left - vr.left, y0 = r.top - vr.top;
+  const x0 = r.left - vr.left,
+    y0 = r.top - vr.top;
   for (const g of guidesOf(id)) {
-    if (g.type === "grid") out.grids.push({ rect: { x: x0, y: y0, w: r.width, h: r.height }, step: Math.max(1, g.size) * k, color: g.color });
-    else if (g.type === "columns") for (const [s, w] of bands(el.offsetWidth, g)) out.cols.push({ x: x0 + s * k, y: y0, w: w * k, h: r.height, color: g.color });
+    if (g.type === "grid")
+      out.grids.push({ rect: { x: x0, y: y0, w: r.width, h: r.height }, step: Math.max(1, g.size) * k, color: g.color });
+    else if (g.type === "columns")
+      for (const [s, w] of bands(el.offsetWidth, g)) out.cols.push({ x: x0 + s * k, y: y0, w: w * k, h: r.height, color: g.color });
     else for (const [s, h] of bands(el.offsetHeight, g)) out.rows.push({ x: x0, y: y0 + s * k, w: r.width, h: h * k, color: g.color });
   }
   return out;

@@ -1,8 +1,8 @@
 /** Keyboard shortcuts sheet (press ?), generated from the action list so it never drifts from the menus. */
 import { useState } from "react";
-import { ACTIONS, type ActionGroup } from "../actions";
-import { formatKeys } from "../keys";
-import { useEditor } from "../state";
+import { ACTIONS, type ActionGroup } from "../commands/actions";
+import { formatKeys } from "../commands/keys";
+import { useEditor } from "../state/store";
 import { Input } from "@/ui/input";
 import { Kbd } from "@/ui/kbd";
 import { Dialog, Hint } from "./Dialog";
@@ -30,7 +30,13 @@ export function ShortcutsDialog() {
   const shown = ACTIONS.filter((a) => a.keys && (!q || `${a.label} ${a.aliases ?? ""} ${a.group}`.toLowerCase().includes(q)));
   return (
     <Dialog title="Keyboard shortcuts" onClose={close} wide>
-      <Input type="search" value={query} placeholder="Search shortcuts" aria-label="Search shortcuts" onChange={(e) => setQuery(e.target.value)} />
+      <Input
+        type="search"
+        value={query}
+        placeholder="Search shortcuts"
+        aria-label="Search shortcuts"
+        onChange={(e) => setQuery(e.target.value)}
+      />
       <div className="columns-[2_280px] gap-x-7">
         {GROUPS.map((g) => {
           const list = shown.filter((a) => a.group === g);
@@ -42,7 +48,9 @@ export function ShortcutsDialog() {
                 {list.map((a) => (
                   <div key={a.id} className="shortcut-row flex min-h-7 items-center justify-between gap-3 border-b py-1">
                     <dt className="min-w-0">{a.label}</dt>
-                    <dd className="m-0 flex-none"><Keys keys={a.keys!} /></dd>
+                    <dd className="m-0 flex-none">
+                      <Keys keys={a.keys!} />
+                    </dd>
                   </div>
                 ))}
               </dl>
