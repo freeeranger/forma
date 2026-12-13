@@ -5,10 +5,24 @@
  *
  * So the turn's message carries the selection with its HTML and the rule (scopeContext), reviews
  * report problems inside the scope only (tools/shared.ts feedback), and each change that touched
- * layers outside it comes back with a note saying which (watchScope, in callTool).
+ * the person's existing layers outside it comes back with a note saying which (watchScope, in callTool).
  */
 import type * as Y from "yjs";
-import { childrenOf, frameOf, getNode, isFrame, isInside, layerName, nodesOf, outline, parentOf, reader, serialize } from "@design/core";
+import {
+  childrenOf,
+  frameOf,
+  framesOf,
+  getNode,
+  isFrame,
+  isInside,
+  layerName,
+  nodesOf,
+  outline,
+  parentOf,
+  reader,
+  serialize,
+  type YNode,
+} from "@design/core";
 import { AgentOrigin } from "../agent";
 
 /** The selection's roots: layers that still exist, minus ones inside another selected layer. */
@@ -51,49 +65,53 @@ export function scopeContext(doc: Y.Doc, scope: readonly string[]): string {
  * Watch the design while a tool runs in a scoped turn; `stop` returns a note naming the layers
  * outside the scope that the change touched ("" when it kept to the scope).
  *
- * A selected layer the tool replaced (draw with replace) hands its place on: the new layers drawn
- * where it was join the scope, so later calls of the turn keep to them.
+ * Only the person's existing work counts: layers this turn made (new frames, copies, new layers
+ * anywhere, collected in `made` across the turn's calls) are the turn's own and never flagged, and
+ * adding them to a layer doesn't count as changing it. Editing, deleting or moving existing layers
+ * outside the selection does.
+ *
+ * A selected layer the tool replaced hands its place on: new layers drawn where it was join the scope.
  */
-export function watchScope(doc: Y.Doc, scope: string[]): { stop: () => string } {
+export function watchScope(doc: Y.Doc, scope: string[], made: Set<string>): { stop: () => string } {
   const nodes = nodesOf(doc);
   const before = new Set(nodes.keys());
   const parents = new Map(scope.map((id) => [id, parentOf(getNode(doc, id)!)]));
-  // The children of every layer around the scope, to tell "the selected layer was replaced or
-  // reordered" (fine) from "a sibling was added or removed" (outside).
-  const around = new Map<string, string[]>();
-  for (const id of scope)
-    for (let p = parentOf(getNode(doc, id)!); p && !around.has(p); p = parentOf(getNode(doc, p)!))
-      around.set(p, childrenOf(getNode(doc, p)!)?.toArray() ?? []);
+  const frames = framesOf(doc);
+  const framesBefore = new Map(frames.toArray().map((f) => [f, layerName(doc, f)]));
 
   const edited = new Set<string>();
-  const restructured = new Set<string>();
+  /** Existing layers that lost an existing child (deleted or moved away). */
+  const lost = new Set<string>();
   const owner = (id: string) => {
     const n = nodes.get(id);
     if (n?.get("type") !== "text") return id;
     const p = n.get("parent");
     return typeof p === "string" ? p : id;
   };
-  const onTransaction = (tr: Y.Transaction) => {
+  const onChange = (events: Y.YEvent<Y.AbstractType<unknown>>[], tr: Y.Transaction) => {
     if (!(tr.origin instanceof AgentOrigin)) return; // the person's own edits meanwhile are theirs
-    for (const [type, keys] of tr.changed) {
-      if (type === (nodes as unknown)) {
-        for (const k of keys) if (k && nodes.has(k)) edited.add(owner(k)); // added layers
-        continue;
-      }
-      let t = type as unknown as Y.AbstractType<unknown>;
+    for (const e of events) {
+      if (e.target === (nodes as unknown)) continue; // layers added or deleted: seen through their parents
+      let t = e.target as Y.AbstractType<unknown>;
       while (t.parent && t.parent !== (nodes as unknown)) t = t.parent as Y.AbstractType<unknown>;
       if (!t.parent) continue;
-      const node = t as unknown as Y.Map<unknown>;
+      const node = t as unknown as YNode;
       const id = String(node.get("id"));
-      if (type === node.get("children") && node.get("type") !== "text") restructured.add(id);
-      else edited.add(owner(id));
+      if (e.target === node.get("children") && node.get("type") !== "text") {
+        const added = new Set<string>();
+        for (const it of e.changes.added) for (const c of it.content.getContent()) added.add(String(c));
+        for (const it of e.changes.deleted)
+          for (const c of it.content.getContent()) if (before.has(String(c)) && !added.has(String(c))) lost.add(id);
+      } else edited.add(owner(id));
     }
   };
-  doc.on("afterTransaction", onTransaction);
+  nodes.observeDeep(onChange);
 
   return {
     stop() {
-      doc.off("afterTransaction", onTransaction);
+      nodes.unobserveDeep(onChange);
+      for (const k of nodes.keys()) if (!before.has(k)) made.add(k);
+      for (const m of made) if (!nodes.has(m)) made.delete(m);
       // Selected layers that were replaced: the new layers in their place take over.
       for (const [id, parent] of parents) {
         if (getNode(doc, id) || !parent || !getNode(doc, parent)) continue;
@@ -103,28 +121,15 @@ export function watchScope(doc: Y.Doc, scope: string[]): { stop: () => string } 
       for (let i = scope.length - 1; i >= 0; i--) if (!getNode(doc, scope[i])) scope.splice(i, 1);
       if (!scope.length) return "";
 
-      const outside = new Set<string>();
-      for (const id of edited) if (getNode(doc, id) && !inScope(doc, scope, id)) outside.add(id);
-      for (const id of restructured) {
-        if (!getNode(doc, id) || inScope(doc, scope, id)) continue;
-        const was = around.get(id);
-        if (!was) {
-          outside.add(id);
-          continue;
-        }
-        // Around the scope: only changes to its other children count.
-        const now = childrenOf(getNode(doc, id)!)?.toArray() ?? [];
-        const others = (list: string[]) => list.filter((c) => !parents.has(c) && !(getNode(doc, c) && inScope(doc, scope, c)));
-        const a = others(was);
-        const b = others(now);
-        if (a.length !== b.length || a.some((c, i) => c !== b[i])) outside.add(id);
-      }
-      if (!outside.size) return "";
-      const list = [...outside].slice(0, 8).map((id) => `"${layerName(doc, id)}" #${id}`);
+      const free = (id: string) => inScope(doc, scope, id) || [...made].some((m) => isInside(doc, id, m));
+      const outside: string[] = [];
+      for (const id of new Set([...edited, ...lost])) if (getNode(doc, id) && !free(id)) outside.push(`"${layerName(doc, id)}" #${id}`);
+      for (const [f, name] of framesBefore) if (!getNode(doc, f) && !parents.has(f)) outside.push(`frame "${name}" #${f} (deleted)`);
+      if (!outside.length) return "";
       const sel = scope.length === 1 ? `"${layerName(doc, scope[0])}" #${scope[0]}` : `${scope.length} layers`;
       return (
-        `Outside the selection: this also changed ${list.join(", ")}${outside.size > 8 ? ` and ${outside.size - 8} more` : ""}. ` +
-        `The person selected ${sel} and asked about that. Unless their message clearly asked for changes beyond it, put those back as they were and keep to the selection.`
+        `Outside the selection: this also changed ${outside.slice(0, 8).join(", ")}${outside.length > 8 ? ` and ${outside.length - 8} more` : ""}. ` +
+        `The person selected ${sel} and asked about that. Unless their message clearly asked for changes beyond it, put those back as they were and keep to the selection. (New frames and layers you add are fine.)`
       );
     },
   };

@@ -186,7 +186,7 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
   const scope = scopeOf(ws.doc, ws.sync.selection(opts.ctx.user?.id));
   const userText = `${contextLine(opts.ctx, scope)}${again}${images.length ? `\n[${images.length} image${images.length === 1 ? "" : "s"} attached]` : ""}\n\n${opts.message}`;
   const origin = new AgentOrigin("Chat", opts.message.replace(/\s+/g, " ").trim().slice(0, 60));
-  const ctx: ToolContext = { ...opts.ctx, origin, scope };
+  const ctx: ToolContext = { ...opts.ctx, origin, scope, made: new Set() };
   ws.agents.begin();
   try {
     if (provider === "claude-code") {

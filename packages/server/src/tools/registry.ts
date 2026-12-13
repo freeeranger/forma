@@ -32,6 +32,8 @@ export type ToolContext = {
    * them, and changes outside them come back flagged. Updated when a selected layer is replaced.
    */
   scope?: string[];
+  /** Layers the scoped chat turn made so far: its own, never "outside the selection". */
+  made?: Set<string>;
   /** Local mode may fetch from localhost and private networks; hosted mode may not. */
   allowPrivateUrls: boolean;
   /** The Figma personal access token for import_figma, if the person saved one. */
@@ -99,7 +101,8 @@ export async function callTool(name: string, rawArgs: unknown, ctx: ToolContext)
     if (ctx.origin) {
       // A chat turn: it groups its own edits, and keeps to the selection it was sent with.
       if (def.readOnly || !ctx.scope?.length) return await def.run(args as never, ctx, ctx.origin);
-      const watch = watchScope(ctx.ws.doc, ctx.scope);
+      ctx.made ??= new Set();
+      const watch = watchScope(ctx.ws.doc, ctx.scope, ctx.made);
       let note = "";
       let out: ToolOutput;
       try {

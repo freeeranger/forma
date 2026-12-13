@@ -7,8 +7,8 @@
  *   FAKE_CLAUDE_SIGNED_OUT=1   auth status says signed out; -p fails to authenticate
  * A prompt containing "LIMIT" ends in a usage-limit error. With --input-format stream-json it reads one
  * user message (text and image blocks) and says how many images it got; a retried message says so too.
- * A message sent with a selection ("[Scope: …]") edits the selected layer, then draws a frame outside
- * it, and says whether each tool result warned about leaving the selection.
+ * A message sent with a selection ("[Scope: …]") edits the selected layer, draws a new frame, then edits
+ * another existing frame, and says whether each tool result warned about leaving the selection.
  */
 import { randomUUID } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -83,10 +83,15 @@ const warned = (text) => /Outside the selection/.test(text);
 
 const scoped = /\[Scope:[^\]]*\]\n#(\w+) "/.exec(prompt);
 if (scoped) {
-  const inside = await call("edit", { changes: [{ id: scoped[1], style: { padding: "24px" } }], look: false });
-  const outside = await call("draw", { html: `<div data-name="Stray frame" style="width: 200px; height: 100px"></div>`, look: false });
+  const sel = scoped[1];
+  const inside = await call("edit", { changes: [{ id: sel, style: { padding: "24px" } }], look: false });
+  const made = await call("draw", { html: `<div data-name="Stray frame" style="width: 200px; height: 100px"></div>`, look: false });
+  const mine = /#(\w+)/.exec(made.slice(made.indexOf("Stray frame")))?.[1];
+  const found = await call("search", { kind: "frame" });
+  const other = [...found.matchAll(/^frame "[^"]*" #(\w+)/gm)].map((m) => m[1]).find((id) => id !== sel && id !== mine);
+  const outside = await call("edit", { changes: [{ id: other, style: { opacity: "0.9" } }], look: false });
   await client.close();
-  const reply = `Scoped to #${scoped[1]}. Inside: ${warned(inside) ? "flagged" : "clean"}. Outside: ${warned(outside) ? "flagged" : "missed"}.`;
+  const reply = `Scoped to #${sel}. Inside: ${warned(inside) ? "flagged" : "clean"}. New frame: ${warned(made) ? "flagged" : "clean"}. Outside: ${warned(outside) ? "flagged" : "missed"}.`;
   delta(reply);
   out({ type: "result", subtype: "success", is_error: false, ...base, stop_reason: "end_turn", result: reply });
   process.exit(0);

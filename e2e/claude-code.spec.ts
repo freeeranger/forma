@@ -321,8 +321,9 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
     });
 
     await test.step("a turn about the selection keeps to it", async () => {
-      // Selecting a layer and asking about it scopes the turn: the message says so, and a change outside the
-      // selection comes back flagged so the agent can put it back (the fake reports what each call heard).
+      // Selecting a layer and asking about it scopes the turn: the message says so, and a change to the
+      // person's existing layers outside the selection comes back flagged so the agent can put it back; what the
+      // turn makes itself doesn't (the fake reports what each call heard).
       await page.locator(".layer-row", { hasText: "Claude Code frame" }).first().click();
       await soon(
         async () => /Claude Code frame/.test((await chat.locator(".chat-context").textContent()) ?? ""),
@@ -336,7 +337,8 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
       const reply = (await lastReply().textContent()) ?? "";
       check(/Scoped to #\w+/.test(reply), `the message carries the selection as its scope (${reply})`);
       check(/Inside: clean/.test(reply), "a change to the selected layer comes back without a warning");
-      check(/Outside: flagged/.test(reply), "a change outside it comes back flagged");
+      check(/New frame: clean/.test(reply), "a new frame the turn makes isn't flagged");
+      check(/Outside: flagged/.test(reply), "a change to an existing frame outside it comes back flagged");
       await soon(() => /padding: 24px/.test(frames(a.design)), "the selected layer changed (saved)");
     });
 
