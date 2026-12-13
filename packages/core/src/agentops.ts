@@ -22,6 +22,7 @@ import {
   insertParsed,
   moveNodes,
   nextFramePosition,
+  renamedSvgIds,
   requireElement,
   setAttributes,
   setStyles,
@@ -57,6 +58,7 @@ import {
 } from "./components";
 import { bindProperty, parseVariant, setInstanceProps, setVariantValues } from "./variants";
 import { moveFramesToPage, pageOf } from "./pages";
+import { refersTo, uniqueSvgIds } from "./svgids";
 
 const elementsOf = (nodes: ParsedNode[]) => nodes.filter((n): n is ParsedElement => n.type === "element");
 const hasStyle = (el: ParsedElement, prop: string) => el.style.some(([p]) => p === prop);
@@ -128,6 +130,7 @@ export function draw(doc: Y.Doc, html: string, target: DrawTarget, origin: unkno
       if (!roots.length) throw new Error("Nothing to draw: give at least one element (each top-level element becomes a frame).");
     }
     resolvePlaceholders(doc, roots, origin, warnings);
+    renamedSvgIds(uniqueSvgIds(doc, roots), warnings);
   }, origin);
 
   const alive = roots.filter((id) => getNode(doc, id));
@@ -580,6 +583,10 @@ export type SearchQuery = {
   kind?: LayerKind;
   /** A CSS property (or prefix, like "border") and/or a value it contains; colors match in any spelling. */
   style?: { property?: string; value?: string };
+  /** An attribute by name and/or a value it contains (e.g. an SVG id: { name: "id", value: "clip-1" }). */
+  attr?: { name?: string; value?: string };
+  /** Elements that point at this id: url(#id) in an attribute or style, or href="#id". */
+  references?: string;
   /** Only inside this frame or layer. */
   within?: string;
   page?: string;
@@ -632,7 +639,16 @@ export function searchLayers(doc: Y.Doc, q: SearchQuery): { hits: SearchHit[]; t
         .filter((c) => c?.get("type") === "text")
         .map((c) => String(c!.get("text") ?? ""))
         .join(" ");
-      const hay = [attrs?.get("data-name"), own, n.get("tag"), id, attrs?.get("alt"), attrs?.get("href"), attrs?.get("placeholder")]
+      const hay = [
+        attrs?.get("data-name"),
+        own,
+        n.get("tag"),
+        id,
+        attrs?.get("id"),
+        attrs?.get("alt"),
+        attrs?.get("href"),
+        attrs?.get("placeholder"),
+      ]
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
@@ -649,6 +665,23 @@ export function searchLayers(doc: Y.Doc, q: SearchQuery): { hits: SearchHit[]; t
         if (hit) match = `${p}: ${v}`;
         return hit;
       });
+    }
+    if (ok && q.attr) {
+      const name = q.attr.name?.toLowerCase();
+      const val = q.attr.value?.toLowerCase();
+      const hit = [...(attrsOf(n)?.entries() ?? [])].find(
+        ([k, v]) => (!name || k.toLowerCase() === name) && (!val || v.toLowerCase().includes(val)),
+      );
+      ok = !!hit;
+      if (hit) match = `${hit[0]}="${hit[1]}"`;
+    }
+    if (ok && q.references) {
+      const ref = q.references.replace(/^#/, "");
+      const a = [...(attrsOf(n)?.entries() ?? [])].find(([k, v]) => refersTo(v, ref, k === "href" || k === "xlink:href"));
+      const st = a ? undefined : [...(styleOf(n)?.entries() ?? [])].find(([, v]) => refersTo(v, ref));
+      ok = !!(a || st);
+      if (a) match = `${a[0]}="${a[1]}"`;
+      else if (st) match = `${st[0]}: ${st[1]}`;
     }
     if (ok) {
       total++;

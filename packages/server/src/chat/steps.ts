@@ -153,7 +153,13 @@ export function describeStep(name: string, input: unknown, doc?: Y.Doc): Step {
       return step(V.look, a.id ? (layer() ?? "a layer") : a.page ? "a page" : "the page", true);
     case "search": {
       const style = a.style && typeof a.style === "object" ? (a.style as Record<string, unknown>) : {};
-      const q = str("query") || (typeof style.value === "string" ? style.value : "");
+      const attr = a.attr && typeof a.attr === "object" ? (a.attr as Record<string, unknown>) : {};
+      const ref = str("references");
+      const q =
+        str("query") ||
+        (typeof style.value === "string" ? style.value : "") ||
+        (typeof attr.value === "string" ? attr.value : "") ||
+        (ref ? `#${ref.replace(/^#/, "")}` : "");
       const kind = str("kind");
       return step(
         V.search,

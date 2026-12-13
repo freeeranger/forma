@@ -20,3 +20,4 @@ export * from "./overrides";
 export * from "./shapes";
 export * from "./vector";
 export * from "./css";
+export * from "./svgids";

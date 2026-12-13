@@ -57,6 +57,15 @@ export function outline(doc: Y.Doc, rootId?: string, maxDepth = 6, opts: Outline
     if (comp) bits.push(comp);
     const theme = attrs?.get("data-theme");
     if (theme) bits.push(`theme ${theme}`);
+    // Ids and url(#…) / href="#…" references, so clip paths, gradients and <use> pair up by name.
+    const own = attrs?.get("id");
+    if (own) bits.push(`id="${own}"`);
+    const refs = new Set<string>();
+    for (const [k, v] of [...(attrs?.entries() ?? []), ...(style?.entries() ?? [])]) {
+      for (const m of v.matchAll(/url\(\s*['"]?#([^'")\s]+)/g)) refs.add(m[1]);
+      if ((k === "href" || k === "xlink:href") && v.startsWith("#") && tag !== "a") refs.add(v.slice(1));
+    }
+    if (refs.size) bits.push(`uses ${[...refs].map((r) => `#${r}`).join(", ")}`);
     const link = attrs?.get("data-link");
     if (link) bits.push(`→ #${link}`);
     if (attrs?.has("hidden")) bits.push("hidden");

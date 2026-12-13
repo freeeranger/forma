@@ -25,6 +25,7 @@ import {
   styleOf,
   type YNode,
 } from "./doc";
+import { uniqueSvgIds } from "./svgids";
 
 export type OpResult = { ids: string[]; warnings: string[] };
 
@@ -58,6 +59,17 @@ export function insertParsed(doc: Y.Doc, p: ParsedNode, parent: string | null): 
   const kids = p.children.map((c) => insertParsed(doc, c, id));
   children.push(kids);
   return id;
+}
+
+/** Say which SVG ids were renamed (agents may refer to them next). */
+export function renamedSvgIds(renames: [string, string][], warnings: string[]) {
+  if (renames.length)
+    warnings.push(
+      `SVG ids already in use were renamed in the new layers (with their references): ${renames
+        .slice(0, 8)
+        .map(([a, b]) => `#${a} → #${b}`)
+        .join(", ")}${renames.length > 8 ? `, … ${renames.length - 8} more` : ""}.`,
+    );
 }
 
 /** Remove a node and everything inside it from the node map. Call inside a transaction. */
@@ -356,6 +368,7 @@ export function insertHTML(doc: Y.Doc, parentId: string, html: string, index: nu
     for (const p of parsed.nodes) ids.push(insertParsed(doc, p, parentId));
     children.insert(at, ids);
     appendCss(doc, frameOf(doc, parentId), parsed.css);
+    renamedSvgIds(uniqueSvgIds(doc, ids), parsed.warnings);
   }, origin);
   return { ids, warnings: parsed.warnings };
 }
@@ -614,6 +627,8 @@ export function pasteHTML(
       );
     }
   }, origin);
+  // Copies of SVGs get their own clipPath / gradient / … ids (same transaction: one undo step).
+  doc.transact(() => renamedSvgIds(uniqueSvgIds(doc, ids), parsed.warnings), origin);
   return { ids, warnings: parsed.warnings };
 }
 

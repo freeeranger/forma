@@ -92,21 +92,27 @@ tool({
   name: "search",
   title: "Search layers",
   description:
-    "Find layers by words (name, text, tag, id, alt, link), kind, or style: e.g. every layer using a color " +
-    '({ property: "color", value: "#2563eb" } matches it in any spelling and in backgrounds and borders), every font, every image.',
+    "Find layers by words (name, text, tag, id, alt, link), kind, style, attribute, or what points at an id: e.g. every layer using a color " +
+    '({ property: "color", value: "#2563eb" } matches it in any spelling and in backgrounds and borders), every font, every image, ' +
+    'the SVG clipPath with id="clip-1" (attr: { name: "id", value: "clip-1" }) and the layers using it (references: "clip-1").',
   input: {
     query: z.string().optional(),
     kind: z.enum(["frame", "text", "image", "icon", "component", "instance", "container"]).optional(),
     style: z.object({ property: z.string().optional(), value: z.string().optional() }).optional(),
+    attr: z
+      .object({ name: z.string().optional(), value: z.string().optional() })
+      .optional()
+      .describe("An attribute by name and/or a value it contains"),
+    references: z.string().optional().describe('Layers pointing at this id: url(#id) in an attribute or style, or href="#id"'),
     within: z.string().optional().describe("Only inside this frame or layer"),
     page: z.string().optional(),
     limit: z.number().int().min(1).max(200).optional(),
   },
   readOnly: true,
-  run: ({ query, kind, style, within, page, limit }, ctx) => {
-    if (!query && !kind && !style) throw new Error("Give query, kind or style.");
+  run: ({ query, kind, style, attr, references, within, page, limit }, ctx) => {
+    if (!query && !kind && !style && !attr && !references) throw new Error("Give query, kind, style, attr or references.");
     const doc = ctx.ws.doc;
-    const { hits, total } = searchLayers(doc, { query, kind, style, within, page, limit });
+    const { hits, total } = searchLayers(doc, { query, kind, style, attr, references, within, page, limit });
     if (!hits.length) return text("Nothing matches.");
     return lines(
       `${total} match${total === 1 ? "" : "es"}${total > hits.length ? ` (first ${hits.length})` : ""}:`,
