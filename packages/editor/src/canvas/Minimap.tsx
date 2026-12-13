@@ -14,7 +14,6 @@ import { zoomToRects } from "../commands/editing";
 import { doc } from "../state/doc";
 import { currentFrames } from "../state/page";
 import { setPanels, useEditor } from "../state/store";
-import { viewportEl } from "./geometry";
 import { hostOf } from "./renderer";
 import { Button } from "../ui/button";
 import { useChanges } from "../state/changes";
@@ -67,7 +66,9 @@ export function Minimap() {
   // Frames grow and shrink as they render; the viewport resizes with the window and panels.
   useEffect(() => {
     const ro = new ResizeObserver(() => setTick((t) => t + 1));
-    ro.observe(viewportEl());
+    // The canvas can mount after the minimap: the interval below catches up then.
+    const vp = document.querySelector<HTMLElement>(".viewport");
+    if (vp) ro.observe(vp);
     const id = window.setInterval(() => setTick((t) => t + 1), 1500);
     return () => {
       ro.disconnect();
@@ -84,8 +85,9 @@ export function Minimap() {
   }
   const boxes = measured.current.boxes;
 
-  if (!boxes.length) return null;
-  const vp = viewportEl();
+  // Frames come from the doc, which can arrive before the canvas viewport is on screen.
+  const vp = document.querySelector<HTMLElement>(".viewport");
+  if (!boxes.length || !vp) return null;
   const view: Box = {
     x: -camera.x / camera.zoom,
     y: -camera.y / camera.zoom,
