@@ -1,14 +1,18 @@
 /** Reading and writing styles for the properties panel (one or many layers). */
-import { getNode, isFrame, parentOf, setStyles, styleOf } from "@design/core";
-import { doc, LOCAL, undoManager } from "../../doc";
+import { getNode, isFrame, parentOf } from "@design/core";
+import { doc, undoManager } from "../../doc";
 import { elementFor } from "../../canvas/renderer";
+import { effectiveStyle, writeStyles } from "../../styleTarget";
 
 export const MIXED = "\u0000mixed";
 export type Val = string | undefined;
 
-/** The inline value of a property across layers; MIXED when they differ. */
+/** A layer's styles for the target being edited (inline styles, plus the breakpoint's or state's overrides). */
+export const stylesOf = (id: string) => effectiveStyle(id);
+
+/** The value of a property across layers, for the target being edited; MIXED when they differ. */
 export function styleVal(ids: string[], prop: string): Val {
-  const vals = ids.map((id) => styleOf(getNode(doc, id)!)?.get(prop));
+  const vals = ids.map((id) => stylesOf(id).get(prop));
   return vals.every((v) => v === vals[0]) ? vals[0] : MIXED;
 }
 
@@ -21,14 +25,15 @@ export function computedVal(ids: string[], prop: string): string {
   return vals.every((v) => v === vals[0]) ? vals[0] : MIXED;
 }
 
+/** Change styles of the target being edited (styleTarget.ts). */
 export function apply(ids: string[], styles: Record<string, string | null>, final = true) {
-  setStyles(doc, ids, styles, LOCAL);
+  writeStyles(ids, styles);
   if (final) undoManager.stopCapturing();
 }
 
 /** Per-layer writes (when each layer needs its own values). */
 export function applyEach(ids: string[], fn: (id: string) => Record<string, string | null>, final = true) {
-  doc.transact(() => ids.forEach((id) => setStyles(doc, [id], fn(id), LOCAL)), LOCAL);
+  doc.transact(() => ids.forEach((id) => writeStyles([id], fn(id))));
   if (final) undoManager.stopCapturing();
 }
 

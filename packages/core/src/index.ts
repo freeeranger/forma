@@ -16,3 +16,6 @@ export * from "./guide";
 export * from "./agentops";
 export * from "./brief";
 export * from "./variations";
+export * from "./overrides";
+export * from "./shapes";
+export * from "./vector";

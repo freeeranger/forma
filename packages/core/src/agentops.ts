@@ -10,6 +10,7 @@
  * - swapStyles: re-brand colors, fonts or radii across a frame or the file.
  * - searchLayers: find layers by name, text, kind or style.
  */
+import { OVERRIDE_KEYS, setOverrides, type OverrideKey } from "./overrides";
 import type * as Y from "yjs";
 import { parseHTML, serialize, type ParsedElement, type ParsedNode } from "./html";
 import {
@@ -239,6 +240,8 @@ export type LayerChange = {
   id: string;
   /** CSS properties; null removes one. */
   style?: Record<string, string | null>;
+  /** Styles for a breakpoint or state only (core/overrides.ts): { phone: { "flex-direction": "column" }, hover: { … } }. */
+  at?: Partial<Record<OverrideKey, Record<string, string | null>>>;
   /** Replace the layer's content with plain text. */
   text?: string;
   /** HTML attributes (src, href, alt, placeholder…); null removes one. */
@@ -342,6 +345,9 @@ export function editLayers(doc: Y.Doc, changes: LayerChange[], origin: unknown):
         }
         if (Object.keys(attrs).length) warnings.push(...setAttributes(doc, id, attrs, origin).warnings.map((w) => `${label}: ${w}`));
         if (c.style && Object.keys(c.style).length) setStyles(doc, [id], c.style, origin);
+        for (const [key, styles] of Object.entries(c.at ?? {})) {
+          if (styles && OVERRIDE_KEYS.includes(key as OverrideKey)) setOverrides(doc, [id], key as OverrideKey, styles, origin);
+        }
         if (c.text !== undefined) setText(doc, id, c.text, origin);
         changed.push(id);
       } catch (e) {

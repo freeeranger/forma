@@ -2,7 +2,11 @@ import { create } from "zustand";
 import type { Features } from "./api";
 
 export type Camera = { x: number; y: number; zoom: number };
-export type Tool = "move" | "hand" | "frame" | "rect" | "text" | "image" | "comment";
+export type Tool = "move" | "hand" | "frame" | "rect" | "ellipse" | "line" | "arrow" | "polygon" | "star" | "pen" | "text" | "image" | "comment";
+/** A vector being edited point by point (canvas/vector.ts): its id and the selected points ("subpath:node"). */
+export type VectorEdit = { id: string; sel: string[] };
+/** Where style edits go: the layer's base styles, or a breakpoint's or state's overrides (core/overrides.ts). */
+export type StyleTarget = "base" | "tablet" | "phone" | "hover" | "active" | "focus";
 export type Rect = { x: number; y: number; w: number; h: number };
 export type User = { id: string; name: string; color: string };
 export type Peer = User & { client: string; cursor: { x: number; y: number } | null; page: string | null; selection: string[] };
@@ -104,6 +108,15 @@ type EditorState = {
   previewFrame: string | null;
   /** Plugin running in the floating plugin panel. */
   plugin: { id: string; name: string; main: string; width?: number; height?: number } | null;
+  /** What style edits change: all sizes (base), one breakpoint, or one state. */
+  styleTarget: StyleTarget;
+  /** The frame drawn at the breakpoint's width while a breakpoint is the target. */
+  breakpointFrame: string | null;
+  vectorEdit: VectorEdit | null;
+  /** Layout guides on frames are drawn (Shift+G). */
+  guidesVisible: boolean;
+  /** The path the pen is drawing: the vector and which of its subpaths. */
+  pen: { id: string; si: number } | null;
 
   setCamera: (c: Camera) => void;
   select: (ids: string[] | string | null) => void;
@@ -156,6 +169,11 @@ export const useEditor = create<EditorState>((set) => ({
   dialog: null,
   previewFrame: null,
   plugin: null,
+  styleTarget: "base",
+  breakpointFrame: null,
+  vectorEdit: null,
+  guidesVisible: true,
+  pen: null,
 
   setCamera: (camera) => set({ camera }),
   select: (ids) =>
@@ -196,6 +214,8 @@ type OverlayState = {
   dropTarget: string | null;
   marquee: Rect | null;
   draft: Rect | null;
+  /** A line being drawn (line and arrow tools). */
+  draftLine: { x1: number; y1: number; x2: number; y2: number; arrow: boolean } | null;
   set: (p: Partial<Omit<OverlayState, "set" | "clear">>) => void;
   clear: () => void;
 };
@@ -206,8 +226,9 @@ export const useOverlay = create<OverlayState>((set) => ({
   dropTarget: null,
   marquee: null,
   draft: null,
+  draftLine: null,
   set: (p) => set(p),
-  clear: () => set({ guides: [], insertion: null, dropTarget: null, marquee: null, draft: null }),
+  clear: () => set({ guides: [], insertion: null, dropTarget: null, marquee: null, draft: null, draftLine: null }),
 }));
 
 /**

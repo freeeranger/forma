@@ -17,7 +17,8 @@ export const AGENT_GUIDE = `This is a design canvas where every frame is real HT
 - Name meaningful layers with data-name ("Header", "Plan card"); names come back with their ids so you can edit them next.
 - Use tokens (color: var(--color-primary)) for repeated colors, spacing, radii and type, and components for repeated UI (make_component, then <div data-instance="<id>"> in draw).
 - Real content: real copy, photos (find_images, or any https image URL), icons as <span data-icon="lucide:arrow-right"></span> (find_icons). Any Google font works by name in font-family; it's imported for you (find_fonts lists them).
-- No JavaScript: scripts, iframes and on* handlers are removed. Draw states (hover, open menu, error) as separate layers or frames.
+- No JavaScript: scripts, iframes and on* handlers are removed. Hover, pressed and focus looks are attributes: data-style-hover="background: #1d4ed8" (data-style-active, data-style-focus), or edit's at. Bigger states (open menu, error) are separate layers or frames.
+- One frame can be responsive: data-style-tablet / data-style-phone hold the styles for 1023px / 767px and narrower (or edit's at: { phone: {…} }). guide responsive.
 - Frame widths: 1440 desktop, 1280 laptop, 768 tablet, 390 phone. Leave out height for pages that scroll; set it for fixed screens (844 on a phone).
 - Asked for options or variations ("give me 3 versions")? variations makes copies side by side as a set the person compares and keeps one of. Make each one genuinely different, then say how they differ (guide variations).
 - More: guide with a topic: html, layout, typography, color, imagery, components, tokens, responsive, prototypes, variations, review, handoff.`;
@@ -34,13 +35,22 @@ export const GUIDE_TOPICS: Record<string, string> = {
   - <div data-copy="<layer id>"></div>: a copy of an existing layer (a component becomes an instance).
   - <div data-move="<layer id>"></div>: moves an existing layer here. Wrap layers in a new container by drawing the container with data-move children.
 - read returns a layer's HTML with data-id attributes (layer ids). When you replace a layer, keep data-id on parts you keep, so their ids survive.
+- data-style-<breakpoint or state>="css declarations": styles that apply only at a size or in a state, over the inline style. Breakpoints: tablet (≤1023px), phone (≤767px). States: hover, active (pressed), focus (keyboard focus). They become real @media and :hover rules in preview and export, and the person edits them with the Design tab's size and state switch. Example: <a style="background: #2563eb; color: #fff" data-style-hover="background: #1d4ed8">.
+- Shapes are plain CSS: an ellipse is a box with border-radius: 50%; a divider is a 1px-tall box with a background (or <hr>).
+- Vector shapes the person can edit point by point (logos, blobs, illustrations): <div data-shape="vector" style="width: 120px; height: 80px; fill: #7c3aed; stroke: #1e1e1e; stroke-width: 0px"><svg viewBox="0 0 120 80" preserveAspectRatio="none" style="display: block; width: 100%; height: 100%; overflow: visible"><path d="M0 80 C30 0 90 0 120 80 Z" vector-effect="non-scaling-stroke"></path></svg></div>. Paint is CSS on the box (fill, stroke, stroke-width). Plain inline <svg> works too but is edited as a whole.
+- Forms are real controls, styled inline: <label> with <input type="email" placeholder="…">, <textarea>, <select> with <option>s, checkbox and radio inputs (accent-color), <input type="range">, <button>. Video: <video src="…" poster="…" controls muted playsinline style="object-fit: cover">.
+- Text: a line break in text (edit text with \n) makes paragraphs; --paragraph-spacing: 12px on the text layer spaces them. Clamp long text to N lines with display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden.
+- Sticky headers: position: sticky; top: 0 (with a background and z-index); scrolling areas: overflow: hidden auto on a box with a fixed height. Both work in preview.
 - Removed for safety: <script>, iframes, on* attributes, javascript: URLs.`,
 
   layout: `# Layout
 - Flexbox is the canvas's auto layout: display: flex; flex-direction: column; gap: 24px; padding: 48px 64px; align-items / justify-content. Nest flex containers for rows inside columns.
 - Fill vs hug: flex: 1 (or width: 100%) fills the space; no width hugs the content. Use max-width (e.g. 720px) to keep text measures readable.
 - Grid for card grids and galleries: display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px.
-- position: absolute (with left/top inside a position: relative parent) only for things that float: badges, decorative shapes, overlapping media.
+- position: absolute (inside a position: relative parent) only for things that float: badges, decorative shapes, overlapping media. Pin it the way it should move when the parent resizes; the person sees these as constraints: left/top (default), right/bottom (pinned to that side), left + right without width (stretches), left: calc(50% + Npx) (stays centered), left/width in % (scales).
+- Grid cells: a child spans with grid-column: span 2 (or "2 / span 2" to start in column 2); grid-template-rows for fixed rows; row-gap and column-gap separately.
+- min-width / max-width / min-height / max-height bound fill and hug sizes; aspect-ratio: 16 / 9 with no height keeps the shape as the width changes.
+- order on a flex or grid child changes where it shows without moving the layer: mostly at a breakpoint (data-style-phone="order: -1" puts the picture first on phones).
 - Spacing: pick a scale (4, 8, 12, 16, 24, 32, 48, 64, 96, 128) and use it consistently; group related things tighter than unrelated ones. Generous outer padding reads as premium.
 - Frames: width is the device width; frames without a height grow with their content.
 - Pictures and the outline show real sizes: use them to check alignment and rhythm.`,
@@ -84,8 +94,9 @@ export const GUIDE_TOPICS: Record<string, string> = {
 - The person sees and edits tokens in the Variables panel.`,
 
   responsive: `# Responsive design
-- Design each breakpoint as its own frame (1440 desktop, 768 tablet, 390 phone), side by side. duplicate the desktop frame, then adapt the copy with edit and draw: stack columns, shrink type, simplify navigation, enlarge tap targets.
-- Or make one frame responsive: @media (max-width: 600px) { … } rules in a <style> block respond to the frame's own width on the canvas (and to the window in preview), so resizing the frame shows them.
+- Best: one responsive frame. Put the desktop styles inline and the changes for smaller screens in data-style-tablet (≤1023px) and data-style-phone (≤767px) on the layers that change, e.g. a row: style="display: flex; gap: 32px" data-style-phone="flex-direction: column; gap: 16px". With edit: { id, at: { phone: { "flex-direction": "column" } } }. See it with render { id, at: "phone" }; the person checks it with the Design tab's Tablet / Phone switch (the frame is drawn at that width), and export_code turns it into @media rules. Phone styles win over tablet ones at phone width.
+- Or design each breakpoint as its own frame (1440 desktop, 768 tablet, 390 phone), side by side. duplicate the desktop frame, then adapt the copy with edit and draw: stack columns, shrink type, simplify navigation, enlarge tap targets.
+- Hand-written @media (max-width: …) rules in a <style> block work too (they respond to the frame's own width on the canvas), but the person can't edit those in the Design tab.
 - On phones: 16–24px side padding, body text at least 16px, targets at least 44px tall.`,
 
   prototypes: `# Prototypes

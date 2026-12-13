@@ -15,6 +15,8 @@ import { getBrowser } from "./render";
 export type Problem = { id: string; name: string; kind: string; severity: "error" | "warning"; message: string };
 export type Inspection = { boxes: Map<string, Box>; problems: Problem[]; fonts: { family: string; loaded: boolean }[] };
 export type Picture = { png: Buffer; width: number; height: number };
+/** `width`: draw the frames at this width (a breakpoint preview, with its data-style-tablet/phone styles). */
+export type ViewOptions = { pictureWidth?: number; scale?: number; width?: number };
 export type ViewSource = { doc: Y.Doc; assets?: (name: string) => Promise<Buffer | null>; allowPrivate: boolean };
 
 /** Frames reference images as ../assets/<file>; the page resolves them against this made-up origin. */
@@ -27,9 +29,9 @@ const jsonForScript = (s: string) => JSON.stringify(s).replace(/</g, "\\u003c");
 /** Height of one picture chunk in image pixels: models read tall images better in pieces. */
 const CHUNK = 1500;
 
-function pageHTML(doc: Y.Doc, frames: string[]): string {
+function pageHTML(doc: Y.Doc, frames: string[], width?: number): string {
   const hosts = frames.map((id) => `<div class="host" data-host="${id}"></div>`).join("");
-  const fill = frames.map((id) => `document.querySelector('[data-host="${id}"]').attachShadow({ mode: "open" }).innerHTML = ${jsonForScript(frameShadowHTML(doc, id))};`).join("\n");
+  const fill = frames.map((id) => `document.querySelector('[data-host="${id}"]').attachShadow({ mode: "open" }).innerHTML = ${jsonForScript(frameShadowHTML(doc, id, { width }))};`).join("\n");
   return `<!doctype html><html><head><meta charset="utf-8"><base href="${ASSET_ORIGIN}/frames/">
 <style>${safeCssText(globalFrameCss(doc, frames))}
 html, body { margin: 0; background: transparent; }
@@ -67,15 +69,15 @@ export class View {
    * Render these frames (or the frames holding these layers). `pictureWidth`
    * sets the device scale so the widest frame comes out about that many pixels wide.
    */
-  static async open(src: ViewSource, ids: string[], opts: { pictureWidth?: number; scale?: number } = {}): Promise<View> {
+  static async open(src: ViewSource, ids: string[], opts: ViewOptions = {}): Promise<View> {
     const frames = [...new Set(ids.map((id) => (isFrame(getNode(src.doc, id)) ? id : frameOf(src.doc, id))).filter((f): f is string => !!f))];
     if (!frames.length) throw new Error("Nothing to render: no such frame or layer.");
-    const widest = Math.max(...frames.map((f) => frameInfo(src.doc, f).width ?? 1440));
+    const widest = opts.width ?? Math.max(...frames.map((f) => frameInfo(src.doc, f).width ?? 1440));
     const scale = opts.scale ?? (opts.pictureWidth ? Math.min(1, opts.pictureWidth / widest) : 1);
     const ctx = await newContext(src, Math.max(widest, 320), scale);
     try {
       const page = await ctx.newPage();
-      await page.setContent(pageHTML(src.doc, frames), { waitUntil: "load", timeout: 25_000 });
+      await page.setContent(pageHTML(src.doc, frames, opts.width), { waitUntil: "load", timeout: 25_000 });
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       return new View(ctx, page, scale, src.doc);
     } catch (e) {
@@ -159,7 +161,7 @@ export class View {
 }
 
 /** Open a view, use it, close it. */
-export async function withView<T>(src: ViewSource, ids: string[], opts: { pictureWidth?: number; scale?: number }, fn: (v: View) => Promise<T>): Promise<T> {
+export async function withView<T>(src: ViewSource, ids: string[], opts: ViewOptions, fn: (v: View) => Promise<T>): Promise<T> {
   const view = await View.open(src, ids, opts);
   try {
     return await fn(view);

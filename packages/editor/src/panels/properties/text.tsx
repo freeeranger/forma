@@ -1,4 +1,5 @@
 /** Typography section of the properties panel (font, size, spacing, color, alignment, decoration, case). */
+import { Pilcrow, WrapText } from "lucide-react";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Italic, Strikethrough, Underline } from "lucide-react";
 import { addFrameCss, frameOf } from "@design/core";
 import { doc, LOCAL } from "../../doc";
@@ -158,6 +159,30 @@ export function TypographySection({ ids }: { ids: string[] }) {
             { value: "capitalize", label: "Title Case" },
           ]}
           onChange={(v) => apply(ids, { "text-transform": v === "none" ? null : v })}
+        />
+      </Row>
+      <Row>
+        <NumberField
+          label={<Pilcrow />}
+          title="Paragraph spacing: space between paragraphs (Shift+Enter starts a new one while editing)"
+          value={styleVal(ids, "--paragraph-spacing")}
+          placeholder="0"
+          min={0}
+          onChange={(v, f) => apply(ids, { "--paragraph-spacing": v === "0px" ? null : v }, f)}
+        />
+        <NumberField
+          label={<WrapText />}
+          title="Max lines: longer text ends with … (empty: no limit)"
+          unit=""
+          min={1}
+          value={styleVal(ids, "-webkit-line-clamp")}
+          placeholder="No limit"
+          onChange={(v, f) => {
+            const n = Math.round(Number(v));
+            apply(ids, v === null || !n
+              ? { display: null, "-webkit-box-orient": null, "-webkit-line-clamp": null, "line-clamp": null, overflow: null }
+              : { display: "-webkit-box", "-webkit-box-orient": "vertical", "-webkit-line-clamp": String(Math.max(1, n)), "line-clamp": String(Math.max(1, n)), overflow: "hidden" }, f);
+          }}
         />
       </Row>
     </Section>

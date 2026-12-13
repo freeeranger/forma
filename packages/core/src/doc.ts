@@ -119,7 +119,11 @@ export function textContent(doc: Y.Doc, id: string, max = 60): string {
     const n = getNode(doc, nid);
     if (!n) return;
     if (n.get("type") === "text") out += String(n.get("text") ?? "");
-    else childrenOf(n)?.forEach(walk);
+    else {
+      // Paragraphs read as lines.
+      if (attrsOf(n)?.has("data-p") && out && !out.endsWith("\n")) out += "\n";
+      childrenOf(n)?.forEach(walk);
+    }
   };
   walk(id);
   out = out.replace(/\s+/g, " ").trim();

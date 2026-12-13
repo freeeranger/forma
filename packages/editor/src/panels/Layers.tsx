@@ -6,7 +6,7 @@ import {
   useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent,
   type MutableRefObject, type RefObject,
 } from "react";
-import { ChevronDown, ChevronRight, Component, Diamond, Shapes, Eye, EyeOff, Frame, Image, Lock, Square, Spline, Type, Unlock } from "lucide-react";
+import { ChevronDown, ChevronRight, Circle, Minus, MoveUpRight, PenTool, Star, Triangle, Component, Diamond, Shapes, Eye, EyeOff, Frame, Image, Lock, Square, Spline, Type, Unlock } from "lucide-react";
 import {
   attrsOf, childrenOf, framesOf, getNode, instanceMain, isComponent, isComponentSet, isFrame, isInside, moveFrame, moveNodes, parentOf,
   setAttributes, textContent,
@@ -42,6 +42,12 @@ function iconFor(id: string) {
   const tag = tagOf(id);
   if (tag === "img" || tag === "picture" || tag === "video") return Image;
   if (tag === "svg") return Spline;
+  const shape = attrsOf(getNode(doc, id)!)?.get("data-shape");
+  if (shape === "ellipse") return Circle;
+  if (shape === "polygon") return Triangle;
+  if (shape === "star") return Star;
+  if (shape === "vector") return PenTool;
+  if (shape === "line") return attrsOf(getNode(doc, id)!)?.get("data-heads") ? MoveUpRight : Minus;
   if (isTextLayer(id)) return Type;
   return Square;
 }

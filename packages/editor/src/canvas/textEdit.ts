@@ -17,8 +17,10 @@ function plainText(el: Node): string {
     if (n.nodeType === Node.TEXT_NODE) out += (n as Text).data;
     else if (n.nodeName === "BR") out += "\n";
     else {
-      if (i > 0 && /^(DIV|P)$/.test(n.nodeName)) out += "\n"; // lines the browser wrapped in blocks
-      out += plainText(n);
+      const para = (n as Element).hasAttribute?.("data-p");
+      if (i > 0 && (para || /^(DIV|P)$/.test(n.nodeName))) out += "\n"; // paragraphs, and lines the browser wrapped in blocks
+      const inner = plainText(n);
+      out += para && inner === "\n" ? "" : inner; // an empty paragraph holds a <br>
     }
   });
   return out;

@@ -25,6 +25,10 @@ import { startTextEdit } from "./textEdit";
 import { currentFrames } from "../page";
 import { revealSelection } from "../commands";
 import { setGesture } from "./shield";
+import { lineGeometry, lineHTML, polygonPath, serializePath, starPath, vectorHTML } from "@design/core";
+import { lineEndsOnScreen } from "./selection";
+import { constraintsOf, measure, placeStyles } from "./constraints";
+import { writeGeometry } from "../styleTarget";
 
 const THRESHOLD = 3;
 type Point = { clientX: number; clientY: number };
@@ -93,18 +97,10 @@ function startFreeMove(e: ReactPointerEvent, ids: string[]) {
     const n = getNode(doc, id)!;
     if (isFrame(n)) {
       const f = frameInfo(doc, id);
-      return { id, frame: true, x0: f.x, y0: f.y, fromRight: false, fromBottom: false, scale: useEditor.getState().camera.zoom };
+      return { id, frame: true, x0: f.x, y0: f.y, m: null, c: null, scale: useEditor.getState().camera.zoom };
     }
-    const el = elementFor(id)!;
-    const style = styleOf(n)!;
-    const cs = getComputedStyle(el);
-    const fromRight = style.has("right") && !style.has("left");
-    const fromBottom = style.has("bottom") && !style.has("top");
-    return {
-      id, frame: false, fromRight, fromBottom, scale: scaleOf(el),
-      x0: parseFloat(fromRight ? cs.right : cs.left) || 0,
-      y0: parseFloat(fromBottom ? cs.bottom : cs.top) || 0,
-    };
+    const m = measure(id);
+    return { id, frame: false, x0: m?.box.x ?? 0, y0: m?.box.y ?? 0, m, c: constraintsOf(id), scale: scaleOf(elementFor(id)!) };
   });
 
   track(e, (dxs, dys, ev) => {
@@ -125,11 +121,9 @@ function startFreeMove(e: ReactPointerEvent, ids: string[]) {
         const wx = dx / s.scale;
         const wy = dy / s.scale;
         if (s.frame) updateFrame(doc, s.id, { x: s.x0 + wx, y: s.y0 + wy }, LOCAL);
-        else {
-          setStyles(doc, [s.id], {
-            [s.fromRight ? "right" : "left"]: px(s.fromRight ? s.x0 - wx : s.x0 + wx),
-            [s.fromBottom ? "bottom" : "top"]: px(s.fromBottom ? s.y0 - wy : s.y0 + wy),
-          }, LOCAL);
+        else if (s.m && s.c) {
+          // Moved in the terms of its constraints: pinned right stays pinned right, centered stays centered.
+          writeGeometry([s.id], placeStyles(s.c, { ...s.m.box, x: s.x0 + wx, y: s.y0 + wy }, s.m.parent, false));
         }
       }
     }, LOCAL);
@@ -175,9 +169,11 @@ export function startResize(e: ReactPointerEvent, id: string, handle: Handle) {
   const abs = !frame && isAbsoluteEl(el);
   const scale = scaleOf(el);
   const r0 = rectOf(el, vr);
-  const cs = getComputedStyle(el);
-  const l0 = parseFloat(cs.left) || 0;
-  const t0 = parseFloat(cs.top) || 0;
+  const m0 = abs ? measure(id) : null;
+  const c0 = abs ? constraintsOf(id) : null;
+  const style0 = styleOf(n)!;
+  // A locked aspect ratio (aspect-ratio and no height) sizes the height from the width.
+  const ratioLocked = !frame && !!style0.get("aspect-ratio") && style0.get("aspect-ratio") !== "auto" && !style0.get("height");
   const f0 = frame ? frameInfo(doc, id) : null;
   const horiz = handle.includes("e") || handle.includes("w");
   const vert = handle.includes("n") || handle.includes("s");
@@ -225,13 +221,26 @@ export function startResize(e: ReactPointerEvent, id: string, handle: Handle) {
       }, LOCAL);
       return;
     }
+    const ratio = r0.w && r0.h ? r0.w / r0.h : 1;
+    // With the ratio locked only the width is written; a height-only drag sets the width that gives that height.
+    const sizeW = ratioLocked ? (horiz ? W : H * ratio) : W;
+    if (abs && m0 && c0) {
+      const box = {
+        x: m0.box.x + (handle.includes("w") ? ox : 0),
+        y: m0.box.y + (handle.includes("n") ? oy : 0),
+        w: horiz || ratioLocked ? sizeW : m0.box.w,
+        h: vert ? H : m0.box.h,
+      };
+      const out = placeStyles(c0, box, m0.parent, { w: horiz || ratioLocked, h: vert && !ratioLocked });
+      if (ratioLocked) delete out.height;
+      writeGeometry([id], out);
+      return;
+    }
     const styles: Record<string, string | null> = {};
-    if (horiz) styles.width = px(W);
-    if (vert) styles.height = px(H);
-    if (horiz && !abs) styles.flex = null; // a fixed width overrides "fill"
-    if (abs && handle.includes("w")) styles.left = px(l0 + ox);
-    if (abs && handle.includes("n")) styles.top = px(t0 + oy);
-    setStyles(doc, [id], styles, LOCAL);
+    if (horiz || ratioLocked) styles.width = px(sizeW);
+    if (vert && !ratioLocked) styles.height = px(H);
+    if ((horiz || ratioLocked) && !abs) styles.flex = null; // a fixed width overrides "fill"
+    writeGeometry([id], styles);
   });
 }
 
@@ -268,12 +277,13 @@ export function startMarquee(e: ReactPointerEvent, scope: string | null, additiv
 // ---------- create ----------
 
 const DEFAULTS = {
-  frame: { name: "Frame", w: 400, h: 300, background: "#ffffff" },
-  rect: { name: "Rectangle", w: 120, h: 120, background: "#d9d9d9" },
+  frame: { name: "Frame", w: 400, h: 300, background: "#ffffff", extra: "" },
+  rect: { name: "Rectangle", w: 120, h: 120, background: "#d9d9d9", extra: "" },
+  ellipse: { name: "Ellipse", w: 120, h: 120, background: "#d9d9d9", extra: ` data-shape="ellipse"` },
 };
 
-/** Drag (or click) with the frame / rectangle tool. */
-export function startDrawShape(e: ReactPointerEvent, kind: "frame" | "rect", hit: string | null) {
+/** Drag (or click) with the frame / rectangle / ellipse tool. Shift draws a square or circle. */
+export function startDrawShape(e: ReactPointerEvent, kind: "frame" | "rect" | "ellipse", hit: string | null) {
   const start = clientToViewport(e.clientX, e.clientY);
   const container = containerOf(hit);
   track(
@@ -290,16 +300,146 @@ export function startDrawShape(e: ReactPointerEvent, kind: "frame" | "rect", hit
       const screen = moved
         ? { x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), w: Math.abs(end.x - start.x), h: Math.abs(end.y - start.y) }
         : { x: start.x, y: start.y, w: d.w * zoom, h: d.h * zoom };
-      const style = `background: ${d.background}`;
+      if (moved && ev.shiftKey) {
+        const side = Math.max(screen.w, screen.h);
+        if (end.x < start.x) screen.x = start.x - side;
+        if (end.y < start.y) screen.y = start.y - side;
+        screen.w = screen.h = side;
+      }
+      const style = `background: ${d.background}${kind === "ellipse" ? "; border-radius: 50%" : ""}`;
+      const W = Math.max(1, Math.round(screen.w / zoom));
+      const H = Math.max(1, Math.round(screen.h / zoom));
       const id = placeLayer(
         screen,
         container,
-        (size) => `<div data-name="${d.name}" style="${size}; ${style}; flex-shrink: 0"></div>`,
-        { name: d.name, background: d.background },
+        (size) => `<div data-name="${d.name}"${d.extra} style="${size}; ${style}; flex-shrink: 0"></div>`,
+        // An ellipse on the empty canvas goes in a frame of its size (a frame is a rectangle).
+        kind === "ellipse"
+          ? { name: d.name, background: "transparent", width: W, html: `<div data-name="${d.name}"${d.extra} style="width: ${W}px; height: ${H}px; ${style}"></div>` }
+          : { name: d.name, background: d.background },
       );
       finishCreate(id);
     },
   );
+}
+
+/** Drag with the polygon or star tool (Shift: as wide as tall). A click makes a 100×100 one. */
+export function startDrawPolygon(e: ReactPointerEvent, kind: "polygon" | "star", hit: string | null) {
+  const start = clientToViewport(e.clientX, e.clientY);
+  const container = containerOf(hit);
+  track(
+    e,
+    (dx, dy, ev) => {
+      let w = Math.abs(dx), h = Math.abs(dy);
+      if (ev.shiftKey) w = h = Math.max(w, h);
+      useOverlay.getState().set({ draft: { x: dx < 0 ? start.x - w : start.x, y: dy < 0 ? start.y - h : start.y, w, h } });
+    },
+    (moved, ev) => {
+      const zoom = useEditor.getState().camera.zoom;
+      const end = clientToViewport(ev.clientX, ev.clientY);
+      let w = moved ? Math.abs(end.x - start.x) : 100 * zoom, h = moved ? Math.abs(end.y - start.y) : 100 * zoom;
+      if (moved && ev.shiftKey) w = h = Math.max(w, h);
+      const screen = { x: moved && end.x < start.x ? start.x - w : start.x, y: moved && end.y < start.y ? start.y - h : start.y, w, h };
+      const W = Math.max(2, Math.round(w / zoom)), H = Math.max(2, Math.round(h / zoom));
+      const path = kind === "polygon" ? polygonPath(W, H, 3) : starPath(W, H, 5, 0.38);
+      const attrs: Record<string, string> = kind === "polygon" ? { "data-sides": "3" } : { "data-points": "5", "data-ratio": "0.38" };
+      const html = (size: string) => {
+        const pos = /position: absolute; left: (-?[\d.]+)px; top: (-?[\d.]+)px/.exec(size);
+        return vectorHTML({ kind, d: serializePath(path), w: W, h: H, attrs, ...(pos ? { x: Number(pos[1]), y: Number(pos[2]) } : {}) });
+      };
+      const id = placeLayer(screen, container, html, { name: kind === "polygon" ? "Polygon" : "Star", background: "transparent", width: W, html: vectorHTML({ kind, d: serializePath(path), w: W, h: H, attrs }) });
+      finishCreate(id);
+    },
+  );
+}
+
+/** Drag with the line or arrow tool. Shift keeps the angle to steps of 45°. */
+export function startDrawLine(e: ReactPointerEvent, kind: "line" | "arrow", hit: string | null) {
+  const start = clientToViewport(e.clientX, e.clientY);
+  const container = containerOf(hit);
+  const endOf = (ev: PointerEvent, moved: boolean) => {
+    if (!moved) return { x: start.x + 160 * useEditor.getState().camera.zoom, y: start.y };
+    const p = clientToViewport(ev.clientX, ev.clientY);
+    return ev.shiftKey ? snapAngle(start, p, 45) : p;
+  };
+  track(
+    e,
+    (_dx, _dy, ev) => {
+      const p = endOf(ev, true);
+      useOverlay.getState().set({ draftLine: { x1: start.x, y1: start.y, x2: p.x, y2: p.y, arrow: kind === "arrow" } });
+    },
+    (moved, ev) => {
+      const end = endOf(ev, moved);
+      const heads = kind === "arrow" ? "end" : "none";
+      const vr = viewportEl().getBoundingClientRect();
+      let id: string | null = null;
+      if (!container) {
+        // On the empty canvas: a see-through frame around the line.
+        const a = toWorld(start.x, start.y);
+        const b = toWorld(end.x, end.y);
+        const pad = 8;
+        const x0 = Math.min(a.x, b.x) - pad;
+        const y0 = Math.min(a.y, b.y) - pad;
+        const { ids: [frame] } = createFrame(doc, {
+          name: kind === "arrow" ? "Arrow" : "Line",
+          html: lineHTML({ heads, a: { x: a.x - x0, y: a.y - y0 }, b: { x: b.x - x0, y: b.y - y0 } }),
+          x: Math.round(x0), y: Math.round(y0),
+          width: Math.max(1, Math.round(Math.abs(b.x - a.x) + pad * 2)),
+          height: Math.max(1, Math.round(Math.abs(b.y - a.y) + pad * 2)),
+          background: "transparent",
+          page: useEditor.getState().page ?? undefined,
+        }, LOCAL);
+        setStyles(doc, [frame], { position: "relative" }, LOCAL);
+        id = elementChildren(frame)[0] ?? frame;
+      } else {
+        const spot = spotIn(container, start);
+        if (spot.index !== undefined) {
+          // In auto layout: a horizontal line in the flow (a divider), as long as the drag.
+          const length = Math.max(8, Math.round(Math.hypot(end.x - start.x, end.y - start.y) / spot.scale));
+          id = pasteHTML(doc, lineHTML({ heads, length }), { parentId: container, index: spot.index }, LOCAL).ids[0] ?? null;
+        } else {
+          const cEl = elementFor(container)!;
+          const cr = cEl.getBoundingClientRect();
+          const cs = getComputedStyle(cEl);
+          const toParent = (p: { x: number; y: number }) => ({
+            x: (p.x + vr.left - cr.left) / spot.scale - (parseFloat(cs.borderLeftWidth) || 0),
+            y: (p.y + vr.top - cr.top) / spot.scale - (parseFloat(cs.borderTopWidth) || 0),
+          });
+          id = pasteHTML(doc, lineHTML({ heads, a: toParent(start), b: toParent(end) }), { parentId: container }, LOCAL).ids[0] ?? null;
+        }
+      }
+      finishCreate(id);
+    },
+  );
+}
+
+const snapAngle = (from: { x: number; y: number }, to: { x: number; y: number }, step: number) => {
+  const len = Math.hypot(to.x - from.x, to.y - from.y);
+  const angle = Math.round(Math.atan2(to.y - from.y, to.x - from.x) / ((step * Math.PI) / 180)) * ((step * Math.PI) / 180);
+  return { x: from.x + len * Math.cos(angle), y: from.y + len * Math.sin(angle) };
+};
+
+/** Drag one end of a selected line; the other end stays. Shift keeps the angle to steps of 15°. */
+export function startEndpointDrag(e: ReactPointerEvent, id: string, which: "start" | "end") {
+  const el = elementFor(id);
+  const parent = el?.offsetParent as HTMLElement | null;
+  const ends = lineEndsOnScreen(id);
+  if (!el || !parent || !ends) return;
+  const pr = parent.getBoundingClientRect();
+  const k = scaleOf(parent);
+  const pcs = getComputedStyle(parent);
+  const toParent = (x: number, y: number) => ({
+    x: (x - pr.left) / k - (parseFloat(pcs.borderLeftWidth) || 0),
+    y: (y - pr.top) / k - (parseFloat(pcs.borderTopWidth) || 0),
+  });
+  const fixed = which === "start" ? toParent(ends.b.x, ends.b.y) : toParent(ends.a.x, ends.a.y);
+  const sw = parseFloat(getComputedStyle(el).strokeWidth) || el.offsetHeight || 2;
+  track(e, (_dx, _dy, ev) => {
+    let p = toParent(ev.clientX, ev.clientY);
+    if (ev.shiftKey) p = snapAngle(fixed, p, 15);
+    const [a, b] = which === "start" ? [p, fixed] : [fixed, p];
+    writeGeometry([id], { ...lineGeometry(a, b, sw), right: null, bottom: null, position: "absolute" });
+  });
 }
 
 /** Click with the text tool. */

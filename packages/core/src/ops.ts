@@ -423,14 +423,24 @@ export function setAttributes(doc: Y.Doc, id: string, attrs: Record<string, stri
   return { ids: [id], warnings };
 }
 
-/** Replace a layer's content with plain text. */
+/** Replace a layer's content with plain text (line breaks make paragraphs). */
 export function setText(doc: Y.Doc, id: string, text: string, origin: unknown): OpResult {
   const n = requireElement(doc, id);
   doc.transact(() => {
     const children = childrenOf(n)!;
     for (const c of children.toArray()) deleteSubtree(doc, c);
     children.delete(0, children.length);
-    if (text !== "") children.push([insertParsed(doc, { type: "text", text }, id)]);
+    if (text === "") return;
+    const lines = text.split("\n");
+    if (lines.length === 1) {
+      children.push([insertParsed(doc, { type: "text", text }, id)]);
+      return;
+    }
+    // Several lines: a paragraph each (<span data-p>, a block; --paragraph-spacing sets the gap between them).
+    children.push(lines.map((line) => insertParsed(doc, {
+      type: "element", tag: "span", attrs: [["data-p", ""]], style: [],
+      children: line ? [{ type: "text", text: line }] : [{ type: "element", tag: "br", attrs: [], style: [], children: [] }],
+    }, id)));
   }, origin);
   return { ids: [id], warnings: [] };
 }

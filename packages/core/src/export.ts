@@ -6,14 +6,15 @@
 import type * as Y from "yjs";
 import { frameInfo, getNode, isFrame, reader, type FrameInfo } from "./doc";
 import { safeCssText, serialize, type Reader } from "./html";
-import { PAGE_BASE_CSS, splitFrameCss } from "./render";
+import { PAGE_BASE_CSS, PARAGRAPH_CSS, splitFrameCss } from "./render";
 import { serializeStyle } from "./styles";
+import { exportOverrides } from "./overrides";
 import { parseTokens } from "./tokens";
 
 /** Attributes that only mean something to the editor. */
 export const EDITOR_ATTRS = new Set([
   "data-name", "data-locked", "data-component", "data-instance", "data-ref", "data-link", "data-link-transition",
-  "data-component-set", "data-variant", "data-prop-visible", "data-prop-text",
+  "data-component-set", "data-variant", "data-prop-visible", "data-prop-text", "data-shape", "data-heads", "data-sides", "data-points", "data-ratio", "data-guides",
 ]);
 
 /** A reader that drops editor-only attributes (except `keep`). */
@@ -25,6 +26,12 @@ export function cleanReader(doc: Y.Doc, keep: Set<string> = new Set()): Reader {
     return { ...n, attrs: n.attrs.filter(([k]) => keep.has(k) || !EDITOR_ATTRS.has(k)) };
   };
 }
+
+/** Layer names (data-name), which clean readers drop, for naming classes. */
+const nameReader = (doc: Y.Doc) => {
+  const raw = reader(doc);
+  return (id: string) => raw(id)?.attrs.find(([k]) => k === "data-name")?.[1];
+};
 
 /** Declarations from tokens.css for the variables some CSS uses (and the ones those use). */
 export function usedTokensCss(tokensCss: string, ...sources: string[]): string {
@@ -59,7 +66,9 @@ export function exportFramePage(doc: Y.Doc, frameId: string, opts: PageOptions):
   const info = frameInfo(doc, frameId);
   const { global, scoped } = splitFrameCss(info.css);
   const keep = new Set(opts.prototype ? ["data-link", "data-link-transition"] : []);
-  const body = serialize(cleanReader(doc, keep), frameId, { ids: !!opts.prototype });
+  // Breakpoints and states become a class per layer with real @media and :hover rules.
+  const overrides = exportOverrides(cleanReader(doc, keep), frameId, { nameOf: nameReader(doc) });
+  const body = serialize(overrides.read, frameId, { ids: !!opts.prototype });
   const fluid = opts.fluid
     ? `[data-frame] { width: 100% !important; min-height: ${info.height ? "100vh" : "0"}; ${info.height ? "height: auto !important;" : ""} }`
     : "";
@@ -70,7 +79,7 @@ export function exportFramePage(doc: Y.Doc, frameId: string, opts: PageOptions):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(opts.title ?? info.name)}</title>
 <style>
-${safeCssText([global, opts.tokens, PAGE_BASE_CSS, scoped, fluid].join("\n"))}
+${safeCssText([global, opts.tokens, PAGE_BASE_CSS, scoped, overrides.css, fluid].join("\n"))}
 </style>
 ${opts.head ?? ""}
 </head>
@@ -98,17 +107,21 @@ export function exportCode(doc: Y.Doc, id: string, mode: CodeMode, tokensCss: st
   if (!n || n.get("type") !== "element") throw new Error(`Unknown layer id "${id}".`);
   const frame: FrameInfo | null = isFrame(n) ? frameInfo(doc, id) : null;
   const frameCss = frame ? frame.css.trim() : "";
-  const base = cleanReader(doc);
-
   if (mode === "inline") {
-    const html = serialize(base, id, { ids: false });
-    const css = [usedTokensCss(tokensCss, html, frameCss), frameCss].filter(Boolean).join("\n\n");
+    // Inline styles stay as designed; breakpoints and states need a class and !important to beat them.
+    const o = exportOverrides(cleanReader(doc), id, { keepInline: true, nameOf: nameReader(doc) });
+    const html = serialize(o.read, id, { ids: false });
+    const css = [usedTokensCss(tokensCss, html, frameCss, o.css), frameCss, o.css, html.includes("data-p") ? PARAGRAPH_CSS : ""].filter(Boolean).join("\n\n");
     return { html, css };
   }
 
+  const used = new Set<string>();
+  // Layers with breakpoints or states get their own class (with their base styles in it).
+  const o = exportOverrides(cleanReader(doc), id, { used, nameOf: nameReader(doc) });
+  const base = o.read;
+
   const raw = reader(doc);
   const classFor = new Map<string, string>(); // style text → class
-  const used = new Set<string>();
   const rules: string[] = [];
   const read: Reader = (nid) => {
     const v = base(nid);
@@ -130,6 +143,6 @@ export function exportCode(doc: Y.Doc, id: string, mode: CodeMode, tokensCss: st
     return { ...v, attrs, style: [] };
   };
   const html = serialize(read, id, { ids: false });
-  const css = [usedTokensCss(tokensCss, rules.join("\n"), frameCss), rules.join("\n\n"), frameCss].filter(Boolean).join("\n\n");
+  const css = [usedTokensCss(tokensCss, rules.join("\n"), frameCss, o.css), rules.join("\n\n"), frameCss, o.css, html.includes("data-p") ? PARAGRAPH_CSS : ""].filter(Boolean).join("\n\n");
   return { html, css };
 }

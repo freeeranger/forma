@@ -11,7 +11,7 @@
  */
 import { z } from "zod";
 import {
-  addComment, briefText, createComponent, createPage, deleteNodes, deletePage, deleteToken, draw, editLayers, exportCode,
+  addComment, BREAKPOINTS, briefText, createComponent, createPage, deleteNodes, deletePage, deleteToken, draw, editLayers, exportCode,
   frameInfo, frameOf, framesOnPage, getNode, GUIDE_TOPICS, hasPage, isFrame, isInside, layerName, listComments, listComponents, listPages,
   normColor, outline, parentOf, parseTokenModes, reader, renamePage, replyToComment, resolveComment, searchLayers, serialize, setBrief,
   setToken, setTokensCss, styleOf, childrenOf, pageOf, pasteHTML, serializeForClipboard, swapStyles, tokensCss,
@@ -396,13 +396,18 @@ tool({
 tool({
   name: "render",
   title: "Render",
-  description: "A picture of any frame or layer, e.g. a close-up of a section, or a frame you haven't changed. scale 2 for fine detail.",
-  input: { id: z.string(), scale: z.number().min(0.25).max(3).optional().describe("Default: fits ~800px wide") },
+  description: "A picture of any frame or layer, e.g. a close-up of a section, or a frame you haven't changed. scale 2 for fine detail. at: see a responsive frame at tablet (768) or phone (390) width, with its data-style-tablet/phone styles.",
+  input: {
+    id: z.string(),
+    scale: z.number().min(0.25).max(3).optional().describe("Default: fits ~800px wide"),
+    at: z.enum(["tablet", "phone"]).optional().describe("Draw the frame at this breakpoint's width"),
+  },
   readOnly: true,
-  run: async ({ id, scale }, ctx) => {
+  run: async ({ id, scale, at }, ctx) => {
     requireLayer(ctx, id);
     const doc = ctx.ws.doc;
-    return withView(viewSource(ctx), [id], scale ? { scale } : { pictureWidth: PICTURE_WIDTH }, async (v) => {
+    const width = at ? BREAKPOINTS.find((b) => b.key === at)!.preview : undefined;
+    return withView(viewSource(ctx), [id], { ...(scale ? { scale } : { pictureWidth: PICTURE_WIDTH }), width }, async (v) => {
       const pic = await v.picture(id, 4);
       const frame = frameOf(doc, id)!;
       const insp = await v.inspect(frame);
@@ -412,7 +417,7 @@ tool({
       return {
         content: [
           { type: "text", text: [
-            `"${layerName(doc, id)}" #${id}${pic.cut ? " (top part; render a section for the rest)" : ""}.`,
+            `"${layerName(doc, id)}" #${id}${at ? ` at ${at} width (${width}px)` : ""}${pic.cut ? " (top part; render a section for the rest)" : ""}.`,
             problems.length ? `Problems:\n${problems.join("\n")}` : "No problems found in it.",
           ].join("\n") },
           ...pic.chunks.map((c): ToolContent => ({ type: "image", data: c.png.toString("base64"), mimeType: "image/png" })),
@@ -496,6 +501,8 @@ tool({
 const changeSchema = z.object({
   id: z.string(),
   style: z.record(z.string(), z.string().nullable()).optional().describe("CSS (kebab-case); null removes a property"),
+  at: z.record(z.enum(["tablet", "phone", "hover", "active", "focus"]), z.record(z.string(), z.string().nullable())).optional()
+    .describe("CSS for one breakpoint or state only, over style: { phone: { \"flex-direction\": \"column\" }, hover: { background: \"#1d4ed8\" } }. tablet ≤1023px, phone ≤767px, active = pressed, focus = keyboard focus"),
   text: z.string().optional().describe("Replace the layer's content with plain text"),
   attrs: z.record(z.string(), z.string().nullable()).optional().describe("HTML attributes: src, href, alt, placeholder…; null removes"),
   name: z.string().nullable().optional(),

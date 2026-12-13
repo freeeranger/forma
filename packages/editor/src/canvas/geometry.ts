@@ -1,4 +1,5 @@
-import { childrenOf, getNode, isFrame, parentOf } from "@design/core";
+import { guideShapes } from "./guides";
+import { childrenOf, frameOf, getNode, isFrame, parentOf } from "@design/core";
 import { doc } from "../doc";
 import { useEditor, type Guide, type Rect } from "../state";
 import { elementFor, frameHosts } from "./renderer";
@@ -51,6 +52,9 @@ export function layoutAxis(el: Element): Axis {
 
 /** Screen px per CSS px for an element (zoom, including any nested transforms). */
 export function scaleOf(el: HTMLElement): number {
+  // A turned layer's box on screen isn't its size times the zoom: measure its parent instead.
+  const cs = getComputedStyle(el);
+  if ((cs.rotate !== "none" || cs.transform !== "none") && el.parentElement) return scaleOf(el.parentElement);
   const w = el.offsetWidth;
   return w ? el.getBoundingClientRect().width / w : useEditor.getState().camera.zoom;
 }
@@ -122,6 +126,13 @@ export function snapTargets(ids: string[]): Rect[] {
     .map((el) => rectOf(el, vr));
   const p = elementFor(parent);
   if (p) rects.push(rectOf(p, vr));
+  // Column and row edges of the frame's layout guides.
+  const frame = frameOf(doc, ids[0]);
+  const fEl = frame ? elementFor(frame) : null;
+  if (fEl && useEditor.getState().guidesVisible) {
+    const g = guideShapes(fEl, vr);
+    rects.push(...g.cols, ...g.rows);
+  }
   return rects;
 }
 

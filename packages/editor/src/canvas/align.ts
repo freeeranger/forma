@@ -10,7 +10,9 @@
  *  - otherwise the action says why it can't run (menus and the panel show it).
  * Every action is one undo step.
  */
-import { frameInfo, getNode, isFrame, parentOf, setStyles, styleOf, updateFrame } from "@design/core";
+import { constraintsOf, measure, placeStyles } from "./constraints";
+import { writeGeometry } from "../styleTarget";
+import { frameInfo, getNode, isFrame, parentOf, updateFrame } from "@design/core";
 import { doc, LOCAL, undoManager } from "../doc";
 import { canEdit, useEditor, type Rect } from "../state";
 import { isAbsoluteEl, layerRect, scaleOf, unionRect, viewportEl } from "./geometry";
@@ -69,18 +71,12 @@ function moveBy(moves: { id: string; dx: number; dy: number }[]) {
     }
     const el = elementFor(m.id)!;
     const scale = scaleOf(el);
-    const style = styleOf(n)!;
-    const cs = getComputedStyle(el);
-    const fromRight = style.has("right") && !style.has("left");
-    const fromBottom = style.has("bottom") && !style.has("top");
-    const x0 = parseFloat(fromRight ? cs.right : cs.left) || 0;
-    const y0 = parseFloat(fromBottom ? cs.bottom : cs.top) || 0;
-    const dx = m.dx / scale;
-    const dy = m.dy / scale;
-    const styles: Record<string, string> = {};
-    if (Math.abs(dx) > 0.01) styles[fromRight ? "right" : "left"] = `${Math.round(fromRight ? x0 - dx : x0 + dx)}px`;
-    if (Math.abs(dy) > 0.01) styles[fromBottom ? "bottom" : "top"] = `${Math.round(fromBottom ? y0 - dy : y0 + dy)}px`;
-    return () => setStyles(doc, [m.id], styles, LOCAL);
+    const at = measure(m.id);
+    if (!at) return () => {};
+    // In the layer's own constraints (a layer pinned right stays pinned right).
+    const box = { ...at.box, x: at.box.x + m.dx / scale, y: at.box.y + m.dy / scale };
+    const styles = placeStyles(constraintsOf(m.id), box, at.parent, false);
+    return () => writeGeometry([m.id], styles);
   });
   commit(() => writes.forEach((w) => w()));
 }
@@ -136,7 +132,7 @@ export function planAlign(kind: AlignKind): Plan {
 /** One layer that follows its parent's layout: align it the way that layout allows. */
 function planFlow(id: string, parent: string, pEl: HTMLElement, axis: Axis, at: number): Plan {
   const cs = getComputedStyle(pEl);
-  const set = (target: string, styles: Record<string, string>) => ({ apply: () => commit(() => setStyles(doc, [target], styles, LOCAL)) });
+  const set = (target: string, styles: Record<string, string>) => ({ apply: () => commit(() => writeGeometry([target], styles)) });
   if (cs.display.includes("grid")) {
     const v = ["start", "center", "end"][at * 2];
     return set(id, { [axis === "x" ? "justify-self" : "align-self"]: v });

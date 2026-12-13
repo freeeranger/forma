@@ -1,4 +1,7 @@
 /** What the right-click menu offers: for the selection (canvas or Layers panel), for empty canvas, and for pages. */
+import { PenTool } from "lucide-react";
+import { canEditPoints, startVectorEdit } from "./canvas/vector";
+import { isVector } from "./canvas/selection";
 import { AlignStartVertical, ArrowRightLeft, FileText, Layers, MessageSquarePlus, Pencil, Play, Trash2 } from "lucide-react";
 import { frameInfo, frameOf, getNode, isFrame, layerName, listPages } from "@design/core";
 import { ALIGN_ACTIONS, item as anyItem, preview, togglePanels } from "./actions";
@@ -65,6 +68,7 @@ export function selectionMenu(opts: { at?: { x: number; y: number }; hit?: strin
         run: () => st().select(id),
       })),
     },
+    ids.length === 1 && canEditPoints(ids[0]) && canEdit() && { label: "Edit points", icon: PenTool, keys: isVector(ids[0]) ? "Enter" : undefined, run: () => void startVectorEdit(ids[0]) },
     item("edit.rename"),
     item("view.selection"),
     "separator",

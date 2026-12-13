@@ -2,6 +2,8 @@ import { useEffect, useState, type RefObject } from "react";
 import { useEditor, useOverlay, type Guide, type Rect } from "../state";
 import { rectOf, unionRect } from "./geometry";
 import { elementFor, frameHosts } from "./renderer";
+import { isLine, lineEndsOnScreen } from "./selection";
+import { guideShapes } from "./guides";
 import { HANDLES, type Handle } from "./gestures";
 import { Sparkles } from "lucide-react";
 import { withKeys } from "../keys";
@@ -35,8 +37,41 @@ type Measured = {
   hover: Rect | null;
   drop: Rect | null;
   measure: Guide[];
+  /** Cells of the selected grid (or of the grid the selected layer is in). */
+  cells: Rect[];
+  /** A selected absolute line: its ends (it gets end handles, not a box). */
+  line: Arrow | null;
+  /** Layout guides of frames in view. */
+  guides: ReturnType<typeof guideShapes>;
 };
-const EMPTY: Measured = { agent: [], peers: [], arrows: [], boxes: [], single: null, union: null, hover: null, drop: null, measure: [] };
+const EMPTY: Measured = { agent: [], peers: [], arrows: [], boxes: [], single: null, union: null, hover: null, drop: null, measure: [], cells: [], line: null, guides: { cols: [], rows: [], grids: [] } };
+
+/** The cells of a CSS grid, in viewport coordinates (computed track sizes are in px). */
+function gridCells(el: HTMLElement, vr: DOMRect): Rect[] {
+  const cs = getComputedStyle(el);
+  if (!cs.display.includes("grid")) return [];
+  const tracks = (v: string) => (v === "none" ? [] : v.split(/\s+/).map((t) => parseFloat(t)).filter((n) => Number.isFinite(n)));
+  const cols = tracks(cs.gridTemplateColumns);
+  const rows = tracks(cs.gridTemplateRows);
+  if (!cols.length || !rows.length || cols.length * rows.length > 400) return [];
+  const r = el.getBoundingClientRect();
+  const k = el.offsetWidth ? r.width / el.offsetWidth : 1;
+  const cg = parseFloat(cs.columnGap) || 0;
+  const rg = parseFloat(cs.rowGap) || 0;
+  const x0 = r.left - vr.left + ((parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.paddingLeft) || 0)) * k;
+  const y0 = r.top - vr.top + ((parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.paddingTop) || 0)) * k;
+  const out: Rect[] = [];
+  let y = y0;
+  for (const rh of rows) {
+    let x = x0;
+    for (const cw of cols) {
+      out.push({ x, y, w: cw * k, h: rh * k });
+      x += (cw + cg) * k;
+    }
+    y += (rh + rg) * k;
+  }
+  return out;
+}
 
 /** Arrows from linked layers to their target frames (both on this page). */
 function linkArrows(vr: DOMRect): Arrow[] {
@@ -105,10 +140,12 @@ function Line({ g, className }: { g: Guide; className: string }) {
 export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | null> }) {
   const [m, setM] = useState<Measured>(EMPTY);
   const [alt, setAlt] = useState(false);
-  const { guides, insertion, marquee, draft } = useOverlay();
+  const { guides, insertion, marquee, draft, draftLine } = useOverlay();
   const editing = useEditor((s) => s.editing);
   const editable = useEditor((s) => s.me?.role !== "view");
   const chat = useEditor((s) => s.features.chat);
+  // Editing a vector's points: VectorOverlay draws instead of the box and its handles.
+  const pointEditing = useEditor((s) => !!s.vectorEdit);
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => e.key === "Alt" && setAlt(true);
@@ -168,7 +205,26 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
           .filter((x) => x.r)
           .map(({ r, p }) => ({ ...r!, label: p.name, color: p.color }));
         const arrows: Arrow[] = rightTab === "prototype" ? linkArrows(vr) : [];
-        const next: Measured = { agent, peers: peerBoxes, arrows, boxes, single, union, hover: hoverRect, drop: rect(dropTarget), measure };
+        // A selected grid shows its cells; so does the grid a selected layer sits in.
+        const gridEl = el && (getComputedStyle(el).display.includes("grid") ? el : el.parentElement?.closest("[data-id]") as HTMLElement | null);
+        const cells = gridEl && rightTab === "design" ? gridCells(gridEl, vr) : [];
+        let line: Arrow | null = null;
+        if (el && isLine(selection[0]) && getComputedStyle(el).position === "absolute") {
+          const ends = lineEndsOnScreen(selection[0]);
+          if (ends) line = { x1: ends.a.x - vr.left, y1: ends.a.y - vr.top, x2: ends.b.x - vr.left, y2: ends.b.y - vr.top };
+        }
+        const layoutGuides: Measured["guides"] = { cols: [], rows: [], grids: [] };
+        if (useEditor.getState().guidesVisible) {
+          for (const host of frameHosts()) {
+            const f = host.shadowRoot?.querySelector("[data-frame][data-guides]") as HTMLElement | null;
+            if (!f) continue;
+            const g = guideShapes(f, vr);
+            layoutGuides.cols.push(...g.cols);
+            layoutGuides.rows.push(...g.rows);
+            layoutGuides.grids.push(...g.grids);
+          }
+        }
+        const next: Measured = { agent, peers: peerBoxes, arrows, boxes, single, union, hover: hoverRect, drop: rect(dropTarget), measure, cells, line, guides: layoutGuides };
         found = seen;
         const key = JSON.stringify(next);
         if (key !== last) {
@@ -211,33 +267,71 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
           })}
         </svg>
       )}
+      {m.guides.grids.map((g, i) => (
+        <div
+          key={`lg${i}`}
+          className="layout-grid absolute"
+          style={{
+            ...box(g.rect),
+            // Lines every `step` px; hidden when they'd be closer than 4px on screen.
+            backgroundImage: g.step >= 4 ? `linear-gradient(to right, ${g.color} 1px, transparent 1px), linear-gradient(to bottom, ${g.color} 1px, transparent 1px)` : undefined,
+            backgroundSize: `${g.step}px ${g.step}px`,
+          }}
+        />
+      ))}
+      {m.guides.cols.map((r, i) => <div key={`lc${i}`} className="layout-column absolute" style={{ ...box(r), background: r.color }} />)}
+      {m.guides.rows.map((r, i) => <div key={`lr${i}`} className="layout-row absolute" style={{ ...box(r), background: r.color }} />)}
+      {m.cells.map((r, i) => (
+        <div key={`g${i}`} className="grid-track absolute bg-primary/4 outline-1 -outline-offset-1 outline-primary/45 outline-dashed" style={box(r)} />
+      ))}
       {m.hover && <div className="hover-box absolute inset-ring-[1.5px] inset-ring-primary" style={box(m.hover)} />}
       {m.drop && <div className="drop-box absolute bg-primary/6 inset-ring-2 inset-ring-primary" style={box(m.drop)} />}
-      {m.boxes.map((r, i) => (
+      {!m.line && !pointEditing && m.boxes.map((r, i) => (
         <div key={i} className={m.union ? "selection-box is-member absolute outline-1 outline-primary outline-dashed" : "selection-box absolute outline-[1.5px] outline-primary"} style={box(r)} />
       ))}
+      {m.line && (
+        <svg className="line-selection absolute inset-0 size-full overflow-visible" aria-hidden>
+          <line x1={m.line.x1} y1={m.line.y1} x2={m.line.x2} y2={m.line.y2} className="stroke-primary stroke-[1.5px]" />
+        </svg>
+      )}
+      {m.line && !editing && editable && (["start", "end"] as const).map((end) => (
+        <div
+          key={end}
+          className={`line-end line-end-${end} pointer-events-auto absolute -mt-1.25 -ml-1.25 size-2.5 cursor-move rounded-full border-[1.5px] border-primary bg-white`}
+          data-endpoint={end}
+          style={end === "start" ? { left: m.line!.x1, top: m.line!.y1 } : { left: m.line!.x2, top: m.line!.y2 }}
+        />
+      ))}
       {m.union && <div className="selection-box absolute outline-[1.5px] outline-primary" style={box(m.union)} />}
-      {m.single && !editing && editable && (
+      {m.single && !m.line && !pointEditing && !editing && editable && (
         <div className="handles absolute" style={box(m.single)}>
           {HANDLES.map((h) => (
             <div key={h} className={`handle handle-${h} ${HANDLE} ${HANDLE_AT[h]}`} data-handle={h} />
           ))}
         </div>
       )}
-      {sizeOf && !editing && (
+      {sizeOf && !editing && !pointEditing && (
         <div
           className="size-label absolute -translate-x-1/2 translate-y-2 rounded-sm bg-primary px-1.5 text-2xs leading-4.5 whitespace-nowrap text-primary-foreground tabular-nums"
           style={{ left: sizeOf.x + sizeOf.w / 2, top: sizeOf.y + sizeOf.h }}
         >
-          {Math.round(sizeOf.dw)} × {Math.round(sizeOf.dh)}
+          {m.line
+            ? `${Math.round(sizeOf.dw)} · ${Math.round((Math.atan2(m.line.y2 - m.line.y1, m.line.x2 - m.line.x1) * 180) / Math.PI)}°`
+            : `${Math.round(sizeOf.dw)} × ${Math.round(sizeOf.dh)}`}
         </div>
       )}
-      {chat && editable && !editing && (m.single ?? m.union) && guides.length === 0 && !insertion && !marquee && !draft && <AskAI r={(m.single ?? m.union)!} />}
+      {chat && editable && !editing && !pointEditing && (m.single ?? m.union) && guides.length === 0 && !insertion && !marquee && !draft && <AskAI r={(m.single ?? m.union)!} />}
       {guides.map((g, i) => <Line key={i} g={g} className="guide" />)}
       {m.measure.map((g, i) => <Line key={`m${i}`} g={g} className="measure" />)}
       {insertion && <div className="insertion absolute min-h-0.5 min-w-0.5 rounded-full bg-primary" style={box(insertion)} />}
       {marquee && <div className="marquee absolute border border-primary bg-primary/8" style={box(marquee)} />}
       {draft && <div className="draft absolute bg-primary/4 outline-[1.5px] outline-primary" style={box(draft)} />}
+      {draftLine && (
+        <svg className="draft-line absolute inset-0 size-full overflow-visible" aria-hidden>
+          <line x1={draftLine.x1} y1={draftLine.y1} x2={draftLine.x2} y2={draftLine.y2} className="stroke-primary stroke-[1.5px]" />
+          {draftLine.arrow && <circle cx={draftLine.x2} cy={draftLine.y2} r={3} className="fill-primary" />}
+        </svg>
+      )}
     </div>
   );
 }

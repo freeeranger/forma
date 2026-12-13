@@ -13,6 +13,7 @@ import {
 } from "@design/core";
 import { doc } from "../doc";
 import { useEditor } from "../state";
+import { isState, previewWidth } from "../styleTarget";
 
 const hosts = new Map<string, HTMLElement>();
 
@@ -55,12 +56,25 @@ export function detachFrame(frameId: string, host: HTMLElement) {
   }
 }
 
+/** The width each frame is drawn at, when a breakpoint preview changes it. */
+const drawnWidth = new Map<string, number | undefined>();
+const styleText = (frameId: string) => frameStyleText(doc, frameId, { width: drawnWidth.get(frameId) });
+function refreshStyle(frameId: string): boolean {
+  const style = hosts.get(frameId)?.shadowRoot?.querySelector("style:not([data-editor])");
+  if (!style) return false;
+  const text = styleText(frameId);
+  if (style.textContent !== text) style.textContent = text;
+  return true;
+}
+
 function renderFrame(frameId: string) {
   const host = hosts.get(frameId);
   if (!host || !getNode(doc, frameId)) return;
   const root = host.shadowRoot ?? host.attachShadow({ mode: "open" });
-  root.innerHTML = EDITOR_FRAME_CSS + frameShadowHTML(doc, frameId);
+  drawnWidth.set(frameId, previewWidth(frameId));
+  root.innerHTML = EDITOR_FRAME_CSS + frameShadowHTML(doc, frameId, { width: drawnWidth.get(frameId) });
   renderedNode.set(frameId, getNode(doc, frameId)!);
+  markStates();
   restoreEditing();
 }
 
@@ -70,8 +84,8 @@ export function elementFor(id: string): HTMLElement | null {
   return (host?.shadowRoot?.querySelector(`[data-id="${CSS.escape(id)}"]`) as HTMLElement | null) ?? null;
 }
 
-// Attributes the editor adds while editing text; patches must leave them alone.
-const EDITOR_ATTRS = new Set(["contenteditable", "spellcheck"]);
+// Attributes the editor adds (editing text, previewing a state); patches must leave them alone.
+const EDITOR_ATTRS = new Set(["contenteditable", "spellcheck", "data-show-state"]);
 
 function syncAttributes(el: Element, id: string, n: YNode) {
   const want = new Map<string, string>([["data-id", id]]);
@@ -115,11 +129,7 @@ function applyPatches(d: Dirty) {
     }
   };
 
-  for (const frameId of d.css) {
-    const style = hosts.get(frameId)?.shadowRoot?.querySelector("style:not([data-editor])");
-    if (style) style.textContent = frameStyleText(doc, frameId);
-    else failed.add(frameId);
-  }
+  for (const frameId of d.css) if (!refreshStyle(frameId)) failed.add(frameId);
   // Outer replacements cover their own attributes and children.
   patch(d.outer, (el, id) => {
     el.outerHTML = serialize(reader(doc), id, { pretty: false });
@@ -134,6 +144,7 @@ function applyPatches(d: Dirty) {
   });
   patch(d.attrs, syncAttributes);
   for (const frameId of failed) renderFrame(frameId);
+  if (d.outer.size || d.children.size) markStates();
 }
 
 /** Map Yjs events to the smallest DOM updates. */
@@ -151,7 +162,12 @@ nodesOf(doc).observeDeep((events) => {
         if (key === "text") {
           const parent = n.get("parent") as string | null;
           if (parent) d.children.add(parent);
-        } else if (key === "tag" || key === "attrs" || key === "style" || key === "children") d.outer.add(id);
+        } else if (key === "tag" || key === "attrs" || key === "style" || key === "children") {
+          d.outer.add(id);
+          // Pasted or replaced layers can bring breakpoint and state styles with them.
+          const f = frameOf(doc, id);
+          if (f) d.css.add(f);
+        }
         else if (key === "css") {
           const f = frameOf(doc, id);
           if (f) d.css.add(f);
@@ -163,8 +179,18 @@ nodesOf(doc).observeDeep((events) => {
     const owner = t.parent as YNode | null;
     if (owner?.parent !== nodes) continue;
     const id = String(owner.get("id"));
-    if (owner.get("children") === t) d.children.add(id);
-    else d.attrs.add(id);
+    if (owner.get("children") === t) {
+      d.children.add(id);
+      const f = frameOf(doc, id);
+      if (f) d.css.add(f); // new layers may have breakpoint and state styles
+    } else {
+      d.attrs.add(id);
+      // Breakpoint and state styles live in data-style-* attributes and render as frame CSS.
+      if (owner.get("attrs") === t && [...(e as Y.YMapEvent<unknown>).keysChanged].some((k) => k.startsWith("data-style-"))) {
+        const f = frameOf(doc, id);
+        if (f) d.css.add(f);
+      }
+    }
   }
   // Frames that were just added get a full render when their host mounts.
   if (d.attrs.size || d.children.size || d.outer.size || d.css.size) applyPatches(d);
@@ -172,10 +198,37 @@ nodesOf(doc).observeDeep((events) => {
 
 // Tokens live in every frame's style: refresh them all when tokens.css changes.
 tokensOf(doc).observe(() => {
-  for (const [frameId, host] of hosts) {
-    const style = host.shadowRoot?.querySelector("style:not([data-editor])");
-    if (style) style.textContent = frameStyleText(doc, frameId);
+  for (const [frameId] of hosts) refreshStyle(frameId);
+});
+
+/**
+ * Breakpoint preview: the frame being edited at a breakpoint is drawn at its width.
+ * State preview: the selected layers show the state being edited (data-show-state).
+ */
+let marked: Element[] = [];
+function markStates() {
+  const { styleTarget, selection } = useEditor.getState();
+  for (const el of marked) el.removeAttribute("data-show-state");
+  marked = [];
+  if (!isState(styleTarget)) return;
+  for (const id of selection) {
+    const el = elementFor(id);
+    if (!el) continue;
+    el.setAttribute("data-show-state", styleTarget);
+    marked.push(el);
   }
+}
+useEditor.subscribe((s, prev) => {
+  if (s.styleTarget === prev.styleTarget && s.breakpointFrame === prev.breakpointFrame && s.selection === prev.selection) return;
+  if (s.styleTarget !== prev.styleTarget || s.breakpointFrame !== prev.breakpointFrame) {
+    for (const [frameId] of hosts) {
+      const w = previewWidth(frameId);
+      if (drawnWidth.get(frameId) === w) continue;
+      drawnWidth.set(frameId, w);
+      refreshStyle(frameId);
+    }
+  }
+  markStates();
 });
 
 framesOf(doc).observe(() => {

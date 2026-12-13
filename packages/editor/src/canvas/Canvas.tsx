@@ -8,12 +8,15 @@ import { canEdit, isTyping, useEditor, type Camera } from "../state";
 import { ASSET_TYPE, dropAsset } from "../panels/assets/drag";
 import { CommentPins } from "./CommentPins";
 import { FrameHost } from "./FrameHost";
-import { createTextAt, startDrawShape, startMarquee, startMove, startPan, startResize, type Handle } from "./gestures";
+import { VectorOverlay } from "./VectorOverlay";
+import { penPointerDown, startVectorEdit, vectorDoubleClick, vectorPointerDown } from "./vector";
+import { attrsOf, isVectorShape } from "@design/core";
+import { createTextAt, startDrawPolygon, startDrawLine, startDrawShape, startEndpointDrag, startMarquee, startMove, startPan, startResize, type Handle } from "./gestures";
 import { clientToViewport, toWorld } from "./geometry";
 import { Overlay } from "./Overlay";
 import { PeerCursors } from "./PeerCursors";
 import { elementFor, frameHosts } from "./renderer";
-import { deeper, hitAtPoint, hitFromEvent, isTextEditable, resolveClick } from "./selection";
+import { deeper, hitAtPoint, hitFromEvent, isTextEditable, lineNear, resolveClick } from "./selection";
 import { startTextEdit, stopTextEdit } from "./textEdit";
 import { canvasMenu, selectionMenu } from "../contextMenus";
 import { isMac } from "../keys";
@@ -24,8 +27,12 @@ import { Variations } from "./Variations";
 import { onCanvasWheel } from "./wheel";
 
 // Tool cursors; Space held is a temporary hand.
+/** A pen nib, its tip at the hot spot. */
+const PEN_CURSOR = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M2 2l7 18 3-7 7-3z" fill="white" stroke="black" stroke-width="1.5" stroke-linejoin="round"/><circle cx="11.5" cy="11.5" r="1.6"/></svg>')}") 2 2, crosshair`;
+
 const TOOL_CURSOR: Record<string, string> = {
-  frame: "cursor-crosshair", rect: "cursor-crosshair", image: "cursor-crosshair", text: "cursor-text", hand: "cursor-grab",
+  frame: "cursor-crosshair", rect: "cursor-crosshair", ellipse: "cursor-crosshair", line: "cursor-crosshair", arrow: "cursor-crosshair",
+  polygon: "cursor-crosshair", star: "cursor-crosshair", pen: "cursor-crosshair", image: "cursor-crosshair", text: "cursor-text", hand: "cursor-grab",
 };
 // No text selection on the canvas: a stray selection turns the next drag into a native drag-and-drop.
 // The Tab focus ring is drawn inside (an ::after above the frames), since the canvas fills its area.
@@ -147,12 +154,21 @@ export function Canvas() {
       return;
     }
     const editable = canEdit();
+    // Editing a vector's points: the editor takes the pointer (unless it's outside the vector).
+    if (st.vectorEdit && editable && vectorPointerDown(e)) return;
     const handle = (e.target as Element).closest?.("[data-handle]")?.getAttribute("data-handle") as Handle | null;
     if (handle && st.selection.length === 1 && editable) return startResize(e, st.selection[0], handle);
+    const end = (e.target as Element).closest?.("[data-endpoint]")?.getAttribute("data-endpoint") as "start" | "end" | null;
+    if (end && st.selection.length === 1 && editable) return startEndpointDrag(e, st.selection[0], end);
 
-    const hit = hitFromEvent(e.nativeEvent);
+    // Thin lines are hard to hit: one within a few pixels of the pointer wins over what's under it.
+    const near = st.tool === "move" ? lineNear(e.clientX, e.clientY) : null;
+    const hit = near ? { id: near, label: false } : hitFromEvent(e.nativeEvent);
     const hitId = hit?.id ?? null;
-    if (editable && (st.tool === "frame" || st.tool === "rect")) return startDrawShape(e, st.tool, hitId);
+    if (editable && (st.tool === "frame" || st.tool === "rect" || st.tool === "ellipse")) return startDrawShape(e, st.tool, hitId);
+    if (editable && (st.tool === "line" || st.tool === "arrow")) return startDrawLine(e, st.tool, hitId);
+    if (editable && (st.tool === "polygon" || st.tool === "star")) return startDrawPolygon(e, st.tool, hitId);
+    if (editable && st.tool === "pen") return penPointerDown(e, hitId);
     if (editable && st.tool === "text") return createTextAt(e, hitId);
     if (editable && st.tool === "image") {
       pendingImage.current = { x: e.clientX, y: e.clientY, hit: hitId };
@@ -189,9 +205,15 @@ export function Canvas() {
   };
 
   const onDoubleClick = (e: ReactMouseEvent) => {
+    if (useEditor.getState().vectorEdit && vectorDoubleClick(e)) return;
     const hit = hitFromEvent(e.nativeEvent);
     if (!hit || hit.label) return;
     const st = useEditor.getState();
+    // Double-click a selected vector, polygon or star: edit its points.
+    if (st.selection.length === 1 && st.selection[0] === hit.id && isVectorShape(attrsOf(getNode(doc, hit.id)!)?.get("data-shape")) && canEdit()) {
+      startVectorEdit(hit.id);
+      return;
+    }
     const next = deeper(hit.id, st.selection);
     // Like Figma: a double-click first selects the text layer; on the selected text layer it edits.
     // (The double-click's first click already selected it when it's at the selection's depth.)
@@ -205,6 +227,7 @@ export function Canvas() {
     sendPresence(toWorld(p.x, p.y));
     if (e.buttons) return;
     const st = useEditor.getState();
+    if (st.vectorEdit) return st.setHover(null);
     const hit = hitFromEvent(e.nativeEvent);
     st.setHover(!hit ? null : hit.label || e.metaKey || e.ctrlKey ? hit.id : resolveClick(hit.id, st.selection));
   };
@@ -268,6 +291,7 @@ export function Canvas() {
     <div
       ref={viewport}
       className={`${VIEWPORT} ${spaceDown ? "cursor-grab" : (TOOL_CURSOR[tool] ?? "cursor-default")}`}
+      style={tool === "pen" && !spaceDown ? { cursor: PEN_CURSOR } : undefined}
       tabIndex={0}
       role="application"
       aria-roledescription="design canvas"
@@ -299,6 +323,7 @@ export function Canvas() {
         <PeerCursors />
       </div>
       <Overlay viewport={viewport} />
+      <VectorOverlay />
       <p id="canvas-help" className="sr-only">
         Tab and Shift+Tab move between layers, Enter goes inside a layer or edits its text, Escape goes to the parent.
         Arrow keys nudge. Shift+F10 opens the layer menu. Press ? for all shortcuts.

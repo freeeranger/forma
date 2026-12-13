@@ -15,6 +15,7 @@ import type * as Y from "yjs";
 import { frameInfo, reader } from "./doc";
 import { tokensCss } from "./tokens";
 import { safeCssText, serialize } from "./html";
+import { canvasOverrideCss } from "./overrides";
 
 /** Defaults shared by the canvas, the renderer and exported pages. */
 export const RESET_CSS = `
@@ -26,7 +27,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; }
 a { color: inherit; text-decoration: inherit; }
 [hidden] { display: none !important; }
+[data-p] { display: block; }
+[data-p] + [data-p] { margin-top: var(--paragraph-spacing, 0px); }
 `;
+
+/** The paragraph rules in RESET_CSS, for exported code that uses paragraphs. */
+export const PARAGRAPH_CSS = `[data-p] { display: block; }\n[data-p] + [data-p] { margin-top: var(--paragraph-spacing, 0px); }`;
 
 const TEXT_DEFAULTS = `font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 16px; line-height: 1.5; color: #0f172a;
@@ -97,20 +103,31 @@ export function mediaToContainer(css: string, name = FRAME_CONTAINER): string {
   });
 }
 
-/** Text of the <style> element inside a frame's shadow root (base CSS, tokens, frame CSS). */
-export function frameStyleText(doc: Y.Doc, frameId: string): string {
+export type FrameViewOptions = {
+  /**
+   * Draw the frame at another width (a breakpoint preview): the frame and its container take
+   * this width, and the height grows with the content from the frame's own height.
+   */
+  width?: number;
+};
+
+/** Text of the <style> element inside a frame's shadow root (base CSS, tokens, frame CSS, layer overrides). */
+export function frameStyleText(doc: Y.Doc, frameId: string, opts: FrameViewOptions = {}): string {
   const info = frameInfo(doc, frameId);
   const scoped = splitFrameCss(info.css).scoped;
   const tokens = scopedTokens(tokensCss(doc));
-  if (info.width === undefined) return `${FRAME_BASE_CSS}\n${tokens}\n${scoped}`;
+  const overrides = canvasOverrideCss(reader(doc), frameId);
+  const width = opts.width ?? info.width;
+  if (width === undefined) return `${FRAME_BASE_CSS}\n${tokens}\n${scoped}\n${overrides}`;
   // The host is the frame's container, so it needs the frame's width (containment ignores content size).
-  const host = `\n:host { container: ${FRAME_CONTAINER} / inline-size; width: ${info.width}px; }\n`;
-  return `${FRAME_BASE_CSS}${host}\n${mediaToContainer(tokens)}\n${mediaToContainer(scoped)}`;
+  const host = `\n:host { container: ${FRAME_CONTAINER} / inline-size; width: ${width}px; }\n`;
+  const resized = opts.width === undefined ? "" : `\n[data-frame] { width: ${width}px !important; ${info.height ? `height: auto !important; min-height: ${info.height}px;` : ""} }\n`;
+  return `${FRAME_BASE_CSS}${host}\n${mediaToContainer(tokens)}\n${mediaToContainer(scoped)}\n${mediaToContainer(overrides)}${resized}`;
 }
 
 /** HTML to put inside a frame's shadow root. */
-export function frameShadowHTML(doc: Y.Doc, frameId: string): string {
-  return `<style>${safeCssText(frameStyleText(doc, frameId))}</style>${serialize(reader(doc), frameId, { pretty: false })}`;
+export function frameShadowHTML(doc: Y.Doc, frameId: string, opts: FrameViewOptions = {}): string {
+  return `<style>${safeCssText(frameStyleText(doc, frameId, opts))}</style>${serialize(reader(doc), frameId, { pretty: false })}`;
 }
 
 /** Page-level CSS needed by a set of frames and the tokens (web fonts only). */

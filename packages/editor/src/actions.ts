@@ -21,7 +21,12 @@ import {
   zoomBy, zoomToFit, zoomToSelection,
 } from "./commands";
 import { addVariantToSelection, combineAsVariants, variantSource } from "./commands";
-import { Combine, CopyPlus } from "lucide-react";
+import {
+  AlignLeft, ChevronsUpDown, Circle, CircleDot, Combine, CopyPlus, Minus, MoveUpRight, PenTool, RectangleHorizontal, SlidersHorizontal, SquareCheck,
+  Star, TextCursorInput, ToggleRight, Triangle, Video,
+} from "lucide-react";
+import { insertElement, type ElementKind } from "./insert";
+import { toggleGuides } from "./canvas/guides";
 import { align, distribute, planAlign, planDistribute } from "./canvas/align";
 import { doc, undoManager } from "./doc";
 import { canTryVariations, tryVariations } from "./canvas/Variations";
@@ -31,7 +36,7 @@ import { openPreview } from "./panels/preview/PreviewDialog";
 import { canEdit, setFollowAI, setPanels, useEditor, type Tool } from "./state";
 import type { MenuItem } from "./ui/Menu";
 
-export type ActionGroup = "Tools" | "Edit" | "Arrange" | "Components" | "View" | "File";
+export type ActionGroup = "Tools" | "Insert" | "Edit" | "Arrange" | "Components" | "View" | "File";
 export type Action = {
   id: string;
   label: string;
@@ -69,9 +74,25 @@ export const ACTIONS: Action[] = [
   { id: "tool.hand", label: "Hand", group: "Tools", keys: "H", icon: Hand, run: tool("hand"), aliases: "pan" },
   { id: "tool.frame", label: "Frame", group: "Tools", keys: "F", icon: Frame, run: tool("frame"), edit: true, aliases: "artboard" },
   { id: "tool.rect", label: "Rectangle", group: "Tools", keys: "R", icon: Square, run: tool("rect"), edit: true, aliases: "box shape" },
+  { id: "tool.ellipse", label: "Ellipse", group: "Tools", keys: "O", icon: Circle, run: tool("ellipse"), edit: true, aliases: "circle oval shape" },
+  { id: "tool.line", label: "Line", group: "Tools", keys: "L", icon: Minus, run: tool("line"), edit: true, aliases: "divider rule shape" },
+  { id: "tool.polygon", label: "Polygon", group: "Tools", icon: Triangle, run: tool("polygon"), edit: true, aliases: "triangle hexagon shape" },
+  { id: "tool.star", label: "Star", group: "Tools", icon: Star, run: tool("star"), edit: true, aliases: "shape" },
+  { id: "tool.pen", label: "Pen", group: "Tools", keys: "P", icon: PenTool, run: tool("pen"), edit: true, aliases: "vector path bezier draw" },
+  { id: "tool.arrow", label: "Arrow", group: "Tools", keys: "Shift+L", icon: MoveUpRight, run: tool("arrow"), edit: true, aliases: "connector pointer shape" },
   { id: "tool.text", label: "Text", group: "Tools", keys: "T", icon: Type, run: tool("text"), edit: true },
   { id: "tool.image", label: "Image", group: "Tools", keys: "Mod+Shift+K", icon: Image, run: tool("image"), edit: true, aliases: "picture photo upload" },
   { id: "tool.comment", label: "Comment", group: "Tools", keys: "C", icon: MessageSquare, run: tool("comment"), edit: true },
+
+  // Insert: form controls and video
+  ...([
+    ["input", "Text field", TextCursorInput, "input form email"], ["textarea", "Text area", AlignLeft, "form multiline"],
+    ["select", "Dropdown", ChevronsUpDown, "select form"], ["checkbox", "Checkbox", SquareCheck, "form"], ["radio", "Radio buttons", CircleDot, "form option"],
+    ["toggle", "Toggle", ToggleRight, "switch form"], ["range", "Slider", SlidersHorizontal, "range form"], ["button", "Button", RectangleHorizontal, "cta"],
+    ["video", "Video", Video, "media movie"],
+  ] as const).map(([kind, label, icon, aliases]): Action => ({
+    id: `insert.${kind}`, label, group: "Insert", icon, edit: true, aliases, run: () => void insertElement(kind as ElementKind),
+  })),
 
   // Edit
   { id: "edit.undo", label: "Undo", group: "Edit", keys: "Mod+Z", icon: Undo2, run: () => undoManager.undo(), edit: true, when: () => undoManager.canUndo() },
@@ -136,6 +157,7 @@ export const ACTIONS: Action[] = [
   { id: "view.zoomOut", label: "Zoom out", group: "View", keys: "Mod+-", icon: ZoomOut, run: () => zoomBy(0.8) },
   { id: "view.zoom100", label: "Zoom to 100%", group: "View", keys: "Shift+0", run: () => st().setCamera({ ...st().camera, zoom: 1 }), aliases: "actual size" },
   { id: "view.fit", label: "Zoom to fit", group: "View", keys: "Shift+1", icon: Maximize, run: zoomToFit },
+  { id: "view.guides", label: "Layout guides", group: "View", keys: "Shift+G", icon: LayoutGrid, run: () => toggleGuides(), aliases: "columns grid rows show hide" },
   { id: "view.selection", label: "Zoom to selection", group: "View", keys: "Shift+2", run: zoomToSelection, when: hasSel },
   { id: "view.pan", label: "Pan", group: "View", keys: "Space+drag / scroll" },
   { id: "view.wheelZoom", label: "Zoom around the pointer", group: "View", keys: "Mod+scroll / pinch" },

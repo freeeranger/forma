@@ -1,5 +1,5 @@
 import { Fragment, lazy, Suspense, useEffect, useState } from "react";
-import { ChevronDown, LayoutDashboard, MessageSquare, PanelLeftOpen, PanelRightOpen, Play, Puzzle, Redo2, Share2, Sparkles, Undo2 } from "lucide-react";
+import { SquarePlus, ChevronDown, LayoutDashboard, MessageSquare, PanelLeftOpen, PanelRightOpen, Play, Puzzle, Redo2, Share2, Sparkles, Undo2 } from "lucide-react";
 import { getNode, isFrame, parentOf, pasteHTML } from "@design/core";
 import { ACTIONS, available, item, preview, runAction, toggleChat, togglePanels } from "./actions";
 import { api, fileId } from "./api";
@@ -41,12 +41,17 @@ import { clampToLimits, Dock } from "./ui/Dock";
 import { Badge } from "./ui/badge";
 import { Button, buttonVariants } from "./ui/button";
 import { cn } from "./lib/utils";
+import { startVectorEdit } from "./canvas/vector";
+import { toggleGuides } from "./canvas/guides";
+import { isVector } from "./canvas/selection";
 import { ContextMenuHost, MenuButton, tidy, type MenuEntry } from "./ui/Menu";
 
 type PluginInfo = { id: string; name: string; description: string; main: string; builtin: boolean; width?: number; height?: number };
 
 /** Tools in the top bar, in groups (separators between them). */
-const TOOL_GROUPS: Tool[][] = [["move", "hand"], ["frame", "rect", "text", "image"], ["comment"]];
+const TOOL_GROUPS: Tool[][] = [["move", "hand"], ["frame", "rect", "pen", "text", "image"], ["comment"]];
+/** The shape tools share one toolbar button (the last one used) with a menu of all of them. */
+const SHAPES: Tool[] = ["rect", "line", "arrow", "ellipse", "polygon", "star"];
 const toolAction = (t: Tool) => ACTIONS.find((a) => a.id === `tool.${t}`)!;
 /** Top bar icon buttons: 28px, 16px icons. */
 // The chat (and its Markdown renderer) loads when it's first opened, not with the editor.
@@ -56,8 +61,83 @@ const chatKeys = ACTIONS.find((a) => a.id === "view.chat")?.keys;
 /** Selected look for top bar toggles (comments, chat). */
 const PRESSED = "aria-pressed:bg-primary-soft aria-pressed:text-primary-text";
 
+/** Rectangle, line, arrow and ellipse: one button for the last shape used, and a menu for the others. */
+function ShapeTools() {
+  const tool = useEditor((s) => s.tool);
+  const [last, setLast] = useState<Tool>("rect");
+  useEffect(() => {
+    if (SHAPES.includes(tool)) setLast(tool);
+  }, [tool]);
+  const a = toolAction(last);
+  const Icon = a.icon!;
+  const active = SHAPES.includes(tool);
+  return (
+    <div className="flex items-center">
+      <Button
+        variant="ghost"
+        size="icon"
+        className="rounded-r-none max-[640px]:w-6.5 aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary-hover"
+        aria-pressed={active}
+        aria-label={a.label}
+        title={withKeys(a.label, a.keys)}
+        tabIndex={active ? 0 : -1}
+        onClick={a.run}
+      >
+        <Icon className={ICON} />
+      </Button>
+      <MenuButton
+        label="Shape tools"
+        className={cn(
+          "grid h-7 w-3.5 place-items-center rounded-r-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+          active && "bg-primary text-primary-foreground hover:bg-primary-hover hover:text-primary-foreground",
+        )}
+        items={() => SHAPES.map((t) => {
+          const s = toolAction(t);
+          return { label: s.label, icon: s.icon, keys: s.keys, checked: tool === t, run: s.run };
+        })}
+      >
+        <ChevronDown className="size-3" aria-hidden />
+      </MenuButton>
+    </div>
+  );
+}
+
+/** Insert: form controls and video (insert.ts), from the same list as the command palette. */
+function InsertMenu() {
+  return (
+    <MenuButton
+      label="Insert form control or video"
+      title="Insert: text field, dropdown, checkbox, toggle, slider, button, video…"
+      className="grid size-7 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-[640px]:w-6.5"
+      items={() => tidy(ACTIONS.filter((a) => a.group === "Insert").flatMap((a) => (a.id === "insert.video" ? ["separator" as const, item(a.id)] : [item(a.id)])))}
+    >
+      <SquarePlus className={ICON} aria-hidden />
+    </MenuButton>
+  );
+}
+
 function Tools() {
   const tool = useEditor((s) => s.tool);
+  const toolButton = (t: Tool) => {
+    const a = toolAction(t);
+    const Icon = a.icon!;
+    return (
+      <Button
+        key={t}
+        variant="ghost"
+        size="icon"
+        // The active tool is solid, like a pressed key; toggles elsewhere use the soft look.
+        className="max-[640px]:w-6.5 aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary-hover"
+        aria-pressed={tool === t}
+        aria-label={a.label}
+        title={withKeys(a.label, a.keys)}
+        tabIndex={tool === t ? 0 : -1}
+        onClick={a.run}
+      >
+        <Icon className={ICON} />
+      </Button>
+    );
+  };
   const editable = useEditor((s) => s.me?.role !== "view");
   const groups = TOOL_GROUPS.map((g) => g.filter((t) => editable || !toolAction(t).edit)).filter((g) => g.length);
   return (
@@ -78,24 +158,9 @@ function Tools() {
         <Fragment key={gi}>
           {gi > 0 && <span className="mx-1 h-5 w-px bg-border max-[640px]:mx-0.5" aria-hidden />}
           {g.map((t) => {
-            const a = toolAction(t);
-            const Icon = a.icon!;
-            return (
-              <Button
-                key={t}
-                variant="ghost"
-                size="icon"
-                // The active tool is solid, like a pressed key; toggles elsewhere use the soft look.
-                className="max-[640px]:w-6.5 aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary-hover"
-                aria-pressed={tool === t}
-                aria-label={a.label}
-                title={withKeys(a.label, a.keys)}
-                tabIndex={tool === t ? 0 : -1}
-                onClick={a.run}
-              >
-                <Icon className={ICON} />
-              </Button>
-            );
+            if (t === "rect") return <ShapeTools key="shapes" />;
+            if (t === "image") return <Fragment key="image">{toolButton(t)}{editable && <InsertMenu />}</Fragment>;
+            return toolButton(t);
           })}
         </Fragment>
       ))}
@@ -437,6 +502,7 @@ function useShortcuts() {
           const n = st.selection[0] ? getNode(doc, st.selection[0]) : undefined;
           return st.select(n && !isFrame(n) ? parentOf(n) : null);
         }
+        if (st.selection.length === 1 && isVector(st.selection[0]) && canEdit()) return void startVectorEdit(st.selection[0]);
         if (st.selection.length === 1 && isTextEditable(st.selection[0]) && canEdit()) return startTextEdit(st.selection[0]);
         return selectChildren();
       }
@@ -457,10 +523,12 @@ function useShortcuts() {
         if (e.code === "Digit2") return zoomToSelection();
         if (key === "a") return handled(), addAutoLayout();
         if (key === "h") return handled(), toggleAttr(st.selection, "hidden");
+        if (key === "l" && canEdit()) return handled(), st.setTool("arrow");
+        if (key === "g") return handled(), toggleGuides();
         return;
       }
       if (key === "c" && canEdit()) return st.set({ tool: "comment", commentsOpen: true });
-      const tool = { v: "move", h: "hand", f: "frame", a: "frame", r: "rect", t: "text" }[key] as Tool | undefined;
+      const tool = { v: "move", h: "hand", f: "frame", a: "frame", r: "rect", o: "ellipse", l: "line", p: "pen", t: "text" }[key] as Tool | undefined;
       if (tool && (canEdit() || tool === "move" || tool === "hand")) st.setTool(tool);
     };
     const guard = (fn: (e: ClipboardEvent) => void) => (e: ClipboardEvent) => {

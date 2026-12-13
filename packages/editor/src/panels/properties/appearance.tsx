@@ -2,12 +2,13 @@
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
-import { Scan } from "lucide-react";
+import { Blend, Scan } from "lucide-react";
 import {
   AddButton, AddMenu, Checkbox, ColorField, IconButton, Note, NumberField, RemoveButton, Row, Section, SelectField, TextField,
 } from "./controls";
 import { apply, computedVal, isColorToken, MIXED, round, splitTop, styleVal, type Val } from "./model";
-import { getNode, styleOf } from "@design/core";
+import { getNode, overrideOf, styleOf } from "@design/core";
+import type { StyleTarget } from "../../state";
 import { doc } from "../../doc";
 
 // ---------- appearance: opacity + radius ----------
@@ -88,49 +89,23 @@ export function AppearanceSection({ ids }: { ids: string[] }) {
           ))}
         </Row>
       )}
+      <Row cols={1}>
+        <SelectField
+          label={<Blend />}
+          title="Blend mode: how the layer mixes with what's behind it"
+          value={styleVal(ids, "mix-blend-mode") ?? "normal"}
+          options={BLEND_MODES}
+          onChange={(v) => apply(ids, { "mix-blend-mode": v === "normal" ? null : v })}
+        />
+      </Row>
     </Section>
   );
 }
 
-// ---------- fill ----------
-
-const isPlainColor = (v: string) => splitTop(v, " ").length === 1 && isColorToken(v);
-
-export function FillSection({ ids }: { ids: string[] }) {
-  const bg = styleVal(ids, "background");
-  const bgc = styleVal(ids, "background-color");
-  const computed = computedVal(ids, "background-color");
-  const remove = () => apply(ids, { background: null, "background-color": null });
-
-  if (bg === undefined && bgc === undefined) {
-    return (
-      <Section title="Fill" actions={<AddButton label="Add fill" onClick={() => apply(ids, { "background-color": "#ffffff" })} />}>
-        {computed !== MIXED && computed !== "rgba(0, 0, 0, 0)" && <Note>Inherited or from CSS: {computed}</Note>}
-      </Section>
-    );
-  }
-  // A gradient or image background: edit it as text.
-  const complex = bg !== undefined && (bg === MIXED || !isPlainColor(bg));
-  return (
-    <Section title="Fill" actions={<RemoveButton label="Remove fill" onClick={remove} />}>
-      {complex && (
-        <Row cols={1}>
-          <TextField value={bg} mono title="background" onCommit={(v) => apply(ids, { background: v })} />
-        </Row>
-      )}
-      {(!complex || bgc !== undefined) && (
-        <Row cols={1}>
-          <ColorField
-            label="Fill"
-            value={complex ? bgc : bg ?? bgc}
-            computed={computed}
-            onChange={(v, f) => apply(ids, complex || bg === undefined ? { "background-color": v } : { background: v }, f)}
-          />
-        </Row>
-      )}
-    </Section>
-  );
-}
+const BLEND_MODES = [
+  "normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn",
+  "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity",
+].map((v) => ({ value: v, label: v.split("-").map((w, i) => (i ? w : w[0].toUpperCase() + w.slice(1))).join(" ") }));
 
 // ---------- stroke ----------
 
@@ -309,9 +284,12 @@ export function EffectsSection({ ids }: { ids: string[] }) {
   );
 }
 
-/** All inline style properties across the selection, in order of first appearance. */
-export function styleProps(ids: string[]): string[] {
+/** The style properties set across the selection (inline, or for a breakpoint or state), in order of first appearance. */
+export function styleProps(ids: string[], target: StyleTarget = "base"): string[] {
   const seen = new Set<string>();
-  for (const id of ids) for (const k of styleOf(getNode(doc, id)!)?.keys() ?? []) seen.add(k);
+  for (const id of ids) {
+    const keys = target === "base" ? styleOf(getNode(doc, id)!)?.keys() ?? [] : overrideOf(doc, id, target).keys();
+    for (const k of keys) seen.add(k);
+  }
   return [...seen];
 }

@@ -1,4 +1,6 @@
 /** Editor commands behind shortcuts, menus and the clipboard. */
+import { constraintsOf, measure, placeStyles } from "./canvas/constraints";
+import { writeGeometry } from "./styleTarget";
 import {
   createComponent, detachInstance, frameOf, instanceMain, isDirectInstance, instanceRootOf, pageOf, resetInstance,
   addVariant, createComponentSet, isComponent, isComponentSet, variantsOf,
@@ -261,14 +263,8 @@ export function nudge(dx: number, dy: number) {
         const el = elementFor(id);
         if (!el) continue;
         if (isAbsoluteEl(el)) {
-          const style = styleOf(n)!;
-          const cs = getComputedStyle(el);
-          const fromRight = style.has("right") && !style.has("left");
-          const fromBottom = style.has("bottom") && !style.has("top");
-          const styles: Record<string, string> = {};
-          if (dx) styles[fromRight ? "right" : "left"] = px((parseFloat(fromRight ? cs.right : cs.left) || 0) + (fromRight ? -dx : dx));
-          if (dy) styles[fromBottom ? "bottom" : "top"] = px((parseFloat(fromBottom ? cs.bottom : cs.top) || 0) + (fromBottom ? -dy : dy));
-          setStyles(doc, [id], styles, LOCAL);
+          const m = measure(id);
+          if (m) writeGeometry([id], placeStyles(constraintsOf(id), { ...m.box, x: m.box.x + dx, y: m.box.y + dy }, m.parent, false));
         } else {
           const parent = parentOf(n)!;
           const pEl = elementFor(parent);
