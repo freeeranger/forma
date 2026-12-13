@@ -48,12 +48,12 @@ Ask it to design something ("design a pricing page for a note-taking app") and w
 
 ## Connecting agents
 
-| Client | How |
-|---|---|
-| Claude Code | `claude mcp add --transport http design http://localhost:7777/mcp` |
-| Codex, Cursor, other HTTP MCP clients | Add `http://localhost:7777/mcp` as a Streamable HTTP server |
+| Client                                   | How                                                                                                                |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Claude Code                              | `claude mcp add --transport http design http://localhost:7777/mcp`                                                 |
+| Codex, Cursor, other HTTP MCP clients    | Add `http://localhost:7777/mcp` as a Streamable HTTP server                                                        |
 | Claude Desktop, other stdio-only clients | Command `npx`, args `["designhtml", "mcp-stdio", "http://localhost:7777/mcp"]` (the design server must be running) |
-| claude.ai, ChatGPT | Host it (`design serve`), then add `https://<your-server>/mcp` as a custom connector and sign in |
+| claude.ai, ChatGPT                       | Host it (`design serve`), then add `https://<your-server>/mcp` as a custom connector and sign in                   |
 
 ### How agents work
 
@@ -92,23 +92,23 @@ The minimap (bottom right; View menu to hide it) shows every frame on the page a
 
 The editor works from the keyboard too: Tab moves between layers on the canvas, the Layers panel is an arrow-key tree (F2 renames), menus and tabs follow the usual arrow-key patterns, and Shift+F10 opens the right-click menu for the selection.
 
-| Keys | Action |
-|---|---|
+| Keys                                                      | Action                                                                                  |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | V · H · F · R · O · L · Shift+L · P · T · C · Shift+Cmd+K | Move · Hand · Frame · Rectangle · Ellipse · Line · Arrow · Pen · Text · Comment · Image |
-| Space-drag, wheel, Cmd+wheel | Pan, scroll, zoom |
-| Shift+0 · Shift+1 · Shift+2 · Cmd+= / − | Zoom to 100% · fit all · fit selection · zoom in / out |
-| Enter · Shift+Enter or Esc · Cmd+A | Select children (or edit text, or a vector's points) · select parent · select all |
-| Cmd+C / X / V · Cmd+D · Delete | Clipboard (HTML) · duplicate · delete |
-| Cmd+G · Shift+Cmd+G · Shift+A | Group · ungroup · add auto layout |
-| Cmd+Alt+K · Cmd+Alt+B | Create component · detach instance |
-| Arrows (Shift ×10) · Cmd+[ / ] | Nudge · move back / forward |
-| Shift+H · Shift+Cmd+L · Shift+G | Hide · lock · show or hide layout guides |
-| Cmd+Alt+[ / ] · F2 | Send to back / bring to front · rename |
-| Cmd+K · ? · Cmd+\\ | Quick actions · all shortcuts · hide or show panels |
-| Cmd+Alt+Enter · Cmd+L | Preview · AI chat (opens it at the message box) |
-| Cmd+Z · Shift+Cmd+Z | Undo · redo (only your own edits; use **Undo AI** for the agent's) |
-| Shift (resizing) · Ctrl/Cmd (dragging) · Alt (hovering) | Keep aspect ratio · no snapping · measure distances |
-| Shift+Enter (editing text) | New paragraph |
+| Space-drag, wheel, Cmd+wheel                              | Pan, scroll, zoom                                                                       |
+| Shift+0 · Shift+1 · Shift+2 · Cmd+= / −                   | Zoom to 100% · fit all · fit selection · zoom in / out                                  |
+| Enter · Shift+Enter or Esc · Cmd+A                        | Select children (or edit text, or a vector's points) · select parent · select all       |
+| Cmd+C / X / V · Cmd+D · Delete                            | Clipboard (HTML) · duplicate · delete                                                   |
+| Cmd+G · Shift+Cmd+G · Shift+A                             | Group · ungroup · add auto layout                                                       |
+| Cmd+Alt+K · Cmd+Alt+B                                     | Create component · detach instance                                                      |
+| Arrows (Shift ×10) · Cmd+[ / ]                            | Nudge · move back / forward                                                             |
+| Shift+H · Shift+Cmd+L · Shift+G                           | Hide · lock · show or hide layout guides                                                |
+| Cmd+Alt+[ / ] · F2                                        | Send to back / bring to front · rename                                                  |
+| Cmd+K · ? · Cmd+\\                                        | Quick actions · all shortcuts · hide or show panels                                     |
+| Cmd+Alt+Enter · Cmd+L                                     | Preview · AI chat (opens it at the message box)                                         |
+| Cmd+Z · Shift+Cmd+Z                                       | Undo · redo (only your own edits; use **Undo AI** for the agent's)                      |
+| Shift (resizing) · Ctrl/Cmd (dragging) · Alt (hovering)   | Keep aspect ratio · no snapping · measure distances                                     |
+| Shift+Enter (editing text)                                | New paragraph                                                                           |
 
 Drag a number field's label to scrub its value. Images you paste, drop or upload are saved into the design's `assets/` folder.
 
@@ -152,37 +152,22 @@ Commit it, diff it, branch it. Edit a frame file in your text editor (or let a c
 
 ```sh
 npm run dev        # server (auto-restart) + Vite editor at http://localhost:5173, using examples/demo.design
+npm run check      # lint, types, unit tests, build, end-to-end tests in Chromium (what CI runs)
+npm run lint       # Biome (npm run fix applies safe fixes)
 npm test           # unit tests (core + server)
-npm run typecheck
 npm run build      # editor + compiled server in packages/server/dist
-
-# End-to-end, against a server on a fresh design (smoke first):
-npx tsx packages/server/scripts/smoke.ts 7777
-npx tsx packages/server/scripts/e2e-editor.ts 7777 <design-dir> <out-dir>     # canvas editing
-npx tsx packages/server/scripts/e2e-features.ts 7777 <design-dir> <out-dir>   # pages, variables, components, comments, chat, preview, versions, plugins
-npx tsx packages/server/scripts/e2e-ui.ts 7777 <design-dir> <out-dir>         # menus, right-click, panels, shortcuts, quick actions, keyboard use
-npx tsx packages/server/scripts/e2e-details.ts 7777 <design-dir> <out-dir>      # minimap, tooltips, syntax highlighting, smooth scroll (fresh design)
-npx tsx packages/server/scripts/e2e-layout.ts 7777 <design-dir> <out-dir>       # chat + properties together, left rail, Follow AI (fresh design)
-npx tsx packages/server/scripts/e2e-canvas.ts 7777 <design-dir> <out-dir>       # align and distribute, export (fresh design, server from source)
-npx tsx packages/server/scripts/a11y.ts 7777 <design-dir> <out-dir>           # axe-core audit of the editor chrome, light and dark
-npx tsx packages/server/scripts/e2e-agents.ts 7777 <design-dir> <out-dir>       # agent tasks, review, show, brief, token modes (fresh design)
-npx tsx packages/server/scripts/e2e-components.ts 7777 <design-dir> <out-dir>   # component sets, variants and properties, editor and MCP (fresh design)
-npx tsx packages/server/scripts/e2e-variations.ts 7777 <design-dir> <out-dir>   # AI options side by side, compare bar, keep one, undo (fresh design)
-npx tsx packages/server/scripts/eval-agent.ts <out-dir> [task …]              # real Claude Code on design tasks, measured (uses your plan)
-npx tsx packages/server/scripts/e2e-sync.ts 7795 <scratch-dir> <out-dir>      # one server per folder, outside file edits, restarts with unsent edits
-npx tsx packages/server/scripts/e2e-claude-code.ts 7790 <scratch-dir> <out-dir>  # Claude Code chat provider with a fake CLI (REAL=1: one turn on your own Claude Code)
-npx tsx packages/server/scripts/e2e-hosted.ts 7900 <data-dir> <out-dir>       # starts its own hosted server: accounts, sharing, dashboard, OAuth
-npx tsx packages/server/scripts/capture-test.ts <out-dir>                    # URL capture fidelity
-npx tsx packages/server/scripts/e2e-capture.ts 7890 <scratch> <out-dir>     # starts its own server: captured fonts copied into the design
-npx tsx packages/server/scripts/figma-test.ts                                # Figma import pipeline (mocked API)
+npm run test:e2e   # end-to-end tests (Playwright Test, e2e/), each against its own fresh server
+npm run test:e2e:browsers   # the cross-browser ones in Firefox and WebKit
+npx tsx packages/server/scripts/eval-agent.ts <out-dir> [task …]   # real Claude Code on design tasks, measured (uses your plan)
 ```
 
 ## Packages
 
-| Package | What |
-|---|---|
-| `packages/core` | Document model, HTML ⇄ layers, edit operations, pages, tokens, components, comments, code export, Figma conversion, agent guide |
-| `packages/server` (`designhtml` on npm) | CLI, file store and watcher, live sync and presence, tools, MCP server, built-in chat, renderer, URL capture, versions, plugins, hosted mode |
-| `packages/editor` | The canvas editor and hosted dashboard (React + Vite) |
+| Package                                 | What                                                                                                                                                                           |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `packages/core`                         | Document model, HTML ⇄ layers, edit operations, pages, tokens, components, comments, code export, Figma conversion, agent guide                                                |
+| `packages/server` (`designhtml` on npm) | CLI, file store and watcher, live sync and presence, tools, MCP server, built-in chat, renderer, URL capture, versions, plugins, hosted mode                                   |
+| `packages/editor`                       | The canvas editor and hosted dashboard (React + Vite): `app/` (shell, top bar, shortcuts), `canvas/`, `panels/`, `state/` (store, doc sync, change topics), `commands/`, `ui/` |
+| `e2e`                                   | End-to-end tests (Playwright Test), each against a fresh design server                                                                                                         |
 
 See [ROADMAP.md](ROADMAP.md) for what's done. MIT licensed.

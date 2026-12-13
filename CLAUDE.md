@@ -7,10 +7,10 @@ An HTML-based design canvas (like Figma) with an MCP server. Monorepo: `packages
 - Every change to a design goes through `packages/core` operations on the Yjs doc, in one `doc.transact(…, origin)`. Origins matter:
   - editor: `LOCAL` (per-person undo), server: `DISK` (file reloads, never saved back), `COMPONENTS` (instance sync), `RESTORE` (versions),
   - agents: an `AgentOrigin` instance (`server/src/agent.ts`) so edits are highlighted and land on the "Undo AI" stack.
-- Tools live once in `server/src/tools.ts` and serve MCP, the built-in chat and imports. Add capabilities there, not in `mcp.ts`. The tool surface is a few big verbs (`draw`, `edit`) whose answers include a picture and the design review (`view.ts` + `inspector.ts`); prefer extending those over adding small tools, and keep answers short and actionable (ids, problems, next step). Agent guidance lives in `core/src/guide.ts` (short guide + topics). Measure changes with `scripts/eval-agent.ts`.
+- Tools live once in `server/src/tools/` (registry and call handling in `registry.ts`, one module per group) and serve MCP, the built-in chat and imports. Add capabilities there, not in `mcp.ts`. The tool surface is a few big verbs (`draw`, `edit`) whose answers include a picture and the design review (`view.ts` + `inspector.ts`); prefer extending those over adding small tools, and keep answers short and actionable (ids, problems, next step). Agent guidance lives in `core/src/guide.ts` (short guide + topics). Measure changes with `scripts/eval-agent.ts`.
 - Designs are plain files (`design.json` v2 with pages, `tokens.css`, `comments.json`, `frames/*.html`, `assets/`). Keep the format readable and diffable; never store secrets in a design folder.
 - Components are plain attributes (`data-component`, `data-instance`, `data-ref`); `ComponentSync` (server-side only) propagates main changes to instances with a three-way merge. Variants are mains inside a `data-component-set` container with `data-variant="Size=Large"`; component properties are `data-prop-visible` / `data-prop-text` on the layers they drive (`core/src/variants.ts`).
-- Breakpoint and state styles are attributes too: `data-style-tablet|phone|hover|active|focus` hold declarations over the inline style (`core/src/overrides.ts`); the canvas renders them as `!important` rules by `data-id`, exports as classes with `@media` / `:hover`. In the editor, style writes go through `styleTarget.ts` (`writeStyles` for the panel, `writeGeometry` for gestures), never `setStyles` directly.
+- Breakpoint and state styles are attributes too: `data-style-tablet|phone|hover|active|focus` hold declarations over the inline style (`core/src/overrides.ts`); the canvas renders them as `!important` rules by `data-id`, exports as classes with `@media` / `:hover`. In the editor, style writes go through `state/styleTarget.ts` (`writeStyles` for the panel, `writeGeometry` for gestures), never `setStyles` directly.
 - Lines and vectors are a box (`data-shape="line" | "vector" | "polygon" | "star"`) with an SVG inside; their paint is CSS on the box (`stroke`, `fill`). Path editing works in path units and `commit` (`editor/canvas/vector.ts`) renormalizes so the box hugs the path. Paragraphs in text are `<span data-p>` (made by `setText` from line breaks).
 - Anything fetched for a person or agent goes through `server/src/net.ts` (`assertPublicUrl` / `fetchPublic`); hosted mode never allows private addresses.
 - The "Claude Code" chat provider runs the person's own `claude` CLI and must never read, store or pass Claude credentials (Anthropic's terms allow the unmodified binary on the person's own login, not apps handling subscription credentials). Local mode only. Its MCP calls carry a per-turn header so they count as the chat turn.
@@ -24,32 +24,23 @@ Concise TypeScript (strict, ESM). Each module starts with a short doc comment sa
 ## Verify changes
 
 ```sh
-npm run typecheck && npm test && npm run build
-# end to end (fresh design dir per run; smoke first):
-npx tsx packages/server/scripts/smoke.ts <port>
-npx tsx packages/server/scripts/e2e-editor.ts <port> <design-dir> <out-dir>
-npx tsx packages/server/scripts/e2e-features.ts <port> <design-dir> <out-dir>
-npx tsx packages/server/scripts/e2e-ui.ts <port> <design-dir> <out-dir>      # fresh design, no smoke needed
-npx tsx packages/server/scripts/a11y.ts <port> <design-dir> <out-dir>        # fails on serious axe violations
-npx tsx packages/server/scripts/e2e-details.ts <port> <design-dir> <out-dir>  # minimap, tooltips, highlighting, smooth scroll
-npx tsx packages/server/scripts/e2e-layout.ts <port> <design-dir> <out-dir>   # chat + properties together, left rail, Follow AI
-npx tsx packages/server/scripts/e2e-canvas.ts <port> <design-dir> <out-dir>   # fresh design: align/distribute, export (PNG/JPG/PDF)
-npx tsx packages/server/scripts/e2e-claude-code.ts <port> <scratch> <out>   # starts its own servers, fake `claude`
-npx tsx packages/server/scripts/e2e-sync.ts <port> <scratch> <out>          # starts and restarts its own server
-npx tsx packages/server/scripts/e2e-agents.ts <port> <design-dir> <out-dir>  # fresh design; server with DESIGN_CONFIG_DIR
-npx tsx packages/server/scripts/e2e-components.ts <port> <design-dir> <out-dir>  # fresh design: variants and component properties
-npx tsx packages/server/scripts/e2e-variations.ts <port> <design-dir> <out-dir>  # fresh design: options side by side, compare bar, keep / discard
-npx tsx packages/server/scripts/e2e-hosted.ts <port> <data-dir> <out-dir>
-npx tsx packages/server/scripts/e2e-responsive.ts <port> <design-dir> <out-dir>  # constraints, min/max, grid, breakpoints, states
-npx tsx packages/server/scripts/e2e-shapes.ts <port> <design-dir> <out-dir>      # ellipse/line/arrow, fill editor, blend modes
-npx tsx packages/server/scripts/e2e-vector.ts <port> <design-dir> <out-dir>      # pen, point editing, polygons, stars
-npx tsx packages/server/scripts/e2e-elements.ts <port> <design-dir> <out-dir>    # form controls, video, sticky, overflow, order, guides, paragraphs
-npx tsx packages/server/scripts/e2e-capture.ts <port> <scratch> <out>     # starts its own server + fixture site (port+1): capture copies fonts
-npx tsx packages/server/scripts/perf-large.ts <port> <scratch> [out]      # not pass/fail e2e: timings on a generated 200-frame, 10k-layer design (gen-large.ts), generous budgets
+npm run check          # all of it: lint, types, unit tests, build, end-to-end in Chromium
+npm run lint           # Biome: lint + format check (`npm run fix` applies safe fixes, `npm run format` formats)
+npm run typecheck      # every package, plus e2e/
+npm test               # unit tests (node:test) in core and server
+npm run build          # the editor and the compiled server (end-to-end tests run against it)
+npm run test:e2e       # Playwright Test, e2e/*.spec.ts, Chromium (`npx playwright test e2e/vector.spec.ts` for one)
+npm run test:e2e:browsers  # the @browsers specs in Firefox and WebKit
 ```
 
-Set `DESIGN_CONFIG_DIR` to a scratch folder when running servers for tests, so they don't touch `~/.config/design`. `DESIGN_EDITOR_DIST` serves another editor build (e.g. `vite build --outDir <dir>`), so parallel work doesn't fight over `packages/editor/dist`.
-`BROWSER=firefox` or `BROWSER=webkit` (Safari's engine) runs e2e-ui, -editor, -details, -layout, -canvas, -components, -variations, -features, -responsive, -shapes, -vector and -elements in that engine instead of Chromium (`npx playwright install firefox webkit`).
+End-to-end specs live in `e2e/`, one scenario per file, each against its own fresh server (fixtures in
+`e2e/support/`: `server`, `mcp`/`call`, `editor`, and `check` / `eventually` / `settle`). Wait with
+`settle(page)` (the editor and server agree, the view stopped moving: `window.__designSettled`) or
+`eventually`, never with sleeps; reads like `count()` or `allTextContents()` don't wait by themselves.
+Servers in tests always get a fake `claude` (`e2e/fixtures/fake-claude.mjs`) and their own config folder.
+CI (`.github/workflows/ci.yml`) runs the same on every push and pull request.
+Not pass/fail: `packages/server/scripts/perf-large.ts` (timings on a generated 10k-layer design) and
+`scripts/eval-agent.ts` (real Claude Code on design tasks; it uses the person's plan, so run it deliberately).
 
 ## Editor UI conventions
 
