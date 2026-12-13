@@ -10,7 +10,7 @@ import { ICON_SETS, iconSvg, searchIcons } from "./icons";
 import { listPlugins, pluginFile } from "./plugins";
 import type { Role, User } from "./sync";
 import type { ToolContext } from "./tools";
-import { IMAGE_EXT, MAX_UPLOAD, type Workspace } from "./workspace";
+import { IMAGE_EXT, MAX_UPLOAD, MAX_VIDEO_UPLOAD, VIDEO_EXT, type Workspace } from "./workspace";
 
 export type Access = { user: User; role: Role };
 
@@ -28,6 +28,7 @@ const MIME: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
   ".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml",
   ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".otf": "font/otf",
+  ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".ogv": "video/ogg",
 };
 
 /** Wrap an async handler so errors become JSON 400s instead of crashes. */
@@ -64,12 +65,13 @@ export function workspaceRouter(ws: Workspace, opts: RouteOptions): Router {
   // Images live in <design>/assets/ and frames reference them as ../assets/<file>.
   router.post("/assets", need("edit"), handle(async (req, res) => {
     const type = (req.headers["content-type"] ?? "").split(";")[0];
-    if (!IMAGE_EXT[type]) return res.status(415).json({ error: "Only images can be uploaded." });
+    const video = !!VIDEO_EXT[type];
+    if (!IMAGE_EXT[type] && !video) return res.status(415).json({ error: "Only images and videos (MP4, WebM, MOV) can be uploaded." });
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > MAX_UPLOAD) return res.status(413).json({ error: "Image is larger than 25 MB." });
+      if (size > (video ? MAX_VIDEO_UPLOAD : MAX_UPLOAD)) return res.status(413).json({ error: video ? "Video is larger than 200 MB." : "Image is larger than 25 MB." });
       chunks.push(chunk);
     }
     res.json({ src: await ws.saveAsset(Buffer.concat(chunks), type) });
@@ -78,6 +80,13 @@ export function workspaceRouter(ws: Workspace, opts: RouteOptions): Router {
   // Fonts copied from captured pages live in assets/fonts/.
   router.get(["/assets/:name", "/assets/fonts/:font"], need("view"), handle(async (req, res) => {
     const name = req.params.font ? `fonts/${req.params.font}` : String(req.params.name);
+    // Videos stream with range requests (seeking, and Safari won't play them otherwise).
+    if (/\.(mp4|webm|mov|ogv)$/i.test(name)) {
+      const file = ws.assetPath(name);
+      if (!file) return res.status(404).end();
+      res.set({ "cache-control": "private, max-age=31536000, immutable" });
+      return res.type(MIME[extname(name).toLowerCase()]).sendFile(file);
+    }
     const data = await ws.readAsset(name);
     if (!data) return res.status(404).end();
     res.set({

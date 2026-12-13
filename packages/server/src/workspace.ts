@@ -103,17 +103,18 @@ export class Workspace {
     if (!existsSync(dir)) return [];
     const out = [];
     for (const name of await readdir(dir)) {
-      if (!/\.(png|jpe?g|gif|webp|avif|svg)$/i.test(name)) continue;
+      if (!/\.(png|jpe?g|gif|webp|avif|svg|mp4|webm|mov|ogv)$/i.test(name)) continue;
       const s = await stat(join(dir, name));
       out.push({ name, src: `../assets/${name}`, size: s.size, at: s.mtimeMs });
     }
     return out.sort((a, b) => b.at - a.at);
   }
 
-  /** Save image bytes into assets/ (named by content hash) and return the src frames use. */
+  /** Save image or video bytes into assets/ (named by content hash) and return the src frames use. */
   async saveAsset(data: Buffer, contentType: string): Promise<string> {
-    const ext = IMAGE_EXT[contentType.split(";")[0].trim().toLowerCase()];
-    if (!ext) throw new Error(`Unsupported image type "${contentType}".`);
+    const type = contentType.split(";")[0].trim().toLowerCase();
+    const ext = IMAGE_EXT[type] ?? VIDEO_EXT[type];
+    if (!ext) throw new Error(`Unsupported file type "${contentType}".`);
     const name = createHash("sha1").update(data).digest("hex").slice(0, 12) + ext;
     await mkdir(join(this.dir, "assets"), { recursive: true });
     const file = join(this.dir, "assets", name);
@@ -158,4 +159,8 @@ export const IMAGE_EXT: Record<string, string> = {
   "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif",
   "image/webp": ".webp", "image/avif": ".avif", "image/svg+xml": ".svg",
 };
+export const VIDEO_EXT: Record<string, string> = {
+  "video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov", "video/ogg": ".ogv",
+};
 export const MAX_UPLOAD = 25 * 1024 * 1024;
+export const MAX_VIDEO_UPLOAD = 200 * 1024 * 1024;
