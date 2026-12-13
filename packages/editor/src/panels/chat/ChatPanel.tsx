@@ -266,7 +266,7 @@ function ContextChip() {
   const names = selection.filter((id) => getNode(doc, id)).map((id) => layerName(doc, id));
   const Icon = names.length ? MousePointer2 : FileText;
   const title = names.length
-    ? `The AI sees what you have selected: ${names.slice(0, 6).join(", ")}${names.length > 6 ? `, +${names.length - 6}` : ""} (on “${page}”)`
+    ? `The AI works on what you have selected: ${names.slice(0, 6).join(", ")}${names.length > 6 ? `, +${names.length - 6}` : ""} and what's inside (on “${page}”). Say so to change more.`
     : `The AI sees the page “${page}”. Select layers to point it at them.`;
   return (
     <span

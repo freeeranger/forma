@@ -13,6 +13,7 @@ import { z } from "zod";
 import { AgentOrigin } from "../agent";
 import type { User } from "../sync";
 import type { Workspace } from "../workspace";
+import { watchScope } from "../chat/scope";
 import { taskReview } from "./shared";
 
 export type ToolContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -26,6 +27,11 @@ export type ToolContext = {
   user?: User;
   /** A chat turn passes one origin so the whole turn is one undo step. */
   origin?: AgentOrigin;
+  /**
+   * A chat turn sent with layers selected: the layers it's about (chat/scope.ts). Reviews stick to
+   * them, and changes outside them come back flagged. Updated when a selected layer is replaced.
+   */
+  scope?: string[];
   /** Local mode may fetch from localhost and private networks; hosted mode may not. */
   allowPrivateUrls: boolean;
   /** The Figma personal access token for import_figma, if the person saved one. */
@@ -90,7 +96,20 @@ export async function callTool(name: string, rawArgs: unknown, ctx: ToolContext)
     if (ctx.readOnly && !def.readOnly && !def.hostedOnly) throw new Error("You have view-only access to this file.");
     const args = z.object(def.input).parse(rawArgs ?? {}) as Record<string, unknown>;
     const context = typeof args.context === "string" ? args.context : undefined;
-    if (ctx.origin) return await def.run(args as never, ctx, ctx.origin); // a chat turn: it groups its own edits
+    if (ctx.origin) {
+      // A chat turn: it groups its own edits, and keeps to the selection it was sent with.
+      if (def.readOnly || !ctx.scope?.length) return await def.run(args as never, ctx, ctx.origin);
+      const watch = watchScope(ctx.ws.doc, ctx.scope);
+      let note = "";
+      let out: ToolOutput;
+      try {
+        out = await def.run(args as never, ctx, ctx.origin);
+      } finally {
+        note = watch.stop();
+      }
+      if (note) out.content.splice(1, 0, { type: "text", text: note });
+      return out;
+    }
     const label = ctx.ws.tasks.touch(ctx.agent, context, !def.readOnly);
     if (def.readOnly && def.name !== "finish") return await def.run(args as never, ctx, new AgentOrigin(ctx.agent, label || def.title));
     const out = await def.run(args as never, ctx, new AgentOrigin(ctx.agent, label || def.title));

@@ -12,6 +12,7 @@ import {
   styleOf,
   childrenOf,
 } from "@design/core";
+import { inScope } from "../chat/scope";
 import { type View, withView, type Inspection, type Problem } from "../view";
 import type { Workspace } from "../workspace";
 import type { ToolContent, ToolContext } from "./registry";
@@ -139,6 +140,14 @@ export function pictureTarget(doc: ToolContext["ws"]["doc"], frame: string, focu
   return fb && tb && tb.h * tb.w < 0.6 * fb.h * fb.w ? top : frame;
 }
 
+/** In a turn about one selected layer, picture that layer (when it's big enough to see on its own). */
+function scopeTarget(doc: ToolContext["ws"]["doc"], frame: string, scope: string[], insp: Inspection): string | undefined {
+  const here = scope.filter((id) => frameOf(doc, id) === frame);
+  if (here.length !== 1) return undefined;
+  const b = insp.boxes.get(here[0]);
+  return b && b.w >= 48 && b.h >= 24 ? here[0] : undefined;
+}
+
 /**
  * What a change answers with: a picture of where it happened and the
  * problems the review finds there. look: false skips rendering (for quick
@@ -150,6 +159,8 @@ export async function feedback(ctx: ToolContext, frames: string[], focus: string
   if (!ctx.origin) ctx.ws.tasks.noteFrames(ctx.agent, live);
   if (!live.length) return [];
   const shown = live.slice(0, 3);
+  // The selection a chat turn is about, while it exists (a draw that replaced it hands over after the call).
+  const scope = (ctx.scope ?? []).filter((id) => getNode(doc, id));
   const out: ToolContent[] = [];
   const notes: string[] = [];
   try {
@@ -160,7 +171,7 @@ export async function feedback(ctx: ToolContext, frames: string[], focus: string
         cache.set(f, insp);
         // The review always comes back (it's cheap text); the picture only with look.
         if (look !== false) {
-          const target = pictureTarget(doc, f, focus, insp);
+          const target = scopeTarget(doc, f, scope, insp) ?? pictureTarget(doc, f, focus, insp);
           const b = insp.boxes.get(target);
           const pic = await v.picture(target, target === f ? 3 : 2);
           const what = target === f ? `frame "${layerName(doc, f)}"` : `"${layerName(doc, target)}" in "${layerName(doc, f)}"`;
@@ -169,9 +180,14 @@ export async function feedback(ctx: ToolContext, frames: string[], focus: string
           );
           for (const c of pic.chunks) out.push({ type: "image", data: c.png.toString("base64"), mimeType: "image/png" });
         }
-        const problems = formatProblems(doc, insp.problems, focus, 8);
+        // A turn about a selection hears about problems there only: the rest of the frame isn't its business.
+        const mine = scope.length ? insp.problems.filter((p) => getNode(doc, p.id) && inScope(doc, scope, p.id)) : insp.problems;
+        const elsewhere = insp.problems.length - mine.length;
+        const problems = formatProblems(doc, mine, focus, 8);
+        const where = scope.length ? `the selection in "${layerName(doc, f)}"` : `"${layerName(doc, f)}"`;
         notes.push(
-          problems.length ? `Problems in "${layerName(doc, f)}":\n${problems.join("\n")}` : `No problems found in "${layerName(doc, f)}".`,
+          (problems.length ? `Problems in ${where}:\n${problems.join("\n")}` : `No problems found in ${where}.`) +
+            (elsewhere ? `\n(${elsewhere} more elsewhere in the frame, outside the selection: not part of this request.)` : ""),
         );
       }
     });

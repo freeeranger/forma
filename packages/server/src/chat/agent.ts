@@ -17,6 +17,7 @@ import { anthropicTurn } from "./anthropic";
 import { claudeCodeTurn } from "./claudeCode";
 import { openaiTurn } from "./openai";
 import { ChatError, imageError, type ChatErrorCode, type ChatImage } from "./shared";
+import { scopeContext, scopeOf } from "./scope";
 import { describeStep, type Step } from "./steps";
 
 export type ChatEvent =
@@ -62,7 +63,8 @@ export const DEFAULT_MODELS: Partial<Record<Provider, string>> = {
 export const CHAT_ROLE = `## You are the built-in assistant
 You run inside the design editor's chat panel. The person sees every change live on the canvas as you make it, and can undo your whole turn with one click.
 - Act, don't ask: make reasonable design decisions and build. Ask only when the request is truly ambiguous.
-- Each message starts with a [Context: …] line saying which page the person is viewing and what they have selected. "This", "it", "the selected" mean the selection.
+- Each message starts with a [Context: …] line saying which page the person is viewing and what they have selected.
+- A selection is the scope of the message. With layers selected, the message is about them: "this", "it", "make it better", "fix the spacing" mean the selected layers and what's inside them. Change those, and leave everything else as it is (their parent, siblings, the rest of the frame, other frames), unless the message clearly asks for more ("the whole page", "every card", "the header too"). Improving a selected card means a better card: its own styles and its contents, redesigned as boldly as it needs. If something outside it should change too, suggest it in your reply instead of doing it. With nothing selected, the page is yours to work on.
 - Your draws and edits come back with a picture and a list of problems: fix what's off before you finish. You don't need context, done, finish or show here: the chat already shows your work and makes the whole turn one undo step.
 - Finish with one or two short sentences on what you did. No lists of every property you set.`;
 
@@ -117,8 +119,11 @@ export class Conversations {
   }
 }
 
-/** One line of context for the model: where the person is and what's selected. */
-function contextLine(ctx: ToolContext): string {
+/**
+ * Context for the model, before the message: where the person is and what's selected, and with a
+ * selection, the scope rule and the selected layers' HTML (chat/scope.ts).
+ */
+export function contextLine(ctx: ToolContext, scope: string[]): string {
   const doc = ctx.ws.doc;
   const pageId = ctx.ws.sync.currentPage(ctx.user?.id);
   const page = listPages(doc).find((p) => p.id === pageId) ?? listPages(doc)[0];
@@ -129,7 +134,8 @@ function contextLine(ctx: ToolContext): string {
         .map((id) => `#${id} (${layerName(doc, id)})`)
         .join(", ")
     : "nothing";
-  return `[Context: viewing page "${page?.name ?? "Page 1"}" #${page?.id ?? "?"}; selected: ${selected}]`;
+  const line = `[Context: viewing page "${page?.name ?? "Page 1"}" #${page?.id ?? "?"}; selected: ${selected}]`;
+  return scope.length ? `${line}\n${scopeContext(doc, scope)}` : line;
 }
 
 export type RunChatOptions = {
@@ -176,9 +182,11 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
   const again = opts.retry
     ? `\n[The person discarded your previous reply to this message${opts.retry === "undone" ? " (its changes are undone)" : ""} and asks again. Take a fresh approach.]`
     : "";
-  const userText = `${contextLine(opts.ctx)}${again}${images.length ? `\n[${images.length} image${images.length === 1 ? "" : "s"} attached]` : ""}\n\n${opts.message}`;
+  // The selection when the message was sent is what the turn is about, whatever the person selects meanwhile.
+  const scope = scopeOf(ws.doc, ws.sync.selection(opts.ctx.user?.id));
+  const userText = `${contextLine(opts.ctx, scope)}${again}${images.length ? `\n[${images.length} image${images.length === 1 ? "" : "s"} attached]` : ""}\n\n${opts.message}`;
   const origin = new AgentOrigin("Chat", opts.message.replace(/\s+/g, " ").trim().slice(0, 60));
-  const ctx: ToolContext = { ...opts.ctx, origin };
+  const ctx: ToolContext = { ...opts.ctx, origin, scope };
   ws.agents.begin();
   try {
     if (provider === "claude-code") {

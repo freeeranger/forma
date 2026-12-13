@@ -3,13 +3,13 @@
  * never the real one). Starts its own local servers, from source, on fresh designs.
  * Checks: detection and the one-click setup card, a streamed turn whose MCP edits count as the
  * chat turn (one "Undo AI" step), steps and changes in plain words, follow-up suggestions,
- * "Try again" (undoes the turn first), --resume across turns, attached images (stream-json
+ * "Try again" (undoes the turn first), --resume across turns, a turn scoped to the selection, attached images (stream-json
  * input), past chats, and the signed-out and usage-limit errors.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BrowserContext } from "@playwright/test";
-import { check, eventually, test } from "./support/fixtures";
+import { check, eventually, settle, test } from "./support/fixtures";
 import { startServer, type DesignServer } from "./support/server";
 
 const frames = (dir: string) =>
@@ -318,6 +318,26 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
       const before = named();
       await undo.click();
       await soon(() => named() === before - 1, "Undo AI removes the last turn's edits");
+    });
+
+    await test.step("a turn about the selection keeps to it", async () => {
+      // Selecting a layer and asking about it scopes the turn: the message says so, and a change outside the
+      // selection comes back flagged so the agent can put it back (the fake reports what each call heard).
+      await page.locator(".layer-row", { hasText: "Claude Code frame" }).first().click();
+      await soon(
+        async () => /Claude Code frame/.test((await chat.locator(".chat-context").textContent()) ?? ""),
+        "the chat shows the selection",
+      );
+      await settle(page);
+      await chat.getByLabel("Message").fill("Tighten this up");
+      await chat.getByLabel("Message").press("Enter");
+      await until(async () => (await chat.locator(".chat-msg.is-user", { hasText: "Tighten this up" }).count()) === 1);
+      await idle();
+      const reply = (await lastReply().textContent()) ?? "";
+      check(/Scoped to #\w+/.test(reply), `the message carries the selection as its scope (${reply})`);
+      check(/Inside: clean/.test(reply), "a change to the selected layer comes back without a warning");
+      check(/Outside: flagged/.test(reply), "a change outside it comes back flagged");
+      await soon(() => /padding: 24px/.test(frames(a.design)), "the selected layer changed (saved)");
     });
 
     await test.step("signed out", async () => {

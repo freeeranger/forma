@@ -222,7 +222,8 @@ tool({
 tool({
   name: "selection",
   title: "Selection",
-  description: 'What the person has selected in the editor right now, with each layer\'s HTML: what "this" and "the selected" mean.',
+  description:
+    'What the person has selected in the editor right now, with each layer\'s HTML: what "this" and "the selected" mean, and where to keep changes unless asked for more.',
   input: {},
   readOnly: true,
   run: (_args, { ws, user }) => {
