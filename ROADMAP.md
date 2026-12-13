@@ -56,11 +56,25 @@ An agent designs on the canvas, you watch it live, you edit by hand, and the age
 - [x] Developer handoff: "copy as HTML/CSS" (inline or classes, tokens included), HTML download, and coding agents reading designs over MCP (`export_code`, `design://frames/<id>.html` resources)
 - [x] Plugin API: sandboxed iframe plugins with a postMessage API and SDK; per-design `plugins/` and two built-ins ([docs/plugins.md](docs/plugins.md))
 
+## Phase 5: Pro editing and working with the AI ✅
+
+- [x] The editor on Tailwind v4 and shadcn components (Base UI): one look for controls, themed tooltips and menus, a clean accessibility audit
+- [x] AI flow: chat beside the properties panel, prompt-first empty canvas, Ask AI on the selection, Follow AI, per-turn changes with Show/Undo, retry, past chats, images, one-click Claude Code
+- [x] Align and distribute, export (PNG, JPG, PDF), minimap, component variants and properties, AI variations with a compare bar
+- [x] Layout as real CSS: constraints, min/max, aspect-ratio lock, rotation, padding per side, sticky, overflow scroll, CSS order, grid tracks and cells, layout guides (`editor/canvas/constraints.ts`, `editor/canvas/guides.ts`)
+- [x] Breakpoints (Tablet, Phone) and states (hover, pressed, focus) as `data-style-*` overrides, drawn on the canvas and exported as `@media` / `:hover` rules (`core/overrides.ts`, `editor/styleTarget.ts`)
+- [x] Shapes and vectors: ellipse, line, arrow, polygon, star, the pen, and point-by-point vector editing (`core/shapes.ts`, `core/vector.ts`, `editor/canvas/vector.ts`)
+- [x] Fill editor (gradients with stops, image fills, several fills), blend modes, paragraph spacing, max lines
+- [x] Form controls and video as real HTML elements (`editor/insert.ts`); videos upload and stream from `assets/`
+- [x] Firefox and WebKit pass the editor's end-to-end suites; large designs stay smooth (virtualized layers, incremental saves)
+
 ## Next
 
 - Real-world checks: the chat against live provider keys, a real Figma file, claude.ai and Claude Desktop connectors, Firefox and Safari, and very large designs
 
 - Publish `designhtml` to npm (needs the maintainer's npm account)
-- Font proxying for URL capture (some sites block cross-origin font loads)
-- Component properties (variants, boolean/text props) on top of overrides
+- Instance swap as a component property
+- Figma import onto the new model: constraints, editable vectors, breakpoints
+- A breakpoint and a state together (hover on phone); URL capture of `:hover` and `@media` rules into editable overrides
+- Touch and pen-tablet input on the canvas
 - A real database backend for large hosted installs (the JSON store suits teams)

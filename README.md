@@ -23,6 +23,11 @@ Ask it to design something ("design a pricing page for a note-taking app") and w
 ## What's in it
 
 - **Canvas editing that feels like Figma**: frames, auto layout (flexbox), absolute layers, smart guides, snapping, align and distribute, multi-select, drag to reorder and reparent, inline text editing, a full properties panel, copy/paste as HTML, undo.
+- **Layout that's real CSS**: constraints for absolute layers (pin left, right, both, center, or scale), min/max sizes, aspect-ratio lock, rotation, padding per side, sticky positioning, clip or scroll overflow, and CSS grid with column/row tracks and per-layer cells (drawn on the canvas). **Layout guides** (columns, rows, a square grid) sit over frames while you design and snap what you move (Shift+G hides them).
+- **Breakpoints and states**: switch the Design tab to **Tablet** or **Phone** and edits apply only at that size (the frame is drawn at its width), or to **Hover**, **Pressed** or **Focus** to style a state. They're stored next to the layer (`data-style-phone="flex-direction: column"`) and export as real `@media` and `:hover` rules.
+- **Shapes and vectors**: rectangle, ellipse, line, arrow, polygon and star tools, and a **pen** for paths. Edit any vector point by point: drag points and handles, bend segments, add points on curves, switch corner and smooth. Rectangles, ellipses, polygons and stars turn into vectors when you edit their points.
+- **Fills and text**: solid, linear, radial and conic gradients (with draggable stops), image fills, several fills stacked, blend modes; paragraphs with paragraph spacing, and a max-lines clamp.
+- **Form controls and video**: insert text fields, text areas, dropdowns, checkboxes, radio buttons, toggles, sliders, buttons and videos (uploaded into the design, or by URL). They're the real HTML elements, so they work in preview and export as working code.
 - **Export**: frames and layers as PNG, JPG (0.5x to 4x) or PDF from the Design tab (`Mod+Shift+E`), rendered exactly like agents see them; several at once come as a zip.
 - **Pages**: group frames into pages; each page keeps its own view.
 - **Variables**: design tokens (colors, spacing, radii, type scale, shadows) in `tokens.css`, edited in the Variables panel. Renaming a variable updates every layer that uses it. **Modes** (dark, or any theme) give variables other values; a frame picks its mode under Theme.
@@ -55,7 +60,7 @@ Ask it to design something ("design a pricing page for a note-taking app") and w
 The tools are a few big verbs over HTML, designed so an agent can design and iterate quickly and see what it did:
 
 - **`draw`** creates from HTML with inline styles: whole screens (each top-level element is a frame) or layers inside or instead of one. Placeholders reuse what exists: `data-icon="lucide:star"` (icons), `data-instance="<id>"` (components), `data-copy`, `data-move`. Any Google font works by name; it's imported automatically.
-- **`edit`** makes many changes to many layers in one call (styles, text, attributes, moves, visibility, component swaps), and `swap` re-brands colors, fonts or radii across a frame or the file.
+- **`edit`** makes many changes to many layers in one call (styles, text, attributes, moves, visibility, component swaps), and `swap` re-brands colors, fonts or radii across a frame or the file. `at` sets styles for a breakpoint or state only (`at: { phone: { "flex-direction": "column" }, hover: { background: "#1d4ed8" } }`), and `render` with `at: "phone"` shows a frame at that width.
 - **Every change answers with a picture and a design review**: text cut off or spilling out, layers outside the frame or their parent, overlapping text, low contrast, small text and click targets, broken images, fonts that don't load. `inspect` gives the same for any frame, with real layer sizes; `outline` and `search` find what's there.
 - **Variations**: asked for options, `variations` copies a frame (or a layer) side by side as a set; the agent makes each one different, and the person compares them with a bar above the set and keeps one (it takes the original's place) or discards them. "Try 3 variations" in the right-click menu asks the chat for them.
 - **Tasks**: calls carry `context` (what the person asked for) and `done`. The editor shows what the agent is working on, a task is one Undo AI step, and `show` brings the result into view.
@@ -79,26 +84,31 @@ Working with the AI: start from the empty canvas's prompt (it goes to the chat),
 
 The AI chat opens as its own column next to the properties panel, so you can prompt and tweak side by side; when the canvas gets tight, the left panel collapses to a rail of icons whose tabs open as flyouts (View → Collapse left panel does it by hand). **Follow AI** (on by default; toggle it in the chat header, the top bar while an agent works, or the View menu) moves the view to whatever the AI is changing, on any page; move the view yourself and it pauses for a moment.
 
+**Breakpoints and states**: the switch at the top of the Design tab picks what your edits change: **All sizes**, **Tablet** (1023px and narrower) or **Phone** (767px and narrower), or a state (**Hover**, **Pressed**, **Focus**). While a breakpoint is picked, the frame you're working in is drawn at that width, and dragging and resizing on the canvas change that size only; a dot marks layers that have styles there, and **Reset** clears them. A layer can show in a different order on phones (Order, in its Auto layout item or Grid cell section).
+
+**Vectors**: draw with the pen (**P**): click for corner points, drag for smooth ones, click the first point to close, Esc or Enter to finish. Double-click a vector (or press Enter) to edit its points: drag points and handles (Alt breaks a smooth pair, Shift keeps 45°), click a segment to add a point, drag a segment to bend it, double-click a point to switch corner/smooth, Delete removes points. With one point selected, its X and Y are in the Design tab. Polygons and stars keep their sides and points editable until you edit their points.
+
 The minimap (bottom right; View menu to hide it) shows every frame on the page and where you are: click or drag on it to move, click a frame to zoom to it. It fades away while everything is already in view. Code shows syntax-highlighted everywhere: the Code tab, CSS and attribute fields, tokens.css and chat replies.
 
 The editor works from the keyboard too: Tab moves between layers on the canvas, the Layers panel is an arrow-key tree (F2 renames), menus and tabs follow the usual arrow-key patterns, and Shift+F10 opens the right-click menu for the selection.
 
 | Keys | Action |
 |---|---|
-| V · H · F · R · T · C · Shift+Cmd+K | Move · Hand · Frame · Rectangle · Text · Comment · Image |
+| V · H · F · R · O · L · Shift+L · P · T · C · Shift+Cmd+K | Move · Hand · Frame · Rectangle · Ellipse · Line · Arrow · Pen · Text · Comment · Image |
 | Space-drag, wheel, Cmd+wheel | Pan, scroll, zoom |
 | Shift+0 · Shift+1 · Shift+2 · Cmd+= / − | Zoom to 100% · fit all · fit selection · zoom in / out |
-| Enter · Shift+Enter or Esc · Cmd+A | Select children (or edit text) · select parent · select all |
+| Enter · Shift+Enter or Esc · Cmd+A | Select children (or edit text, or a vector's points) · select parent · select all |
 | Cmd+C / X / V · Cmd+D · Delete | Clipboard (HTML) · duplicate · delete |
 | Cmd+G · Shift+Cmd+G · Shift+A | Group · ungroup · add auto layout |
 | Cmd+Alt+K · Cmd+Alt+B | Create component · detach instance |
 | Arrows (Shift ×10) · Cmd+[ / ] | Nudge · move back / forward |
-| Shift+H · Shift+Cmd+L | Hide · lock |
+| Shift+H · Shift+Cmd+L · Shift+G | Hide · lock · show or hide layout guides |
 | Cmd+Alt+[ / ] · F2 | Send to back / bring to front · rename |
 | Cmd+K · ? · Cmd+\\ | Quick actions · all shortcuts · hide or show panels |
 | Cmd+Alt+Enter · Cmd+L | Preview · AI chat (opens it at the message box) |
 | Cmd+Z · Shift+Cmd+Z | Undo · redo (only your own edits; use **Undo AI** for the agent's) |
 | Shift (resizing) · Ctrl/Cmd (dragging) · Alt (hovering) | Keep aspect ratio · no snapping · measure distances |
+| Shift+Enter (editing text) | New paragraph |
 
 Drag a number field's label to scrub its value. Images you paste, drop or upload are saved into the design's `assets/` folder.
 
@@ -118,7 +128,7 @@ Drag a number field's label to scrub its value. Images you paste, drop or upload
 ```
 
 - **One document, many editors.** Your edits, agent edits, plugin edits and file changes on disk all go through the same operations (`packages/core`) on one Yjs doc, so everything is live and undo is per author.
-- **HTML is the format.** Each frame is HTML with inline styles. Flexbox is auto layout, `position:absolute` is free placement, CSS variables are tokens, `data-component` / `data-instance` are components. Parsing sanitizes: no scripts, no event handlers.
+- **HTML is the format.** Each frame is HTML with inline styles. Flexbox is auto layout, `position:absolute` is free placement (constraints are `left`/`right`/`calc(50% …)`/`%`), CSS variables are tokens, `data-component` / `data-instance` are components, `data-style-tablet` / `-phone` / `-hover` / `-active` / `-focus` hold breakpoint and state styles, and lines and vectors are a box with an SVG inside (`data-shape`). Parsing sanitizes: no scripts, no event handlers.
 - **Shadow DOM per frame.** Frame CSS can't leak into the editor or other frames. Tokens and web fonts live at page level.
 - **The agent can see.** `render` screenshots a frame with the same CSS the editor uses, so agents can check and fix their work.
 
