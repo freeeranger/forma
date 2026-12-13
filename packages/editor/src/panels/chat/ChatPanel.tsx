@@ -219,6 +219,12 @@ export function ChatPanel() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [attachError, setAttachError] = useState("");
   const [dragging, setDragging] = useState(false);
+  // A new or different conversation starts with an empty message box: no leftover text or images.
+  const clearComposer = () => {
+    setText("");
+    setAttachments([]);
+    setAttachError("");
+  };
   const attach = async (files: File[]) => {
     const { files: ok, errors } = pickImages(files, MAX_IMAGES - attachments.length);
     setAttachError(errors.join(" "));
@@ -328,8 +334,11 @@ export function ChatPanel() {
           AI
         </h2>
         <FollowToggle className="size-6 [&_svg]:size-3.5" />
-        <ChatHistory disabled={busy} />
-        <Button variant="ghost" size="icon-sm" aria-label="New chat" title="New chat (this one stays in Past chats)" disabled={!items.length && !busy} onClick={reset}>
+        <ChatHistory disabled={busy} onOpen={clearComposer} />
+        <Button variant="ghost" size="icon-sm" aria-label="New chat" title="New chat (this one stays in Past chats)" disabled={!items.length && !busy} onClick={() => {
+          reset();
+          clearComposer();
+        }}>
           <SquarePen className="size-3.5" />
         </Button>
         <Button variant="ghost" size="icon-sm" aria-label="AI settings" title="Providers and keys" onClick={() => useEditor.getState().set({ dialog: "settings" })}>

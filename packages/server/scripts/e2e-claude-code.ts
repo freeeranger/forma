@@ -195,8 +195,13 @@ if (!real) {
   await idle();
 
   // Past chats: "New chat" keeps this one; History lists, opens and deletes them.
+  // An image and some text waiting in the message box don't carry over into the new chat.
+  await picker.setInputFiles([{ name: "small.png", mimeType: "image/png", buffer: await png(300, 200) }]);
+  await eventually(async () => (await chat.locator(".chat-attachment").count()) === 1, "(an image waiting to be sent)");
+  await chat.getByLabel("Message").fill("half-written");
   await chat.getByRole("button", { name: "New chat" }).click();
   check((await chat.locator(".chat-msg").count()) === 0, "New chat starts an empty conversation");
+  check((await chat.locator(".chat-attachment").count()) === 0 && (await chat.getByLabel("Message").inputValue()) === "", "…with an empty message box (no leftover images or text)");
   await chat.getByLabel("Message").fill("Second chat");
   await chat.getByLabel("Message").press("Enter");
   await idle();

@@ -26,7 +26,8 @@ export function relativeDate(at: number, now = Date.now()): string {
 
 const rowFocus = "outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
-export function ChatHistory({ disabled }: { disabled?: boolean }) {
+/** `onOpen`: after switching to a past chat (the message box starts empty). */
+export function ChatHistory({ disabled, onOpen }: { disabled?: boolean; onOpen?: () => void }) {
   const history = useChat((s) => s.history);
   const [open, setOpen] = useState(false);
   return (
@@ -53,6 +54,7 @@ export function ChatHistory({ disabled }: { disabled?: boolean }) {
                   aria-current={c.current || undefined}
                   onClick={() => {
                     useChat.getState().open(c.id);
+                    onOpen?.();
                     setOpen(false);
                   }}
                 >
