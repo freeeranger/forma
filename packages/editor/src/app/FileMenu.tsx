@@ -151,7 +151,7 @@ function Status({ compact = false }: { compact?: boolean }) {
 function Mark({ className }: { className?: string }) {
   return (
     <span className={cn("grid size-5 flex-none place-items-center rounded-md bg-foreground text-background", className)} aria-hidden>
-      <svg viewBox="0 0 20 20" className="size-4 stroke-background" fill="none" strokeWidth={2.4} strokeLinecap="round">
+      <svg viewBox="0 0 20 20" className="size-4 stroke-background" aria-hidden fill="none" strokeWidth={2.4} strokeLinecap="round">
         <circle cx="8.5" cy="11.5" r="3.6" />
         <path d="M12.1 5v10.1" />
       </svg>
