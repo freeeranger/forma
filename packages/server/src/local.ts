@@ -1,15 +1,16 @@
 /**
  * Local mode: `design my-app.design` serves one design on 127.0.0.1 with the
- * editor, live sync, the MCP endpoint and the built-in chat.
+ * editor, live sync, the MCP endpoint and the built-in chat. The desktop app
+ * serves several the same way (host.ts), each under /d/<id>.
  *
  * Only this machine can connect, and requests must come from a local page:
  * the Host header must be localhost (DNS rebinding) and any Origin must be
  * a local one (other websites can't drive the server from your browser).
  */
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage } from "node:http";
 import { appendFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import express, { type Request, type Response, type NextFunction } from "express";
+import express, { type Request, type Response, type NextFunction, type Router } from "express";
 import { chatTurnContext } from "./chat/claudeCode";
 import { mountChat } from "./chat/routes";
 import { mountImports } from "./imports";
@@ -18,13 +19,48 @@ import { closeRenderer } from "./render";
 import { jsonErrors, workspaceRouter } from "./routes";
 import { configDir, SettingsStore, type SettingsPatch } from "./settings";
 import { serveEditor } from "./static";
-import { colorFor, type User } from "./sync";
+import { colorFor, type Features, type User } from "./sync";
 import type { ToolContext } from "./tools";
 import { Workspace } from "./workspace";
 
 export type LocalOptions = { dir: string; port: number; host?: string; dev?: boolean };
 
+/** What local designs can do (all of it: this is the person's own machine). */
+export const LOCAL_FEATURES: Features = { chat: true, hosted: false, figma: true };
+
 const isLocalOrigin = (origin: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
+
+/** The Host header values a server on `port` answers to. */
+export const localHosts = (port: number) => [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`];
+
+/** Settings shared by every local design (the name people see, keys for the chat and Figma). */
+export const localSettings = () => new SettingsStore(join(configDir(), "settings.json"));
+
+/** The one person using a local server. */
+export function localUser(settings: SettingsStore): User {
+  const name = settings.get().name ?? "You";
+  return { id: "local", name, color: colorFor(name) };
+}
+
+/** Requests only from this machine's own pages (see the top of this file). */
+export function localGuard(allowedHosts: () => string[]) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const origin = req.headers.origin;
+    // Plugin frames are sandboxed (opaque origin) and Firefox sends `Origin: null` when they load
+    // their own scripts; those are static files, so reads there are fine.
+    const pluginRead = origin === "null" && req.method === "GET" && /^(\/d\/[\w-]+)?\/plugins\//.test(req.path);
+    if (!allowedHosts().includes(req.headers.host ?? "") || (origin && !pluginRead && !isLocalOrigin(origin))) {
+      return void res.status(403).json({ error: "Only local pages can use this server." });
+    }
+    next();
+  };
+}
+
+/** May this WebSocket upgrade go ahead (a local page, on one of our host names)? */
+export function localUpgradeAllowed(req: IncomingMessage, allowedHosts: string[]): boolean {
+  const origin = req.headers.origin ?? "";
+  return allowedHosts.includes(req.headers.host ?? "") && (!origin || isLocalOrigin(origin));
+}
 
 /** What agents said they needed and couldn't do (report_gap): a log next to the settings. */
 function reportGap(line: string) {
@@ -34,20 +70,11 @@ function reportGap(line: string) {
     .catch(() => {});
 }
 
-export async function startLocal(opts: LocalOptions) {
-  const port = opts.port;
-  const allowedHosts = [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`];
-  if (opts.dev) allowedHosts.push("127.0.0.1:5173", "localhost:5173");
-  const mcpUrl = `http://localhost:${port}/mcp`;
-  const settings = new SettingsStore(join(configDir(), "settings.json"));
-
-  const ws = new Workspace(opts.dir, { mcpUrl, features: { chat: true, hosted: false, figma: true } });
-  await ws.open();
-
-  const localUser = (): User => {
-    const name = settings.get().name ?? "You";
-    return { id: "local", name, color: colorFor(name) };
-  };
+/**
+ * One local design's routes (settings, assets, MCP, chat, imports, …), relative to where they're
+ * mounted: "/" for the CLI, "/d/<id>" in the desktop app.
+ */
+export function localDesignRouter(ws: Workspace, settings: SettingsStore, allowedHosts: () => string[]): Router {
   const toolContext = (req: Request, agent?: string): ToolContext => ({
     ws,
     agent: agent ?? agentName(req.headers["user-agent"]),
@@ -56,44 +83,47 @@ export async function startLocal(opts: LocalOptions) {
     reportGap: (line) => reportGap(line),
   });
 
-  const app = express();
-  app.disable("x-powered-by");
-  app.use((req: Request, res: Response, next: NextFunction) => {
-    const host = req.headers.host ?? "";
-    const origin = req.headers.origin;
-    // Plugin frames are sandboxed (opaque origin) and Firefox sends `Origin: null` when they load
-    // their own scripts; those are static files, so reads there are fine.
-    const pluginRead = origin === "null" && req.method === "GET" && req.path.startsWith("/plugins/");
-    if (!allowedHosts.includes(host) || (origin && !pluginRead && !isLocalOrigin(origin))) {
-      return void res.status(403).json({ error: "Only local pages can use this server." });
-    }
-    next();
-  });
-
-  app.get("/api/info", (_req, res) => {
-    res.json({ mode: "local", name: ws.name, mcpUrl, user: localUser(), features: ws.opts.features });
-  });
-  app.get("/api/settings", (_req, res) => res.json(settings.view()));
-  app.put("/api/settings", express.json(), async (req, res) => {
+  const router = express.Router();
+  router.get("/api/settings", (_req, res) => res.json(settings.view()));
+  router.put("/api/settings", express.json(), async (req, res) => {
     try {
       res.json(await settings.update(req.body as SettingsPatch));
     } catch (e) {
       res.status(400).json({ error: (e as Error).message });
     }
   });
-
-  app.use(
+  router.use(
     workspaceRouter(ws, {
-      access: () => ({ user: localUser(), role: "edit" }),
+      access: () => ({ user: localUser(settings), role: "edit" }),
       // Requests from a Claude Code chat turn act as that turn (one undo step, chat highlights).
       mcpContext: (req) => chatTurnContext(req) ?? toolContext(req),
-      allowedHosts,
-      extend: (router, need) => {
-        mountChat(router, need, { ws, settings: () => settings, context: (req) => toolContext(req, "Chat") });
-        mountImports(router, need, { ws, context: (req) => toolContext(req, "Import"), figmaToken: () => settings.get().figmaToken });
+      allowedHosts: allowedHosts(),
+      extend: (r, need) => {
+        mountChat(r, need, { ws, settings: () => settings, context: (req) => toolContext(req, "Chat") });
+        mountImports(r, need, { ws, context: (req) => toolContext(req, "Import"), figmaToken: () => settings.get().figmaToken });
       },
     }),
   );
+  return router;
+}
+
+export async function startLocal(opts: LocalOptions) {
+  const port = opts.port;
+  const allowedHosts = localHosts(port);
+  if (opts.dev) allowedHosts.push("127.0.0.1:5173", "localhost:5173");
+  const mcpUrl = `http://localhost:${port}/mcp`;
+  const settings = localSettings();
+
+  const ws = new Workspace(opts.dir, { mcpUrl, features: LOCAL_FEATURES });
+  await ws.open();
+
+  const app = express();
+  app.disable("x-powered-by");
+  app.use(localGuard(() => allowedHosts));
+  app.get("/api/info", (_req, res) => {
+    res.json({ mode: "local", name: ws.name, mcpUrl, user: localUser(settings), features: ws.opts.features });
+  });
+  app.use(localDesignRouter(ws, settings, () => allowedHosts));
 
   if (opts.dev) {
     app.get("/", (_req, res) => void res.type("text/plain").send("Dev mode: open the Vite URL (http://localhost:5173)."));
@@ -104,12 +134,11 @@ export async function startLocal(opts: LocalOptions) {
   server.on("upgrade", (req, socket, head) => {
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
-      const origin = req.headers.origin ?? "";
-      if (url.pathname !== "/ws" || !allowedHosts.includes(req.headers.host ?? "") || (origin && !isLocalOrigin(origin))) {
+      if (url.pathname !== "/ws" || !localUpgradeAllowed(req, allowedHosts)) {
         socket.destroy();
         return;
       }
-      ws.sync.handleUpgrade(req, socket, head, localUser(), "edit");
+      ws.sync.handleUpgrade(req, socket, head, localUser(settings), "edit");
     } catch {
       socket.destroy();
     }

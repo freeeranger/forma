@@ -20,10 +20,10 @@ import { join } from "node:path";
 import type { IncomingMessage } from "node:http";
 import { configDir } from "../settings";
 import type { ToolContext } from "../tools";
+import { claudeCommand } from "./claudeBin";
 import { ChatError, MAX_STEPS, type ChatImage } from "./shared";
 import { describeStep, type Step } from "./steps";
 
-const CLI = process.env.DESIGN_CLAUDE_BIN || "claude";
 export const TURN_HEADER = "x-design-chat-turn";
 const PREFIX = "mcp__design__";
 
@@ -49,7 +49,10 @@ export type ClaudeCodeStatus = {
 
 function run(args: string[], timeout = 15_000): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(CLI, args, { timeout, env: childEnv(), maxBuffer: 1 << 20 }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
+    const cmd = claudeCommand();
+    execFile(cmd.file, [...cmd.args, ...args], { timeout, env: childEnv(), maxBuffer: 1 << 20 }, (err, stdout) =>
+      err ? reject(err) : resolve(stdout),
+    );
   });
 }
 
@@ -194,7 +197,8 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
 
   try {
     return await new Promise((resolve, reject) => {
-      const child = spawn(CLI, args, { cwd, env: childEnv(), stdio: ["pipe", "pipe", "pipe"] });
+      const cmd = claudeCommand();
+      const child = spawn(cmd.file, [...cmd.args, ...args], { cwd, env: childEnv(), stdio: ["pipe", "pipe", "pipe"] });
       let sessionId = t.sessionId ?? "";
       let stderr = "";
       let buf = "";
