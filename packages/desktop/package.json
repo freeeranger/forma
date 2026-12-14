@@ -1,0 +1,33 @@
+{
+  "name": "@design/desktop",
+  "productName": "Design",
+  "desktopName": "design-desktop.desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The design canvas as a desktop app: your design folders, the editor, MCP for your own agents.",
+  "author": "freeeranger",
+  "license": "MIT",
+  "homepage": "https://github.com/freeeranger/design",
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsx scripts/build.ts",
+    "start": "tsx scripts/build.ts && tsx scripts/run.ts",
+    "browsers": "tsx scripts/browsers.ts",
+    "dist": "tsx scripts/build.ts && tsx scripts/browsers.ts && electron-builder --publish never",
+    "test:e2e": "playwright test -c test/playwright.config.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "pathkit-wasm": "^1.0.0",
+    "playwright": "^1.65.2"
+  },
+  "devDependencies": {
+    "@design/core": "*",
+    "designhtml": "*",
+    "electron": "45.7.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15"
+  }
+}

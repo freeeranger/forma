@@ -1,0 +1,110 @@
+/**
+ * What the app remembers between launches, in state.json in its data folder: recent designs, the
+ * designs that were open when it quit (opened again next time), the last window size, and which update
+ * it already told you about. Written a moment after a change, and right away when the app quits.
+ */
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+
+export type Recent = { dir: string; name: string; openedAt: number };
+export type Bounds = { x: number; y: number; width: number; height: number; maximized?: boolean };
+type Data = { recent: Recent[]; session: string[]; bounds?: Bounds; notifiedVersion?: string };
+
+const MAX_RECENT = 12;
+
+/** A design's name from its folder: "Landing page.design" → "Landing page". */
+export const designName = (dir: string) => basename(dir).replace(/\.design$/i, "") || basename(dir);
+
+export class State {
+  private data: Data = { recent: [], session: [] };
+  private timer: NodeJS.Timeout | null = null;
+
+  constructor(private readonly file: string) {
+    try {
+      const raw = JSON.parse(readFileSync(file, "utf8")) as Partial<Data>;
+      this.data = {
+        recent: Array.isArray(raw.recent) ? raw.recent.filter((r) => typeof r?.dir === "string") : [],
+        session: Array.isArray(raw.session) ? raw.session.filter((d) => typeof d === "string") : [],
+        bounds: raw.bounds,
+        notifiedVersion: raw.notifiedVersion,
+      };
+    } catch {
+      // first launch, or unreadable: start fresh
+    }
+  }
+
+  get recent(): readonly Recent[] {
+    return this.data.recent;
+  }
+
+  /** A design was opened: first in the recent list. */
+  opened(dir: string) {
+    const rest = this.data.recent.filter((r) => r.dir !== dir);
+    this.data.recent = [{ dir, name: designName(dir), openedAt: Date.now() }, ...rest].slice(0, MAX_RECENT);
+    this.save();
+  }
+
+  forget(dir: string) {
+    this.data.recent = this.data.recent.filter((r) => r.dir !== dir);
+    this.save();
+  }
+
+  clearRecent() {
+    this.data.recent = [];
+    this.save();
+  }
+
+  isRecent(dir: string): boolean {
+    return this.data.recent.some((r) => r.dir === dir);
+  }
+
+  /** The designs open now (opened again at the next launch). */
+  get session(): readonly string[] {
+    return this.data.session;
+  }
+
+  set session(dirs: readonly string[]) {
+    this.data.session = [...dirs];
+    this.save();
+  }
+
+  get bounds(): Bounds | undefined {
+    return this.data.bounds;
+  }
+
+  set bounds(b: Bounds) {
+    this.data.bounds = b;
+    this.save();
+  }
+
+  get notifiedVersion(): string | undefined {
+    return this.data.notifiedVersion;
+  }
+
+  set notifiedVersion(v: string) {
+    this.data.notifiedVersion = v;
+    this.save();
+  }
+
+  private save() {
+    if (this.timer) return;
+    this.timer = setTimeout(() => this.flush(), 300);
+  }
+
+  /** Write now (when quitting). */
+  flush() {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    try {
+      mkdirSync(dirname(this.file), { recursive: true });
+      const tmp = `${this.file}.tmp`;
+      writeFileSync(tmp, `${JSON.stringify(this.data, null, 2)}\n`);
+      renameSync(tmp, this.file);
+    } catch (e) {
+      console.error("[design] couldn't save the app's state:", e);
+    }
+  }
+}
+
+/** Is this folder a design (it has design.json)? */
+export const isDesign = (dir: string) => existsSync(join(dir, "design.json"));

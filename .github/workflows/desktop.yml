@@ -1,0 +1,99 @@
+# The desktop app's installers, built on each OS (and CPU) they're for, each tested before it's kept:
+# run it from the Actions tab to get them as artifacts, or push a tag (v0.2.0, matching
+# packages/desktop/package.json) to publish them as a GitHub release, which the app checks for.
+# Unsigned on purpose (no paid certificates): see "Desktop app" in the README for the first launch.
+name: Desktop
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Apple silicon)
+            os: macos-latest
+            exe: release/mac-arm64/Design.app/Contents/MacOS/Design
+          - name: macOS (Intel)
+            os: macos-15-intel
+            exe: release/mac/Design.app/Contents/MacOS/Design
+          - name: Windows
+            os: windows-latest
+            exe: release/win-unpacked/Design.exe
+          - name: Linux (x64)
+            os: ubuntu-latest
+            exe: release/linux-unpacked/design-desktop
+          - name: Linux (arm64)
+            os: ubuntu-24.04-arm
+            exe: release/linux-arm64-unpacked/design-desktop
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: The tag matches the app's version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(node -p 'require("./packages/desktop/package.json").version')
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME, but packages/desktop/package.json says $version"; exit 1; }
+      - run: npm ci
+      - name: Linux test tools
+        if: runner.os == 'Linux'
+        run: npx playwright install-deps chromium && sudo apt-get install -y xvfb xdotool
+      - name: Build the installers
+        run: npm run dist -w @design/desktop
+      - name: Test the packaged app
+        working-directory: packages/desktop
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run test:e2e
+        env:
+          DESIGN_DESKTOP_EXE: ${{ github.workspace }}/packages/desktop/${{ matrix.exe }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Design-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            packages/desktop/release/*.dmg
+            packages/desktop/release/*.zip
+            packages/desktop/release/*.exe
+            packages/desktop/release/*.AppImage
+            packages/desktop/release/*.deb
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload the report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-test-results-${{ runner.os }}-${{ runner.arch }}
+          path: packages/desktop/test-results/
+          retention-days: 7
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: installers
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" installers/* --repo "$GITHUB_REPOSITORY" --title "Design ${GITHUB_REF_NAME#v}" --generate-notes

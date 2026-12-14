@@ -1,0 +1,31 @@
+/**
+ * What the editor and the start window may ask of the app (window.designDesktop). Pages stay sandboxed
+ * with no Node: they get these calls only, and the main process checks who's asking (ipc.ts).
+ * The editor's side is packages/editor/src/lib/desktop.ts.
+ */
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
+
+type TextCommand = "undo" | "redo" | "selectAll";
+
+function listen<A extends unknown[]>(channel: string, fn: (...args: A) => void): () => void {
+  const handler = (_e: IpcRendererEvent, ...args: unknown[]) => fn(...(args as A));
+  ipcRenderer.on(channel, handler);
+  return () => {
+    ipcRenderer.off(channel, handler);
+  };
+}
+
+contextBridge.exposeInMainWorld("designDesktop", {
+  platform: process.platform,
+  newDesign: () => ipcRenderer.send("design:new"),
+  openDesign: () => ipcRenderer.send("design:open"),
+  openRecent: (dir: string) => ipcRenderer.send("design:open-recent", String(dir)),
+  forgetRecent: (dir: string) => ipcRenderer.send("design:forget-recent", String(dir)),
+  recent: () => ipcRenderer.invoke("design:recent"),
+  reveal: () => ipcRenderer.send("design:reveal"),
+  version: () => ipcRenderer.invoke("app:version"),
+  native: (command: TextCommand) => ipcRenderer.send("edit:native", command),
+  onCommand: (fn: (id: string, viaKey: boolean) => void) => listen("menu:command", fn),
+  onFullScreen: (fn: (on: boolean) => void) => listen("window:fullscreen", fn),
+  onRecentChanged: (fn: () => void) => listen("design:recent-changed", fn),
+});

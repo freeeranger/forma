@@ -20,6 +20,25 @@ claude mcp add --transport http design http://localhost:7777/mcp
 
 Ask it to design something ("design a pricing page for a note-taking app") and watch the frames appear. Then change anything by hand. The agent sees what you've selected (`get_selection`), so "make this bolder" works.
 
+## Desktop app
+
+The same editor as an app for macOS, Windows and Linux: each design in its own window, a start window with your recent designs, the menus you'd expect, and `.design` folders that open with a double-click. Get it from [Releases](https://github.com/freeeranger/design/releases), or build it yourself (below).
+
+The builds aren't signed (that takes paid certificates), so each system asks once before the first launch:
+
+- **macOS**: open the `.dmg` and drag Design to Applications. When macOS says it can't check the app, open System Settings → Privacy & Security and click **Open Anyway**. Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Design.app`.
+- **Windows**: when SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**.
+- **Linux**: install the `.deb` (`sudo apt install ./Design-*.deb`, then run `design-desktop` or find Design in your apps), or run the `.AppImage` (`chmod +x` it first; it needs FUSE 2: `sudo apt install libfuse2t64` on Ubuntu 24.04 and later).
+
+Agents connect to each design at its own address, shown in the editor (on the empty canvas, and in the Design tab when nothing is selected). It stays the same every time you open that design, e.g. `claude mcp add --transport http landing http://localhost:7777/d/3f9a1c20b7e4/mcp`. The built-in chat uses the `claude` from your shell, as in the terminal. The app checks GitHub for a new version once a day and tells you; it doesn't update itself.
+
+```sh
+npm run desktop        # build and run the app from source
+npm run desktop:dist   # installers for this computer in packages/desktop/release/
+```
+
+Installers for every system come from the **Desktop** workflow: run it from the Actions tab for test builds, or push a tag matching `packages/desktop/package.json` (`v0.2.0`) to publish a release.
+
 ## What's in it
 
 - **Canvas editing that feels like Figma**: frames, auto layout (flexbox), absolute layers, smart guides, snapping, align and distribute, multi-select, drag to reorder and reparent, inline text editing, a full properties panel, copy/paste as HTML, undo.
@@ -173,6 +192,7 @@ npx tsx packages/server/scripts/eval-agent.ts <out-dir> [task …]   # real Clau
 | `packages/core`                         | Document model, HTML ⇄ layers, edit operations, pages, tokens, components, comments, code export, Figma conversion, agent guide                                                                    |
 | `packages/server` (`designhtml` on npm) | CLI, file store and watcher, live sync and presence, tools, MCP server, built-in chat, renderer, URL capture, versions, plugins, hosted mode                                                       |
 | `packages/editor`                       | The canvas editor and hosted dashboard (React + Vite): `app/` (shell, floating toolbar, main menu, shortcuts), `canvas/`, `panels/`, `state/` (store, doc sync, change topics), `commands/`, `ui/` |
+| `packages/desktop`                      | The desktop app (Electron): one design server for every open design, a window per design, the start window, menus, recent designs, installers                                                      |
 | `e2e`                                   | End-to-end tests (Playwright Test), each against a fresh design server                                                                                                                             |
 
 See [ROADMAP.md](ROADMAP.md) for what's done. MIT licensed.

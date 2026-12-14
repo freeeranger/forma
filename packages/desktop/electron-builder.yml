@@ -1,0 +1,67 @@
+# Packaging (npm run dist -w @design/desktop). Builds are unsigned: there's no paid Apple or Windows
+# certificate behind this project. macOS gets an ad-hoc signature (Apple Silicon won't run an app with
+# none), and the first launch has to be allowed once; see the README.
+appId: io.github.freeeranger.design
+productName: Design
+copyright: MIT License
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - "!dist/**/*.map"
+  - package.json
+# Playwright starts the bundled Chromium from its own files: keep them out of the archive.
+asarUnpack:
+  - node_modules/playwright-core/**
+# The headless Chromium the design server renders with (scripts/browsers.ts). It needs no translations
+# of its (absent) UI, and no ffmpeg (that's for recording video).
+extraResources:
+  - from: build/ms-playwright
+    to: ms-playwright
+    filter:
+      - "**/*"
+      - "!ffmpeg-*/**"
+      - "!**/locales/!(en-US).pak"
+npmRebuild: false
+publish: null
+
+mac:
+  category: public.app-category.graphics-design
+  # A .design folder shows as one document in Finder, and double-clicking it opens the app. (Elsewhere a
+  # folder can't be given an app: designs open from the app, or `design-desktop <folder>` on Linux.)
+  fileAssociations:
+    - ext: design
+      name: Design
+      role: Editor
+      isPackage: true
+  identity: "-"
+  hardenedRuntime: false
+  target:
+    - dmg
+    - zip
+  artifactName: Design-${version}-mac-${arch}.${ext}
+dmg:
+  artifactName: Design-${version}-mac-${arch}.${ext}
+
+win:
+  target:
+    - nsis
+  artifactName: Design-${version}-windows-${arch}.${ext}
+nsis:
+  artifactName: Design-${version}-windows-${arch}-setup.${ext}
+
+linux:
+  executableName: design-desktop
+  # Windows belong to the launcher entry (WM_CLASS / Wayland app id), as package.json desktopName says.
+  syncDesktopName: true
+  category: Graphics
+  maintainer: freeeranger
+  synopsis: A design canvas built on HTML
+  target:
+    - AppImage
+    - deb
+  artifactName: Design-${version}-linux-${arch}.${ext}
+
+deb:
+  packageName: design-desktop

@@ -1,5 +1,6 @@
 # Every push and pull request: lint, types, unit tests and the build, then the end-to-end
-# suites in Chromium, and the cross-browser ones (tagged @browsers) in Firefox and WebKit.
+# suites in Chromium, and the cross-browser ones (tagged @browsers) in Firefox and WebKit, and the
+# desktop app's (built and packaged for Linux). Installers for every OS: desktop.yml.
 name: CI
 
 on:
@@ -64,4 +65,35 @@ jobs:
           path: |
             playwright-report/
             test-results/
+          retention-days: 7
+
+  desktop:
+    name: Desktop app (Linux)
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Electron's libraries come with Chromium's; xdotool presses real keys in the keyboard test.
+      - run: npx playwright install --with-deps chromium && sudo apt-get install -y xvfb xdotool
+      - run: npm run build -w @design/desktop
+      - name: End to end (the built app)
+        run: xvfb-run -a npm run test:e2e -w @design/desktop
+      - name: Package (unpacked)
+        run: npm run browsers -w @design/desktop && npx -w @design/desktop electron-builder --linux --dir --publish never
+      - name: End to end (the packaged app)
+        run: xvfb-run -a npm run test:e2e -w @design/desktop
+        env:
+          DESIGN_DESKTOP_EXE: ${{ github.workspace }}/packages/desktop/release/linux-unpacked/design-desktop
+      - name: Upload the report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-test-results
+          path: packages/desktop/test-results/
           retention-days: 7

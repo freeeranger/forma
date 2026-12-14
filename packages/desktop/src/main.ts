@@ -1,0 +1,228 @@
+/**
+ * The desktop app's main process. One design server (designhtml's DesignHost) serves every open
+ * design to its window, on 127.0.0.1 only, exactly as `design <folder>` would (same editor, same MCP
+ * endpoint for your own agents, same built-in chat, same settings). Designs are plain folders on disk.
+ *
+ * Opening: folders passed on the command line or from Finder / Explorer, else the designs that were
+ * open at the last quit, else the start window.
+ */
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, type WebContents } from "electron";
+import { DesignHost } from "designhtml/src/host";
+import { aboutPanel, buildMenu } from "./menu";
+import { fixPath } from "./shellPath";
+import { isDesign, State } from "./state";
+import { Updates } from "./updates";
+import { Desk } from "./windows";
+
+// Tests run the app with their own data folder (and so their own single-instance lock).
+if (process.env.DESIGN_DESKTOP_DATA) app.setPath("userData", resolve(process.env.DESIGN_DESKTOP_DATA));
+// The headless Chromium for renders ships inside the app (scripts/browsers.ts).
+if (app.isPackaged) process.env.PLAYWRIGHT_BROWSERS_PATH ??= join(process.resourcesPath, "ms-playwright");
+
+/** Design folders in a command line: not flags, the program, or the app's own folder (`electron <app> <design>`). */
+function foldersIn(argv: string[], cwd: string): string[] {
+  const own = new Set([resolve(app.getAppPath()), resolve(process.execPath)]);
+  return argv
+    .slice(1)
+    .filter((a) => a && !a.startsWith("-"))
+    .map((a) => resolve(cwd, a))
+    .filter((p) => !own.has(p));
+}
+
+// macOS hands over documents (a .design double-clicked in Finder) with open-file, maybe before ready.
+const queued: string[] = [];
+let desk: Desk | null = null;
+app.on("open-file", (event, path) => {
+  event.preventDefault();
+  if (desk) void desk.openChecked(path);
+  else queued.push(path);
+});
+
+if (!app.requestSingleInstanceLock()) {
+  // Already running: that instance opens what we were given (second-instance below).
+  app.quit();
+} else {
+  start().catch(async (e: Error) => {
+    await app.whenReady();
+    dialog.showErrorBox("Design couldn't start", e.stack ?? e.message);
+    app.exit(1);
+  });
+}
+
+async function start() {
+  const [host] = await Promise.all([
+    DesignHost.start({ ports: Array.from({ length: 10 }, (_, i) => 7777 + i) }),
+    app.whenReady(),
+    fixPath(),
+  ]);
+  const state = new State(join(app.getPath("userData"), "state.json"));
+
+  const refreshMenu = () => Menu.setApplicationMenu(menu());
+  const recentChanged = () => {
+    refreshMenu();
+    for (const win of d.all()) win.webContents.send("design:recent-changed");
+  };
+  const d = new Desk(host, state, recentChanged);
+  desk = d;
+  const updates = new Updates({
+    notified: () => state.notifiedVersion,
+    setNotified: (v) => (state.notifiedVersion = v),
+    changed: refreshMenu,
+  });
+  const menu = () =>
+    buildMenu({
+      recent: state.recent,
+      update: updates.available,
+      design: () => d.focusedDesign(),
+      newDesign: () => void d.newDesign(BrowserWindow.getFocusedWindow()),
+      openDesign: () => void d.openDialog(BrowserWindow.getFocusedWindow()),
+      openRecent: (dir) => void d.openRecent(dir),
+      clearRecent: () => {
+        state.clearRecent();
+        app.clearRecentDocuments();
+        recentChanged();
+      },
+      reveal: () => {
+        const win = d.focusedDesign();
+        if (win) d.reveal(win.webContents);
+      },
+      checkForUpdates: () => void updates.check(true),
+    });
+  aboutPanel();
+  refreshMenu();
+  app.on("browser-window-focus", refreshMenu);
+  app.on("browser-window-blur", refreshMenu);
+
+  secureContents(host.origin);
+  ipc(d, state);
+
+  app.on("second-instance", (_e, argv, cwd) => {
+    const dirs = foldersIn(argv, cwd);
+    if (dirs.length) for (const dir of dirs) void d.openChecked(dir);
+    else if (!d.hasWindows) d.showStart();
+    else BrowserWindow.getAllWindows()[0]?.focus();
+  });
+  // A Mac app stays running with no windows; clicking it in the Dock brings the start window.
+  app.on("activate", () => {
+    if (!d.hasWindows) d.showStart();
+  });
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
+  });
+
+  let stopped = false;
+  app.on("before-quit", (event) => {
+    if (stopped) return;
+    event.preventDefault();
+    // Quitting again while designs close (a second Cmd+Q) waits for the first.
+    if (d.quitting) return;
+    // Remember what's open (opened again next time), then close each design cleanly: its last
+    // changes are written and its folder unlocked.
+    d.quitting = true;
+    state.session = d.openDirs();
+    state.flush();
+    updates.stop();
+    for (const win of BrowserWindow.getAllWindows()) win.destroy();
+    void host.stop().finally(() => {
+      stopped = true;
+      app.quit();
+    });
+  });
+
+  // What to open first.
+  const asked = [...foldersIn(process.argv, process.cwd()), ...queued];
+  let opened = 0;
+  for (const dir of asked) if (await d.openChecked(dir)) opened++;
+  if (!asked.length) for (const dir of state.session) if (isDesign(dir) && (await d.open(dir))) opened++;
+  if (!opened) d.showStart();
+
+  updates.start();
+}
+
+/** Calls from pages (preload.ts), each checked against who's asking. */
+function ipc(d: Desk, state: State) {
+  const from = (contents: WebContents) => d.kindOf(contents);
+  const window = (contents: WebContents) => BrowserWindow.fromWebContents(contents);
+
+  ipcMain.on("design:new", (e) => {
+    if (from(e.sender)) void d.newDesign(window(e.sender));
+  });
+  ipcMain.on("design:open", (e) => {
+    if (from(e.sender)) void d.openDialog(window(e.sender));
+  });
+  // Only folders already in the recent list: a page can't make the app open arbitrary paths.
+  ipcMain.on("design:open-recent", (e, dir: unknown) => {
+    if (from(e.sender) && typeof dir === "string") void d.openRecent(dir);
+  });
+  ipcMain.on("design:forget-recent", (e, dir: unknown) => {
+    if (from(e.sender) !== "start" || typeof dir !== "string") return;
+    state.forget(dir);
+    for (const win of d.all()) win.webContents.send("design:recent-changed");
+  });
+  ipcMain.handle("design:recent", (e) => {
+    if (!from(e.sender)) return [];
+    const own = d.designOf(e.sender)?.dir;
+    const home = homedir();
+    return state.recent
+      .filter((r) => r.dir !== own)
+      .map((r) => ({
+        dir: r.dir,
+        name: r.name,
+        openedAt: r.openedAt,
+        path: r.dir.startsWith(home) ? `~${r.dir.slice(home.length)}` : r.dir,
+        exists: existsSync(r.dir),
+      }));
+  });
+  ipcMain.on("design:reveal", (e) => {
+    if (from(e.sender) === "design") d.reveal(e.sender);
+  });
+  ipcMain.handle("app:version", () => app.getVersion());
+  ipcMain.on("edit:native", (e, command: unknown) => {
+    if (from(e.sender) !== "design") return;
+    if (command === "undo") e.sender.undo();
+    else if (command === "redo") e.sender.redo();
+    else if (command === "selectAll") e.sender.selectAll();
+  });
+}
+
+/**
+ * Pages stay where they belong: design windows on the app's server, the start window on its file.
+ * Links to the web open in the browser. The editor may open its own pages in a new window (preview).
+ * Pages get the permissions the editor uses (the clipboard, full screen) and nothing else.
+ */
+function secureContents(origin: string) {
+  const ours = (url: string) => {
+    try {
+      const u = new URL(url);
+      return u.origin === origin || (u.protocol === "blob:" && new URL(u.pathname).origin === origin);
+    } catch {
+      return false;
+    }
+  };
+  const web = (url: string) => /^https?:\/\//i.test(url) && !ours(url);
+  const ALLOWED = new Set(["clipboard-read", "clipboard-sanitized-write", "fullscreen"]);
+
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) =>
+    callback(ALLOWED.has(permission) && ours(details.requestingUrl)),
+  );
+  session.defaultSession.setPermissionCheckHandler(
+    (_wc, permission, requestingOrigin) => ALLOWED.has(permission) && ours(requestingOrigin),
+  );
+
+  app.on("web-contents-created", (_e, contents) => {
+    contents.setWindowOpenHandler(({ url }) => {
+      if (ours(url)) return { action: "allow", overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { sandbox: true } } };
+      if (web(url)) void shell.openExternal(url);
+      return { action: "deny" };
+    });
+    contents.on("will-navigate", (event, url) => {
+      if (ours(url) && contents.getURL().startsWith(origin)) return;
+      event.preventDefault();
+      if (web(url)) void shell.openExternal(url);
+    });
+    contents.on("will-attach-webview", (event) => event.preventDefault());
+  });
+}

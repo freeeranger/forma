@@ -9,6 +9,8 @@
     "dev": "concurrently -k -n server,editor -c blue,magenta \"npm run dev -w designhtml -- ../../examples/demo.design\" \"npm run dev -w @design/editor\"",
     "build": "npm run build -w designhtml",
     "start": "npm run build && node packages/server/bin/design.js",
+    "desktop": "npm start -w @design/desktop",
+    "desktop:dist": "npm run dist -w @design/desktop",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc -p e2e",
     "test": "npm test --workspaces --if-present",
     "lint": "biome check .",

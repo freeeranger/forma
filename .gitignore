@@ -11,3 +11,6 @@ packages/server/LICENSE
 .design-lock.json
 test-results*/
 playwright-report/
+# desktop app: installers, and the Chromium bundled into them
+packages/desktop/release/
+packages/desktop/build/ms-playwright/
