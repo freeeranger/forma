@@ -604,11 +604,18 @@ export function vectorParts(doc: Y.Doc, id: string): { svg: string; path: string
   return svg && path ? { svg, path } : null;
 }
 
-/** The path data and viewBox size of a vector layer. */
+/**
+ * Live modifiers on vectors, polygons, stars and boolean groups (geometry/generated.ts): with
+ * any of these on, the path's own points are kept in data-source and `d` is what's drawn.
+ */
+export const MODIFIER_ATTRS = ["data-radius", "data-radii", "data-offset", "data-simplify"];
+
+/** The path data (its own points, before modifiers) and viewBox size of a vector layer. */
 export function readVector(doc: Y.Doc, id: string): { d: string; vw: number; vh: number } | null {
   const parts = vectorParts(doc, id);
   if (!parts) return null;
-  const d = attrsOf(getNode(doc, parts.path)!)?.get("d") ?? "";
+  const pa = attrsOf(getNode(doc, parts.path)!);
+  const d = pa?.get("data-source") ?? pa?.get("d") ?? "";
   const vb = (attrsOf(getNode(doc, parts.svg)!)?.get("viewBox") ?? "0 0 100 100").split(/[\s,]+/).map(Number);
   return { d, vw: vb[2] || 100, vh: vb[3] || 100 };
 }
@@ -617,8 +624,15 @@ export function readVector(doc: Y.Doc, id: string): { d: string; vw: number; vh:
 export function writeVector(doc: Y.Doc, id: string, d: string, vw: number, vh: number, origin: unknown) {
   const parts = vectorParts(doc, id);
   if (!parts) return;
+  const modified = MODIFIER_ATTRS.some((k) => attrsOf(getNode(doc, id)!)?.has(k));
   doc.transact(() => {
-    attrsOf(getNode(doc, parts.path)!)!.set("d", d);
+    const pa = attrsOf(getNode(doc, parts.path)!)!;
+    // With modifiers on, the points are the source; the drawn path follows (watchGenerated).
+    if (modified) pa.set("data-source", d);
+    else {
+      pa.set("d", d);
+      if (pa.has("data-source")) pa.delete("data-source");
+    }
     attrsOf(getNode(doc, parts.svg)!)!.set("viewBox", `0 0 ${fmt(Math.max(vw, 0.01))} ${fmt(Math.max(vh, 0.01))}`);
   }, origin);
 }

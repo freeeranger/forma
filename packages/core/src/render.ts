@@ -30,6 +30,8 @@ a { color: inherit; text-decoration: inherit; }
 [hidden] { display: none !important; }
 [data-p] { display: block; }
 [data-p] + [data-p] { margin-top: var(--paragraph-spacing, 0px); }
+[data-shape="boolean"] > :not([data-result]) { visibility: hidden !important; }
+[data-mask] > :first-child { visibility: hidden !important; }
 `;
 
 /** The paragraph rules in RESET_CSS, for exported code that uses paragraphs. */

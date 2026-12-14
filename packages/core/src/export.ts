@@ -30,15 +30,40 @@ export const EDITOR_ATTRS = new Set([
   "data-points",
   "data-ratio",
   "data-guides",
+  // Shape tools (geometry/generated.ts): live booleans, modifiers, masks, text outlines.
+  "data-op",
+  "data-result",
+  "data-source",
+  "data-radius",
+  "data-radii",
+  "data-offset",
+  "data-offset-join",
+  "data-simplify",
+  "data-mask",
+  "data-outline",
+  "data-outline-box",
 ]);
 
 /** A reader that drops editor-only attributes (except `keep`). */
 export function cleanReader(doc: Y.Doc, keep: Set<string> = new Set()): Reader {
   const read = reader(doc);
+  const attr = (n: { attrs: [string, string][] }, k: string) => n.attrs.find(([a]) => a === k)?.[1];
   return (id) => {
     const n = read(id);
     if (!n || n.type === "text") return n;
-    return { ...n, attrs: n.attrs.filter(([k]) => keep.has(k) || !EDITOR_ATTRS.has(k)) };
+    let children = n.children;
+    // A boolean group exports as its result; the shapes it's made of are the editor's.
+    if (attr(n, "data-shape") === "boolean")
+      children = children.filter((c) => {
+        const k = read(c);
+        return !!k && k.type === "element" && attr(k, "data-result") !== undefined;
+      });
+    // A mask group's mask is in its clip-path (and mask-image) already.
+    else if (attr(n, "data-mask") !== undefined) {
+      const mask = children.find((c) => read(c)?.type === "element");
+      children = children.filter((c) => c !== mask);
+    }
+    return { ...n, children, attrs: n.attrs.filter(([k]) => keep.has(k) || !EDITOR_ATTRS.has(k)) };
   };
 }
 

@@ -21,7 +21,8 @@ export const AGENT_GUIDE = `This is a design canvas where every frame is real HT
 - One frame can be responsive: data-style-tablet / data-style-phone hold the styles for 1023px / 767px and narrower (or edit's at: { phone: {…} }). guide responsive.
 - Frame widths: 1440 desktop, 1280 laptop, 768 tablet, 390 phone. Leave out height for pages that scroll; set it for fixed screens (844 on a phone).
 - Asked for options or variations ("give me 3 versions")? variations makes copies side by side as a set the person compares and keeps one of. Make each one genuinely different, then say how they differ (guide variations).
-- More: guide with a topic: html, layout, typography, color, imagery, components, tokens, responsive, prototypes, variations, review, handoff.`;
+- Logos, icons, cut-out and combined shapes: live booleans, rounded corners, offsets, masks (shape tool, guide vectors).
+- More: guide with a topic: html, layout, vectors, typography, color, imagery, components, tokens, responsive, prototypes, variations, review, handoff.`;
 
 export const GUIDE_TOPICS: Record<string, string> = {
   html: `# Writing HTML for draw
@@ -60,6 +61,21 @@ export const GUIDE_TOPICS: Record<string, string> = {
 - Spacing: pick a scale (4, 8, 12, 16, 24, 32, 48, 64, 96, 128) and use it consistently; group related things tighter than unrelated ones. Generous outer padding reads as premium.
 - Frames: width is the device width; frames without a height grow with their content.
 - Pictures and the outline show real sizes: use them to check alignment and rhythm.`,
+
+  vectors: `# Vector shapes, booleans and masks
+- Shapes to combine are ordinary layers placed with position: absolute: boxes (border-radius, 50% for an ellipse), lines, vectors (data-shape="vector" with an svg path), polygons, stars, even text (it counts as its glyphs).
+- Boolean groups are live: shape { action: "union" | "subtract" | "intersect" | "exclude", ids } wraps layers that share a parent; the bottom one (first in the layers panel order) is the base. The shapes stay inside, editable: move or resize one and the result follows. Switch the operation with edit attrs { "data-op": "intersect" }. Subtract takes the bottom layer's paint, the others the top layer's; paint the group with fill / stroke.
+- Or draw one directly (its result is computed for you):
+  <div data-name="Ring" data-shape="boolean" data-op="subtract" style="position: absolute; left: 40px; top: 40px; width: 120px; height: 120px; fill: #7c3aed">
+    <div data-name="Outer" style="position: absolute; left: 0; top: 0; width: 120px; height: 120px; border-radius: 50%"></div>
+    <div data-name="Hole" style="position: absolute; left: 30px; top: 30px; width: 60px; height: 60px; border-radius: 50%"></div>
+  </div>
+  The shapes are positioned inside the group; its box always hugs the result (it moves itself if the result grows left or up). Resizing the group scales the shapes.
+- Live modifiers (attributes; vectors, polygons, stars and boolean groups): data-radius="12" rounds every corner; data-radii="0:2=8 0:5=16" rounds some points (subpath:point, see render { points: true }); data-offset="6" grows the outline (negative shrinks; data-offset-join="round" | "bevel", default miter); data-simplify="40" (0–100) smooths a busy path to fewer points. The points stay as drawn; edit the attributes to change or remove them.
+- shape flatten: bake anything (a boolean, modifiers, transforms, several layers) into one plain vector. outline_stroke: strokes and borders become filled shapes. outline_text: text into its glyph outlines. divide: overlapping shapes (not text: outline it first) cut into separate pieces (then remove or union pieces: a quick shape builder).
+- Masks: shape { action: "mask", ids } makes the bottom layer mask the ones above it (one id: everything above it in its parent). mask_type alpha (default: its outline, and an image or gradient on it masks by transparency), vector (outline only), luminance. Or draw <div data-mask="alpha" style="position: absolute; …"> with the mask first, then the content, all absolute inside. release undoes it.
+- Look closely with render { id, points: true, scale: 2 }: path outlines, the shapes inside groups (dashed), numbered points.
+- For complex illustrations, an inline <svg> is still fine (guide html); use these when the person should be able to edit the shapes on the canvas.`,
 
   typography: `# Typography
 - Choose typefaces that fit the brand and give it character: a distinctive display face for headings with a quiet, legible text face is a reliable pairing. Don't default to the same few faces every time.
