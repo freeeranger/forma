@@ -4,7 +4,7 @@
  * field with its picker popover, and the "+" add menu. One look for all of
  * them: h-7 controls, rounded-md, muted fill that turns plain on focus.
  */
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { Children, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { HexAlphaColorPicker } from "react-colorful";
 import { ChevronDown, Minus, Plus } from "lucide-react";
 import { tokensCss } from "@design/core";
@@ -26,13 +26,15 @@ const useEditable = () => useEditor((s) => s.me?.role !== "view");
 // ---------- layout ----------
 
 export function Section({ title, actions, children }: { title: string; actions?: ReactNode; children?: ReactNode }) {
+  // An empty list (no guides, no effects yet) is no content: just the header row.
+  const has = Children.toArray(children).length > 0;
   return (
-    <section className={cn("prop-section border-b px-3 pt-1.5", children ? "pb-3" : "pb-1.5")}>
+    <section className={cn("prop-section border-b px-3 pt-1.5", has ? "pb-3" : "pb-1.5")}>
       <header className="flex h-7 items-center justify-between gap-2">
         <h3 className="truncate text-2xs font-semibold">{title}</h3>
         {actions && <div className="-mr-1 flex flex-none items-center gap-0.5">{actions}</div>}
       </header>
-      {children && <div className="mt-1 flex flex-col gap-1.5">{children}</div>}
+      {has && <div className="mt-1 flex flex-col gap-1.5">{children}</div>}
     </section>
   );
 }

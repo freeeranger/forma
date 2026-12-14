@@ -126,23 +126,28 @@ function useMainMenu() {
   };
 }
 
-/** Connected or not. `status` / `is-on`: tests wait for the connection by these (exactly one on screen). */
-function Status({ compact = false }: { compact?: boolean }) {
+/**
+ * Connected or not, as a dot on the app mark (amber while reconnecting). `status` / `is-on`: tests wait
+ * for the connection by these (exactly one on screen).
+ */
+function Status({ className }: { className?: string }) {
   const connected = useEditor((s) => s.connected);
   return (
     <span
-      className={cn(
-        "status inline-flex flex-none items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground",
-        connected && "is-on",
-      )}
+      className={cn("status pointer-events-auto absolute grid size-2 place-items-center rounded-full", connected && "is-on", className)}
       role="status"
       title={
         connected ? "Connected: changes save and sync live" : "Reconnecting… your changes are kept and sent when the connection is back"
       }
     >
-      <span className={cn("size-2 rounded-full", connected ? "bg-ok" : "bg-amber-500")} aria-hidden />
-      {/* "Live" is the normal state: only the dot (the text stays for screen readers). */}
-      <span className={cn((connected || compact) && "sr-only")}>{connected ? "Live" : "Reconnecting…"}</span>
+      <span
+        className={cn(
+          "size-full rounded-full ring-2 ring-(--status-ring,var(--color-background))",
+          connected ? "bg-ok" : "animate-pulse bg-amber-500 motion-reduce:animate-none",
+        )}
+        aria-hidden
+      />
+      <span className="sr-only">{connected ? "Live" : "Reconnecting…"}</span>
     </span>
   );
 }
@@ -150,10 +155,23 @@ function Status({ compact = false }: { compact?: boolean }) {
 /** The app mark: a geometric "d" (drawn, so it isn't read as part of the button's name). */
 function Mark({ className }: { className?: string }) {
   return (
-    <span className={cn("grid size-5 flex-none place-items-center rounded-md bg-foreground text-background", className)} aria-hidden>
-      <svg viewBox="0 0 20 20" className="size-4 stroke-background" aria-hidden fill="none" strokeWidth={2.4} strokeLinecap="round">
-        <circle cx="8.5" cy="11.5" r="3.6" />
-        <path d="M12.1 5v10.1" />
+    <span
+      className={cn(
+        "grid size-5.5 flex-none place-items-center rounded-[7px] bg-primary text-primary-foreground shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12),0_1px_2px_rgb(0_0_0/0.25)]",
+        className,
+      )}
+      aria-hidden
+    >
+      <svg
+        viewBox="0 0 20 20"
+        className="size-3.5 stroke-primary-foreground"
+        aria-hidden
+        fill="none"
+        strokeWidth={2.6}
+        strokeLinecap="round"
+      >
+        <circle cx="8.4" cy="11.6" r="3.7" />
+        <path d="M12.1 4.6v10.6" />
       </svg>
     </span>
   );
@@ -168,28 +186,31 @@ export function FileHeader({ floating = false }: { floating?: boolean }) {
     <div
       className={cn(
         "file-header flex min-w-0 items-center gap-1",
-        floating ? "h-10 rounded-xl border bg-popover p-1 pr-1.5 shadow-overlay" : "h-11 flex-none border-b px-1.5",
+        floating
+          ? "h-10 rounded-xl border bg-popover p-1 pr-1.5 shadow-overlay [--status-ring:var(--color-popover)]"
+          : "h-11 flex-none border-b px-1.5",
       )}
     >
       {/* The name starts with the visible text (for voice control), then says what it is. */}
-      <MenuButton
-        className={cn(
-          buttonVariants({ variant: "ghost", size: "lg" }),
-          "min-w-0 gap-2 px-1.5 text-xs font-normal [&_svg]:text-muted-foreground",
-        )}
-        label={`${server?.name ?? "design"}, main menu`}
-        title="Main menu"
-        items={items}
-      >
-        <Mark />
-        <span className="flex min-w-0 flex-col items-start leading-tight">
-          <span className="max-w-full truncate font-semibold text-foreground">{server?.name ?? "…"}</span>
-        </span>
-        <ChevronDown className="size-3 flex-none" aria-hidden />
-      </MenuButton>
+      <span className="relative flex min-w-0">
+        <MenuButton
+          className={cn(
+            buttonVariants({ variant: "ghost", size: "lg" }),
+            "h-8 min-w-0 gap-2 px-1.5 text-[13px] font-normal [&_svg]:text-muted-foreground",
+          )}
+          label={`${server?.name ?? "design"}, main menu`}
+          title="Main menu"
+          items={items}
+        >
+          <Mark />
+          <span className="min-w-0 truncate font-semibold tracking-[-0.01em] text-foreground">{server?.name ?? "…"}</span>
+          <ChevronDown className="size-3 flex-none" aria-hidden />
+        </MenuButton>
+        {/* On the mark's corner (6px padding + 22px mark). */}
+        <Status className="top-[calc(50%+6px)] left-[23px]" />
+      </span>
       <span className="flex-1" />
       {role === "view" && <Badge variant="secondary">View only</Badge>}
-      <Status />
       {floating && (
         <Button
           variant="ghost"
@@ -211,7 +232,7 @@ export function RailMenu() {
   const items = useMainMenu();
   const server = useEditor((s) => s.server);
   return (
-    <div className="flex flex-col items-center gap-1.5 pb-1">
+    <div className="relative pb-1">
       <MenuButton
         className={cn(buttonVariants({ variant: "ghost", size: "icon-lg" }))}
         label={`${server?.name ?? "design"}, main menu`}
@@ -220,7 +241,8 @@ export function RailMenu() {
       >
         <Mark />
       </MenuButton>
-      <Status compact />
+      {/* On the mark's corner (5px inset + 22px mark). */}
+      <Status className="top-[22px] left-[22px]" />
     </div>
   );
 }

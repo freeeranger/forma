@@ -436,7 +436,7 @@ function AskAI({ r }: { r: Rect }) {
     <button
       type="button"
       // `ask-ai`: a test hook.
-      className="ask-ai pointer-events-auto absolute flex h-5 -translate-x-full translate-y-2 items-center gap-1 rounded-full bg-ai px-2 text-2xs font-medium whitespace-nowrap text-white shadow-overlay hover:brightness-110 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring dark:bg-violet-700"
+      className="ask-ai pointer-events-auto absolute flex h-5 -translate-x-full translate-y-2 items-center gap-1 rounded-full bg-ai px-2 text-2xs font-medium whitespace-nowrap text-white shadow-[0_1px_2px_rgb(0_0_0/0.25),0_0_0_1px_rgb(255_255_255/0.08)_inset] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring dark:bg-violet-700"
       style={{ left: right, top: r.y + r.h }}
       title={withKeys("Ask AI about the selection", "Mod+L")}
       onPointerDown={(e) => e.stopPropagation()}

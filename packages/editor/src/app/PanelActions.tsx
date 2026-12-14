@@ -124,15 +124,17 @@ function AgentUndo() {
   return (
     // `agent-undo`: a test hook.
     <span className="agent-undo inline-flex flex-none items-center" role="group" aria-label="AI changes">
+      {/* One icon: undo, with the AI's sparkle on its corner. */}
       <Button
         variant="ghost"
-        className="gap-0.5 px-1.5 text-ai hover:bg-ai-soft hover:text-ai"
+        size="icon"
+        className="relative text-ai hover:bg-ai-soft hover:text-ai"
         disabled={!history.undo}
         title={history.undo ? `Undo ${history.undo}` : "Undo AI"}
         onClick={() => agentUndo()}
       >
         <Undo2 className="size-4" aria-hidden />
-        <Sparkles className="size-3" aria-hidden />
+        <Sparkles className="absolute top-0.5 right-0.5 size-2.5 fill-current" aria-hidden />
         <span className="sr-only">Undo AI</span>
       </Button>
       {history.redo && (

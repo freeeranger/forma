@@ -79,7 +79,7 @@ function PageRow({ id, name, index }: { id: string; name: string; index: number 
     <li
       className={cn(
         "page-row group/page relative flex h-7 items-center rounded-md pr-1",
-        current ? "is-current bg-primary-soft" : "hover:bg-muted",
+        current ? "is-current bg-muted" : "hover:bg-muted/60",
         // Drop line between pages (the row is the positioning box).
         drop === "before" &&
           "before:pointer-events-none before:absolute before:inset-x-2 before:-top-px before:h-0.5 before:rounded-full before:bg-primary",
