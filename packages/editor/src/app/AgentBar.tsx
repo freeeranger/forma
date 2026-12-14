@@ -1,5 +1,5 @@
 /** At the top of the canvas while agents work: what they're doing, and following them (or not). */
-import { Sparkles } from "lucide-react";
+import { Sparkles } from "@/ui/icons";
 import { FollowPill, FollowToggle } from "../canvas/FollowAI";
 import { cn } from "../lib/utils";
 import { useEditor } from "../state/store";

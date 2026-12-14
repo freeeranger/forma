@@ -3,7 +3,7 @@
  * A combobox with a listbox; arrows move, Enter runs, Escape closes.
  */
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
-import { FileText, Frame } from "lucide-react";
+import { FileText, Frame } from "@/ui/icons";
 import { framesOnPage, layerName, listPages } from "@design/core";
 import { ACTIONS, available } from "../commands/actions";
 import { zoomToSelection } from "../commands/editing";

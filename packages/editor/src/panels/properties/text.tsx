@@ -1,6 +1,6 @@
 /** Typography section of the properties panel (font, size, spacing, color, alignment, decoration, case). */
-import { Pilcrow, WrapText } from "lucide-react";
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Italic, Strikethrough, Underline } from "lucide-react";
+import { Pilcrow, WrapText } from "@/ui/icons";
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Italic, Strikethrough, Underline } from "@/ui/icons";
 import { addFrameCss, frameOf } from "@design/core";
 import { doc, LOCAL } from "../../state/doc";
 import { ColorField, IconButton, NumberField, Row, Section, Segmented, SelectField, TextField } from "./controls";

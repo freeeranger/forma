@@ -1,10 +1,10 @@
 /** What the right-click menu offers: for the selection (canvas or Layers panel), for empty canvas, and for pages. */
-import { PenTool } from "lucide-react";
+import { PenTool } from "@/ui/icons";
 import { canEditPoints, startVectorEdit } from "../canvas/vector";
 import { isVector } from "../canvas/selection";
-import { AlignStartVertical, ArrowRightLeft, FileText, Layers, MessageSquarePlus, Pencil, Play, Trash2 } from "lucide-react";
+import { AlignStartVertical, ArrowRightLeft, FileText, Layers, MessageSquarePlus, Pencil, Play, Trash2 } from "@/ui/icons";
 import { frameInfo, frameOf, getNode, isFrame, layerName, listPages } from "@design/core";
-import { SquaresUnite } from "lucide-react";
+import { SquaresUnite } from "@/ui/icons";
 import type { BoolOp } from "@design/core";
 import { setBooleanPreview } from "../canvas/shapeBuilder";
 import { ALIGN_ACTIONS, BOOL_ACTIONS, item as anyItem, preview, togglePanels } from "./actions";

@@ -5,7 +5,7 @@
  * Reduced motion: it jumps instead of gliding.
  */
 import { useEffect, useImperativeHandle, useRef, type ReactNode, type Ref } from "react";
-import { ArrowDown } from "lucide-react";
+import { ArrowDown } from "@/ui/icons";
 import { StickToBottom, useStickToBottomContext, type StickToBottomContext } from "use-stick-to-bottom";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";

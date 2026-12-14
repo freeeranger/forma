@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
-import { Blend, Scan } from "lucide-react";
+import { Blend, Scan } from "@/ui/icons";
 import {
   AddButton,
   AddMenu,

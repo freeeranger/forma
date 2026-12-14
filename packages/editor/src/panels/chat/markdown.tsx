@@ -6,7 +6,7 @@
  * open safely in a new tab, and anything but http(s) and mailto stays text.
  */
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy } from "@/ui/icons";
 import { Streamdown, type Components } from "streamdown";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";

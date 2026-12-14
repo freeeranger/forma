@@ -4,7 +4,7 @@
  * tinted bar says what it means and how to get back, and the canvas shows it: the frame at
  * that width, or the layer in that state.
  */
-import { Monitor, Smartphone, Tablet, X } from "lucide-react";
+import { Monitor, Smartphone, Tablet, X } from "@/ui/icons";
 import { BREAKPOINTS, clearOverrides, overrideKeys, overrideLabel, STATES, type OverrideKey } from "@design/core";
 import { doc, LOCAL, undoManager } from "../../state/doc";
 import { useEditor, type StyleTarget } from "../../state/store";

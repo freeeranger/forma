@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog as Base } from "@base-ui/react/dialog";
-import { X } from "lucide-react";
+import { X } from "@/ui/icons";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 

@@ -8,7 +8,7 @@
  * back as soon as something is off-screen (zoomed in, panned, a frame added).
  */
 import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { X } from "lucide-react";
+import { X } from "@/ui/icons";
 import { frameInfo, getNode, layerName, styleOf } from "@design/core";
 import { zoomToRects } from "../commands/editing";
 import { doc } from "../state/doc";

@@ -1,6 +1,6 @@
 /** All comments on the current page (or the whole design), open or resolved. */
 import { useState } from "react";
-import { X } from "lucide-react";
+import { X } from "@/ui/icons";
 import { listComments, listPages, needsAI } from "@design/core";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";

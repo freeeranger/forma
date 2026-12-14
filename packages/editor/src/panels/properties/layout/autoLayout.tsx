@@ -12,7 +12,7 @@ import {
   Scan,
   SquareDashed,
   WrapText,
-} from "lucide-react";
+} from "@/ui/icons";
 import { elementFor } from "../../../canvas/renderer";
 import { addAutoLayout } from "../../../commands/editing";
 import { AddButton, IconButton, NumberField, RemoveButton, Row, Section, Segmented, SelectField, TextField } from "../controls";

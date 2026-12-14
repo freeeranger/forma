@@ -4,7 +4,7 @@
  * delete it. "New chat" keeps the previous conversation here.
  */
 import { useState } from "react";
-import { History, Trash2 } from "lucide-react";
+import { History, Trash2 } from "@/ui/icons";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/ui/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/ui/popover";

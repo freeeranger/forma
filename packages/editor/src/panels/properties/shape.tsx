@@ -1,5 +1,5 @@
 /** Line and Vector sections: paint and shape of lines (core/shapes.ts), vectors, polygons and stars (core/vector.ts). */
-import { ArrowLeft, ArrowRight, Hexagon, Minus, PenTool, Star as StarIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, Hexagon, Minus, PenTool, Star as StarIcon } from "@/ui/icons";
 import { attrsOf, getNode, regenerateShape, setAttributes, updateLine, type Heads } from "@design/core";
 import { doc, LOCAL, undoManager } from "../../state/doc";
 import { captureFrame, commit, pathOf, startVectorEdit, unkey } from "../../canvas/vector";

@@ -1,6 +1,6 @@
 /** The editor's one-line messages, bottom center. Hovering or focusing one keeps it open. */
 import { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { X } from "@/ui/icons";
 import { cn } from "../lib/utils";
 import { useEditor } from "../state/store";
 import { Button } from "../ui/button";

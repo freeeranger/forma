@@ -1,5 +1,5 @@
 /** Right side: Design / Prototype / Code for the selection, or the comments list in comment mode. */
-import { PanelRightClose } from "lucide-react";
+import { PanelRightClose } from "@/ui/icons";
 import { withKeys } from "../commands/keys";
 import { setPanels, useEditor, type RightTab } from "../state/store";
 import { PanelTabs } from "../ui/Tabs";

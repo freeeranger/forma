@@ -14,7 +14,7 @@ import {
   Sparkles,
   SquarePen,
   X,
-} from "lucide-react";
+} from "@/ui/icons";
 import { getNode, layerName, listPages } from "@design/core";
 import { Button } from "@/ui/button";
 import { FollowToggle } from "../../canvas/FollowAI";

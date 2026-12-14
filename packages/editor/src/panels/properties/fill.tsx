@@ -8,7 +8,7 @@
  */
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { HexAlphaColorPicker } from "react-colorful";
-import { Image as ImageIcon, Upload } from "lucide-react";
+import { Image as ImageIcon, Upload } from "@/ui/icons";
 import { leadingUrl, parseFunction, tokensCss } from "@design/core";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";

@@ -64,7 +64,7 @@ test("shapes, lines and the fill editor @browsers", async ({ call, editor: page,
       `Shift draws a circle (${ellipse?.style})`,
     );
     check((await selectedName()) === "Ellipse", "…and selects it");
-    check((await page.locator(".layer-row.is-selected svg.lucide-circle").count()) === 1, "the layer shows an ellipse icon");
+    check((await page.locator(".layer-row.is-selected svg.icon-circle").count()) === 1, "the layer shows an ellipse icon");
   });
 
   await test.step("line", async () => {

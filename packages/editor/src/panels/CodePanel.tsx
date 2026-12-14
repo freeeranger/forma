@@ -1,6 +1,6 @@
 /** Code tab (developer handoff): clean HTML and CSS for the selection, to copy or download. */
 import { useState } from "react";
-import { Copy, Download } from "lucide-react";
+import { Copy, Download } from "@/ui/icons";
 import { exportCode, exportFramePage, frameInfo, getNode, isFrame, tokensCss, type CodeMode } from "@design/core";
 import { framesBase } from "../lib/api";
 import { doc } from "../state/doc";

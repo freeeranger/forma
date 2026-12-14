@@ -3,7 +3,7 @@
  * and menu, boolean operations, and the Insert menu. Its menus open upward, tooltips above.
  */
 import { Fragment, useEffect, useState } from "react";
-import { SquarePlus, ChevronDown } from "lucide-react";
+import { SquarePlus, ChevronDown } from "@/ui/icons";
 import { attrsOf, getNode, type BoolOp } from "@design/core";
 import { canBoolean, booleanSelection } from "../commands/shapes";
 import { setBooleanPreview } from "../canvas/shapeBuilder";

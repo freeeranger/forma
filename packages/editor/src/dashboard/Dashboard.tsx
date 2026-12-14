@@ -1,6 +1,6 @@
 /** Hosted mode home: your files and files shared with you, sharing, connectors and settings. */
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { LogOut, Pencil, Plus, Share2, Trash2 } from "lucide-react";
+import { LogOut, Pencil, Plus, Share2, Trash2 } from "@/ui/icons";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { api, type ServerInfo } from "../lib/api";

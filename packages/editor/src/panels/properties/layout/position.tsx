@@ -1,4 +1,4 @@
-import { MoveHorizontal, MoveVertical, RotateCw } from "lucide-react";
+import { MoveHorizontal, MoveVertical, RotateCw } from "@/ui/icons";
 import { getNode, parentOf, setStyles } from "@design/core";
 import { doc, LOCAL, undoManager } from "../../../state/doc";
 import { elementFor } from "../../../canvas/renderer";

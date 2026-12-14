@@ -5,7 +5,7 @@
  * instance, one select per variant property, the property values, and reset /
  * detach. Every change is one undo step.
  */
-import { Component, CopyPlus, Diamond, Eye, Type, X } from "lucide-react";
+import { Component, CopyPlus, Diamond, Eye, Type, X } from "@/ui/icons";
 import {
   addVariantProperty,
   bindProperty,

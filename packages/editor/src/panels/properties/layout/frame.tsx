@@ -1,7 +1,7 @@
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff } from "@/ui/icons";
 import { GUIDE_COLORS, guidesOf, newGuide, setGuides, toggleGuides, type LayoutGuide } from "../../../canvas/guides";
 import { useEditor } from "../../../state/store";
-import { Columns2, Rows2 } from "lucide-react";
+import { Columns2, Rows2 } from "@/ui/icons";
 import { attrsOf, frameInfo, getNode, parseTokenModes, setAttributes, tokensCss, updateFrame } from "@design/core";
 import { doc, LOCAL, undoManager } from "../../../state/doc";
 import { elementFor } from "../../../canvas/renderer";

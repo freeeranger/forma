@@ -45,8 +45,8 @@ import {
   Rows3,
   TextCursorInput,
   Video,
-  type LucideIcon,
-} from "lucide-react";
+  type IconComponent,
+} from "@/ui/icons";
 import {
   attrsOf,
   childrenOf,
@@ -65,7 +65,7 @@ import {
   textContent,
 } from "@design/core";
 import { toggleAttr } from "../commands/editing";
-import { Blend, Contrast, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite } from "lucide-react";
+import { Blend, Contrast, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite } from "@/ui/icons";
 import { isMaskLayer } from "../commands/shapes";
 import { currentFrames } from "../state/page";
 import { doc, LOCAL, undoManager } from "../state/doc";
@@ -122,7 +122,7 @@ function iconFor(id: string) {
 }
 
 /** Elements whose tag says more than "text" or "box": the icon shows it, so the row doesn't need the tag. */
-const TAG_ICONS: Record<string, LucideIcon> = {
+const TAG_ICONS: Record<string, IconComponent> = {
   h1: Heading,
   h2: Heading,
   h3: Heading,

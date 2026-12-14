@@ -7,7 +7,7 @@
  * show as removable thumbnails above the text.
  */
 import { useLayoutEffect, useRef, type ClipboardEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { ArrowUp, CircleAlert, ImagePlus, LoaderCircle, Square, X } from "lucide-react";
+import { ArrowUp, CircleAlert, ImagePlus, LoaderCircle, Square, X } from "@/ui/icons";
 import { Button } from "@/ui/button";
 import { Textarea } from "@/ui/textarea";
 

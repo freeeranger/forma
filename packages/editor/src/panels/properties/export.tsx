@@ -7,7 +7,7 @@
  */
 import { useState } from "react";
 import { create } from "zustand";
-import { Loader2 } from "lucide-react";
+import { Loader2 } from "@/ui/icons";
 import { layerName } from "@design/core";
 import { apiUrl } from "../../lib/api";
 import { doc } from "../../state/doc";

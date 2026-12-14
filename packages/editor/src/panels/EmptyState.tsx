@@ -5,7 +5,7 @@
  * MCP. Also the "connect your agent" command it shares with the Design tab.
  */
 import { useState, type KeyboardEvent } from "react";
-import { ArrowUp, Check, Copy, FileText, Sparkles } from "lucide-react";
+import { ArrowUp, Check, Copy, FileText, Sparkles } from "@/ui/icons";
 import { briefText } from "@design/core";
 import { doc } from "../state/doc";
 import { canEdit, useEditor } from "../state/store";

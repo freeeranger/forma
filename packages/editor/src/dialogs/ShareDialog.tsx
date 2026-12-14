@@ -1,6 +1,6 @@
 /** Sharing a hosted file: links (view or edit), members by email, and the MCP URL for AI connectors. */
 import { useEffect, useState } from "react";
-import { Copy, Trash2 } from "lucide-react";
+import { Copy, Trash2 } from "@/ui/icons";
 import { api } from "../lib/api";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";

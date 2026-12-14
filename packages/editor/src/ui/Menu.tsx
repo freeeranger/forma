@@ -8,7 +8,7 @@
  */
 import { useEffect, useRef, useState, type ComponentType, type ReactNode, type Ref } from "react";
 import { Menu as M } from "@base-ui/react/menu";
-import { Check, ChevronRight } from "lucide-react";
+import { Check, ChevronRight } from "@/ui/icons";
 import { create } from "zustand";
 import { cn } from "@/lib/utils";
 import { formatKeys } from "../commands/keys";

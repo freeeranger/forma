@@ -4,7 +4,7 @@
  * and one click from editing.
  */
 import { briefText } from "@design/core";
-import { Pencil, Plus } from "lucide-react";
+import { Pencil, Plus } from "@/ui/icons";
 import { doc } from "../../state/doc";
 import { canEdit, useEditor } from "../../state/store";
 import { Button } from "../../ui/button";

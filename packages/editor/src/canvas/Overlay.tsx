@@ -5,7 +5,7 @@ import { elementFor, frameHosts } from "./renderer";
 import { isLine, lineEndsOnScreen } from "./selection";
 import { guideShapes } from "./guides";
 import { HANDLES, type Handle } from "./gestures";
-import { Sparkles } from "lucide-react";
+import { Sparkles } from "@/ui/icons";
 import { withKeys } from "../commands/keys";
 
 // Static class strings (the overlay re-renders often, so nothing is computed per box).

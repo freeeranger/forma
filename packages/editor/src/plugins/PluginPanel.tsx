@@ -1,6 +1,6 @@
 /** A running plugin: its UI in a sandboxed frame, floating over the canvas. */
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { X } from "@/ui/icons";
 import { apiUrl } from "../lib/api";
 import { cn } from "../lib/utils";
 import { Button } from "../ui/button";

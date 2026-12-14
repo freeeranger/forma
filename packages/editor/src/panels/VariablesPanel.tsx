@@ -4,7 +4,7 @@
  * updates every layer that uses it.
  */
 import { useEffect, useState } from "react";
-import { Braces, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { Braces, Plus, RotateCcw, Trash2 } from "@/ui/icons";
 import {
   deleteToken,
   parseTokenModes,

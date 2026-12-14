@@ -6,7 +6,7 @@
  * behind "Other providers…".
  */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { CircleAlert, RefreshCw, Sparkles } from "lucide-react";
+import { CircleAlert, RefreshCw, Sparkles } from "@/ui/icons";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";

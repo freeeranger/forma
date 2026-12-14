@@ -5,7 +5,7 @@
  * reply loaded from earlier starts folded.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Brain, ChevronDown } from "lucide-react";
+import { Brain, ChevronDown } from "@/ui/icons";
 import { cn } from "@/lib/utils";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, collapsibleMotion } from "@/ui/collapsible";
 import { Markdown } from "../markdown";

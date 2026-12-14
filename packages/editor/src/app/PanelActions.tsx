@@ -2,7 +2,7 @@
  * The top of the right panel (like Figma): who's here, the AI's changes, comments, the AI chat,
  * preview, share and zoom. With the right panel hidden it floats at the canvas's top right.
  */
-import { ChevronDown, MessageSquare, PanelRightOpen, Play, Redo2, Share2, Sparkles, Undo2 } from "lucide-react";
+import { ChevronDown, MessageSquare, PanelRightOpen, Play, Redo2, Share2, Sparkles, Undo2 } from "@/ui/icons";
 import { ACTIONS, item, preview, toggleChat } from "../commands/actions";
 import { fileId } from "../lib/api";
 import { agentUndo, sendPresence } from "../state/doc";

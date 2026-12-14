@@ -6,7 +6,7 @@
  * variations.ts (options are frames with data-variation-of).
  */
 import { useEffect, useRef, useState, type SyntheticEvent } from "react";
-import { Check, Layers2, X } from "lucide-react";
+import { Check, Layers2, X } from "@/ui/icons";
 import { frameInfo, frameOf, getNode, keepVariation, discardVariations, layerName, variationSets, type VariationSet } from "@design/core";
 import { cn } from "@/lib/utils";
 import { doc, LOCAL, undoManager } from "../state/doc";

@@ -8,7 +8,7 @@
  * line of what they did ("Looked around and drew Landing") a moment after.
  */
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Eye, LoaderCircle, X } from "lucide-react";
+import { Check, ChevronDown, Eye, LoaderCircle, X } from "@/ui/icons";
 import { cn } from "@/lib/utils";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, collapsibleMotion } from "@/ui/collapsible";
 import type { Part } from "../store";

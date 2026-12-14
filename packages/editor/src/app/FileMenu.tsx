@@ -4,7 +4,7 @@
  * left panel hidden, floats at the canvas's top left.
  */
 import { useEffect, useState } from "react";
-import { ChevronDown, LayoutDashboard, PanelLeftOpen, Puzzle } from "lucide-react";
+import { ChevronDown, LayoutDashboard, PanelLeftOpen, Puzzle } from "@/ui/icons";
 import { item, toggleChat } from "../commands/actions";
 import { api } from "../lib/api";
 import { alignSubmenu, booleanSubmenu, shapeItems } from "../commands/contextMenus";

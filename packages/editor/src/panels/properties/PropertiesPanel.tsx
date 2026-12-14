@@ -1,6 +1,6 @@
 /** The Design tab: the selected layers' properties, section by section (layout, appearance, text, attributes, raw CSS). */
 import { useRef, type ReactNode } from "react";
-import { Upload, X } from "lucide-react";
+import { Upload, X } from "@/ui/icons";
 import { attrsOf, getNode, isFrame, isOverrideAttr, layerName, overrideLabel, setAttributes, setTag, updateFrame } from "@design/core";
 import { doc, LOCAL, undoManager } from "../../state/doc";
 import { useEditor } from "../../state/store";

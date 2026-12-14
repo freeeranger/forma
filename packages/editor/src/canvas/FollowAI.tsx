@@ -3,7 +3,7 @@
  * View menu via actions.ts) and the canvas indicator that shows the view is
  * following an agent, with a way to stop. Behavior is in follow.ts.
  */
-import { LocateFixed, LocateOff } from "lucide-react";
+import { LocateFixed, LocateOff } from "@/ui/icons";
 import { cn } from "@/lib/utils";
 import { setFollowAI, useEditor } from "../state/store";
 import { Button } from "../ui/button";

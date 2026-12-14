@@ -6,7 +6,7 @@
  */
 import { Children, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { HexAlphaColorPicker } from "react-colorful";
-import { ChevronDown, Minus, Plus } from "lucide-react";
+import { ChevronDown, Minus, Plus } from "@/ui/icons";
 import { tokensCss } from "@design/core";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";

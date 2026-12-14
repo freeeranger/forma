@@ -4,7 +4,7 @@
  * links (data-link) navigate between frames on click, with their transition.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ExternalLink, X } from "lucide-react";
+import { ArrowLeft, ExternalLink, X } from "@/ui/icons";
 import { Button } from "@/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/ui/native-select";
 import { Segmented } from "@/ui/segmented";

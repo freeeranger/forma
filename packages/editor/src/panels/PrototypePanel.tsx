@@ -1,5 +1,5 @@
 /** Prototype tab: link layers to frames ("on click, go to…") and play the result. */
-import { Link2, Play, X } from "lucide-react";
+import { Link2, Play, X } from "@/ui/icons";
 import { Button } from "@/ui/button";
 import { attrsOf, frameInfo, frameOf, framesOnPage, getNode, isFrame, layerName, listPages, nodesOf, setAttributes } from "@design/core";
 import { doc, LOCAL, undoManager } from "../state/doc";

@@ -50,7 +50,7 @@ import {
   ZoomOut,
   Search,
   FileText,
-  Map as MapIcon,
+  MapIcon,
   LocateFixed,
   Layers2,
   AlignStartVertical,
@@ -62,7 +62,7 @@ import {
   AlignHorizontalSpaceAround,
   AlignVerticalSpaceAround,
   ImageDown,
-} from "lucide-react";
+} from "@/ui/icons";
 import { frameOf, getNode, instanceMain, instanceRootOf, isComponent, isDirectInstance } from "@design/core";
 import {
   addAutoLayout,
@@ -105,7 +105,7 @@ import {
   ToggleRight,
   Triangle,
   Video,
-} from "lucide-react";
+} from "@/ui/icons";
 import { insertElement, type ElementKind } from "./insert";
 import {
   SquaresExclude,
@@ -119,7 +119,7 @@ import {
   SquareDashed,
   Grid2x2,
   WandSparkles,
-} from "lucide-react";
+} from "@/ui/icons";
 import {
   booleanSelection,
   canBoolean,

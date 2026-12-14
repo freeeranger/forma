@@ -1,6 +1,6 @@
 /** Components, icons (Iconify search) and images (the design's assets folder). Drag onto the canvas or click to insert. */
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Component, Search, Upload } from "lucide-react";
+import { ChevronDown, ChevronRight, Component, Search, Upload } from "@/ui/icons";
 import { frameOf, listComponents, listComponentSets } from "@design/core";
 import { api, apiUrl } from "../../lib/api";
 import { uploadImage } from "../../commands/editing";

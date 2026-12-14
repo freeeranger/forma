@@ -13,7 +13,7 @@ import {
   AlignStartHorizontal,
   AlignStartVertical,
   AlignVerticalSpaceAround,
-} from "lucide-react";
+} from "@/ui/icons";
 import type { ComponentType } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";

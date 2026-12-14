@@ -17,7 +17,7 @@ import {
   SwatchBook,
   Trash2,
   X,
-} from "lucide-react";
+} from "@/ui/icons";
 import { createPage, deletePage, framesOnPage, listPages, movePage, renamePage } from "@design/core";
 import { cn } from "@/lib/utils";
 import { doc, LOCAL, undoManager } from "../state/doc";
