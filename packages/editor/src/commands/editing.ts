@@ -41,9 +41,10 @@ import { formatKeys } from "./keys";
 import { currentFrames, goToPage } from "../state/page";
 import { canEdit } from "../state/store";
 import { useEditor } from "../state/store";
-import { isAbsoluteEl, layerRect, layoutAxis, unionRect, viewportEl } from "../canvas/geometry";
+import { isAbsoluteEl, layerRect, layoutAxis, toScreenRect, unionRect, viewportEl } from "../canvas/geometry";
+import { frameBox } from "../canvas/frameGeometry";
 import { placeImage } from "../canvas/gestures";
-import { elementFor, frameHosts } from "../canvas/renderer";
+import { elementFor } from "../canvas/renderer";
 import { elementChildren, hasAttr, hitAtPoint, isContainer, topLevelOnly } from "../canvas/selection";
 import { isShapeGroup, ungroupShapes } from "./shapes";
 
@@ -424,10 +425,11 @@ export function zoomToRects(rects: { x: number; y: number; w: number; h: number 
 }
 
 export function zoomToFit() {
-  const vr = viewportEl().getBoundingClientRect();
+  // From the frames' index: frames out of view may not be drawn, and measuring them would draw them.
   const rects = currentFrames()
-    .map((id) => layerRect(id, vr))
-    .filter((r): r is NonNullable<typeof r> => !!r);
+    .map((id) => frameBox(id))
+    .filter((r): r is NonNullable<typeof r> => !!r)
+    .map(toScreenRect);
   zoomToRects(rects.map((r) => ({ ...r, y: r.y - 24, h: r.h + 24 })));
 }
 
@@ -494,7 +496,7 @@ export async function insertImageFile(file: File, at: { x: number; y: number; hi
       point =
         r && target && isContainer(target)
           ? { x: vr.left + r.x + 8, y: vr.top + r.y + 8, hit: target }
-          : { x: mid.x, y: mid.y, hit: hitAtPoint(mid.x, mid.y, frameHosts()) };
+          : { x: mid.x, y: mid.y, hit: hitAtPoint(mid.x, mid.y) };
     }
     placeImage(src, { w, h }, point, point.hit, file.name.replace(/\.[^.]+$/, "").slice(0, 40) || "Image");
   } catch (e) {

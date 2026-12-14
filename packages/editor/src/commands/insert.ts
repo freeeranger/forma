@@ -8,7 +8,6 @@ import { createFrame, getNode, parentOf, pasteHTML, setStyles } from "@design/co
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { useEditor } from "../state/store";
 import { elementChildren, hitAtPoint, isContainer } from "../canvas/selection";
-import { frameHosts } from "../canvas/renderer";
 import { spotIn } from "../canvas/gestures";
 import { toWorld, viewportEl } from "../canvas/geometry";
 
@@ -77,7 +76,7 @@ function target(): string | null {
     if (p) return p;
   }
   const r = viewportEl().getBoundingClientRect();
-  const hit = hitAtPoint(r.left + r.width / 2, r.top + r.height / 2, frameHosts());
+  const hit = hitAtPoint(r.left + r.width / 2, r.top + r.height / 2);
   if (!hit) return null;
   let cur: string | null = hit;
   while (cur && !isContainer(cur)) cur = parentOf(getNode(doc, cur)!);

@@ -1,10 +1,11 @@
 /** Other people's pointers on this page, with their names. */
 import { useEditor } from "../state/store";
+import { useDrawnZoom } from "./motion";
 
 export function PeerCursors() {
   const peers = useEditor((s) => s.peers);
   const page = useEditor((s) => s.page);
-  const zoom = useEditor((s) => s.camera.zoom);
+  const zoom = useDrawnZoom(); // screen size for the drawn zoom: no re-render per camera move (motion.ts)
   const me = useEditor((s) => s.me?.user.id);
   return (
     <>

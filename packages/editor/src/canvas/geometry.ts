@@ -2,8 +2,11 @@ import { guideShapes } from "./guides";
 import { childrenOf, frameOf, getNode, isFrame, parentOf } from "@design/core";
 import { doc } from "../state/doc";
 import { useEditor, type Guide, type Rect } from "../state/store";
-import { elementFor, frameHosts } from "./renderer";
+import { elementFor } from "./renderer";
+import { frameBox, hostsAt } from "./frameGeometry";
+import { currentFrames } from "../state/page";
 import { elementChildren, isContainer } from "./selection";
+import { drawnCamera } from "./motion";
 
 export function viewportEl(): HTMLElement {
   return document.querySelector<HTMLElement>(".viewport")!;
@@ -29,10 +32,22 @@ export function unionRect(rects: Rect[]): Rect | null {
 
 export const intersects = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-/** Viewport point → canvas (world) coordinates. */
+/** Viewport point → canvas (world) coordinates (as drawn: motion.ts drawnCamera). */
 export function toWorld(vx: number, vy: number) {
-  const { camera } = useEditor.getState();
+  const camera = drawnCamera(useEditor.getState().camera);
   return { x: (vx - camera.x) / camera.zoom, y: (vy - camera.y) / camera.zoom };
+}
+
+/** A world rect → viewport coordinates (what the overlay draws in), as drawn now. */
+export function toScreenRect(r: Rect): Rect {
+  const c = drawnCamera(useEditor.getState().camera);
+  return { x: r.x * c.zoom + c.x, y: r.y * c.zoom + c.y, w: r.w * c.zoom, h: r.h * c.zoom };
+}
+
+/** A viewport rect → world coordinates, as drawn now. */
+export function toWorldRect(r: Rect): Rect {
+  const c = drawnCamera(useEditor.getState().camera);
+  return { x: (r.x - c.x) / c.zoom, y: (r.y - c.y) / c.zoom, w: r.w / c.zoom, h: r.h / c.zoom };
 }
 
 export function clientToViewport(cx: number, cy: number) {
@@ -113,15 +128,16 @@ export function snapRect(
   return { dx, dy, guides };
 }
 
-/** Rects to snap against: sibling frames, or siblings + parent of a layer. */
+/** Rects to snap against: the other frames (from the frames' index), or siblings + parent of a layer. */
 export function snapTargets(ids: string[]): Rect[] {
   const vr = viewportEl().getBoundingClientRect();
   const moving = new Set(ids);
   if (ids.every((id) => isFrame(getNode(doc, id)))) {
-    return [...frameHosts()]
-      .map((h) => h.shadowRoot?.querySelector("[data-frame]"))
-      .filter((el): el is Element => !!el && !moving.has(el.getAttribute("data-id")!))
-      .map((el) => rectOf(el, vr));
+    return currentFrames()
+      .filter((id) => !moving.has(id))
+      .map((id) => frameBox(id))
+      .filter((b): b is Rect => !!b)
+      .map(toScreenRect);
   }
   const parent = parentOf(getNode(doc, ids[0])!);
   if (!parent) return [];
@@ -150,9 +166,7 @@ export type Drop = { parent: string; index: number; line: Rect };
 export function dropAt(cx: number, cy: number, moving: Set<string>, isMoving: (id: string) => boolean): Drop | null {
   const vr = viewportEl().getBoundingClientRect();
   let under: Element | null = null;
-  for (const host of frameHosts()) {
-    const r = host.getBoundingClientRect();
-    if (cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) continue;
+  for (const host of hostsAt(cx, cy)) {
     under =
       (host.shadowRoot?.elementsFromPoint(cx, cy) ?? []).find((el) => {
         const id = el.getAttribute("data-id");

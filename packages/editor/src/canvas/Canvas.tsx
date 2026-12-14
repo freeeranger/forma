@@ -37,7 +37,7 @@ import {
 import { clientToViewport, toWorld } from "./geometry";
 import { Overlay } from "./Overlay";
 import { PeerCursors } from "./PeerCursors";
-import { elementFor, frameHosts } from "./renderer";
+import { elementFor } from "./renderer";
 import { deeper, hitAtPoint, hitFromEvent, isTextEditable, lineNear, resolveClick } from "./selection";
 import { startTextEdit, stopTextEdit } from "./textEdit";
 import { canvasMenu, selectionMenu } from "../commands/contextMenus";
@@ -47,6 +47,8 @@ import { layerRect } from "./geometry";
 import { SelectionAnnouncer } from "./SelectionAnnouncer";
 import { Variations } from "./Variations";
 import { onCanvasWheel } from "./wheel";
+import { drawnCamera, onCameraRest } from "./motion";
+import "./culling";
 import { useChanges } from "../state/changes";
 
 // Tool cursors; Space held is a temporary hand.
@@ -81,7 +83,10 @@ if (typeof window !== "undefined") {
   window.addEventListener("pointerdown", () => (lastKeyWasTab = false), true);
 }
 
-const worldTransform = (c: Camera) => `translate(${c.x}px, ${c.y}px) scale(${c.zoom})`;
+const worldTransform = (camera: Camera) => {
+  const c = drawnCamera(camera);
+  return `translate(${c.x}px, ${c.y}px) scale(${c.zoom})`;
+};
 
 /** Where a comment pin goes: a frame and an offset in it, or canvas coordinates. */
 function commentSpot(e: ReactPointerEvent) {
@@ -108,31 +113,37 @@ export function Canvas() {
   const frames = currentFrames();
 
   // The camera moves the world directly, without re-rendering the canvas (it changes every frame of a pan or zoom).
-  // While a pan goes on, the world is its own compositor layer, so it moves pixels instead of repainting; not while
-  // zooming (a layer keeps its raster scale, so the frames would blur), and not at rest.
+  // The world is its own compositor layer (will-change: transform), so a pan or a zoom moves and scales its pixels:
+  // nothing is painted or rasterized again while the camera moves (motion.ts). A layer keeps the scale it was
+  // rasterized at, so after a zoom, once the camera rests, the world leaves its layer for one frame and comes
+  // back: rasterized again at the new scale, sharp.
   useLayoutEffect(() => {
-    let rest = 0;
-    let zoom = useEditor.getState().camera.zoom;
-    const apply = (c: Camera, moving: boolean) => {
-      const el = world.current;
-      if (!el) return;
-      el.style.transform = worldTransform(c);
-      window.clearTimeout(rest);
-      if (c.zoom !== zoom) {
-        el.style.willChange = "";
-        // Only on the labels: a custom property on the world would restyle every layer of every frame.
-        for (const label of el.querySelectorAll<HTMLElement>(":scope > .frame-label")) label.style.setProperty("--zoom", String(c.zoom));
-        zoom = c.zoom;
-      } else if (moving) {
-        el.style.willChange = "transform";
-        rest = window.setTimeout(() => (el.style.willChange = ""), 150);
-      }
+    const el = world.current!;
+    let rasterZoom = useEditor.getState().camera.zoom;
+    let raf = 0;
+    const promote = () => {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      el.style.willChange = "transform";
     };
-    apply(useEditor.getState().camera, false);
-    const off = useEditor.subscribe((s, prev) => s.camera !== prev.camera && apply(s.camera, true));
+    promote();
+    const offCamera = useEditor.subscribe((s, prev) => {
+      if (s.camera === prev.camera) return;
+      el.style.transform = worldTransform(s.camera);
+      if (raf) promote(); // moving again before the sharpening finished: keep the layer
+    });
+    const offRest = onCameraRest(() => {
+      const zoom = useEditor.getState().camera.zoom;
+      if (zoom === rasterZoom) return;
+      rasterZoom = zoom;
+      el.style.willChange = "auto";
+      // Two frames: the first is drawn without the layer (the browser rasterizes it), the second brings it back.
+      raf = requestAnimationFrame(() => (raf = requestAnimationFrame(promote)));
+    });
     return () => {
-      off();
-      window.clearTimeout(rest);
+      offCamera();
+      offRest();
+      cancelAnimationFrame(raf);
     };
   }, []);
 
@@ -315,7 +326,7 @@ export function Canvas() {
   };
   const onDrop = (e: DragEvent) => {
     if (!canEdit()) return;
-    const hit = hitAtPoint(e.clientX, e.clientY, frameHosts());
+    const hit = hitAtPoint(e.clientX, e.clientY);
     const asset = e.dataTransfer.getData(ASSET_TYPE);
     if (asset) {
       e.preventDefault();

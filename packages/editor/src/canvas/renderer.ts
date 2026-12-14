@@ -27,6 +27,13 @@ import { useEditor } from "../state/store";
 import { isState, previewWidth } from "../state/styleTarget";
 
 const hosts = new Map<string, HTMLElement>();
+/** Each host's frame, for change records (a frame's host can be swapped by React). */
+const frameOfHost = new WeakMap<Node, string>();
+/**
+ * Elements looked up before, while they're still the layer's (the overlay and gestures ask for the same
+ * layers over and over). Emptied whenever elements are replaced, so it never keeps removed ones alive.
+ */
+const found = new Map<string, HTMLElement>();
 
 /** Editor-only styles inside frames (never saved or exported). */
 const EDITOR_FRAME_CSS = `<style data-editor>
@@ -42,6 +49,49 @@ export function frameHosts(): IterableIterator<HTMLElement> {
 export function hostOf(frameId: string): HTMLElement | undefined {
   return hosts.get(frameId);
 }
+/** The frame a host shows. */
+export const frameIdOfHost = (host: Element): string | undefined => frameOfHost.get(host);
+
+// ---------- frame changes ----------
+// Anything that can move or resize what's drawn in a frame: its DOM changing (patches, renders, text being
+// typed, the editor's own marks), its host moving, images and fonts loading, CSS animations running.
+// The overlay, the frames' geometry and culling listen instead of measuring every frame.
+
+const changeListeners = new Set<(frameId: string | null) => void>();
+/** Called (in a microtask or an event) when what a frame draws may have moved or resized; null: any frame. */
+export function onFrameChange(fn: (frameId: string | null) => void): () => void {
+  changeListeners.add(fn);
+  return () => {
+    changeListeners.delete(fn);
+  };
+}
+function changed(frameId: string | null) {
+  for (const fn of changeListeners) fn(frameId);
+}
+const frameOfNode = (n: Node): string | undefined => {
+  const root = n.getRootNode();
+  return frameOfHost.get(root instanceof ShadowRoot ? root.host : n);
+};
+const mutations = new MutationObserver((records) => {
+  const ids = new Set<string>();
+  for (const r of records) {
+    const id = frameOfNode(r.target);
+    if (id) ids.add(id);
+  }
+  for (const id of ids) changed(id);
+});
+if (typeof document !== "undefined") document.fonts?.addEventListener("loadingdone", () => changed(null));
+
+/** Frames with CSS animations or transitions that may be running (checked again with getAnimations()). */
+const animating = new Set<string>();
+/** Frames whose animations or transitions are running now: what they draw moves without changes to tell. */
+export function animatingFrames(): string[] {
+  for (const id of animating) {
+    const root = hosts.get(id)?.shadowRoot;
+    if (!root?.getAnimations().some((a) => a.playState === "running")) animating.delete(id);
+  }
+  return [...animating];
+}
 
 /** Designs are pictures of pages: links and forms inside frames must never navigate the editor. */
 const inertRoots = new WeakSet<ShadowRoot>();
@@ -52,18 +102,49 @@ function inert(root: ShadowRoot) {
     if ((e.target as Element | null)?.closest?.("a[href], button, input, label, summary, select")) e.preventDefault();
   });
   root.addEventListener("submit", (e) => e.preventDefault());
+  // Loads and animations don't bubble out of the shadow root: listen while they pass through it (capture).
+  const loaded = () => {
+    const id = frameOfHost.get(root.host);
+    if (id) changed(id);
+  };
+  root.addEventListener("load", loaded, true);
+  root.addEventListener("error", loaded, true);
+  const started = () => {
+    const id = frameOfHost.get(root.host);
+    if (!id) return;
+    animating.add(id);
+    changed(id);
+  };
+  for (const type of ["transitionrun", "animationstart"]) root.addEventListener(type, started, true);
+  for (const type of ["transitionend", "transitioncancel", "animationend", "animationcancel"]) root.addEventListener(type, loaded, true);
+  mutations.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+  // The host's place and width (React's style); not the culling marks (canvas/culling.ts).
+  mutations.observe(root.host, { attributes: true, attributeFilter: ["style"] });
+}
+
+const attachListeners = new Set<(frameId: string, host: HTMLElement | null) => void>();
+/** Called when a frame's host is attached (and has rendered) or detached (host null). */
+export function onFrameHost(fn: (frameId: string, host: HTMLElement | null) => void): () => void {
+  attachListeners.add(fn);
+  return () => {
+    attachListeners.delete(fn);
+  };
 }
 
 export function attachFrame(frameId: string, host: HTMLElement) {
   hosts.set(frameId, host);
+  frameOfHost.set(host, frameId);
   inert(host.shadowRoot ?? host.attachShadow({ mode: "open" }));
   renderFrame(frameId);
+  for (const fn of attachListeners) fn(frameId, host);
 }
 
 export function detachFrame(frameId: string, host: HTMLElement) {
   if (hosts.get(frameId) === host) {
     hosts.delete(frameId);
     renderedNode.delete(frameId);
+    animating.delete(frameId);
+    for (const fn of attachListeners) fn(frameId, null);
   }
 }
 
@@ -84,15 +165,22 @@ function renderFrame(frameId: string) {
   const root = host.shadowRoot ?? host.attachShadow({ mode: "open" });
   drawnWidth.set(frameId, previewWidth(frameId));
   root.innerHTML = EDITOR_FRAME_CSS + frameShadowHTML(doc, frameId, { width: drawnWidth.get(frameId) });
+  found.clear();
   renderedNode.set(frameId, getNode(doc, frameId)!);
   markStates();
   restoreEditing();
 }
 
+/** A layer's element on the canvas (null when its frame isn't on this page). */
 export function elementFor(id: string): HTMLElement | null {
+  const known = found.get(id);
+  if (known?.isConnected && known.getAttribute("data-id") === id) return known;
   const frameId = frameOf(doc, id);
   const host = frameId ? hosts.get(frameId) : undefined;
-  return (host?.shadowRoot?.querySelector(`[data-id="${CSS.escape(id)}"]`) as HTMLElement | null) ?? null;
+  const el = (host?.shadowRoot?.querySelector(`[data-id="${CSS.escape(id)}"]`) as HTMLElement | null) ?? null;
+  if (el) found.set(id, el);
+  else found.delete(id);
+  return el;
 }
 
 // Attributes the editor adds (editing text, previewing a state); patches must leave them alone.
@@ -141,6 +229,8 @@ function applyPatches(d: Dirty) {
   };
 
   for (const frameId of d.css) if (!refreshStyle(frameId)) failed.add(frameId);
+  // Replaced elements leave the lookup cache (after looking them up for the patches themselves).
+  const replacing = d.outer.size > 0 || d.children.size > 0;
   // Outer replacements cover their own attributes and children.
   patch(d.outer, (el, id) => {
     el.outerHTML = serialize(reader(doc), id, { pretty: false });
@@ -154,6 +244,7 @@ function applyPatches(d: Dirty) {
     el.innerHTML = childrenHTML(id);
   });
   patch(d.attrs, syncAttributes);
+  if (replacing) found.clear();
   for (const frameId of failed) renderFrame(frameId);
   if (d.outer.size || d.children.size) markStates();
 }

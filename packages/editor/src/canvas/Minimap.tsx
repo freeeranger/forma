@@ -14,7 +14,10 @@ import { zoomToRects } from "../commands/editing";
 import { doc } from "../state/doc";
 import { currentFrames } from "../state/page";
 import { setPanels, useEditor } from "../state/store";
-import { hostOf } from "./renderer";
+import { onFrameHost } from "./renderer";
+import { frameBox, onFrameGeometry } from "./frameGeometry";
+import { drawnCamera } from "./motion";
+import { FastRect } from "./FastRect";
 import { Button } from "../ui/button";
 import { useChanges } from "../state/changes";
 
@@ -24,21 +27,29 @@ const PAD = 8;
 type Box = { x: number; y: number; w: number; h: number };
 type FrameBox = Box & { id: string; name: string; bg: string };
 
-/** A frame's place and size on the canvas (its rendered height when it grows with its content). */
-function frameBox(id: string): Box {
+/** A frame's place and size on the canvas (from the frames' index: its rendered size, when it grows with its content). */
+function boxOf(id: string): Box {
+  const b = frameBox(id);
+  if (b) return b;
   const f = frameInfo(doc, id);
-  const host = hostOf(id);
-  return { x: f.x, y: f.y, w: host?.offsetWidth || f.width || 1440, h: host?.offsetHeight || f.height || 900 };
+  return { x: f.x, y: f.y, w: f.width || 1440, h: f.height || 900 };
 }
 
-/** Every frame's box, name and color; measured again only when the doc, the page or the sizes may have changed. */
+/** Every frame's box, name and color; read again only when the doc, the page or the frames' sizes may have changed. */
 function measureFrames(): FrameBox[] {
   return currentFrames().map((id) => {
     const style = styleOf(getNode(doc, id)!);
     const bg = style?.get("background") ?? style?.get("background-color") ?? "#ffffff";
-    return { id, ...frameBox(id), name: layerName(doc, id), bg: /url\(|gradient/.test(bg) ? "var(--of-bg)" : bg };
+    return { id, ...boxOf(id), name: layerName(doc, id), bg: /url\(|gradient/.test(bg) ? "var(--of-bg)" : bg };
   });
 }
+
+/**
+ * The frames' blocks are drawn at a scale in steps of STEP (×): while the camera moves, the map's scale
+ * changes every frame (it shows the view too), and only the transform of the layer they're in follows it.
+ */
+const STEP = 1.15;
+const stepped = (scale: number) => STEP ** Math.floor(Math.log(scale) / Math.log(STEP));
 const sameBoxes = (a: FrameBox[], b: FrameBox[]) =>
   a.length === b.length &&
   a.every((f, i) => {
@@ -53,10 +64,10 @@ const union = (boxes: Box[]): Box => {
 };
 
 export function Minimap() {
-  const camera = useEditor((s) => s.camera);
+  const camera = drawnCamera(useEditor((s) => s.camera));
   const selection = useEditor((s) => s.selection);
-  // Frames' places and sizes (a frame that hugs its content grows with it: any layer change).
-  const version = useChanges(["structure", "frames", "any"]);
+  // Frames' names, colors and places; their sizes come from the frames' index (it tells when they change).
+  const version = useChanges(["structure", "frames"]);
   const page = useEditor((s) => s.page);
   const [tick, setTick] = useState(0);
   const dragging = useRef(false);
@@ -65,18 +76,28 @@ export function Minimap() {
 
   // Frames grow and shrink as they render; the viewport resizes with the window and panels.
   useEffect(() => {
-    const ro = new ResizeObserver(() => setTick((t) => t + 1));
-    // The canvas can mount after the minimap: the interval below catches up then.
-    const vp = document.querySelector<HTMLElement>(".viewport");
-    if (vp) ro.observe(vp);
-    const id = window.setInterval(() => setTick((t) => t + 1), 1500);
+    const bump = () => setTick((t) => t + 1);
+    const off = onFrameGeometry(bump);
+    const ro = new ResizeObserver(bump);
+    // The canvas can mount after the minimap: frames attaching to it bump the tick, and observe it then.
+    let observed: Element | null = null;
+    const observe = () => {
+      const vp = document.querySelector(".viewport");
+      if (vp && vp !== observed) {
+        ro.observe(vp);
+        observed = vp;
+      }
+    };
+    observe();
+    const offHosts = onFrameHost(observe);
     return () => {
+      off();
+      offHosts();
       ro.disconnect();
-      window.clearInterval(id);
     };
   }, []);
 
-  // Not on camera moves: reading every frame's size then would cost a layout per frame of a pan.
+  // Not on camera moves: only the view rectangle and the blocks' layer follow those.
   const measured = useRef<{ key: string; boxes: FrameBox[] }>({ key: "", boxes: [] });
   const key = `${version} ${tick} ${page}`;
   if (measured.current.key !== key) {
@@ -97,6 +118,7 @@ export function Minimap() {
   const content = union(boxes);
   const world = union([content, view]);
   const scale = Math.min((W - PAD * 2) / world.w, (MAX_H - PAD * 2) / world.h);
+  const drawn = stepped(scale);
   const height = Math.round(world.h * scale + PAD * 2);
   const toMap = (b: Box) => ({
     left: PAD + (b.x - world.x) * scale + (W - PAD * 2 - world.w * scale) / 2,
@@ -155,18 +177,16 @@ export function Minimap() {
           setHeld(false);
         }}
       >
-        {/* The frames move as one layer (only re-rendered when the scale changes): panning moves just this transform. */}
+        {/* The frames move as one layer, scaled the rest of the way from their stepped scale: re-rendered only when the step changes. */}
         <div
-          className="absolute top-0 left-0"
-          style={{ transform: `translate(${PAD + (content.x - world.x) * scale + offsetX}px, ${PAD + (content.y - world.y) * scale}px)` }}
+          className="absolute top-0 left-0 origin-top-left will-change-transform"
+          style={{
+            transform: `translate(${PAD + (content.x - world.x) * scale + offsetX}px, ${PAD + (content.y - world.y) * scale}px) scale(${scale / drawn})`,
+          }}
         >
-          <MapFrames boxes={boxes} originX={content.x} originY={content.y} scale={scale} selection={selection} />
+          <MapFrames boxes={boxes} originX={content.x} originY={content.y} scale={drawn} selection={selection} />
         </div>
-        <div
-          className="minimap-view pointer-events-none absolute rounded-xs border-[1.5px] border-primary bg-primary/8"
-          style={toMap(view)}
-          aria-hidden
-        />
+        <FastRect r={viewRect(toMap(view))} className="minimap-view" fill="bg-primary/8" edge="bg-primary" width={1.5} />
       </div>
       <Button
         variant="ghost"
@@ -181,6 +201,8 @@ export function Minimap() {
     </div>
   );
 }
+
+const viewRect = (r: { left: number; top: number; width: number; height: number }) => ({ x: r.left, y: r.top, w: r.width, h: r.height });
 
 const zoomTo = (b: Box) => {
   const c = useEditor.getState().camera;

@@ -279,6 +279,41 @@ body.is-resizing iframe {
   pointer-events: none;
 }
 
+/*
+ * Frames far out of view aren't drawn (canvas/culling.ts): no style, layout or paint for them.
+ * `auto` keeps the size a frame last had while it isn't drawn (its width is set inside it);
+ * `visibility` keeps the host's own box (its shadow) from being painted.
+ */
+/* A frame name too wide for its frame: the shortened copy canvas/labels.ts measured is drawn instead, and the
+   name stays the label's text. Not clipped with overflow: see labels.ts. */
+.frame-label[data-short]::before {
+  content: attr(data-short);
+}
+/* Read out once: the name itself is still there for assistive tech. */
+@supports (content: "x" / "") {
+  .frame-label[data-short]::before {
+    content: attr(data-short) / "";
+  }
+}
+.frame-label[data-short] > .frame-name {
+  font-size: 0;
+}
+
+.frame-host {
+  contain-intrinsic-size: auto 1px auto 1px;
+}
+.frame-host[data-culled] {
+  content-visibility: hidden;
+  visibility: hidden;
+}
+
+/* Layers an agent just changed: their highlight fades out on its own (canvas/Overlay.tsx). */
+@keyframes agent-fade {
+  to {
+    opacity: 0;
+  }
+}
+
 /* Prototype transitions in the preview. They animate `translate`, so they combine with the device frame's scale(). */
 @keyframes preview-dissolve {
   from {

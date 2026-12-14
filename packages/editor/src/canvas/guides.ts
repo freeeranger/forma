@@ -43,30 +43,34 @@ export function bands(len: number, g: Band): [number, number][] {
   return Array.from({ length: n }, (_, i) => [g.margin + i * (size + g.gutter), size]);
 }
 
-/** A frame element's guides in screen terms (relative to `vr`), for drawing and snapping. */
-export function guideShapes(
-  el: HTMLElement,
-  vr: DOMRect,
-): { cols: (Rect & { color: string })[]; rows: (Rect & { color: string })[]; grids: { rect: Rect; step: number; color: string }[] } {
-  const id = el.getAttribute("data-id");
-  const out = {
-    cols: [] as (Rect & { color: string })[],
-    rows: [] as (Rect & { color: string })[],
-    grids: [] as { rect: Rect; step: number; color: string }[],
-  };
-  if (!id || !getNode(doc, id)) return out;
-  const r = el.getBoundingClientRect();
-  const k = el.offsetWidth ? r.width / el.offsetWidth : 1;
-  const x0 = r.left - vr.left,
-    y0 = r.top - vr.top;
+export type GuideShapes = {
+  cols: (Rect & { color: string })[];
+  rows: (Rect & { color: string })[];
+  grids: { rect: Rect; step: number; color: string }[];
+};
+
+/** A frame's guides in screen terms, from its box on screen (`r`, viewport coordinates) and the zoom (`k`). */
+export function guideShapesAt(id: string, r: Rect, k: number): GuideShapes {
+  const out: GuideShapes = { cols: [], rows: [], grids: [] };
+  if (!getNode(doc, id) || !k) return out;
+  const w = r.w / k;
+  const h = r.h / k;
   for (const g of guidesOf(id)) {
-    if (g.type === "grid")
-      out.grids.push({ rect: { x: x0, y: y0, w: r.width, h: r.height }, step: Math.max(1, g.size) * k, color: g.color });
+    if (g.type === "grid") out.grids.push({ rect: r, step: Math.max(1, g.size) * k, color: g.color });
     else if (g.type === "columns")
-      for (const [s, w] of bands(el.offsetWidth, g)) out.cols.push({ x: x0 + s * k, y: y0, w: w * k, h: r.height, color: g.color });
-    else for (const [s, h] of bands(el.offsetHeight, g)) out.rows.push({ x: x0, y: y0 + s * k, w: r.width, h: h * k, color: g.color });
+      for (const [s, bw] of bands(w, g)) out.cols.push({ x: r.x + s * k, y: r.y, w: bw * k, h: r.h, color: g.color });
+    else for (const [s, bh] of bands(h, g)) out.rows.push({ x: r.x, y: r.y + s * k, w: r.w, h: bh * k, color: g.color });
   }
   return out;
+}
+
+/** A frame element's guides in screen terms (relative to `vr`), for drawing and snapping. */
+export function guideShapes(el: HTMLElement, vr: DOMRect): GuideShapes {
+  const id = el.getAttribute("data-id");
+  if (!id) return { cols: [], rows: [], grids: [] };
+  const r = el.getBoundingClientRect();
+  const k = el.offsetWidth ? r.width / el.offsetWidth : 1;
+  return guideShapesAt(id, { x: r.left - vr.left, y: r.top - vr.top, w: r.width, h: r.height }, k);
 }
 
 const KEY = "design-guides";

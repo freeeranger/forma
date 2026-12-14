@@ -14,13 +14,14 @@ import { Button, buttonVariants } from "../ui/button";
 import { cn } from "../lib/utils";
 import { MenuButton, tidy, type MenuEntry } from "../ui/Menu";
 import { viewItems } from "./FileMenu";
+import { useZoomReadout } from "../canvas/motion";
 
 const chatKeys = ACTIONS.find((a) => a.id === "view.chat")?.keys;
 /** Selected look for toggles (comments, chat). */
 const PRESSED = "aria-pressed:bg-primary-soft aria-pressed:text-primary-text";
 
 function ZoomMenu() {
-  const zoom = useEditor((s) => s.camera.zoom);
+  const zoom = useZoomReadout();
   const set = (z: number) => () => {
     const st = useEditor.getState();
     const vp = document.querySelector<HTMLElement>(".viewport");

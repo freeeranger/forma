@@ -6,6 +6,7 @@ import { CommentThread, NewComment } from "../panels/comments/Thread";
 import { isUnread, useUnreadCount } from "../panels/comments/unread";
 import { useEditor } from "../state/store";
 import { useChanges } from "../state/changes";
+import { useDrawnZoom } from "./motion";
 
 /** Canvas position of a pin (frames move, their comments move with them). */
 export function pinPosition(c: { frame: string | null; x: number; y: number }): { x: number; y: number } | null {
@@ -37,7 +38,7 @@ export function CommentPins() {
   useChanges(["comments", "any"]);
   useUnreadCount(); // re-render when read state changes
   const page = useEditor((s) => s.page);
-  const zoom = useEditor((s) => s.camera.zoom);
+  const zoom = useDrawnZoom(); // screen size for the drawn zoom: no re-render per camera move (motion.ts)
   const visible = useEditor((s) => s.commentsOpen || s.tool === "comment");
   const active = useEditor((s) => s.activeComment);
   const draft = useEditor((s) => s.draftComment);

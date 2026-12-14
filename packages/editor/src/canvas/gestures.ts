@@ -41,10 +41,12 @@ import {
   snapRect,
   snapTargets,
   toWorld,
+  toWorldRect,
   unionRect,
   viewportEl,
 } from "./geometry";
 import { elementFor, frameHosts } from "./renderer";
+import { framesIn } from "./frameGeometry";
 import { chainOf, elementChildren, isHidden, isLocked, topLevelOnly } from "./selection";
 import { startTextEdit } from "./textEdit";
 import { currentFrames } from "../state/page";
@@ -299,21 +301,36 @@ export function startMarquee(e: ReactPointerEvent, scope: string | null, additiv
   const { select, selection } = useEditor.getState();
   const base = additive ? selection : [];
   const start = clientToViewport(e.clientX, e.clientY);
-  const vr = viewportEl().getBoundingClientRect();
-  const candidates = scope
-    ? elementChildren(scope).filter((id) => !isLocked(id) && !isHidden(id))
-    : currentFrames().filter((id) => !isLocked(id));
-  const rects = new Map(candidates.map((id) => [id, layerRect(id, vr)] as const));
+  // On the canvas: frames, from the frames' index (in canvas coordinates; frames out of view aren't measured).
+  // In a frame: its layers, measured once at the start.
+  let hitsAt: (m: Rect) => string[];
+  if (scope) {
+    const vr = viewportEl().getBoundingClientRect();
+    const candidates = elementChildren(scope).filter((id) => !isLocked(id) && !isHidden(id));
+    const rects = new Map(candidates.map((id) => [id, layerRect(id, vr)] as const));
+    hitsAt = (m) =>
+      candidates.filter((id) => {
+        const r = rects.get(id);
+        return r && intersects(m, r);
+      });
+  } else {
+    const frames = currentFrames().filter((id) => !isLocked(id));
+    hitsAt = (m) => {
+      const hit = new Set(framesIn(toWorldRect(m), true));
+      return frames.filter((id) => hit.has(id));
+    };
+  }
+  let last: string[] | null = null;
 
   track(
     e,
     (dx, dy) => {
       const m = { x: Math.min(start.x, start.x + dx), y: Math.min(start.y, start.y + dy), w: Math.abs(dx), h: Math.abs(dy) };
       useOverlay.getState().set({ marquee: m });
-      const hits = candidates.filter((id) => {
-        const r = rects.get(id);
-        return r && intersects(m, r);
-      });
+      const hits = hitsAt(m);
+      // Selecting re-renders whatever shows the selection: only when what's inside changes.
+      if (last && hits.length === last.length && hits.every((id, i) => id === last![i])) return;
+      last = hits;
       select([...base, ...hits]);
     },
     (moved) => {

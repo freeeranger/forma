@@ -3,7 +3,7 @@ import { apiUrl } from "../../lib/api";
 import { insertInstance, placeHTMLAt, placeInstance } from "../../canvas/gestures";
 import { viewportEl } from "../../canvas/geometry";
 import { hitAtPoint } from "../../canvas/selection";
-import { frameHosts, elementFor } from "../../canvas/renderer";
+import { elementFor } from "../../canvas/renderer";
 import { undoManager } from "../../state/doc";
 import { useEditor } from "../../state/store";
 
@@ -52,5 +52,5 @@ export function insertAsset(asset: Asset) {
     const vr = viewportEl().getBoundingClientRect();
     point = { x: vr.left + vr.width / 2, y: vr.top + vr.height / 2 };
   }
-  void dropAsset(asset, point, el ? sel : hitAtPoint(point.x, point.y, frameHosts()));
+  void dropAsset(asset, point, el ? sel : hitAtPoint(point.x, point.y));
 }

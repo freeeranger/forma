@@ -25,7 +25,8 @@ import {
   type Pt,
 } from "@design/core";
 import { doc } from "../state/doc";
-import { elementFor, frameHosts } from "./renderer";
+import { elementFor } from "./renderer";
+import { hostsAt } from "./frameGeometry";
 
 /** Ancestors from the frame down to `id` (inclusive). */
 export function chainOf(id: string): string[] {
@@ -138,9 +139,7 @@ export function hitFromEvent(e: Event): { id: string; label: boolean } | null {
  * engines about CSS transforms).
  */
 export function lineEndsOnScreen(id: string): { a: DOMPoint; b: DOMPoint } | null {
-  const el = [...frameHosts()].map((h) => h.shadowRoot?.querySelector(`[data-id="${CSS.escape(id)}"]`)).find(Boolean) as
-    | HTMLElement
-    | undefined;
+  const el = elementFor(id);
   if (!el) return null;
   const r = el.getBoundingClientRect();
   const parent = el.parentElement;
@@ -161,7 +160,8 @@ export function lineEndsOnScreen(id: string): { a: DOMPoint; b: DOMPoint } | nul
 export function lineNear(x: number, y: number, tolerance = 6): string | null {
   let best: string | null = null;
   let bestD = tolerance;
-  for (const host of frameHosts()) {
+  // Only frames near the point (the others may not be drawn, and measuring them would draw them).
+  for (const host of hostsAt(x, y, tolerance)) {
     for (const el of host.shadowRoot?.querySelectorAll('[data-shape="line"]') ?? []) {
       const id = el.getAttribute("data-id");
       if (!id || !getNode(doc, id) || isLocked(id) || isHidden(id)) continue;
@@ -182,10 +182,8 @@ export function lineNear(x: number, y: number, tolerance = 6): string | null {
 }
 
 /** The deepest layer at a screen point. */
-export function hitAtPoint(x: number, y: number, hosts: Iterable<HTMLElement>): string | null {
-  for (const host of hosts) {
-    const r = host.getBoundingClientRect();
-    if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+export function hitAtPoint(x: number, y: number): string | null {
+  for (const host of hostsAt(x, y)) {
     for (const el of host.shadowRoot?.elementsFromPoint(x, y) ?? []) {
       const id = el.getAttribute("data-id");
       if (id && getNode(doc, id)) {

@@ -1,10 +1,17 @@
-import { useEffect, useState, type RefObject } from "react";
-import { useEditor, useOverlay, type Guide, type Rect } from "../state/store";
-import { rectOf, unionRect } from "./geometry";
-import { elementFor, frameHosts } from "./renderer";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { frameOf } from "@design/core";
+import { doc } from "../state/doc";
+import { changeCount } from "../state/changes";
+import { currentFrames } from "../state/page";
+import { useEditor, useOverlay, type Camera, type Guide, type Rect } from "../state/store";
+import { rectOf, toScreenRect, unionRect } from "./geometry";
+import { frameBox } from "./frameGeometry";
+import { drawnCamera, onCameraRest, onDrawnZoom } from "./motion";
+import { animatingFrames, elementFor, frameHosts, onFrameChange, onFrameHost } from "./renderer";
 import { isLine, lineEndsOnScreen } from "./selection";
-import { guideShapes } from "./guides";
+import { guideShapesAt, guidesOf, type GuideShapes } from "./guides";
 import { HANDLES, type Handle } from "./gestures";
+import { FastRect } from "./FastRect";
 import { Sparkles } from "@/ui/icons";
 import { withKeys } from "../commands/keys";
 
@@ -25,10 +32,14 @@ const HANDLE = "pointer-events-auto absolute -mt-1 -ml-1 size-2 rounded-xs borde
 // Name tags on people's and the agent's boxes, sitting on the box's top edge.
 const TAG = "absolute -top-4.5 rounded-t-sm px-1 text-3xs leading-4 whitespace-nowrap text-white";
 
-type Labeled = Rect & { label: string; color?: string; fade?: number };
+type Labeled = Rect & { label: string; color?: string };
+/** A layer an agent just changed: highlighted, fading out over AGENT_MS from `at` (Date.now()). */
+type AgentBox = Rect & { label: string; at: number };
 type Arrow = { x1: number; y1: number; x2: number; y2: number };
 type Measured = {
-  agent: Labeled[];
+  /** The camera (as drawn) these were measured at: the follow layer moves them with the camera since. */
+  cam: Camera;
+  agent: AgentBox[];
   peers: Labeled[];
   arrows: Arrow[];
   boxes: Rect[];
@@ -41,10 +52,11 @@ type Measured = {
   cells: Rect[];
   /** A selected absolute line: its ends (it gets end handles, not a box). */
   line: Arrow | null;
-  /** Layout guides of frames in view. */
-  guides: ReturnType<typeof guideShapes>;
+  /** Layout guides of the page's frames. */
+  guides: GuideShapes;
 };
 const EMPTY: Measured = {
+  cam: { x: 0, y: 0, zoom: 1 },
   agent: [],
   peers: [],
   arrows: [],
@@ -58,6 +70,8 @@ const EMPTY: Measured = {
   line: null,
   guides: { cols: [], rows: [], grids: [] },
 };
+/** How long an agent's change stays highlighted. */
+const AGENT_MS = 2500;
 
 /** The cells of a CSS grid, in viewport coordinates (computed track sizes are in px). */
 function gridCells(el: HTMLElement, vr: DOMRect): Rect[] {
@@ -92,26 +106,53 @@ function gridCells(el: HTMLElement, vr: DOMRect): Rect[] {
   return out;
 }
 
+/** Layers that link to a frame (prototype links), found again only when the structure changes (data-link is part of it). */
+let linkCache: { key: string; ids: string[] } = { key: "", ids: [] };
+function linkSources(): string[] {
+  const hosts = [...frameHosts()];
+  const key = `${changeCount(["structure"])} ${hosts.length}`;
+  if (linkCache.key !== key) {
+    const ids: string[] = [];
+    for (const host of hosts)
+      for (const el of host.shadowRoot?.querySelectorAll("[data-link]") ?? []) {
+        const id = el.getAttribute("data-id");
+        if (id) ids.push(id);
+      }
+    linkCache = { key, ids };
+  }
+  return linkCache.ids;
+}
+
 /** Arrows from linked layers to their target frames (both on this page). */
 function linkArrows(vr: DOMRect): Arrow[] {
   const out: Arrow[] = [];
-  for (const host of frameHosts()) {
-    for (const el of host.shadowRoot?.querySelectorAll("[data-link]") ?? []) {
-      const target = elementFor(el.getAttribute("data-link")!);
-      if (!target?.isConnected) continue;
-      const a = el.getBoundingClientRect();
-      const b = target.getBoundingClientRect();
-      const toLeft = b.left > a.right || b.right > a.right;
-      out.push({
-        x1: (toLeft ? a.right : a.left) - vr.left,
-        y1: a.top + a.height / 2 - vr.top,
-        x2: (toLeft ? b.left : b.right) - vr.left,
-        y2: b.top + Math.min(40, b.height / 2) - vr.top,
-      });
-      if (out.length > 200) return out;
-    }
+  for (const id of linkSources()) {
+    const el = elementFor(id);
+    const target = el?.getAttribute("data-link");
+    const box = target ? frameBox(target) : null;
+    if (!el || !box) continue;
+    const a = el.getBoundingClientRect();
+    const t = toScreenRect(box);
+    const b = { left: t.x + vr.left, right: t.x + t.w + vr.left, top: t.y + vr.top, height: t.h };
+    const toLeft = b.left > a.right || b.right > a.right;
+    out.push({
+      x1: (toLeft ? a.right : a.left) - vr.left,
+      y1: a.top + a.height / 2 - vr.top,
+      x2: (toLeft ? b.left : b.right) - vr.left,
+      y2: b.top + Math.min(40, b.height / 2) - vr.top,
+    });
+    if (out.length > 200) break;
   }
   return out;
+}
+
+/** Frames with layout guides, found again only when frames change (guides are a frame attribute). */
+let guideCache: { key: string; ids: string[] } = { key: "", ids: [] };
+function framesWithGuides(): string[] {
+  const frames = currentFrames();
+  const key = `${changeCount(["frames", "structure"])} ${useEditor.getState().page} ${frames.length}`;
+  if (guideCache.key !== key) guideCache = { key, ids: frames.filter((id) => guidesOf(id).length > 0) };
+  return guideCache.ids;
 }
 
 /** Distances between two rects (Alt + hover), Figma-style. */
@@ -153,14 +194,27 @@ function Line({ g, className }: { g: Guide; className: string }) {
   );
 }
 
+/** Move the follow layer from the camera its contents were measured at to the camera now. */
+function placeFollow(el: HTMLElement, at: Camera) {
+  const c = drawnCamera(useEditor.getState().camera);
+  const k = c.zoom / at.zoom;
+  el.style.transform = k === 1 && c.x === at.x && c.y === at.y ? "" : `translate(${c.x - at.x * k}px, ${c.y - at.y * k}px) scale(${k})`;
+}
+
 /**
- * Everything drawn above the canvas in screen space: selection, hover,
- * resize handles, snapping guides, drop indicator, marquee, Alt-measurement.
- * Rects are read from the live DOM every frame, so they follow any change.
+ * Everything drawn above the canvas in screen space: selection, hover, resize handles, snapping
+ * guides, drop indicator, marquee, Alt-measurement, people's and agents' boxes, prototype links.
+ *
+ * Measured from the page when something they show may have changed (the selection, the hover, a
+ * frame's DOM, a load, a font, a resize; frame by frame only while a CSS animation runs in a frame
+ * they're in), never just because the camera moved: they sit in a layer that follows the camera with
+ * a transform (motion.ts), and are measured again when the camera rests or the zoom is far from the
+ * one they were drawn at. What gestures draw (marquee, guides, drafts) is already in screen terms.
  */
 export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | null> }) {
   const [m, setM] = useState<Measured>(EMPTY);
   const [alt, setAlt] = useState(false);
+  const follow = useRef<HTMLDivElement>(null);
   const { guides, insertion, marquee, draft, draftLine } = useOverlay();
   const editing = useEditor((s) => s.editing);
   const editable = useEditor((s) => s.me?.role !== "view");
@@ -182,238 +236,289 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
     };
   }, []);
 
+  // The follow layer: what was measured at m.cam, moved and scaled to the camera now (after each render, and on camera moves).
+  const at = useRef(m.cam);
+  at.current = m.cam;
+  useLayoutEffect(() => {
+    if (follow.current) placeFollow(follow.current, at.current);
+  });
+  useLayoutEffect(
+    () =>
+      useEditor.subscribe((s, prev) => {
+        if (s.camera !== prev.camera && follow.current) placeFollow(follow.current, at.current);
+      }),
+    [],
+  );
+
   useEffect(() => {
     let raf = 0;
     let last = "";
-    // Elements found on earlier frames, while they're still in place (a big selection is hundreds of lookups a frame).
-    let found = new Map<string, Element>();
-    const tick = () => {
+    let expiry = 0;
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(measure);
+    };
+    const measure = () => {
+      raf = 0;
       const vp = viewport.current;
-      if (vp) {
-        const vr = vp.getBoundingClientRect();
-        const { selection, hover, camera, agentActivity, peers, page, rightTab } = useEditor.getState();
-        const { dropTarget } = useOverlay.getState();
-        const seen = new Map<string, Element>();
-        const rect = (id: string | null) => {
-          if (!id) return null;
-          let el: Element | null | undefined = found.get(id);
-          if (!el?.isConnected) el = elementFor(id);
-          if (!el?.isConnected) return null;
-          seen.set(id, el);
-          return rectOf(el, vr);
-        };
-        const boxes = selection.map(rect).filter((r): r is Rect => !!r);
-        const el = selection.length === 1 ? elementFor(selection[0]) : null;
-        const single = el && boxes[0] ? { ...boxes[0], dw: el.offsetWidth, dh: el.offsetHeight } : null;
-        const union = selection.length > 1 ? unionRect(boxes) : null;
-        const hoverRect = hover && !selection.includes(hover) ? rect(hover) : null;
-        const measure = alt && single && hoverRect ? measureLines(single, hoverRect, camera.zoom) : [];
-        // Layers an agent just changed (fading out), others' selections, prototype links.
-        const now = Date.now();
-        const agent: Labeled[] = [];
-        for (const a of agentActivity) {
-          const age = now - a.at;
-          if (age > 2500) continue;
-          for (const id of a.ids.slice(0, 50)) {
-            const r = rect(id);
-            if (r) agent.push({ ...r, label: a.agent, fade: Math.round((1 - age / 2500) * 100) / 100 });
-          }
-        }
-        const me = useEditor.getState().me?.user.id;
-        const peerBoxes: Labeled[] = peers
-          .filter((p) => p.page === page && p.id !== me)
-          .flatMap((p) => p.selection.slice(0, 20).map((id) => ({ r: rect(id), p })))
-          .filter((x) => x.r)
-          .map(({ r, p }) => ({ ...r!, label: p.name, color: p.color }));
-        const arrows: Arrow[] = rightTab === "prototype" ? linkArrows(vr) : [];
-        // A selected grid shows its cells; so does the grid a selected layer sits in.
-        const gridEl =
-          el && (getComputedStyle(el).display.includes("grid") ? el : (el.parentElement?.closest("[data-id]") as HTMLElement | null));
-        const cells = gridEl && rightTab === "design" ? gridCells(gridEl, vr) : [];
-        let line: Arrow | null = null;
-        if (el && isLine(selection[0]) && getComputedStyle(el).position === "absolute") {
-          const ends = lineEndsOnScreen(selection[0]);
-          if (ends) line = { x1: ends.a.x - vr.left, y1: ends.a.y - vr.top, x2: ends.b.x - vr.left, y2: ends.b.y - vr.top };
-        }
-        const layoutGuides: Measured["guides"] = { cols: [], rows: [], grids: [] };
-        if (useEditor.getState().guidesVisible) {
-          for (const host of frameHosts()) {
-            const f = host.shadowRoot?.querySelector("[data-frame][data-guides]") as HTMLElement | null;
-            if (!f) continue;
-            const g = guideShapes(f, vr);
-            layoutGuides.cols.push(...g.cols);
-            layoutGuides.rows.push(...g.rows);
-            layoutGuides.grids.push(...g.grids);
-          }
-        }
-        const next: Measured = {
-          agent,
-          peers: peerBoxes,
-          arrows,
-          boxes,
-          single,
-          union,
-          hover: hoverRect,
-          drop: rect(dropTarget),
-          measure,
-          cells,
-          line,
-          guides: layoutGuides,
-        };
-        found = seen;
-        const key = JSON.stringify(next);
-        if (key !== last) {
-          last = key;
-          setM(next);
+      if (!vp) return;
+      const vr = vp.getBoundingClientRect();
+      const st = useEditor.getState();
+      const { selection, hover, agentActivity, peers, page, rightTab } = st;
+      const { dropTarget } = useOverlay.getState();
+      const cam = drawnCamera(st.camera);
+      // The frames of everything measured: a CSS animation running in one of them means measuring again next frame.
+      const inFrames = new Set<string>();
+      const rect = (id: string | null) => {
+        if (!id) return null;
+        const el = elementFor(id);
+        if (!el?.isConnected) return null;
+        const f = frameOf(doc, id);
+        if (f) inFrames.add(f);
+        return rectOf(el, vr);
+      };
+      const boxes = selection.map(rect).filter((r): r is Rect => !!r);
+      const el = selection.length === 1 ? elementFor(selection[0]) : null;
+      const single = el && boxes[0] ? { ...boxes[0], dw: el.offsetWidth, dh: el.offsetHeight } : null;
+      const union = selection.length > 1 ? unionRect(boxes) : null;
+      const hoverRect = hover && !selection.includes(hover) ? rect(hover) : null;
+      const distances = alt && single && hoverRect ? measureLines(single, hoverRect, cam.zoom) : [];
+      // Layers an agent just changed (fading out on their own), others' selections, prototype links.
+      const now = Date.now();
+      const agent: AgentBox[] = [];
+      let soonest = Number.POSITIVE_INFINITY;
+      for (const a of agentActivity) {
+        if (now - a.at >= AGENT_MS) continue;
+        soonest = Math.min(soonest, a.at + AGENT_MS);
+        for (const id of a.ids.slice(0, 50)) {
+          const r = rect(id);
+          if (r) agent.push({ ...r, label: a.agent, at: a.at });
         }
       }
-      raf = requestAnimationFrame(tick);
+      const me = st.me?.user.id;
+      const peerBoxes: Labeled[] = peers
+        .filter((p) => p.page === page && p.id !== me)
+        .flatMap((p) => p.selection.slice(0, 20).map((id) => ({ r: rect(id), p })))
+        .filter((x) => x.r)
+        .map(({ r, p }) => ({ ...r!, label: p.name, color: p.color }));
+      const arrows: Arrow[] = rightTab === "prototype" ? linkArrows(vr) : [];
+      // A selected grid shows its cells; so does the grid a selected layer sits in.
+      const gridEl =
+        el && (getComputedStyle(el).display.includes("grid") ? el : (el.parentElement?.closest("[data-id]") as HTMLElement | null));
+      const cells = gridEl && rightTab === "design" ? gridCells(gridEl, vr) : [];
+      let line: Arrow | null = null;
+      if (el && isLine(selection[0]) && getComputedStyle(el).position === "absolute") {
+        const ends = lineEndsOnScreen(selection[0]);
+        if (ends) line = { x1: ends.a.x - vr.left, y1: ends.a.y - vr.top, x2: ends.b.x - vr.left, y2: ends.b.y - vr.top };
+      }
+      // Layout guides, from the frames' boxes (no page measuring: frames out of view may not be drawn).
+      const layoutGuides: GuideShapes = { cols: [], rows: [], grids: [] };
+      if (st.guidesVisible) {
+        for (const id of framesWithGuides()) {
+          const box = frameBox(id);
+          if (!box) continue;
+          const g = guideShapesAt(id, toScreenRect(box), cam.zoom);
+          layoutGuides.cols.push(...g.cols);
+          layoutGuides.rows.push(...g.rows);
+          layoutGuides.grids.push(...g.grids);
+        }
+      }
+      const next: Measured = {
+        cam,
+        agent,
+        peers: peerBoxes,
+        arrows,
+        boxes,
+        single,
+        union,
+        hover: hoverRect,
+        drop: rect(dropTarget),
+        measure: distances,
+        cells,
+        line,
+        guides: layoutGuides,
+      };
+      const key = JSON.stringify(next);
+      if (key !== last) {
+        last = key;
+        setM(next);
+      }
+      // Measure again when the oldest agent highlight is done, and every frame while something here animates.
+      window.clearTimeout(expiry);
+      if (soonest < Number.POSITIVE_INFINITY) expiry = window.setTimeout(schedule, soonest - now + 16);
+      if (inFrames.size && animatingFrames().some((f) => inFrames.has(f))) schedule();
     };
-    tick();
-    return () => cancelAnimationFrame(raf);
+
+    const offEditor = useEditor.subscribe((s, p) => {
+      if (
+        s.selection !== p.selection ||
+        s.hover !== p.hover ||
+        s.agentActivity !== p.agentActivity ||
+        s.peers !== p.peers ||
+        s.page !== p.page ||
+        s.rightTab !== p.rightTab ||
+        s.guidesVisible !== p.guidesVisible ||
+        s.editing !== p.editing ||
+        s.me !== p.me
+      )
+        schedule();
+    });
+    const offOverlay = useOverlay.subscribe((s, p) => s.dropTarget !== p.dropTarget && schedule());
+    const offs = [offEditor, offOverlay, onFrameChange(schedule), onFrameHost(schedule), onDrawnZoom(schedule), onCameraRest(schedule)];
+    const ro = new ResizeObserver(schedule);
+    if (viewport.current) ro.observe(viewport.current);
+    schedule();
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(expiry);
+      ro.disconnect();
+      for (const off of offs) off();
+    };
   }, [viewport, alt]);
 
   const box = (r: Rect) => ({ left: r.x, top: r.y, width: r.w, height: r.h });
-  const sizeOf =
-    m.single ??
-    (m.union ? { ...m.union, dw: m.union.w / useEditor.getState().camera.zoom, dh: m.union.h / useEditor.getState().camera.zoom } : null);
+  const sizeOf = m.single ?? (m.union ? { ...m.union, dw: m.union.w / m.cam.zoom, dh: m.union.h / m.cam.zoom } : null);
+  const now = Date.now();
 
   return (
     <div className="overlay pointer-events-none absolute inset-0">
-      {m.peers.map((r, i) => (
-        <div
-          key={`p${i}`}
-          className="peer-box absolute outline-[1.5px] outline-(--peer)"
-          style={{ ...box(r), ["--peer" as string]: r.color }}
-        >
-          <span className={`peer-tag ${TAG} left-[-1.5px] bg-(--peer)`}>{r.label}</span>
-        </div>
-      ))}
-      {m.agent.map((r, i) => (
-        <div
-          key={`a${i}`}
-          className="agent-box absolute rounded-xs bg-ai/8 outline-2 outline-ai transition-opacity duration-200"
-          style={{ ...box(r), opacity: r.fade }}
-        >
-          {/* Top right: the top left is where frame names and people's tags go. A fixed deep violet: --of-ai is too light for white text in dark mode. */}
-          {i === 0 && <span className={`agent-tag ${TAG} -right-0.5 bg-violet-700 px-1.5`}>{r.label}</span>}
-        </div>
-      ))}
-      {m.arrows.length > 0 && (
-        <svg className="link-arrows absolute inset-0 size-full overflow-visible" aria-hidden>
-          <defs>
-            <marker id="link-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0 0 L10 5 L0 10 z" className="fill-primary" />
-            </marker>
-          </defs>
-          {m.arrows.map((a, i) => {
-            const dx = Math.max(40, Math.abs(a.x2 - a.x1) / 2);
-            return (
-              <path
-                key={i}
-                className="fill-none stroke-primary stroke-[1.5px]"
-                d={`M${a.x1} ${a.y1} C${a.x1 + dx} ${a.y1}, ${a.x2 - dx} ${a.y2}, ${a.x2} ${a.y2}`}
-                markerEnd="url(#link-head)"
-              />
-            );
-          })}
-        </svg>
-      )}
-      {m.guides.grids.map((g, i) => (
-        <div
-          key={`lg${i}`}
-          className="layout-grid absolute"
-          style={{
-            ...box(g.rect),
-            // Lines every `step` px; hidden when they'd be closer than 4px on screen.
-            backgroundImage:
-              g.step >= 4
-                ? `linear-gradient(to right, ${g.color} 1px, transparent 1px), linear-gradient(to bottom, ${g.color} 1px, transparent 1px)`
-                : undefined,
-            backgroundSize: `${g.step}px ${g.step}px`,
-          }}
-        />
-      ))}
-      {m.guides.cols.map((r, i) => (
-        <div key={`lc${i}`} className="layout-column absolute" style={{ ...box(r), background: r.color }} />
-      ))}
-      {m.guides.rows.map((r, i) => (
-        <div key={`lr${i}`} className="layout-row absolute" style={{ ...box(r), background: r.color }} />
-      ))}
-      {m.cells.map((r, i) => (
-        <div
-          key={`g${i}`}
-          className="grid-track absolute bg-primary/4 outline-1 -outline-offset-1 outline-primary/45 outline-dashed"
-          style={box(r)}
-        />
-      ))}
-      {m.hover && <div className="hover-box absolute inset-ring-[1.5px] inset-ring-primary" style={box(m.hover)} />}
-      {m.drop && <div className="drop-box absolute bg-primary/6 inset-ring-2 inset-ring-primary" style={box(m.drop)} />}
-      {!m.line &&
-        !pointEditing &&
-        m.boxes.map((r, i) => (
+      {/* Its own compositor layer: moving it with the camera repaints nothing. */}
+      <div ref={follow} className="overlay-follow absolute inset-0 origin-top-left will-change-transform">
+        {m.peers.map((r, i) => (
           <div
-            key={i}
-            className={
-              m.union
-                ? "selection-box is-member absolute outline-1 outline-primary outline-dashed"
-                : "selection-box absolute outline-[1.5px] outline-primary"
-            }
+            key={`p${i}`}
+            className="peer-box absolute outline-[1.5px] outline-(--peer)"
+            style={{ ...box(r), ["--peer" as string]: r.color }}
+          >
+            <span className={`peer-tag ${TAG} left-[-1.5px] bg-(--peer)`}>{r.label}</span>
+          </div>
+        ))}
+        {m.agent.map((r, i) => (
+          <div
+            key={`a${i}`}
+            className="agent-box absolute rounded-xs bg-ai/8 outline-2 outline-ai"
+            // The fade runs on its own (a CSS animation, started where it is now): no measuring while it fades.
+            style={{ ...box(r), animation: `agent-fade ${AGENT_MS}ms linear ${Math.min(0, r.at - now)}ms forwards` }}
+          >
+            {/* Top right: the top left is where frame names and people's tags go. A fixed deep violet: --of-ai is too light for white text in dark mode. */}
+            {i === 0 && <span className={`agent-tag ${TAG} -right-0.5 bg-violet-700 px-1.5`}>{r.label}</span>}
+          </div>
+        ))}
+        {m.arrows.length > 0 && (
+          <svg className="link-arrows absolute inset-0 size-full overflow-visible" aria-hidden>
+            <defs>
+              <marker id="link-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10 z" className="fill-primary" />
+              </marker>
+            </defs>
+            {m.arrows.map((a, i) => {
+              const dx = Math.max(40, Math.abs(a.x2 - a.x1) / 2);
+              return (
+                <path
+                  key={i}
+                  className="fill-none stroke-primary stroke-[1.5px]"
+                  d={`M${a.x1} ${a.y1} C${a.x1 + dx} ${a.y1}, ${a.x2 - dx} ${a.y2}, ${a.x2} ${a.y2}`}
+                  markerEnd="url(#link-head)"
+                />
+              );
+            })}
+          </svg>
+        )}
+        {m.guides.grids.map((g, i) => (
+          <div
+            key={`lg${i}`}
+            className="layout-grid absolute"
+            style={{
+              ...box(g.rect),
+              // Lines every `step` px; hidden when they'd be closer than 4px on screen.
+              backgroundImage:
+                g.step >= 4
+                  ? `linear-gradient(to right, ${g.color} 1px, transparent 1px), linear-gradient(to bottom, ${g.color} 1px, transparent 1px)`
+                  : undefined,
+              backgroundSize: `${g.step}px ${g.step}px`,
+            }}
+          />
+        ))}
+        {m.guides.cols.map((r, i) => (
+          <div key={`lc${i}`} className="layout-column absolute" style={{ ...box(r), background: r.color }} />
+        ))}
+        {m.guides.rows.map((r, i) => (
+          <div key={`lr${i}`} className="layout-row absolute" style={{ ...box(r), background: r.color }} />
+        ))}
+        {m.cells.map((r, i) => (
+          <div
+            key={`g${i}`}
+            className="grid-track absolute bg-primary/4 outline-1 -outline-offset-1 outline-primary/45 outline-dashed"
             style={box(r)}
           />
         ))}
-      {m.line && (
-        <svg className="line-selection absolute inset-0 size-full overflow-visible" aria-hidden>
-          <line x1={m.line.x1} y1={m.line.y1} x2={m.line.x2} y2={m.line.y2} className="stroke-primary stroke-[1.5px]" />
-        </svg>
-      )}
-      {m.line &&
-        !editing &&
-        editable &&
-        (["start", "end"] as const).map((end) => (
-          <div
-            key={end}
-            className={`line-end line-end-${end} pointer-events-auto absolute -mt-1.25 -ml-1.25 size-2.5 cursor-move rounded-full border-[1.5px] border-primary bg-white`}
-            data-endpoint={end}
-            style={end === "start" ? { left: m.line!.x1, top: m.line!.y1 } : { left: m.line!.x2, top: m.line!.y2 }}
-          />
-        ))}
-      {m.union && <div className="selection-box absolute outline-[1.5px] outline-primary" style={box(m.union)} />}
-      {m.single && !m.line && !pointEditing && !editing && editable && (
-        <div className="handles absolute" style={box(m.single)}>
-          {HANDLES.map((h) => (
-            <div key={h} className={`handle handle-${h} ${HANDLE} ${HANDLE_AT[h]}`} data-handle={h} />
+        {m.hover && <div className="hover-box absolute inset-ring-[1.5px] inset-ring-primary" style={box(m.hover)} />}
+        {m.drop && <div className="drop-box absolute bg-primary/6 inset-ring-2 inset-ring-primary" style={box(m.drop)} />}
+        {!m.line &&
+          !pointEditing &&
+          m.boxes.map((r, i) => (
+            <div
+              key={i}
+              className={
+                m.union
+                  ? "selection-box is-member absolute outline-1 outline-primary outline-dashed"
+                  : "selection-box absolute outline-[1.5px] outline-primary"
+              }
+              style={box(r)}
+            />
           ))}
-        </div>
-      )}
-      {sizeOf && !editing && !pointEditing && (
-        <div
-          className="size-label absolute -translate-x-1/2 translate-y-2 rounded-sm bg-primary px-1.5 text-2xs leading-4.5 whitespace-nowrap text-primary-foreground tabular-nums"
-          style={{ left: sizeOf.x + sizeOf.w / 2, top: sizeOf.y + sizeOf.h }}
-        >
-          {m.line
-            ? `${Math.round(sizeOf.dw)} · ${Math.round((Math.atan2(m.line.y2 - m.line.y1, m.line.x2 - m.line.x1) * 180) / Math.PI)}°`
-            : `${Math.round(sizeOf.dw)} × ${Math.round(sizeOf.dh)}`}
-        </div>
-      )}
-      {chat &&
-        editable &&
-        !editing &&
-        !pointEditing &&
-        (m.single ?? m.union) &&
-        guides.length === 0 &&
-        !insertion &&
-        !marquee &&
-        !draft && <AskAI r={(m.single ?? m.union)!} />}
+        {m.line && (
+          <svg className="line-selection absolute inset-0 size-full overflow-visible" aria-hidden>
+            <line x1={m.line.x1} y1={m.line.y1} x2={m.line.x2} y2={m.line.y2} className="stroke-primary stroke-[1.5px]" />
+          </svg>
+        )}
+        {m.line &&
+          !editing &&
+          editable &&
+          (["start", "end"] as const).map((end) => (
+            <div
+              key={end}
+              className={`line-end line-end-${end} pointer-events-auto absolute -mt-1.25 -ml-1.25 size-2.5 cursor-move rounded-full border-[1.5px] border-primary bg-white`}
+              data-endpoint={end}
+              style={end === "start" ? { left: m.line!.x1, top: m.line!.y1 } : { left: m.line!.x2, top: m.line!.y2 }}
+            />
+          ))}
+        {m.union && <div className="selection-box absolute outline-[1.5px] outline-primary" style={box(m.union)} />}
+        {m.single && !m.line && !pointEditing && !editing && editable && (
+          <div className="handles absolute" style={box(m.single)}>
+            {HANDLES.map((h) => (
+              <div key={h} className={`handle handle-${h} ${HANDLE} ${HANDLE_AT[h]}`} data-handle={h} />
+            ))}
+          </div>
+        )}
+        {sizeOf && !editing && !pointEditing && (
+          <div
+            className="size-label absolute -translate-x-1/2 translate-y-2 rounded-sm bg-primary px-1.5 text-2xs leading-4.5 whitespace-nowrap text-primary-foreground tabular-nums"
+            style={{ left: sizeOf.x + sizeOf.w / 2, top: sizeOf.y + sizeOf.h }}
+          >
+            {m.line
+              ? `${Math.round(sizeOf.dw)} · ${Math.round((Math.atan2(m.line.y2 - m.line.y1, m.line.x2 - m.line.x1) * 180) / Math.PI)}°`
+              : `${Math.round(sizeOf.dw)} × ${Math.round(sizeOf.dh)}`}
+          </div>
+        )}
+        {chat &&
+          editable &&
+          !editing &&
+          !pointEditing &&
+          (m.single ?? m.union) &&
+          guides.length === 0 &&
+          !insertion &&
+          !marquee &&
+          !draft && <AskAI r={(m.single ?? m.union)!} />}
+        {m.measure.map((g, i) => (
+          <Line key={`m${i}`} g={g} className="measure" />
+        ))}
+      </div>
       {guides.map((g, i) => (
         <Line key={i} g={g} className="guide" />
       ))}
-      {m.measure.map((g, i) => (
-        <Line key={`m${i}`} g={g} className="measure" />
-      ))}
       {insertion && <div className="insertion absolute min-h-0.5 min-w-0.5 rounded-full bg-primary" style={box(insertion)} />}
-      {marquee && <div className="marquee absolute border border-primary bg-primary/8" style={box(marquee)} />}
-      {draft && <div className="draft absolute bg-primary/4 outline-[1.5px] outline-primary" style={box(draft)} />}
+      {marquee && <FastRect r={marquee} className="marquee" fill="bg-primary/8" edge="bg-primary" />}
+      {draft && <FastRect r={draft} className="draft" fill="bg-primary/4" edge="bg-primary" width={1.5} />}
       {draftLine && (
         <svg className="draft-line absolute inset-0 size-full overflow-visible" aria-hidden>
           <line x1={draftLine.x1} y1={draftLine.y1} x2={draftLine.x2} y2={draftLine.y2} className="stroke-primary stroke-[1.5px]" />
