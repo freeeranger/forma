@@ -1,5 +1,5 @@
 /**
- * Menus: the top bar dropdowns and the right-click menu, on Base UI's Menu.
+ * Menus: the main menu, toolbar dropdowns and the right-click menu, on Base UI's Menu.
  * One entry list (from actions.ts `item()` or plain objects) renders items,
  * check items, submenus, group headings, notes, separators and shortcut
  * hints. Base UI gives the keyboard model (arrows, Home/End, type-ahead,
@@ -207,6 +207,7 @@ export function MenuButton({
   children,
   className,
   align = "start",
+  side = "bottom",
   title,
   onClose,
 }: {
@@ -214,7 +215,9 @@ export function MenuButton({
   items: () => MenuEntry[];
   children: ReactNode;
   className?: string;
-  align?: "start" | "end";
+  align?: "start" | "center" | "end";
+  /** Where the menu opens (the floating toolbar's open upward). */
+  side?: "bottom" | "top";
   title?: string;
   /** The menu closed (to end a preview its items showed). */
   onClose?: () => void;
@@ -234,7 +237,7 @@ export function MenuButton({
       <M.Trigger className={className} aria-label={label} title={title ?? label}>
         {children}
       </M.Trigger>
-      <Popup label={label} items={list} align={align} />
+      <Popup label={label} items={list} align={align} side={side} />
     </M.Root>
   );
 }

@@ -8,6 +8,7 @@ import { CodePanel } from "./CodePanel";
 import { CommentsPanel } from "./comments/CommentsPanel";
 import { DesignTab } from "./properties/PropertiesPanel";
 import { PrototypePanel } from "./PrototypePanel";
+import { PanelActions } from "../app/PanelActions";
 
 const TABS: { id: RightTab; label: string }[] = [
   { id: "design", label: "Design" },
@@ -18,9 +19,17 @@ const TABS: { id: RightTab; label: string }[] = [
 export function RightPanel() {
   const tab = useEditor((s) => s.rightTab);
   const comments = useEditor((s) => s.commentsOpen);
-  if (comments) return <CommentsPanel />;
   return (
-    <aside className="flex min-w-0 flex-1 flex-col overflow-hidden border-l bg-background" aria-label="Properties">
+    <div className="flex min-w-0 flex-1 flex-col overflow-hidden border-l bg-background">
+      <PanelActions />
+      {comments ? <CommentsPanel /> : <Properties tab={tab} />}
+    </div>
+  );
+}
+
+function Properties({ tab }: { tab: RightTab }) {
+  return (
+    <aside className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" aria-label="Properties">
       <PanelTabs
         label="Right panel"
         tabs={TABS}

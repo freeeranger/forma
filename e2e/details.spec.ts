@@ -159,8 +159,8 @@ test("minimap, smooth scrolling, tooltips and highlighting @browsers", async ({ 
     await page.keyboard.press("Escape");
     await eventually(async () => (await tooltip.count()) === 0, "Escape hides it");
     await page.mouse.move(700, 500);
-    await page.getByRole("button", { name: /main menu/i }).focus();
-    await page.keyboard.press("Tab"); // into the toolbar
+    await page.getByRole("button", { name: "Hand", exact: true }).focus();
+    await page.keyboard.press("Shift+Tab"); // to the toolbar's first tool, by keyboard
     await eventually(async () => (await tooltip.count()) === 1, "keyboard focus shows a tooltip too");
     const tipBox = await tooltip.boundingBox();
     check(!!tipBox && tipBox.x >= 0 && tipBox.x + tipBox.width <= 1400 && tipBox.y >= 0, "the tooltip stays inside the window");

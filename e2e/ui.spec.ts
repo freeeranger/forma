@@ -1,5 +1,5 @@
 /**
- * The editor shell, on a fresh design: top bar menus (mouse and keyboard), the right-click menu,
+ * The editor shell, on a fresh design: the main menu (mouse and keyboard), the right-click menu,
  * resizable and collapsible panels, the shortcuts sheet, quick actions, keyboard navigation of
  * layers and the canvas, in-app confirm/prompt dialogs, and where click-inserted component
  * instances land. Checks read saved files. (The clipboard check is Chromium-only.)
@@ -418,11 +418,19 @@ test("menus, panels, keyboard and in-app dialogs @browsers", async ({ mcp, page,
     await page.setViewportSize({ width: 820, height: 700 });
     await settle(page);
     await shot("narrow");
-    const topbarOverflow = await page.evaluate(() => {
-      const bar = document.querySelector(".topbar") as HTMLElement;
-      return bar.scrollWidth > bar.clientWidth + 1;
+    const overflow = await page.evaluate(() => {
+      const over = (el: Element | null) => !!el && el.scrollWidth > el.clientWidth + 1;
+      const tools = document.querySelector(".toolbar") as HTMLElement;
+      const canvas = document.querySelector(".canvas-area") as HTMLElement;
+      const t = tools.getBoundingClientRect();
+      const c = canvas.getBoundingClientRect();
+      return {
+        tools: over(tools) || t.left < c.left || t.right > c.right,
+        actions: over(document.querySelector('[role="group"][aria-label="File actions"]')),
+      };
     });
-    check(!topbarOverflow, "the top bar fits an 820px window");
+    check(!overflow.tools, "the floating toolbar fits the canvas in an 820px window");
+    check(!overflow.actions, "the panel's file actions fit an 820px window");
   });
 
   check(errors.length === 0, `no console errors${errors.length ? `: ${errors.slice(0, 3).join(" | ")}` : ""}`);

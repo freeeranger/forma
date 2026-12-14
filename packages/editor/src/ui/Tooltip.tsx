@@ -12,7 +12,7 @@ import { Kbd } from "./kbd";
 
 const LANDMARK = "header, main, nav, aside, section[aria-label], [role=region], [role=dialog]";
 
-type Tip = { text: string; keys?: string; rect: DOMRect; side: "below" | "right"; landmark: HTMLElement | null };
+type Tip = { text: string; keys?: string; rect: DOMRect; side: "below" | "above" | "right"; landmark: HTMLElement | null };
 
 const DELAY = 450;
 /** Moving from one tooltip to the next within this long shows the next at once. */
@@ -65,7 +65,7 @@ export function TooltipHost() {
           text: keys ? m![1] : text,
           keys,
           rect: el.getBoundingClientRect(),
-          side: el.getAttribute("data-tip-side") === "right" ? "right" : "below",
+          side: ({ right: "right", top: "above" } as Record<string, Tip["side"]>)[el.getAttribute("data-tip-side") ?? ""] ?? "below",
           landmark: el.closest<HTMLElement>(LANDMARK),
         });
       };
@@ -114,7 +114,9 @@ export function TooltipHost() {
     const r = el.getBoundingClientRect();
     const gap = 6;
     let top = tip.rect.bottom + gap;
-    if (top + r.height > innerHeight - 4) top = tip.rect.top - gap - r.height;
+    // data-tip-side="top": above (the floating toolbar at the bottom), unless there's no room.
+    if (top + r.height > innerHeight - 4 || (tip.side === "above" && tip.rect.top - gap - r.height >= 4))
+      top = tip.rect.top - gap - r.height;
     let left = Math.min(innerWidth - r.width - 6, Math.max(6, tip.rect.left + tip.rect.width / 2 - r.width / 2));
     // data-tip-side="right": beside the element (rail buttons, where below would cover the next button).
     if (tip.side === "right") {

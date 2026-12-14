@@ -34,6 +34,7 @@ import { AssetsPanel } from "./assets/AssetsPanel";
 import { LayersPanel } from "./Layers";
 import { VariablesPanel } from "./VariablesPanel";
 import { useChanges } from "../state/changes";
+import { FileHeader, RailMenu } from "../app/FileMenu";
 
 const PAGE_TYPE = "application/x-design-page";
 
@@ -252,6 +253,7 @@ export function LeftPanel() {
   const tab = useEditor((s) => s.leftTab);
   return (
     <aside className="flex min-w-0 flex-1 flex-col overflow-hidden border-r bg-background" aria-label="Pages and layers">
+      <FileHeader />
       <Pages />
       <PanelTabs
         label="Left panel"
@@ -335,6 +337,7 @@ export function LeftRail() {
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape closes the flyout from anywhere inside it
     <div ref={wrap} className="relative z-40 flex flex-none" onKeyDown={onKeyDown}>
       <nav aria-label="Pages and layers" className="flex w-11 flex-col items-center gap-1 border-r bg-background py-2">
+        <RailMenu />
         {TABS.map(({ id, label, icon: Icon }) => (
           <Button
             key={id}

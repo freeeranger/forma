@@ -434,7 +434,7 @@ export function ChatPanel() {
           </span>
         </div>
       )}
-      <header className="chat-head flex h-9 flex-none items-center gap-0.5 border-b pr-1.5 pl-3">
+      <header className="chat-head flex h-11 flex-none items-center gap-0.5 border-b pr-1.5 pl-3">
         <h2 className="m-0 mr-auto flex items-center gap-1.5 text-xs font-semibold">
           <Sparkles className="size-3.5 text-ai" aria-hidden />
           AI

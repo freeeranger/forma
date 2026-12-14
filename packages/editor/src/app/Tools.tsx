@@ -1,4 +1,7 @@
-/** The toolbar: tools, the shape tools button and menu, and the Insert menu. */
+/**
+ * The toolbar, floating at the bottom of the canvas (like Figma): tools, the shape tools button
+ * and menu, boolean operations, and the Insert menu. Its menus open upward, tooltips above.
+ */
 import { Fragment, useEffect, useState } from "react";
 import { SquarePlus, ChevronDown } from "lucide-react";
 import { attrsOf, getNode, type BoolOp } from "@design/core";
@@ -13,13 +16,18 @@ import { Button } from "../ui/button";
 import { cn } from "../lib/utils";
 import { MenuButton, tidy } from "../ui/Menu";
 
-/** Tools in the top bar, in groups (separators between them). */
+/** Tools in the toolbar, in groups (separators between them). */
 const TOOL_GROUPS: Tool[][] = [["move", "hand"], ["frame", "rect", "pen", "text", "image"], ["comment"]];
 /** The shape tools share one toolbar button (the last one used) with a menu of all of them. */
 const SHAPES: Tool[] = ["rect", "line", "arrow", "ellipse", "polygon", "star"];
 const toolAction = (t: Tool) => ACTIONS.find((a) => a.id === `tool.${t}`)!;
-/** Top bar icon buttons: 28px, 16px icons. */
+/** Toolbar buttons: 32px, 16px icons. */
 const ICON = "size-4";
+/** The menu half of a split button. */
+const SPLIT =
+  "grid h-8 w-4 place-items-center rounded-r-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+/** The active tool is solid, like a pressed key; toggles elsewhere use the soft look. */
+const PRESSED = "aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary-hover";
 
 /** Rectangle, line, arrow and ellipse: one button for the last shape used, and a menu for the others. */
 function ShapeTools() {
@@ -35,8 +43,9 @@ function ShapeTools() {
     <div className="flex items-center">
       <Button
         variant="ghost"
-        size="icon"
-        className="rounded-r-none max-[640px]:w-6.5 aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary-hover"
+        size="icon-lg"
+        className={cn("rounded-r-none", PRESSED)}
+        data-tip-side="top"
         aria-pressed={active}
         aria-label={a.label}
         title={withKeys(a.label, a.keys)}
@@ -47,10 +56,8 @@ function ShapeTools() {
       </Button>
       <MenuButton
         label="Shape tools"
-        className={cn(
-          "grid h-7 w-3.5 place-items-center rounded-r-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
-          active && "bg-primary text-primary-foreground hover:bg-primary-hover hover:text-primary-foreground",
-        )}
+        side="top"
+        className={cn(SPLIT, active && "bg-primary text-primary-foreground hover:bg-primary-hover hover:text-primary-foreground")}
         items={() =>
           SHAPES.map((t) => {
             const s = toolAction(t);
@@ -91,8 +98,9 @@ function BooleanTools() {
     <div className="boolean-tools flex items-center" role="group" aria-label="Boolean operations">
       <Button
         variant="ghost"
-        size="icon"
-        className="rounded-r-none max-[640px]:w-6.5"
+        size="icon-lg"
+        className="rounded-r-none"
+        data-tip-side="top"
         disabled={!usable}
         aria-label={group ? `Boolean operation: ${a.label}` : a.label}
         title={
@@ -110,7 +118,8 @@ function BooleanTools() {
       </Button>
       <MenuButton
         label="More boolean and path operations"
-        className="grid h-7 w-3.5 place-items-center rounded-r-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+        side="top"
+        className={SPLIT}
         onClose={() => setBooleanPreview(null)}
         items={() =>
           tidy([
@@ -148,7 +157,8 @@ function InsertMenu() {
     <MenuButton
       label="Insert form control or video"
       title="Insert: text field, dropdown, checkbox, toggle, slider, button, video…"
-      className="grid size-7 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-[640px]:w-6.5"
+      side="top"
+      className="grid size-8 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
       items={() =>
         tidy(
           ACTIONS.filter((a) => a.group === "Insert").flatMap((a) =>
@@ -171,9 +181,9 @@ export function Tools() {
       <Button
         key={t}
         variant="ghost"
-        size="icon"
-        // The active tool is solid, like a pressed key; toggles elsewhere use the soft look.
-        className="max-[640px]:w-6.5 aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary-hover"
+        size="icon-lg"
+        className={PRESSED}
+        data-tip-side="top"
         aria-pressed={tool === t}
         aria-label={a.label}
         title={withKeys(a.label, a.keys)}
@@ -187,8 +197,9 @@ export function Tools() {
   const editable = useEditor((s) => s.me?.role !== "view");
   const groups = TOOL_GROUPS.map((g) => g.filter((t) => editable || !toolAction(t).edit)).filter((g) => g.length);
   return (
+    // `toolbar`: a test hook. Floating at the bottom of the canvas.
     <div
-      className="flex items-center gap-0.5"
+      className="toolbar absolute bottom-3 left-1/2 z-30 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-0.5 overflow-x-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-overlay [scrollbar-width:none]"
       role="toolbar"
       aria-label="Tools"
       onKeyDown={(e) => {
@@ -202,7 +213,7 @@ export function Tools() {
     >
       {groups.map((g, gi) => (
         <Fragment key={gi}>
-          {gi > 0 && <span className="mx-1 h-5 w-px bg-border max-[640px]:mx-0.5" aria-hidden />}
+          {gi > 0 && <span className="mx-1 h-5 w-px flex-none bg-border" aria-hidden />}
           {g.map((t) => {
             if (t === "rect") return <ShapeTools key="shapes" />;
             if (t === "pen")

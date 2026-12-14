@@ -1,5 +1,4 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { PanelLeftOpen, PanelRightOpen } from "lucide-react";
 import { getNode, pasteHTML } from "@design/core";
 import { api, fileId } from "../lib/api";
 import { Canvas } from "../canvas/Canvas";
@@ -16,7 +15,6 @@ import { ShareDialog } from "../dialogs/ShareDialog";
 import { ShortcutsDialog } from "../dialogs/ShortcutsDialog";
 import { VersionsDialog } from "../dialogs/VersionsDialog";
 import { doc, LOCAL, sendPresence, sendSelection, undoManager } from "../state/doc";
-import { withKeys } from "../commands/keys";
 import { CommentNotifier } from "../panels/comments/CommentNotifier";
 import { LeftPanel, LeftRail } from "../panels/LeftPanel";
 import { PreviewDialog } from "../panels/preview/PreviewDialog";
@@ -26,18 +24,17 @@ import { setPanels, useEditor, type Panels } from "../state/store";
 import { Toast } from "./Toast";
 import { TooltipHost } from "../ui/Tooltip";
 import { clampToLimits, Dock } from "../ui/Dock";
-import { Button } from "../ui/button";
-import { cn } from "../lib/utils";
 import { ContextMenuHost } from "../ui/Menu";
 
-import { TopBar } from "./TopBar";
+import { AgentBar } from "./AgentBar";
+import { FileHeader } from "./FileMenu";
+import { PanelActions } from "./PanelActions";
+import { Tools } from "./Tools";
 import { useShortcuts } from "./shortcuts";
 import { useChanges } from "../state/changes";
 
 // The chat (and its Markdown renderer) loads when it's first opened, not with the editor.
 const ChatPanel = lazy(() => import("../panels/chat/ChatPanel").then((m) => ({ default: m.ChatPanel })));
-/** Top bar icon buttons: 28px, 16px icons. */
-const ICON = "size-4";
 
 function Dialogs() {
   const dialog = useEditor((s) => s.dialog);
@@ -83,36 +80,21 @@ function Dialogs() {
   }
 }
 
-/** Floating buttons at the canvas edges, to bring back a hidden side panel. */
-function PanelReveal() {
+/** With a side panel hidden, its top row floats over the canvas: the file menu, or the actions. */
+function FloatingChrome() {
   const panels = useEditor((s) => s.panels);
   const comments = useEditor((s) => s.commentsOpen);
-  const reveal = "absolute top-2.5 z-20 bg-popover shadow-overlay hover:bg-muted";
   return (
     <>
       {!panels.left && (
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          className={cn(reveal, "left-2.5")}
-          aria-label="Show left panel"
-          title={withKeys("Show left panel", "Mod+\\")}
-          onClick={() => setPanels({ left: true })}
-        >
-          <PanelLeftOpen className={ICON} />
-        </Button>
+        <div className="absolute top-2.5 left-2.5 z-30 max-w-[min(18rem,calc(50%-1rem))]">
+          <FileHeader floating />
+        </div>
       )}
       {!panels.right && !comments && (
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          className={cn(reveal, "right-2.5")}
-          aria-label="Show right panel"
-          title={withKeys("Show right panel", "Mod+\\")}
-          onClick={() => setPanels({ right: true })}
-        >
-          <PanelRightOpen className={ICON} />
-        </Button>
+        <div className="absolute top-2.5 right-2.5 z-30 max-w-[calc(50%-1rem)]">
+          <PanelActions floating />
+        </div>
       )}
     </>
   );
@@ -245,7 +227,6 @@ export function App() {
 
   return (
     <div className="flex h-full flex-col">
-      <TopBar />
       <div className="flex min-h-0 flex-1">
         {panels.left &&
           (panels.leftRail ? (
@@ -255,10 +236,12 @@ export function App() {
               <LeftPanel />
             </Dock>
           ))}
-        <main className="canvas-area relative flex min-w-0 flex-1" aria-label="Canvas">
+        <main className="canvas-area @container relative flex min-w-0 flex-1" aria-label="Canvas">
           <Canvas />
-          <PanelReveal />
+          <FloatingChrome />
           <FollowIndicator />
+          <AgentBar />
+          <Tools />
           {panels.minimap && <Minimap />}
           <PluginPanel />
           <ContextMenuHost />

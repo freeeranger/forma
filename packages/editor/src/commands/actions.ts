@@ -767,7 +767,7 @@ export const ACTIONS: Action[] = [
     when: () => st().panels.left,
     aliases: "rail compact sidebar layers",
   },
-  // Opens the chat (if needed) and goes to its message box; the top bar button and the View menu's check item toggle it.
+  // Opens the chat (if needed) and goes to its message box; the AI chat button and the View menu's check item toggle it.
   {
     id: "view.chat",
     label: "AI chat",

@@ -1,0 +1,226 @@
+/**
+ * The file's corner (top of the left panel, like Figma): the main menu behind the app and file
+ * name, and whether changes are live. The same menu sits atop the collapsed rail and, with the
+ * left panel hidden, floats at the canvas's top left.
+ */
+import { useEffect, useState } from "react";
+import { ChevronDown, LayoutDashboard, PanelLeftOpen, Puzzle } from "lucide-react";
+import { item, toggleChat } from "../commands/actions";
+import { api } from "../lib/api";
+import { alignSubmenu, booleanSubmenu, shapeItems } from "../commands/contextMenus";
+import { withKeys } from "../commands/keys";
+import { canEdit, setPanels, useEditor } from "../state/store";
+import { Badge } from "../ui/badge";
+import { Button, buttonVariants } from "../ui/button";
+import { cn } from "../lib/utils";
+import { MenuButton, tidy, type MenuEntry } from "../ui/Menu";
+
+type PluginInfo = { id: string; name: string; description: string; main: string; builtin: boolean; width?: number; height?: number };
+
+/** View settings, shared by the main menu's View submenu and the zoom menu. */
+export function viewItems(withIcons: boolean): MenuEntry[] {
+  const { panels, commentsOpen, chatOpen } = useEditor.getState();
+  const icon = withIcons ? {} : { icon: undefined };
+  return tidy([
+    withIcons && item("view.zoomIn"),
+    withIcons && item("view.zoomOut"),
+    withIcons && item("view.zoom100"),
+    withIcons && item("view.fit"),
+    withIcons && item("view.selection"),
+    withIcons && "separator",
+    item("view.left", { checked: panels.left, ...icon }),
+    panels.left && item("view.leftRail", { checked: panels.leftRail, ...icon }),
+    item("view.right", { checked: panels.right, ...icon }),
+    item("view.minimap", { checked: panels.minimap, ...icon }),
+    item("view.followAI", { checked: useEditor.getState().followAI, ...icon }),
+    item("view.panels"),
+    withIcons && "separator",
+    withIcons && item("view.preview"),
+    withIcons && item("view.comments", { checked: commentsOpen }),
+    // A check item toggles; the shortcut (and quick actions) open the chat and go to its message box.
+    withIcons && item("view.chat", { checked: chatOpen, run: toggleChat }),
+  ]);
+}
+
+/** Everything, in a few submenus. Plugins are files that can change: listed fresh each time it opens. */
+function useMainMenu() {
+  const [plugins, setPlugins] = useState<PluginInfo[] | null>(null);
+  const hosted = useEditor((s) => s.hosted);
+  const load = () =>
+    api<{ plugins: PluginInfo[] }>("/api/plugins")
+      .then((r) => setPlugins(r.plugins))
+      .catch(() => setPlugins([]));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: loads the plugin list once, when the menu mounts
+  useEffect(() => void load(), []);
+  return (): MenuEntry[] => {
+    void load();
+    const st = useEditor.getState();
+    return tidy([
+      hosted?.user && { label: "All files", icon: LayoutDashboard, run: () => location.assign("/") },
+      item("file.palette"),
+      "separator",
+      {
+        label: "Edit",
+        submenu: tidy([
+          item("edit.undo"),
+          item("edit.redo"),
+          "separator",
+          item("edit.cut"),
+          item("edit.copy"),
+          item("edit.paste"),
+          item("edit.copyCode"),
+          item("edit.duplicate"),
+          item("edit.delete"),
+          "separator",
+          item("edit.selectAll"),
+          item("edit.rename"),
+        ]),
+      },
+      { label: "View", submenu: viewItems(true) },
+      canEdit() && {
+        label: "Object",
+        submenu: tidy([
+          item("arrange.group"),
+          item("arrange.ungroup"),
+          item("arrange.autoLayout"),
+          alignSubmenu(true),
+          "separator",
+          booleanSubmenu(true),
+          ...shapeItems((id) => item(id)),
+          "separator",
+          item("arrange.front"),
+          item("arrange.forward"),
+          item("arrange.backward"),
+          item("arrange.back"),
+          "separator",
+          item("arrange.hide"),
+          item("arrange.lock"),
+          "separator",
+          item("component.create"),
+          item("component.addVariant"),
+          item("component.combine"),
+          item("component.main"),
+          item("component.reset"),
+          item("component.detach"),
+        ]),
+      },
+      {
+        label: "Plugins",
+        icon: Puzzle,
+        submenu: plugins?.length
+          ? plugins.map((p) => ({
+              label: p.name,
+              title: p.description,
+              run: () => st.set({ plugin: { id: p.id, name: p.name, main: p.main, width: p.width, height: p.height } }),
+            }))
+          : [{ note: plugins ? "No plugins. Add one to the design's plugins/ folder." : "Loading…" }],
+      },
+      "separator",
+      item("file.brief"),
+      item("file.export"),
+      item("file.import"),
+      item("file.versions"),
+      item("file.settings"),
+      item("file.shortcuts"),
+    ]);
+  };
+}
+
+/** Connected or not. `status` / `is-on`: tests wait for the connection by these (exactly one on screen). */
+function Status({ compact = false }: { compact?: boolean }) {
+  const connected = useEditor((s) => s.connected);
+  return (
+    <span
+      className={cn(
+        "status inline-flex flex-none items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground",
+        connected && "is-on",
+      )}
+      role="status"
+      title={
+        connected ? "Connected: changes save and sync live" : "Reconnecting… your changes are kept and sent when the connection is back"
+      }
+    >
+      <span className={cn("size-2 rounded-full", connected ? "bg-ok" : "bg-amber-500")} aria-hidden />
+      {/* "Live" is the normal state: only the dot (the text stays for screen readers). */}
+      <span className={cn((connected || compact) && "sr-only")}>{connected ? "Live" : "Reconnecting…"}</span>
+    </span>
+  );
+}
+
+/** The app mark: a geometric "d" (drawn, so it isn't read as part of the button's name). */
+function Mark({ className }: { className?: string }) {
+  return (
+    <span className={cn("grid size-5 flex-none place-items-center rounded-md bg-foreground text-background", className)} aria-hidden>
+      <svg viewBox="0 0 20 20" className="size-4 stroke-background" fill="none" strokeWidth={2.4} strokeLinecap="round">
+        <circle cx="8.5" cy="11.5" r="3.6" />
+        <path d="M12.1 5v10.1" />
+      </svg>
+    </span>
+  );
+}
+
+/** The main menu and status, as the top row of the left panel (or floating, `floating`). */
+export function FileHeader({ floating = false }: { floating?: boolean }) {
+  const items = useMainMenu();
+  const server = useEditor((s) => s.server);
+  const role = useEditor((s) => s.me?.role);
+  return (
+    <div
+      className={cn(
+        "file-header flex min-w-0 items-center gap-1",
+        floating ? "h-10 rounded-xl border bg-popover p-1 pr-1.5 shadow-overlay" : "h-11 flex-none border-b px-1.5",
+      )}
+    >
+      {/* The name starts with the visible text (for voice control), then says what it is. */}
+      <MenuButton
+        className={cn(
+          buttonVariants({ variant: "ghost", size: "lg" }),
+          "min-w-0 gap-2 px-1.5 text-xs font-normal [&_svg]:text-muted-foreground",
+        )}
+        label={`${server?.name ?? "design"}, main menu`}
+        title="Main menu"
+        items={items}
+      >
+        <Mark />
+        <span className="flex min-w-0 flex-col items-start leading-tight">
+          <span className="max-w-full truncate font-semibold text-foreground">{server?.name ?? "…"}</span>
+        </span>
+        <ChevronDown className="size-3 flex-none" aria-hidden />
+      </MenuButton>
+      <span className="flex-1" />
+      {role === "view" && <Badge variant="secondary">View only</Badge>}
+      <Status />
+      {floating && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="ml-0.5"
+          aria-label="Show left panel"
+          title={withKeys("Show left panel", "Mod+\\")}
+          onClick={() => setPanels({ left: true })}
+        >
+          <PanelLeftOpen />
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** The main menu atop the collapsed rail: the mark, with the status dot under it. */
+export function RailMenu() {
+  const items = useMainMenu();
+  const server = useEditor((s) => s.server);
+  return (
+    <div className="flex flex-col items-center gap-1.5 pb-1">
+      <MenuButton
+        className={cn(buttonVariants({ variant: "ghost", size: "icon-lg" }))}
+        label={`${server?.name ?? "design"}, main menu`}
+        title="Main menu"
+        items={items}
+      >
+        <Mark />
+      </MenuButton>
+      <Status compact />
+    </div>
+  );
+}

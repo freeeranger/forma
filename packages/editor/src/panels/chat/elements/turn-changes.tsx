@@ -2,7 +2,7 @@
  * Under a reply that changed the design (a checkpoint, as in AI Elements): what
  * the turn did ("Made Landing", "Changed CTA"), "Show" (go to it, select and
  * frame it) and, for the latest AI change, "Undo" / "Redo" right there, so
- * reviewing a turn doesn't mean hunting on the canvas or in the top bar.
+ * reviewing a turn doesn't mean hunting on the canvas or in the panel header.
  */
 import { Layers, Redo2, Undo2 } from "lucide-react";
 import { agentUndo, showLayers } from "../../../state/doc";

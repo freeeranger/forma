@@ -31,7 +31,7 @@ export function CommentsPanel() {
   const pageName = (id: string | null) => listPages(doc).find((p) => p.id === id)?.name ?? "";
 
   return (
-    <aside className="flex min-w-0 flex-1 flex-col overflow-hidden border-l bg-background" aria-label="Comments">
+    <aside className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background" aria-label="Comments">
       <header className="flex h-9 flex-none items-center gap-3 border-b pr-1.5 pl-3">
         <h2 className="flex-1 text-xs font-semibold">Comments</h2>
         <label className="flex cursor-pointer items-center gap-1.5 text-xs select-none">

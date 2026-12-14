@@ -127,7 +127,7 @@ export function Minimap() {
     // `is-idle`: a test hook. Invisible (not just transparent) once faded, so it leaves the tab order.
     <div
       className={
-        "minimap group absolute right-3 bottom-3 z-20 transition-[opacity,visibility] duration-200 motion-reduce:transition-none max-[760px]:hidden " +
+        "minimap group absolute right-3 bottom-3 z-20 @max-[880px]:bottom-16 transition-[opacity,visibility] duration-200 motion-reduce:transition-none @max-[600px]:hidden " +
         (fits ? "is-idle invisible opacity-0" : "visible opacity-100")
       }
       role="group"

@@ -1,5 +1,5 @@
 /**
- * Shape tools in the editor: boolean groups (the top-bar button's hover preview, Alt+Shift
+ * Shape tools in the editor: boolean groups (the toolbar button's hover preview, Alt+Shift
  * shortcuts, the Boolean section's operation switch, undo, live results while an operand
  * moves), live modifiers (corner radius, offset, simplify), flatten (Mod+E), the shape builder
  * (Shift+M: drag across regions to merge them), masks (Mod+Alt+M, the type, release), outline
