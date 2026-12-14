@@ -384,15 +384,21 @@ export function ComponentSection({ id }: { id: string }) {
     );
   }
   if (main !== undefined) return <InstanceSection id={id} main={main} />;
-  if (instanceRootOf(doc, id)) return null; // inside an instance: edits are overrides
+  // Inside an instance, edits are overrides; a plain layer gets "Create component" in the header.
+  return null;
+}
+
+/** A plain layer (not a component, an instance or a layer inside one) can become a component. */
+export function canMakeComponent(id: string): boolean {
+  if (isComponentSet(doc, id) || isComponent(doc, id) || instanceMain(doc, id) !== undefined) return false;
+  return !componentRootOf(doc, id) && !instanceRootOf(doc, id);
+}
+
+/** "Create component", as an icon in the layer header. */
+export function CreateComponentButton() {
   return (
-    <Section
-      title="Component"
-      actions={
-        <Button variant="ghost" size="sm" className="text-primary-text" onClick={createComponentFromSelection} title="Ctrl+Alt+K">
-          Create component
-        </Button>
-      }
-    />
+    <IconButton label="Create component" className="flex-none" onClick={createComponentFromSelection}>
+      <Component />
+    </IconButton>
   );
 }

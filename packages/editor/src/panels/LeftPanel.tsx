@@ -165,9 +165,7 @@ function PageRow({ id, name, index }: { id: string; name: string; index: number 
           }}
           title={editable ? "Double-click to rename" : undefined}
         >
-          <FileText aria-hidden className={cn("size-3.5 flex-none", current ? "text-primary-text" : "text-muted-foreground")} />
           <span className="layer-name min-w-0 truncate">{name}</span>
-          <span className="ml-auto text-2xs text-muted-foreground tabular-nums">{count || ""}</span>
         </button>
       )}
       {editable && !renaming && canDelete && (

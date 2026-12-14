@@ -5,9 +5,8 @@
  * MCP. Also the "connect your agent" command it shares with the Design tab.
  */
 import { useState, type KeyboardEvent } from "react";
-import { ArrowUp, FileText, Sparkles } from "lucide-react";
+import { ArrowUp, Check, Copy, FileText, Sparkles } from "lucide-react";
 import { briefText } from "@design/core";
-import { cn } from "@/lib/utils";
 import { doc } from "../state/doc";
 import { canEdit, useEditor } from "../state/store";
 import { Button } from "../ui/button";
@@ -32,8 +31,24 @@ export function ConnectCard({ compact = false, title = "Connect your AI" }: { co
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
+  // In the Design tab: a panel section, the command and a copy button, nothing to read around it.
+  if (compact)
+    return (
+      <section className="prop-section border-b px-3 pt-1.5 pb-3" aria-labelledby="connect-title">
+        <header className="flex h-7 items-center justify-between gap-2">
+          <h3 id="connect-title" className="truncate text-2xs font-semibold">
+            {title}
+          </h3>
+          <Button variant="ghost" size="xs" className="-mr-1" onClick={copy}>
+            {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+            {copied ? "Copied" : "Copy"}
+          </Button>
+        </header>
+        <Code code={cmd} lang="shell" className="mt-1 block rounded-md bg-muted px-2 py-1.5 text-2xs wrap-anywhere select-all" />
+      </section>
+    );
   return (
-    <div className={cn("flex flex-col gap-1.5", compact && "mx-3 mt-4 border-t pt-3")}>
+    <div className="flex flex-col gap-1.5">
       <p className="font-semibold">{title}</p>
       <p className="text-muted-foreground">Add this canvas to Claude Code (or any MCP client) using your own subscription:</p>
       <div className="flex items-center gap-2 rounded-md bg-muted py-1.5 pr-1.5 pl-2.5">

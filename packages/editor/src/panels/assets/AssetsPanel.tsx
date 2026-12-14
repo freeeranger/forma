@@ -85,7 +85,7 @@ function Components() {
   const [open, setOpen] = useState<Set<string>>(new Set());
   const components = listComponents(doc);
   if (!components.length) {
-    return <p className={NOTE}>No components yet. Select a layer and press Ctrl+Alt+K (or use “Create component”).</p>;
+    return <p className={NOTE}>No components yet.</p>;
   }
   // Sets (variants grouped under their name) and lone mains, by name.
   const items = [
@@ -245,7 +245,7 @@ function Images() {
           refresh();
         }}
       />
-      {files && files.length === 0 && <p className={NOTE}>No images yet. Paste, drop or upload one.</p>}
+      {files && files.length === 0 && <p className={NOTE}>No images yet. Paste or drop one here.</p>}
       <ul className="grid grid-cols-2 gap-1.5 px-3">
         {files?.map((f) => (
           <li key={f.name} className="flex">

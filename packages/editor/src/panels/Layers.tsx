@@ -35,6 +35,17 @@ import {
   Spline,
   Type,
   Unlock,
+  Columns3,
+  Heading,
+  LayoutGrid,
+  Link,
+  List,
+  ListOrdered,
+  RectangleHorizontal,
+  Rows3,
+  TextCursorInput,
+  Video,
+  type LucideIcon,
 } from "lucide-react";
 import {
   attrsOf,
@@ -50,6 +61,7 @@ import {
   moveNodes,
   parentOf,
   setAttributes,
+  styleOf,
   textContent,
 } from "@design/core";
 import { toggleAttr } from "../commands/editing";
@@ -84,7 +96,8 @@ function iconFor(id: string) {
   if (instanceMain(doc, id) !== undefined) return Diamond;
   if (isFrame(getNode(doc, id))) return Frame;
   const tag = tagOf(id);
-  if (tag === "img" || tag === "picture" || tag === "video") return Image;
+  if (tag === "video") return Video;
+  if (tag === "img" || tag === "picture") return Image;
   if (tag === "svg") return Spline;
   const shape = attrsOf(getNode(doc, id)!)?.get("data-shape");
   if (shape === "boolean") {
@@ -98,9 +111,32 @@ function iconFor(id: string) {
   if (shape === "star") return Star;
   if (shape === "vector") return PenTool;
   if (shape === "line") return attrsOf(getNode(doc, id)!)?.get("data-heads") ? MoveUpRight : Minus;
+  if (TAG_ICONS[tag]) return TAG_ICONS[tag];
   if (isTextLayer(id)) return Type;
+  // Containers show their layout, like Figma's auto layout frames.
+  const style = styleOf(getNode(doc, id)!);
+  const display = style?.get("display") ?? "";
+  if (display.endsWith("grid")) return LayoutGrid;
+  if (display.endsWith("flex")) return (style?.get("flex-direction") ?? "row").startsWith("column") ? Rows3 : Columns3;
   return Square;
 }
+
+/** Elements whose tag says more than "text" or "box": the icon shows it, so the row doesn't need the tag. */
+const TAG_ICONS: Record<string, LucideIcon> = {
+  h1: Heading,
+  h2: Heading,
+  h3: Heading,
+  h4: Heading,
+  h5: Heading,
+  h6: Heading,
+  a: Link,
+  button: RectangleHorizontal,
+  input: TextCursorInput,
+  textarea: TextCursorInput,
+  select: TextCursorInput,
+  ul: List,
+  ol: ListOrdered,
+};
 
 type Ctx = {
   /** Visible rows top to bottom (for Shift-click ranges). */
@@ -123,6 +159,8 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
   const [renaming, setRenaming] = useState(false);
   const renameRequested = useEditor((s) => s.renaming === id);
   const row = useRef<HTMLDivElement>(null);
+  // Its own styles: the icon follows auto layout.
+  useChanges([`layer:${id}`]);
   const n = getNode(doc, id);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: scrolls a row into view when it becomes selected
@@ -229,7 +267,6 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
   };
 
   const indent = 6 + depth * INDENT;
-  const showTag = name && !frame && !renaming && !(editable && (hidden || locked));
 
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the tree takes the keys (arrows, Enter, F2) for the focused row
@@ -343,17 +380,9 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
           }}
         />
       ) : (
-        <span className={cn("layer-name min-w-0 truncate", hidden && "opacity-50")} title="Double-click or F2 to rename">
+        <span className={cn("layer-name min-w-0 truncate", hidden && "opacity-50")} title={frame ? undefined : `<${tagOf(id)}>`}>
           {label}
         </span>
-      )}
-      {showTag && (
-        <>
-          {" "}
-          <span className={cn("ml-auto pl-1.5 font-mono text-3xs font-normal text-muted-foreground", editable && "group-hover/row:hidden")}>
-            {tagOf(id)}
-          </span>
-        </>
       )}
       {editable && !renaming && (
         <span className={cn("ml-auto gap-px pl-1", hidden || locked ? "flex" : "hidden group-hover/row:flex focus-within:flex")}>

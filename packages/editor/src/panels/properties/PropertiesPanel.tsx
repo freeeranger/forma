@@ -21,7 +21,7 @@ import { isBoolean, isLine, isMaskGroup, isVector } from "../../canvas/selection
 import { BooleanSection, MaskSection, ModifiersSection } from "./shapes";
 import { isMaskLayer } from "../../commands/shapes";
 import { TypographySection } from "./text";
-import { ComponentSection } from "./component";
+import { ComponentSection, CreateComponentButton, canMakeComponent } from "./component";
 import { apply, styleVal } from "./model";
 import { AlignRow } from "./align";
 import { ExportSection } from "./export";
@@ -86,6 +86,7 @@ const setAttrs = (id: string, attrs: Record<string, string | null>) => {
 };
 
 function LayerHeader({ ids }: { ids: string[] }) {
+  const editable = useEditor((s) => s.me?.role !== "view");
   if (ids.length > 1)
     return <h2 className="panel-title flex h-12 items-center border-b px-3 text-xs font-semibold">{ids.length} layers</h2>;
   const id = ids[0];
@@ -99,25 +100,26 @@ function LayerHeader({ ids }: { ids: string[] }) {
         title="Layer name"
         onCommit={(v) => (frame ? updateFrame(doc, id, { name: v ?? "Frame" }, LOCAL) : setAttrs(id, { "data-name": v }))}
       />
+      {/* Drawn shapes are shapes, not HTML to pick a tag for. */}
       {!frame &&
+        !attrsOf(getNode(doc, id)!)?.has("data-shape") &&
         (FIXED_TAGS.has(tag) ? (
-          <code className="flex-none px-1 text-muted-foreground" title="HTML tag">
-            <span className="hl-punct">&lt;</span>
-            <span className="hl-tag">{tag}</span>
-            <span className="hl-punct">&gt;</span>
-          </code>
+          <span className="flex-none px-1 text-xs text-muted-foreground" title="HTML tag">
+            {tag}
+          </span>
         ) : (
           <SelectField
-            className="w-23 flex-none"
+            className="w-21 flex-none"
             title="HTML tag"
             value={tag}
-            options={TAGS.map((t) => ({ value: t, label: `<${t}>` }))}
+            options={TAGS.map((t) => ({ value: t, label: t }))}
             onChange={(t) => {
               setTag(doc, id, t, LOCAL);
               undoManager.stopCapturing();
             }}
           />
         ))}
+      {editable && canMakeComponent(id) && <CreateComponentButton />}
     </div>
   );
 }
@@ -286,10 +288,9 @@ export function DesignTab() {
   if (ids.length === 0) {
     return (
       <>
-        <p className="px-3 pt-3 pb-1 text-xs text-muted-foreground">Select a layer to edit it. Double-click to go deeper or edit text.</p>
         <BriefSection />
         {/* On an empty page the canvas card already offers this. */}
-        {currentFrames().length > 0 && <ConnectCard compact title="Connect your own agent" />}
+        {currentFrames().length > 0 && <ConnectCard compact title="Connect an agent" />}
       </>
     );
   }

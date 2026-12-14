@@ -4,7 +4,7 @@
  * and one click from editing.
  */
 import { briefText } from "@design/core";
-import { FileText } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { doc } from "../../state/doc";
 import { canEdit, useEditor } from "../../state/store";
 import { Button } from "../../ui/button";
@@ -16,24 +16,22 @@ export function BriefSection() {
   const open = () => useEditor.getState().set({ dialog: "brief" });
   return (
     // `brief-section`: a test hook.
-    <section className="brief-section mx-3 mt-3 flex flex-col gap-1.5 rounded-lg border p-3" aria-labelledby="brief-title">
-      <div className="flex items-center gap-1.5">
-        <FileText className="size-3.5 text-muted-foreground" aria-hidden />
-        <h3 id="brief-title" className="m-0 mr-auto text-xs font-semibold">
+    <section className="brief-section prop-section border-b px-3 pt-1.5 pb-3" aria-labelledby="brief-title">
+      <header className="flex h-7 items-center justify-between gap-2">
+        <h3 id="brief-title" className="truncate text-2xs font-semibold">
           Design brief
         </h3>
         {canEdit() && (
-          <Button variant="ghost" size="xs" onClick={open}>
+          <Button variant="ghost" size="xs" className="-mr-1" onClick={open}>
+            {text ? <Pencil aria-hidden /> : <Plus aria-hidden />}
             {text ? "Edit" : "Write"}
           </Button>
         )}
-      </div>
+      </header>
       {text ? (
-        <p className="m-0 line-clamp-5 text-xs whitespace-pre-line text-muted-foreground">{text.replace(/^#+\s*/gm, "")}</p>
+        <p className="m-0 mt-1 line-clamp-4 text-xs whitespace-pre-line text-muted-foreground">{text.replace(/^#+\s*/gm, "")}</p>
       ) : (
-        <p className="m-0 text-xs text-muted-foreground">
-          What this design is for, who it's for, the brand and the rules. The AI reads it before it designs.
-        </p>
+        <p className="m-0 mt-1 text-xs text-muted-foreground">The AI reads it before every change.</p>
       )}
     </section>
   );

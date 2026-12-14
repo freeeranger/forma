@@ -53,7 +53,6 @@ export function PrototypePanel() {
   return (
     <div className="flex flex-col">
       <Section title="Preview">
-        <Note>Play frames in a browser frame at real device widths. Linked layers navigate on click.</Note>
         <Button variant="outline" className="w-full min-w-0" disabled={!startFrame} onClick={() => startFrame && openPreview(startFrame)}>
           <Play aria-hidden />
           <span className="truncate">Preview {startFrame ? `“${frameInfo(doc, startFrame).name}”` : ""}</span>
@@ -61,9 +60,9 @@ export function PrototypePanel() {
       </Section>
       {n && n.get("type") === "element" && !isFrame(n) && (
         <Section title="Interaction">
-          <Note>On click, navigate to:</Note>
           <Row cols={1}>
             <SelectField
+              label="On click"
               title="Destination frame"
               value={attrsOf(n)?.get("data-link") ?? ""}
               options={frameOptions.filter((o) => o.value !== frameOf(doc, id!))}
@@ -84,7 +83,7 @@ export function PrototypePanel() {
       )}
       {id && isFrame(n) && (
         <Section title="Links to this frame">
-          {incomingLinks(id).length === 0 && <Note>None yet. Select a layer and choose this frame as its destination.</Note>}
+          {incomingLinks(id).length === 0 && <Note>No links yet.</Note>}
           <ul className="-mx-1 flex flex-col">
             {incomingLinks(id).map((l) => (
               <li key={l} className="flex items-center gap-0.5">
@@ -102,11 +101,7 @@ export function PrototypePanel() {
           </ul>
         </Section>
       )}
-      {!id && (
-        <p className="px-3 pt-3 text-xs text-muted-foreground">
-          Select a layer to make it a link. Arrows on the canvas show where links go.
-        </p>
-      )}
+      {!id && <p className="px-3 pt-3 text-xs text-muted-foreground">Select a layer to link it.</p>}
     </div>
   );
 }

@@ -159,7 +159,7 @@ test("pages, variables, components, comments, chat, preview, versions, plugins @
 
     await test.step("variables", async () => {
       await page.getByRole("tab", { name: "Variables" }).click();
-      const primary = page.locator(".token-row", { has: page.locator('input[value="--color-primary"]') }).locator(".color-field input");
+      const primary = page.locator(".token-row", { has: page.locator('input[value="primary"]') }).locator(".color-field input");
       await primary.fill("#e11d48");
       await primary.press("Enter");
       await eventually(() => /--color-primary: #e11d48;/.test(read("tokens.css")), "editing a variable writes tokens.css");

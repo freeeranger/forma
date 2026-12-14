@@ -72,43 +72,23 @@ function TokenRow({ token, uses, mode, modeValue }: { token: Token; uses: number
       if (final) undoManager.stopCapturing();
     }
   };
+  // Under its group's heading the name drops the group's prefix ("--color-bg" shows as "bg").
+  const prefix = token.name.startsWith(NEW_DEFAULTS[token.kind].prefix) ? NEW_DEFAULTS[token.kind].prefix : "--";
+  const short = token.name.slice(prefix.length) || token.name;
   return (
-    <li className="token-row flex flex-col gap-1">
+    // One row: name, value, and (on hover) delete or reset.
+    <li className="token-row group/token grid grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_20px] items-center gap-1">
       {/* The name reads as a label until edited: a borderless field (TextField is shared, so styled from here). */}
-      <div className="grid grid-cols-[minmax(0,1fr)_auto_24px] items-center gap-1 [&>label]:h-6 [&>label]:bg-transparent [&>label:focus-within]:bg-background [&>label:hover]:bg-muted">
+      <div className="min-w-0 [&>label]:h-7 [&>label]:bg-transparent [&>label:focus-within]:bg-background [&>label:hover]:bg-muted [&_input]:px-1.5">
         <TextField
-          value={token.name}
-          mono
-          title="Variable name (renaming updates every use)"
-          onCommit={(v) => v && v !== token.name && run(() => renameToken(doc, token.name, v.startsWith("--") ? v : `--${v}`, LOCAL))}
+          value={short}
+          ariaLabel={`Name of ${token.name}`}
+          title={`${token.name}: used by ${uses} layer${uses === 1 ? "" : "s"}. Renaming updates every use.`}
+          onCommit={(v) => {
+            const next = v && (v.startsWith("--") ? v : `${prefix}${v}`);
+            if (next && next !== token.name) run(() => renameToken(doc, token.name, next, LOCAL));
+          }}
         />
-        <span className="text-2xs text-muted-foreground tabular-nums" title={`${uses} layer${uses === 1 ? "" : "s"} use this`}>
-          {uses || ""}
-        </span>
-        {editable && !inMode && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="text-muted-foreground"
-            aria-label={`Delete ${token.name}`}
-            title="Delete"
-            onClick={() => run(() => deleteToken(doc, token.name, LOCAL))}
-          >
-            <Trash2 className="size-3.5" />
-          </Button>
-        )}
-        {editable && inMode && modeValue !== undefined && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="text-muted-foreground"
-            aria-label={`Use the default value of ${token.name} in ${mode}`}
-            title="Use the default value"
-            onClick={() => run(() => deleteToken(doc, token.name, LOCAL, mode))}
-          >
-            <RotateCcw className="size-3.5" />
-          </Button>
-        )}
       </div>
       {token.kind === "color" ? (
         <ColorField
@@ -118,7 +98,7 @@ function TokenRow({ token, uses, mode, modeValue }: { token: Token; uses: number
           onChange={(v, final) => setValue(v, final)}
         />
       ) : (
-        <div className="flex items-center gap-1.5 [&>label]:flex-1">
+        <div className="flex min-w-0 items-center gap-1.5 [&>label]:min-w-0 [&>label]:flex-1">
           {token.kind === "shadow" && (
             <span className={cn(PREVIEW, "bg-background")} style={{ boxShadow: `var(${token.name})` }} aria-hidden />
           )}
@@ -130,21 +110,38 @@ function TokenRow({ token, uses, mode, modeValue }: { token: Token; uses: number
               aria-hidden
             />
           )}
-          {token.kind === "spacing" && (
-            <span
-              className="h-2.5 min-w-0.5 flex-none rounded-xs bg-primary/50"
-              style={{ width: `min(var(${token.name}), 64px)` }}
-              aria-hidden
-            />
-          )}
           <TextField
             value={value}
             placeholder={inMode ? token.value : undefined}
-            mono
             title={`${token.name} value${inMode ? ` in ${mode}` : ""}`}
             onCommit={(v) => setValue(v)}
           />
         </div>
+      )}
+      {editable && !inMode ? (
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="text-muted-foreground opacity-0 group-hover/token:opacity-100 focus-visible:opacity-100"
+          aria-label={`Delete ${token.name}`}
+          title="Delete"
+          onClick={() => run(() => deleteToken(doc, token.name, LOCAL))}
+        >
+          <Trash2 className="size-3" />
+        </Button>
+      ) : editable && inMode && modeValue !== undefined ? (
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="text-muted-foreground"
+          aria-label={`Use the default value of ${token.name} in ${mode}`}
+          title="Use the default value"
+          onClick={() => run(() => deleteToken(doc, token.name, LOCAL, mode))}
+        >
+          <RotateCcw className="size-3" />
+        </Button>
+      ) : (
+        <span />
       )}
     </li>
   );
@@ -290,7 +287,7 @@ export function VariablesPanel() {
             </NativeSelect>
           </label>
         ) : (
-          <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">{tokens.length} variables in tokens.css</span>
+          <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">{tokens.length} variables</span>
         )}
         {!raw && editable && (
           <Button
@@ -322,9 +319,9 @@ export function VariablesPanel() {
             const list = tokens.filter((t) => t.kind === kind);
             if (!list.length && kind === "other" && adding !== "other") return null;
             return (
-              <section key={kind} className="token-group border-b px-3 pb-3">
+              <section key={kind} className="token-group border-b px-3 pb-2.5">
                 <header className="flex h-9 items-center justify-between">
-                  <h3 className="text-xs font-semibold">{title}</h3>
+                  <h3 className="text-2xs font-semibold">{title}</h3>
                   {editable && (
                     <Button
                       variant="ghost"
@@ -338,7 +335,7 @@ export function VariablesPanel() {
                     </Button>
                   )}
                 </header>
-                <ul className="flex flex-col gap-2">
+                <ul className="flex flex-col gap-1">
                   {list.map((t) => (
                     <TokenRow key={t.name} token={t} uses={usage.get(t.name) ?? 0} mode={mode} modeValue={modeValues.get(t.name)?.[mode]} />
                   ))}
@@ -349,10 +346,7 @@ export function VariablesPanel() {
           })}
         </fieldset>
       )}
-      <p className="px-3 pt-3 text-2xs text-muted-foreground">
-        Use variables in any style field as var(--name). Agents read and change them too.
-        {modes.length > 0 && " A frame uses a mode when you pick it under Theme in its properties."}
-      </p>
+      {modes.length > 0 && <p className="px-3 pt-3 text-2xs text-muted-foreground">Frames pick a mode under Theme.</p>}
     </div>
   );
 }
