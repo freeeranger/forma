@@ -7,7 +7,18 @@
  */
 import type { BrowserContext, Page } from "playwright";
 import type * as Y from "yjs";
-import { frameInfo, frameOf, frameShadowHTML, getNode, globalFrameCss, isFrame, safeCssText, type Box } from "@design/core";
+import {
+  frameInfo,
+  frameOf,
+  frameShadowHTML,
+  getNode,
+  globalFrameCss,
+  isFrame,
+  measureTextLayer,
+  safeCssText,
+  type Box,
+  type TextMeasure,
+} from "@design/core";
 import { INSPECT_SOURCE } from "./inspector";
 import { isPublicHost } from "./net";
 import { getBrowser } from "./render";
@@ -201,6 +212,81 @@ export class View {
       fonts: { family: string; loaded: boolean }[];
     };
     return { boxes: new Map(Object.entries(r.boxes)), problems: r.problems, fonts: r.fonts };
+  }
+
+  /**
+   * Draw vector structure over a layer for a close look: every path's outline, the shapes inside
+   * boolean groups (dashed), and numbered points ("subpath:point", what data-radii uses).
+   */
+  async annotate(id: string, vectors: { id: string; vw: number; vh: number; points: { x: number; y: number; label: string }[] }[]) {
+    await this.page.evaluate(
+      ({ id, vectors }) => {
+        const find = (sel: string) => {
+          for (const h of document.querySelectorAll(".host")) {
+            const el = h.shadowRoot?.querySelector(sel);
+            if (el) return el as HTMLElement;
+          }
+          return null;
+        };
+        const root = find(`[data-id="${id}"]`);
+        if (!root) return;
+        const style = document.createElement("style");
+        const sel = `[data-id="${id}"]`;
+        style.textContent = `${sel} [data-shape="boolean"] > :not([data-result]), ${sel}[data-shape="boolean"] > :not([data-result]) { visibility: visible !important; opacity: 0.45; outline: 1px dashed #e11d48; outline-offset: 0; }
+${sel} svg path, ${sel} svg line, ${sel} svg polyline { outline: none; stroke: #e11d48 !important; stroke-width: 1px !important; vector-effect: non-scaling-stroke; }`;
+        (root.getRootNode() as ShadowRoot).appendChild(style);
+        const NS = "http://www.w3.org/2000/svg";
+        for (const v of vectors) {
+          const el = find(`[data-id="${v.id}"]`);
+          if (!el) continue;
+          const svg = document.createElementNS(NS, "svg");
+          svg.setAttribute(
+            "style",
+            "position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; visibility: visible",
+          );
+          for (const p of v.points) {
+            const c = document.createElementNS(NS, "circle");
+            c.setAttribute("cx", `${(p.x / v.vw) * 100}%`);
+            c.setAttribute("cy", `${(p.y / v.vh) * 100}%`);
+            c.setAttribute("r", "3");
+            c.setAttribute("style", "fill: #fff; stroke: #e11d48; stroke-width: 1.5px");
+            svg.appendChild(c);
+            const t = document.createElementNS(NS, "text");
+            t.setAttribute("x", `${(p.x / v.vw) * 100}%`);
+            t.setAttribute("y", `${(p.y / v.vh) * 100}%`);
+            t.setAttribute("dx", "5");
+            t.setAttribute("dy", "-5");
+            t.setAttribute(
+              "style",
+              "font: 600 10px system-ui, sans-serif; fill: #e11d48; paint-order: stroke; stroke: #fff; stroke-width: 3px",
+            );
+            t.textContent = p.label;
+            svg.appendChild(t);
+          }
+          if (getComputedStyle(el).position === "static") el.style.position = "relative";
+          el.appendChild(svg);
+        }
+      },
+      { id, vectors },
+    );
+  }
+
+  /** Where the words of these text layers are (for their glyph outlines). */
+  async measureText(ids: string[]): Promise<Record<string, TextMeasure | null>> {
+    // The function goes to the page as source; bundlers may wrap named functions in __name().
+    const script = `(() => {
+      window.__name = window.__name || ((f) => f);
+      const measure = (${measureTextLayer.toString()});
+      const ids = ${JSON.stringify(ids)};
+      const out = {};
+      for (const id of ids) {
+        let el = null;
+        for (const h of document.querySelectorAll(".host")) el = el || (h.shadowRoot && h.shadowRoot.querySelector('[data-id="' + id + '"]'));
+        out[id] = el ? measure(el) : null;
+      }
+      return out;
+    })()`;
+    return (await this.page.evaluate(script)) as Record<string, TextMeasure | null>;
   }
 
   async close() {

@@ -8,14 +8,17 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { ComponentSync } from "@design/core";
+import { ComponentSync, changedLayers, regenerateAll, watchGenerated } from "@design/core";
+import { loadGeometry } from "@design/core/node";
 import { AgentHistory, AgentTasks } from "./agent";
 import { acquireLock } from "./lock";
 import { DesignStore } from "./store";
 import { SyncHub, type Features } from "./sync";
+import { watchTextOutlines } from "./textoutline";
 import { VersionStore } from "./versions";
 
 export const COMPONENTS = "components";
+export const GENERATED = "generated";
 const AUTOSAVE_EVERY = 10 * 60 * 1000;
 
 export type WorkspaceOptions = {
@@ -36,6 +39,8 @@ export class Workspace {
   /** Goes up with every change to the design (caches of rendered layout key on it). */
   version = 0;
   private stopComponents: () => void = () => {};
+  private stopGenerated: () => void = () => {};
+  private stopOutlines: () => void = () => {};
   private autosave: NodeJS.Timeout | null = null;
   private changedSinceVersion = false;
 
@@ -85,6 +90,18 @@ export class Workspace {
       this.releaseLock();
       throw e;
     }
+    // Boolean groups, vector modifiers and masks follow every change made here (agents, files
+    // edited on disk, component syncing); editors do the same for theirs. Designs saved by
+    // something else are brought up to date once.
+    await loadGeometry();
+    this.stopGenerated = watchGenerated(this.store.doc);
+    regenerateAll(this.store.doc, GENERATED);
+    // Text that booleans and masks use is measured again when it changes (needs the renderer).
+    this.stopOutlines = watchTextOutlines(
+      { doc: this.store.doc, assets: (name) => this.readAsset(name), allowPrivate: false },
+      GENERATED,
+      (tr) => changedLayers(this.store.doc, tr),
+    );
     // Created after loading, so component snapshots start from the design as saved.
     this.stopComponents = new ComponentSync(this.store.doc, COMPONENTS).track();
     this.store.doc.on("update", () => {
@@ -152,6 +169,8 @@ export class Workspace {
     if (this.autosave) clearInterval(this.autosave);
     await this.autoVersion();
     this.stopComponents();
+    this.stopGenerated();
+    this.stopOutlines();
     this.sync.closeAll();
     this.tasks.destroy();
     this.agents.destroy();

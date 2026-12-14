@@ -129,6 +129,18 @@ const TASKS: Task[] = [
       "Make the 'Home' frame itself responsive, without making a separate mobile frame: on phones the header, hero, features and plans should adapt properly (stacking, padding, type sizes), and give its buttons a clear hover state.",
   },
   {
+    id: "logo",
+    seed: [],
+    prompt:
+      "Design a logo for 'Ember & Oak', a specialty coffee subscription, in a new frame: a mark built from shapes (for example a coffee bean combined with an oak leaf, or a flame cut out of a circle) next to a wordmark, plus a one-colour version of the mark on a dark background. Keep the mark's shapes editable.",
+  },
+  {
+    id: "shapes",
+    seed: ["home"],
+    prompt:
+      "In the 'Home' frame, mark the Team plan with a ticket-shaped 'Most popular' badge (a rounded rectangle with semicircle notches cut out of its left and right sides), and add a decorative ring (a circle with a smaller circle cut out of its middle) behind the hero headline.",
+  },
+  {
     id: "rebrand",
     seed: ["home"],
     prompt: "Rebrand Home from blue to a deep teal (#0f766e) and switch every heading to an elegant serif font, everywhere in the frame.",

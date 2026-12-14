@@ -24,9 +24,13 @@ import {
   styleOf,
   childrenOf,
   tokensCss,
+  attrsOf,
+  isVectorShape,
+  parsePath,
+  readVector,
 } from "@design/core";
 import { withView } from "../view";
-import { lines, text, tool, type ToolContent } from "./registry";
+import { lines, text, tool, type ToolContent, type ToolContext } from "./registry";
 import { cacheFor, defaultPage, formatProblems, layoutOf, PICTURE_WIDTH, requireLayer, viewSource } from "./shared";
 
 // ---------- orienting ----------
@@ -187,6 +191,27 @@ tool({
   },
 });
 
+/** The vectors in a layer with their own points, labelled "subpath:point" (at most 400 points). */
+function vectorPoints(doc: ToolContext["ws"]["doc"], id: string) {
+  const out: { id: string; vw: number; vh: number; points: { x: number; y: number; label: string }[] }[] = [];
+  let total = 0;
+  const walk = (nid: string) => {
+    const n = getNode(doc, nid);
+    if (n?.get("type") !== "element" || total > 400) return;
+    if (isVectorShape(attrsOf(n)?.get("data-shape"))) {
+      const vec = readVector(doc, nid);
+      if (vec) {
+        const pts = parsePath(vec.d).flatMap((sp, si) => sp.nodes.map((p, ni) => ({ x: p.x, y: p.y, label: `${si}:${ni}` })));
+        total += pts.length;
+        out.push({ id: nid, vw: vec.vw, vh: vec.vh, points: pts });
+      }
+    }
+    for (const c of childrenOf(n)?.toArray() ?? []) walk(c);
+  };
+  walk(id);
+  return out;
+}
+
 tool({
   name: "render",
   title: "Render",
@@ -196,13 +221,20 @@ tool({
     id: z.string(),
     scale: z.number().min(0.25).max(3).optional().describe("Default: fits ~800px wide"),
     at: z.enum(["tablet", "phone"]).optional().describe("Draw the frame at this breakpoint's width"),
+    points: z
+      .boolean()
+      .optional()
+      .describe(
+        "Vector close-up: path outlines, the shapes inside boolean groups (dashed) and numbered points (subpath:point, for data-radii)",
+      ),
   },
   readOnly: true,
-  run: async ({ id, scale, at }, ctx) => {
+  run: async ({ id, scale, at, points }, ctx) => {
     requireLayer(ctx, id);
     const doc = ctx.ws.doc;
     const width = at ? BREAKPOINTS.find((b) => b.key === at)!.preview : undefined;
     return withView(viewSource(ctx), [id], { ...(scale ? { scale } : { pictureWidth: PICTURE_WIDTH }), width }, async (v) => {
+      if (points) await v.annotate(id, vectorPoints(doc, id));
       const pic = await v.picture(id, 4);
       const frame = frameOf(doc, id)!;
       const insp = await v.inspect(frame);

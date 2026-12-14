@@ -18,7 +18,8 @@ export const editorDist =
  */
 const EDITOR_CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  // wasm-unsafe-eval: the geometry engine (booleans, offsets) is WebAssembly; it allows no eval.
+  "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline' https:",
   "img-src * data: blob:",
   "font-src * data:",

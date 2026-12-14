@@ -118,7 +118,7 @@ export const INSPECT_SOURCE = String.raw`(function (args) {
     }
   }
 
-  // Contrast. Text over images, gradients or other layers can't be measured reliably: skipped.
+  // Contrast. Text over images, gradients, drawn shapes or other layers can't be measured reliably: skipped.
   function parse(c) {
     var m = /rgba?\(([\d.]+)[, ]+([\d.]+)[, ]+([\d.]+)(?:[, /]+([\d.]+))?\)/.exec(c);
     return m ? [+m[1], +m[2], +m[3], m[4] === undefined ? 1 : +m[4]] : null;
@@ -135,7 +135,8 @@ export const INSPECT_SOURCE = String.raw`(function (args) {
   var imagey = els.filter(function (e) {
     var t = e.tagName.toLowerCase();
     var c = getComputedStyle(e);
-    return shown(e) && (t === 'img' || t === 'video' || t === 'picture' || t === 'canvas' || (c.backgroundImage && c.backgroundImage !== 'none'));
+    // Drawn shapes (vectors, boolean groups, icons) paint with SVG fills, not backgrounds.
+    return shown(e) && (t === 'img' || t === 'video' || t === 'picture' || t === 'canvas' || t === 'svg' || (c.backgroundImage && c.backgroundImage !== 'none'));
   });
   function backdrop(el) {
     var layers = [];

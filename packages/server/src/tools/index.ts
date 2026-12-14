@@ -4,6 +4,7 @@
  */
 import "./orient";
 import "./draw";
+import "./shape";
 import "./components";
 import "./tokens";
 import "./pages";

@@ -55,6 +55,13 @@ const V = {
   finish: ["Finishing", "Finished", "finish"],
   keep: ["Keeping", "Kept", "keep"],
   discard: ["Dropping", "Dropped", "drop"],
+  combine: ["Combining", "Combined", "combine"],
+  flatten: ["Flattening", "Flattened", "flatten"],
+  outline: ["Outlining", "Outlined", "outline"],
+  divide: ["Dividing", "Divided", "divide"],
+  mask: ["Masking with", "Masked with", "mask with"],
+  release: ["Releasing", "Released", "release"],
+  ungroup: ["Ungrouping", "Ungrouped", "ungroup"],
 } satisfies Record<string, Verb>;
 
 const step = (verb: Verb, what: string, look: boolean): Step => {
@@ -179,6 +186,18 @@ export function describeStep(name: string, input: unknown, doc?: Y.Doc): Step {
       return step(V.review, layer() ?? "the design", true);
     case "render":
       return step(V.look, layer() ?? "the design", true);
+    case "shape": {
+      const act = str("action");
+      const what = layers(doc, ids);
+      if (["union", "subtract", "intersect", "exclude"].includes(act)) return step(V.combine, `${what} (${act})`, false);
+      if (act === "flatten") return step(V.flatten, what, false);
+      if (act === "outline_stroke") return step(V.outline, `the stroke of ${what}`, false);
+      if (act === "outline_text") return step(V.outline, what, false);
+      if (act === "divide") return step(V.divide, what, false);
+      if (act === "mask") return step(V.mask, nameOf(doc, ids[0]) ?? "a layer", false);
+      if (act === "release") return step(V.release, `the mask ${what}`, false);
+      return step(V.ungroup, what, false);
+    }
     case "selection":
       return step(V.look, "your selection", true);
     case "guide":

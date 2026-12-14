@@ -3,6 +3,8 @@
  * "/d/<file id>" in hosted mode. Who may do what is decided by `access`.
  */
 import { extname } from "node:path";
+import { getNode } from "@design/core";
+import { fontFilesFor } from "./textoutline";
 import express, { type Request, type Response, type NextFunction, type Router } from "express";
 import { exportHandler } from "./export";
 import { serveMcp } from "./mcp";
@@ -148,6 +150,25 @@ export function workspaceRouter(ws: Workspace, opts: RouteOptions): Router {
         allowPrivate: !ws.opts.features.hosted,
       })),
     ),
+  );
+
+  // Font files for outlining text in the editor (its page may only fetch from this server).
+  router.get(
+    "/api/text-fonts",
+    need("view"),
+    handle(async (req, res) => {
+      const q = (k: string) => (typeof req.query[k] === "string" ? (req.query[k] as string) : "");
+      const frame = q("frame") && getNode(ws.doc, q("frame")) ? q("frame") : undefined;
+      const faces = await fontFilesFor(
+        ws.doc,
+        frame,
+        q("family").slice(0, 400),
+        Number(q("weight")) || 400,
+        q("style") === "italic" ? "italic" : "normal",
+        (name) => ws.readAsset(name),
+      );
+      res.set("cache-control", "private, max-age=3600").json({ faces });
+    }),
   );
 
   router.get(
