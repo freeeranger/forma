@@ -141,8 +141,10 @@ export function VectorSection({ ids }: { ids: string[] }) {
   const sw = num(width === MIXED ? undefined : width) ?? 0;
   const dash = styleVal(ids, "stroke-dasharray");
   const kindOfDash = dash === MIXED ? MIXED : kindOf(dash);
+  // A boolean's fill rule comes from its operation, and its points are its shapes'.
+  const bool = ids.some((id) => shapeOf(id) === "boolean");
   return (
-    <Section title={kind === "polygon" ? "Polygon" : kind === "star" ? "Star" : "Vector"}>
+    <Section title={bool ? "Fill & stroke" : kind === "polygon" ? "Polygon" : kind === "star" ? "Star" : "Vector"}>
       {kind === "polygon" && (
         <Row>
           <NumberField
@@ -205,16 +207,18 @@ export function VectorSection({ ids }: { ids: string[] }) {
           computed={computedVal(ids, "stroke")}
           onChange={(v, f) => apply(ids, { stroke: v ?? "#1e1e1e", ...(sw === 0 ? { "stroke-width": "1px" } : {}) }, f)}
         />
-        <SelectField
-          className="w-24"
-          title="Fill rule: how overlapping parts of the path fill"
-          value={styleVal(ids, "fill-rule") ?? "nonzero"}
-          options={[
-            { value: "nonzero", label: "Nonzero" },
-            { value: "evenodd", label: "Even-odd" },
-          ]}
-          onChange={(v) => apply(ids, { "fill-rule": v === "nonzero" ? null : v })}
-        />
+        {!bool && (
+          <SelectField
+            className="w-24"
+            title="Fill rule: how overlapping parts of the path fill"
+            value={styleVal(ids, "fill-rule") ?? "nonzero"}
+            options={[
+              { value: "nonzero", label: "Nonzero" },
+              { value: "evenodd", label: "Even-odd" },
+            ]}
+            onChange={(v) => apply(ids, { "fill-rule": v === "nonzero" ? null : v })}
+          />
+        )}
       </div>
       <Row>
         <NumberField
@@ -264,8 +268,8 @@ export function VectorSection({ ids }: { ids: string[] }) {
           onChange={(v) => apply(ids, { "stroke-linejoin": v === "miter" ? null : v })}
         />
       </Row>
-      {ids.length === 1 && <PointFields id={ids[0]} />}
-      {ids.length === 1 && (
+      {ids.length === 1 && !bool && <PointFields id={ids[0]} />}
+      {ids.length === 1 && !bool && (
         <Button variant="secondary" size="sm" className="edit-points w-full" onClick={() => startVectorEdit(ids[0])}>
           <PenTool data-icon="inline-start" />
           Edit points

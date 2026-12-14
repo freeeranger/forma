@@ -107,6 +107,36 @@ import {
   Video,
 } from "lucide-react";
 import { insertElement, type ElementKind } from "./insert";
+import {
+  SquaresExclude,
+  SquaresIntersect,
+  SquaresSubtract,
+  SquaresUnite,
+  Spline,
+  Scan,
+  Blend,
+  CaseSensitive,
+  SquareDashed,
+  Grid2x2,
+  WandSparkles,
+} from "lucide-react";
+import {
+  booleanSelection,
+  canBoolean,
+  canDivide,
+  canFlatten,
+  canMask,
+  canOutlineStroke,
+  canOutlineText,
+  canReleaseMask,
+  divideSelection,
+  flattenSelection,
+  maskSelection,
+  outlineStrokeSelection,
+  outlineTextSelection,
+  releaseMaskSelection,
+} from "./shapes";
+import { canBuildShapes } from "../canvas/shapeBuilder";
 import { toggleGuides } from "../canvas/guides";
 import { align, distribute, planAlign, planDistribute } from "../canvas/align";
 import { doc, undoManager } from "../state/doc";
@@ -117,7 +147,7 @@ import { openPreview } from "../panels/preview/PreviewDialog";
 import { canEdit, setFollowAI, setPanels, useEditor, type Tool } from "../state/store";
 import type { MenuItem } from "../ui/Menu";
 
-export type ActionGroup = "Tools" | "Insert" | "Edit" | "Arrange" | "Components" | "View" | "File";
+export type ActionGroup = "Tools" | "Insert" | "Edit" | "Arrange" | "Shape" | "Components" | "View" | "File";
 export type Action = {
   id: string;
   label: string;
@@ -473,6 +503,125 @@ export const ACTIONS: Action[] = [
     aliases: "space evenly gap",
   },
 
+  // Shape: boolean groups, flatten, outlines, masks (commands/shapes.ts)
+  {
+    id: "shape.union",
+    label: "Union",
+    group: "Shape",
+    keys: "Alt+Shift+U",
+    icon: SquaresUnite,
+    run: () => void booleanSelection("union"),
+    edit: true,
+    when: canBoolean,
+    aliases: "boolean combine merge add shapes",
+  },
+  {
+    id: "shape.subtract",
+    label: "Subtract",
+    group: "Shape",
+    keys: "Alt+Shift+S",
+    icon: SquaresSubtract,
+    run: () => void booleanSelection("subtract"),
+    edit: true,
+    when: canBoolean,
+    aliases: "boolean cut minus difference punch hole",
+  },
+  {
+    id: "shape.intersect",
+    label: "Intersect",
+    group: "Shape",
+    keys: "Alt+Shift+I",
+    icon: SquaresIntersect,
+    run: () => void booleanSelection("intersect"),
+    edit: true,
+    when: canBoolean,
+    aliases: "boolean overlap common",
+  },
+  {
+    id: "shape.exclude",
+    label: "Exclude",
+    group: "Shape",
+    keys: "Alt+Shift+E",
+    icon: SquaresExclude,
+    run: () => void booleanSelection("exclude"),
+    edit: true,
+    when: canBoolean,
+    aliases: "boolean xor difference",
+  },
+  {
+    id: "shape.flatten",
+    label: "Flatten",
+    group: "Shape",
+    keys: "Mod+E",
+    icon: Spline,
+    run: () => void flattenSelection(),
+    edit: true,
+    when: canFlatten,
+    aliases: "vector merge bake convert path",
+  },
+  {
+    id: "shape.outlineStroke",
+    label: "Outline stroke",
+    group: "Shape",
+    keys: "Mod+Alt+O",
+    icon: Scan,
+    run: () => void outlineStrokeSelection(),
+    edit: true,
+    when: canOutlineStroke,
+    aliases: "expand stroke border to shape fill",
+  },
+  {
+    id: "shape.outlineText",
+    label: "Outline text",
+    group: "Shape",
+    icon: CaseSensitive,
+    run: () => void outlineTextSelection(),
+    edit: true,
+    when: canOutlineText,
+    aliases: "convert text to vector glyphs shapes paths",
+  },
+  {
+    id: "shape.divide",
+    label: "Divide",
+    group: "Shape",
+    icon: Grid2x2,
+    run: () => void divideSelection(),
+    edit: true,
+    when: canDivide,
+    aliases: "split pieces fracture cut apart",
+  },
+  {
+    id: "tool.shapeBuilder",
+    label: "Shape builder",
+    group: "Shape",
+    keys: "Shift+M",
+    icon: WandSparkles,
+    run: tool("shapeBuilder"),
+    edit: true,
+    when: canBuildShapes,
+    aliases: "merge regions combine pieces boolean draw",
+  },
+  {
+    id: "shape.mask",
+    label: "Use as mask",
+    group: "Shape",
+    keys: "Mod+Alt+M",
+    icon: Blend,
+    run: () => void maskSelection(),
+    edit: true,
+    when: canMask,
+    aliases: "clip clipping mask crop",
+  },
+  {
+    id: "shape.releaseMask",
+    label: "Release mask",
+    group: "Shape",
+    icon: SquareDashed,
+    run: () => void releaseMaskSelection(),
+    edit: true,
+    when: canReleaseMask,
+    aliases: "unmask remove clip",
+  },
   // Components
   {
     id: "component.create",
@@ -723,6 +872,9 @@ export function item(id: string, over: Partial<MenuItem> = {}, onlyIfAvailable =
   if (!ok && onlyIfAvailable) return null;
   return { label: a.label, icon: a.icon, keys: a.keys?.split(" / ")[0], run: a.run, disabled: !ok, ...over };
 }
+
+/** The boolean operations, for menus. */
+export const BOOL_ACTIONS = ["shape.union", "shape.subtract", "shape.intersect", "shape.exclude"];
 
 /** The align and distribute actions, for menus. */
 export const ALIGN_ACTIONS = [

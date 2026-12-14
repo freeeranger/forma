@@ -41,6 +41,9 @@ import {
   writeVector,
   attrsOf,
   deleteNodes,
+  formatRadii,
+  parseRadii,
+  setAttributes,
   type Pt,
   type VNode,
   type VPath,
@@ -138,8 +141,10 @@ export function commit(f: VFrame, path: VPath) {
   const W = Math.max(1, (b.maxX - b.minX) * sx),
     H = Math.max(1, (b.maxY - b.minY) * sy);
   const local = mapPath(path, (p) => ({ x: (p.x - b.minX) * sx, y: (p.y - b.minY) * sy }));
+  const radii = remapRadii(f.id, path);
   doc.transact(() => {
     writeVector(doc, f.id, serializePath(local), W, H, LOCAL);
+    if (radii !== undefined) setAttributes(doc, f.id, { "data-radii": radii }, LOCAL);
     if (!f.absolute) {
       setStyles(doc, [f.id], { width: `${round(W)}px`, height: `${round(H)}px` }, LOCAL);
       return;
@@ -156,6 +161,38 @@ export function commit(f: VFrame, path: VPath) {
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Per-point corner radii are keyed by point index: when points are added or removed they follow
+ * their point (found where it was; the frame is fresh for edits that change the count). Returns
+ * the new attribute (null: none left), or undefined when nothing changes.
+ */
+function remapRadii(id: string, next: VPath): string | null | undefined {
+  const radii = parseRadii(attrsOf(getNode(doc, id)!)?.get("data-radii"));
+  if (!radii.size) return undefined;
+  const prev = pathOf(id);
+  const same = prev.length === next.length && prev.every((sp, i) => sp.nodes.length === next[i].nodes.length);
+  if (same) return undefined;
+  const out = new Map<string, number>();
+  for (const [k, r] of radii) {
+    const { si, ni } = unkey(k);
+    const p = prev[si]?.nodes[ni];
+    if (!p) continue;
+    let best: string | null = null,
+      dist = 0.5;
+    next.forEach((sp, i) => {
+      sp.nodes.forEach((n, j) => {
+        const d = Math.hypot(n.x - p.x, n.y - p.y);
+        if (d <= dist) {
+          dist = d;
+          best = key(i, j);
+        }
+      });
+    });
+    if (best) out.set(best, r);
+  }
+  return formatRadii(out) || null;
+}
 
 // ---------- selection of points ----------
 

@@ -4,7 +4,10 @@ import { canEditPoints, startVectorEdit } from "../canvas/vector";
 import { isVector } from "../canvas/selection";
 import { AlignStartVertical, ArrowRightLeft, FileText, Layers, MessageSquarePlus, Pencil, Play, Trash2 } from "lucide-react";
 import { frameInfo, frameOf, getNode, isFrame, layerName, listPages } from "@design/core";
-import { ALIGN_ACTIONS, item as anyItem, preview, togglePanels } from "./actions";
+import { SquaresUnite } from "lucide-react";
+import type { BoolOp } from "@design/core";
+import { setBooleanPreview } from "../canvas/shapeBuilder";
+import { ALIGN_ACTIONS, BOOL_ACTIONS, item as anyItem, preview, togglePanels } from "./actions";
 import { moveSelectionToPage, zoomToFit } from "./editing";
 import { doc } from "../state/doc";
 import { chainOf, hasAttr } from "../canvas/selection";
@@ -40,6 +43,27 @@ export function alignSubmenu(always = false): MenuItem | null {
     submenu: tidy([...entries.slice(0, 3), "separator", ...entries.slice(3, 6), "separator", ...entries.slice(6)]),
   };
 }
+
+/**
+ * Boolean operations as a submenu (Figma's "Boolean groups"). The right-click menu leaves it
+ * out when none can apply.
+ */
+export function booleanSubmenu(always = false): MenuItem | null {
+  const entries = BOOL_ACTIONS.map((id) => anyItem(id, { onHighlight: (on) => setBooleanPreview(on ? (id.slice(6) as BoolOp) : null) }));
+  if (!canEdit() || (!always && !entries.some((e) => e && !e.disabled))) return null;
+  return { label: "Boolean", icon: SquaresUnite, submenu: tidy(entries) };
+}
+
+/** Shape operations on the selection, in both menus. */
+export const shapeItems = (pick: (id: string) => MenuEntry | null | false) => [
+  pick("shape.flatten"),
+  pick("shape.outlineStroke"),
+  pick("shape.outlineText"),
+  pick("shape.divide"),
+  pick("tool.shapeBuilder"),
+  pick("shape.mask"),
+  pick("shape.releaseMask"),
+];
 
 /** The menu for the current selection. `at` and `hit` are given for the canvas (layer under the pointer). */
 export function selectionMenu(opts: { at?: { x: number; y: number }; hit?: string | null } = {}): MenuEntry[] {
@@ -87,6 +111,9 @@ export function selectionMenu(opts: { at?: { x: number; y: number }; hit?: strin
     item("arrange.ungroup"),
     item("arrange.autoLayout"),
     alignSubmenu(),
+    "separator",
+    booleanSubmenu(),
+    ...shapeItems((id) => item(id)),
     "separator",
     item("arrange.front"),
     item("arrange.forward"),

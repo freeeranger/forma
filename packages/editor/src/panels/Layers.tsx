@@ -53,6 +53,8 @@ import {
   textContent,
 } from "@design/core";
 import { toggleAttr } from "../commands/editing";
+import { Blend, Contrast, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite } from "lucide-react";
+import { isMaskLayer } from "../commands/shapes";
 import { currentFrames } from "../state/page";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { selectionMenu } from "../commands/contextMenus";
@@ -85,6 +87,12 @@ function iconFor(id: string) {
   if (tag === "img" || tag === "picture" || tag === "video") return Image;
   if (tag === "svg") return Spline;
   const shape = attrsOf(getNode(doc, id)!)?.get("data-shape");
+  if (shape === "boolean") {
+    const op = attrsOf(getNode(doc, id)!)?.get("data-op");
+    return op === "subtract" ? SquaresSubtract : op === "intersect" ? SquaresIntersect : op === "exclude" ? SquaresExclude : SquaresUnite;
+  }
+  if (attrsOf(getNode(doc, id)!)?.has("data-mask")) return Blend;
+  if (isMaskLayer(id)) return Contrast;
   if (shape === "ellipse") return Circle;
   if (shape === "polygon") return Triangle;
   if (shape === "star") return Star;

@@ -4,6 +4,7 @@ import { api, ApiError, fileId, installBase, type ServerInfo } from "./lib/api";
 import { App } from "./app/App";
 import { Dashboard } from "./dashboard/Dashboard";
 import { connect } from "./state/doc";
+import { startGeometry } from "./state/geometry";
 import { useEditor } from "./state/store";
 import "./styles/index.css";
 
@@ -44,6 +45,7 @@ async function boot() {
         );
     }
   } else useEditor.getState().set({ features: info.features });
+  startGeometry();
   connect();
   render(<App />);
 }

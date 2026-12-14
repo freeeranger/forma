@@ -3,7 +3,20 @@ import type { Features } from "../lib/api";
 
 export type Camera = { x: number; y: number; zoom: number };
 export type Tool =
-  "move" | "hand" | "frame" | "rect" | "ellipse" | "line" | "arrow" | "polygon" | "star" | "pen" | "text" | "image" | "comment";
+  | "move"
+  | "hand"
+  | "frame"
+  | "rect"
+  | "ellipse"
+  | "line"
+  | "arrow"
+  | "polygon"
+  | "star"
+  | "pen"
+  | "text"
+  | "image"
+  | "comment"
+  | "shapeBuilder";
 /** A vector being edited point by point (canvas/vector.ts): its id and the selected points ("subpath:node"). */
 export type VectorEdit = { id: string; sel: string[] };
 /** Where style edits go: the layer's base styles, or a breakpoint's or state's overrides (core/overrides.ts). */

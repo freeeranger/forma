@@ -7,7 +7,7 @@ import { Input } from "@/ui/input";
 import { Kbd } from "@/ui/kbd";
 import { Dialog, Hint } from "./Dialog";
 
-const GROUPS: ActionGroup[] = ["Tools", "Edit", "Arrange", "Components", "View", "File"];
+const GROUPS: ActionGroup[] = ["Tools", "Edit", "Arrange", "Shape", "Components", "View", "File"];
 
 /** One key cap per shortcut, as in menus and tooltips; alternatives ("A / B") read "A or B". */
 function Keys({ keys }: { keys: string }) {

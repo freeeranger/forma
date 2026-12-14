@@ -45,6 +45,7 @@ import { isAbsoluteEl, layerRect, layoutAxis, unionRect, viewportEl } from "../c
 import { placeImage } from "../canvas/gestures";
 import { elementFor, frameHosts } from "../canvas/renderer";
 import { elementChildren, hasAttr, hitAtPoint, isContainer, topLevelOnly } from "../canvas/selection";
+import { isShapeGroup, ungroupShapes } from "./shapes";
 
 const state = () => useEditor.getState();
 const selected = () => state().selection.filter((id) => getNode(doc, id));
@@ -249,6 +250,11 @@ export function ungroup() {
   const all: string[] = [];
   run(() => {
     for (const id of ids) {
+      // Boolean and mask groups: their shapes go back as they are (the result and the clip go).
+      if (isShapeGroup(id)) {
+        all.push(...ungroupShapes([id]));
+        continue;
+      }
       const el = elementFor(id);
       const childStyles: Record<string, Record<string, string | null>> = {};
       if (el && isAbsoluteEl(el)) {

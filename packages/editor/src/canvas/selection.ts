@@ -6,9 +6,26 @@
  * - Double-click (or Cmd/Ctrl+click) goes deeper; double-click on the selected text layer edits it.
  * Locked layers can't be picked on the canvas; the click goes to their parent.
  */
-import { attrsOf, childrenOf, getNode, isFrame, isVectorShape, parentOf } from "@design/core";
+import {
+  apply,
+  attrsOf,
+  boxOf,
+  childrenOf,
+  getNode,
+  invert,
+  isFrame,
+  isResultSvg,
+  isVectorShape,
+  layerMatrix,
+  localShape,
+  parentOf,
+  placement,
+  pointInShape,
+  styleOf,
+  type Pt,
+} from "@design/core";
 import { doc } from "../state/doc";
-import { frameHosts } from "./renderer";
+import { elementFor, frameHosts } from "./renderer";
 
 /** Ancestors from the frame down to `id` (inclusive). */
 export function chainOf(id: string): string[] {
@@ -40,11 +57,62 @@ export const isParagraph = (id: string) => getNode(doc, id)?.get("tag") === "spa
 /** Parts of a shape (the SVG inside a line, the paths of an icon) aren't layers you pick: the shape is. */
 function shapeRoot(id: string): string {
   const chain = chainOf(id);
+  // A boolean group's drawn result is the group.
+  const result = chain.findIndex((a) => isResultSvg(getNode(doc, a)));
+  if (result > 0) return chain[result - 1];
   const para = chain.findIndex(isParagraph);
   if (para > 0) return chain[para - 1];
   const line = chain.find((a) => getNode(doc, a) && isDrawnShape(a));
   if (line) return line;
   return chain.find((a) => tagOf(a) === "svg") ?? id;
+}
+
+/** A boolean group (core/geometry): its shapes are layers, hidden; the group draws their result. */
+export const isBoolean = (id: string) => {
+  const n = getNode(doc, id);
+  return !!n && attrsOf(n)?.get("data-shape") === "boolean";
+};
+/** A mask group: its first layer is the mask (hidden), the rest show only inside it. */
+export const isMaskGroup = (id: string) => !!getNode(doc, id) && hasAttr(id, "data-mask");
+
+/**
+ * The shape inside a boolean group under a screen point (the top one), going into nested groups.
+ * The shapes are hidden, so the page can't say: their outlines are tested instead, in each
+ * group's own coordinates (so shapes turned or scaled inside turned groups hit right).
+ */
+export function operandAt(id: string, x: number, y: number): string {
+  if (!isBoolean(id)) return id;
+  const el = elementFor(id);
+  const n = getNode(doc, id);
+  if (!el || !n) return id;
+  // The point in the group's own box: undo the zoom, then the group's transform (about its center).
+  const r = el.getBoundingClientRect();
+  const parent = el.parentElement;
+  const k = parent?.offsetWidth ? parent.getBoundingClientRect().width / parent.offsetWidth : 1;
+  let size = { w: el.offsetWidth, h: el.offsetHeight };
+  const M = layerMatrix(styleOf(n)!, size.w, size.h);
+  const c = apply(M, { x: size.w / 2, y: size.h / 2 });
+  let p = apply(invert(M), { x: c.x + (x - (r.left + r.width / 2)) / k, y: c.y + (y - (r.top + r.height / 2)) / k });
+  let cur = id;
+  for (let guard = 0; guard < 20 && isBoolean(cur); guard++) {
+    const kids = elementChildren(cur).filter((k) => !isHidden(k) && !isLocked(k));
+    let next: { id: string; p: Pt; size: { w: number; h: number } } | null = null;
+    for (const kid of [...kids].reverse()) {
+      const box = boxOf(doc, kid, size);
+      const shape = localShape(doc, kid, box.w, box.h);
+      const q = apply(invert(placement(doc, kid, box)), p);
+      const on = shape ? pointInShape(shape.path, q, shape.rule) : q.x >= 0 && q.y >= 0 && q.x <= box.w && q.y <= box.h;
+      if (on) {
+        next = { id: kid, p: q, size: { w: box.w, h: box.h } };
+        break;
+      }
+    }
+    if (!next) break;
+    cur = next.id;
+    p = next.p;
+    size = next.size;
+  }
+  return cur;
 }
 
 /** The layer under a pointer event: { id, label } where label = clicked a frame's name tag. */
@@ -54,7 +122,11 @@ export function hitFromEvent(e: Event): { id: string; label: boolean } | null {
     const label = t.getAttribute("data-frame-label");
     if (label) return { id: label, label: true };
     const id = t.getAttribute("data-id");
-    if (id && getNode(doc, id)) return unlocked(shapeRoot(id));
+    if (id && getNode(doc, id)) {
+      const hit = unlocked(shapeRoot(id));
+      const p = e as PointerEvent;
+      return hit && typeof p.clientX === "number" ? { ...hit, id: operandAt(hit.id, p.clientX, p.clientY) } : hit;
+    }
     if (t.classList.contains("viewport")) break;
   }
   return null;
@@ -116,7 +188,10 @@ export function hitAtPoint(x: number, y: number, hosts: Iterable<HTMLElement>): 
     if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
     for (const el of host.shadowRoot?.elementsFromPoint(x, y) ?? []) {
       const id = el.getAttribute("data-id");
-      if (id && getNode(doc, id)) return unlocked(shapeRoot(id))?.id ?? null;
+      if (id && getNode(doc, id)) {
+        const hit = unlocked(shapeRoot(id))?.id ?? null;
+        return hit ? operandAt(hit, x, y) : null;
+      }
     }
   }
   return null;
@@ -189,7 +264,9 @@ const isText = (id: string) => getNode(doc, id)?.get("type") === "text";
 export const elementChildren = (id: string) =>
   isDrawnShape(id) || tagOf(id) === "select"
     ? []
-    : (childrenOf(getNode(doc, id)!)?.toArray() ?? []).filter((c) => getNode(doc, c)?.get("type") === "element" && !isParagraph(c));
+    : (childrenOf(getNode(doc, id)!)?.toArray() ?? []).filter(
+        (c) => getNode(doc, c)?.get("type") === "element" && !isParagraph(c) && !isResultSvg(getNode(doc, c)),
+      );
 
 function insideSvg(id: string): boolean {
   return chainOf(id)

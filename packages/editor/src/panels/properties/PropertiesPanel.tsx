@@ -17,7 +17,9 @@ import { AutoLayoutSection, FrameSection, GuidesSection, LayoutItemSection, Posi
 import { TargetBar } from "./target";
 import { LineSection, VectorSection } from "./shape";
 import { FIELD_ATTRS, FieldSection, VideoSection } from "./media";
-import { isLine, isVector } from "../../canvas/selection";
+import { isBoolean, isLine, isMaskGroup, isVector } from "../../canvas/selection";
+import { BooleanSection, MaskSection, ModifiersSection } from "./shapes";
+import { isMaskLayer } from "../../commands/shapes";
 import { TypographySection } from "./text";
 import { ComponentSection } from "./component";
 import { apply, styleVal } from "./model";
@@ -299,7 +301,9 @@ export function DesignTab() {
   const text = noFrames && ids.every(isTextLayer);
   const lines = noFrames && ids.every(isLine);
   const vectors = noFrames && ids.every(isVector);
-  const drawn = lines || vectors;
+  const booleans = noFrames && ids.every(isBoolean);
+  const drawn = lines || vectors || booleans;
+  const masked = ids.length === 1 && (isMaskGroup(ids[0]) || isMaskLayer(ids[0]));
   const key = ids.join(",");
 
   return (
@@ -316,7 +320,10 @@ export function DesignTab() {
         {noFrames && <LayoutItemSection ids={ids} />}
         {(allFrames || noFrames) && !allImages && !text && !drawn && <AutoLayoutSection ids={ids} />}
         {lines && <LineSection ids={ids} />}
-        {vectors && <VectorSection ids={ids} />}
+        {booleans && <BooleanSection ids={ids} />}
+        {(vectors || booleans) && <VectorSection ids={ids} />}
+        {(vectors || booleans) && <ModifiersSection ids={ids} />}
+        {masked && <MaskSection id={ids[0]} />}
         <AppearanceSection ids={ids} key={`a:${key}`} />
         {text && <TypographySection ids={ids} />}
         {!allImages && !drawn && <FillSection ids={ids} />}

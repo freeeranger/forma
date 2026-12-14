@@ -1,6 +1,11 @@
 /** The toolbar: tools, the shape tools button and menu, and the Insert menu. */
 import { Fragment, useEffect, useState } from "react";
 import { SquarePlus, ChevronDown } from "lucide-react";
+import { attrsOf, getNode, type BoolOp } from "@design/core";
+import { canBoolean, booleanSelection } from "../commands/shapes";
+import { setBooleanPreview } from "../canvas/shapeBuilder";
+import { isBoolean } from "../canvas/selection";
+import { doc } from "../state/doc";
 import { ACTIONS, item } from "../commands/actions";
 import { withKeys } from "../commands/keys";
 import { useEditor, type Tool } from "../state/store";
@@ -51,6 +56,84 @@ function ShapeTools() {
             const s = toolAction(t);
             return { label: s.label, icon: s.icon, keys: s.keys, checked: tool === t, run: s.run };
           })
+        }
+      >
+        <ChevronDown className="size-3" aria-hidden />
+      </MenuButton>
+    </div>
+  );
+}
+
+const OPS: BoolOp[] = ["union", "subtract", "intersect", "exclude"];
+
+/**
+ * Boolean operations, with two or more shapes selected (or a boolean group): one button for the
+ * last operation used, a menu with the others and the related shape commands. Pointing at an
+ * operation shows its result on the canvas first.
+ */
+function BooleanTools() {
+  const selection = useEditor((s) => s.selection);
+  useEditor((s) => s.version);
+  const [last, setLast] = useState<BoolOp>("union");
+  // Always there (no toolbar jump when the selection changes); usable with shapes selected.
+  const usable = canBoolean();
+  const group = selection.length === 1 && isBoolean(selection[0]) ? selection[0] : null;
+  const current = group ? ((attrsOf(getNode(doc, group)!)?.get("data-op") as BoolOp | undefined) ?? "union") : null;
+  const shown = current ?? last;
+  const a = ACTIONS.find((x) => x.id === `shape.${shown}`)!;
+  const Icon = a.icon!;
+  const runOp = (op: BoolOp) => {
+    setBooleanPreview(null);
+    setLast(op);
+    void booleanSelection(op);
+  };
+  return (
+    <div className="boolean-tools flex items-center" role="group" aria-label="Boolean operations">
+      <Button
+        variant="ghost"
+        size="icon"
+        className="rounded-r-none max-[640px]:w-6.5"
+        disabled={!usable}
+        aria-label={group ? `Boolean operation: ${a.label}` : a.label}
+        title={
+          usable
+            ? withKeys(group ? `${a.label} (this group's operation)` : `${a.label} selection`, a.keys)
+            : "Boolean operations: select two or more shapes"
+        }
+        onClick={() => runOp(shown)}
+        onPointerEnter={() => !group && setBooleanPreview(shown)}
+        onPointerLeave={() => setBooleanPreview(null)}
+        onFocus={() => !group && setBooleanPreview(shown)}
+        onBlur={() => setBooleanPreview(null)}
+      >
+        <Icon className={ICON} />
+      </Button>
+      <MenuButton
+        label="More boolean and path operations"
+        className="grid h-7 w-3.5 place-items-center rounded-r-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+        onClose={() => setBooleanPreview(null)}
+        items={() =>
+          tidy([
+            ...OPS.map((op) => {
+              const x = ACTIONS.find((y) => y.id === `shape.${op}`)!;
+              return {
+                label: x.label,
+                icon: x.icon,
+                keys: x.keys,
+                disabled: !usable,
+                ...(group ? { checked: current === op } : {}),
+                run: () => runOp(op),
+                onHighlight: (on: boolean) => setBooleanPreview(on && !group ? op : null),
+              };
+            }),
+            "separator",
+            item("shape.flatten"),
+            item("shape.outlineStroke"),
+            item("shape.divide", {}, true),
+            item("tool.shapeBuilder", {}, true),
+            "separator",
+            item("shape.mask"),
+          ])
         }
       >
         <ChevronDown className="size-3" aria-hidden />
@@ -122,6 +205,13 @@ export function Tools() {
           {gi > 0 && <span className="mx-1 h-5 w-px bg-border max-[640px]:mx-0.5" aria-hidden />}
           {g.map((t) => {
             if (t === "rect") return <ShapeTools key="shapes" />;
+            if (t === "pen")
+              return (
+                <Fragment key="pen">
+                  {toolButton(t)}
+                  {editable && <BooleanTools />}
+                </Fragment>
+              );
             if (t === "image")
               return (
                 <Fragment key="image">

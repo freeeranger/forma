@@ -25,6 +25,8 @@ export type MenuItem = {
   checked?: boolean;
   submenu?: MenuEntry[];
   title?: string;
+  /** Pointed at or focused (true), or left (false): for live previews. */
+  onHighlight?: (on: boolean) => void;
 };
 export type MenuEntry = MenuItem | "separator" | { heading: string } | { note: string };
 
@@ -92,8 +94,18 @@ function Item({ entry }: { entry: MenuItem }) {
       </M.CheckboxItem>
     );
   }
+  const hl = entry.onHighlight;
   return (
-    <M.Item className={cn(ITEM, danger)} disabled={entry.disabled} title={entry.title} onClick={entry.run}>
+    <M.Item
+      className={cn(ITEM, danger)}
+      disabled={entry.disabled}
+      title={entry.title}
+      onClick={entry.run}
+      onPointerEnter={hl && (() => hl(true))}
+      onPointerLeave={hl && (() => hl(false))}
+      onFocus={hl && (() => hl(true))}
+      onBlur={hl && (() => hl(false))}
+    >
       <Row entry={entry} />
     </M.Item>
   );
@@ -196,6 +208,7 @@ export function MenuButton({
   className,
   align = "start",
   title,
+  onClose,
 }: {
   label: string;
   items: () => MenuEntry[];
@@ -203,6 +216,8 @@ export function MenuButton({
   className?: string;
   align?: "start" | "end";
   title?: string;
+  /** The menu closed (to end a preview its items showed). */
+  onClose?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<MenuEntry[]>([]);
@@ -212,6 +227,7 @@ export function MenuButton({
       modal={false}
       onOpenChange={(next) => {
         if (next) setList(items());
+        else onClose?.();
         setOpen(next);
       }}
     >

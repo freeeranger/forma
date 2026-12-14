@@ -18,6 +18,8 @@ import { ASSET_TYPE, dropAsset } from "../panels/assets/drag";
 import { CommentPins } from "./CommentPins";
 import { FrameHost } from "./FrameHost";
 import { VectorOverlay } from "./VectorOverlay";
+import { ShapeOverlay } from "./ShapeOverlay";
+import { builderPointerDown } from "./shapeBuilder";
 import { penPointerDown, startVectorEdit, vectorDoubleClick, vectorPointerDown } from "./vector";
 import { attrsOf, isVectorShape } from "@design/core";
 import {
@@ -61,6 +63,7 @@ const TOOL_CURSOR: Record<string, string> = {
   star: "cursor-crosshair",
   pen: "cursor-crosshair",
   image: "cursor-crosshair",
+  shapeBuilder: "cursor-crosshair",
   text: "cursor-text",
   hand: "cursor-grab",
 };
@@ -184,6 +187,8 @@ export function Canvas() {
       return;
     }
     const editable = canEdit();
+    // The shape builder takes clicks and drags across regions.
+    if (editable && st.tool === "shapeBuilder" && builderPointerDown(e)) return;
     // Editing a vector's points: the editor takes the pointer (unless it's outside the vector).
     if (st.vectorEdit && editable && vectorPointerDown(e)) return;
     const handle = (e.target as Element).closest?.("[data-handle]")?.getAttribute("data-handle") as Handle | null;
@@ -365,6 +370,7 @@ export function Canvas() {
       </div>
       <Overlay viewport={viewport} />
       <VectorOverlay />
+      <ShapeOverlay />
       <p id="canvas-help" className="sr-only">
         Tab and Shift+Tab move between layers, Enter goes inside a layer or edits its text, Escape goes to the parent. Arrow keys nudge.
         Shift+F10 opens the layer menu. Press ? for all shortcuts.

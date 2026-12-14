@@ -4,7 +4,7 @@ import { ChevronDown, LayoutDashboard, MessageSquare, Play, Puzzle, Redo2, Share
 import { ACTIONS, item, preview, toggleChat } from "../commands/actions";
 import { api, fileId } from "../lib/api";
 import { FollowToggle } from "../canvas/FollowAI";
-import { alignSubmenu } from "../commands/contextMenus";
+import { alignSubmenu, booleanSubmenu, shapeItems } from "../commands/contextMenus";
 import { agentUndo, sendPresence } from "../state/doc";
 import { withKeys } from "../commands/keys";
 import { goToPage } from "../state/page";
@@ -70,6 +70,9 @@ function MainMenu() {
           item("arrange.ungroup"),
           item("arrange.autoLayout"),
           alignSubmenu(true),
+          "separator",
+          booleanSubmenu(true),
+          ...shapeItems((id) => item(id)),
           "separator",
           item("arrange.front"),
           item("arrange.forward"),

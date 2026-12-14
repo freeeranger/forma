@@ -70,8 +70,9 @@ function onEscape() {
   selectParent();
 }
 
-/** Enter: edit a vector's points or a text layer, else select children. */
+/** Enter: edit a vector's points or a text layer, else select children (in the shape builder: done). */
 function enter() {
+  if (st().tool === "shapeBuilder") return st().setTool("move");
   const [id] = st().selection;
   if (st().selection.length === 1 && isVector(id) && canEdit()) return startVectorEdit(id);
   if (st().selection.length === 1 && isTextEditable(id) && canEdit()) return startTextEdit(id);
@@ -152,6 +153,15 @@ export const BINDINGS: Binding[] = [
   { combo: "Shift+Digit1", run: () => zoomToFit(), keep: true },
   { combo: "Shift+Digit2", run: () => zoomToSelection(), keep: true },
   { combo: "Shift+A", run: () => addAutoLayout() },
+  // Shapes: booleans (Alt+Shift+U/S/I/E), flatten, outline stroke, mask, shape builder.
+  { combo: "Alt+Shift+KeyU", when: hasSelection, run: () => runAction("shape.union") },
+  { combo: "Alt+Shift+KeyS", when: hasSelection, run: () => runAction("shape.subtract") },
+  { combo: "Alt+Shift+KeyI", when: hasSelection, run: () => runAction("shape.intersect") },
+  { combo: "Alt+Shift+KeyE", when: hasSelection, run: () => runAction("shape.exclude") },
+  { combo: "Mod+KeyE", when: hasSelection, run: () => runAction("shape.flatten") },
+  { combo: "Mod+Alt+KeyO", when: hasSelection, run: () => runAction("shape.outlineStroke") },
+  { combo: "Mod+Alt+KeyM", when: hasSelection, run: () => runAction("shape.mask") },
+  { combo: "Shift+M", when: canEdit, run: () => (st().tool === "shapeBuilder" ? st().setTool("move") : runAction("tool.shapeBuilder")) },
   { combo: "Shift+H", run: () => toggleAttr(st().selection, "hidden") },
   { combo: "Shift+L", when: canEdit, run: () => st().setTool("arrow") },
   { combo: "Shift+G", run: () => toggleGuides() },
