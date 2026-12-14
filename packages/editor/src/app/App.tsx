@@ -87,7 +87,7 @@ function FloatingChrome() {
   return (
     <>
       {!panels.left && (
-        <div className="absolute top-2.5 left-2.5 z-30 max-w-[min(18rem,calc(50%-1rem))]">
+        <div className="floating-file-header absolute top-2.5 left-2.5 z-30 max-w-[min(18rem,calc(50%-1rem))]">
           <FileHeader floating />
         </div>
       )}
@@ -259,6 +259,8 @@ export function App() {
           </Dock>
         )}
       </div>
+      {/* In the desktop app on a Mac: the window's buttons sit here, and the corner moves the window. */}
+      <div className="window-corner window-drag" aria-hidden />
       <Dialogs />
       <AskHost />
       <CommentNotifier />

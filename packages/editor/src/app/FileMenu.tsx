@@ -4,9 +4,10 @@
  * left panel hidden, floats at the canvas's top left.
  */
 import { useEffect, useState } from "react";
-import { ChevronDown, LayoutDashboard, PanelLeftOpen, Puzzle } from "@/ui/icons";
+import { ChevronDown, FilePlus, Folder, FolderOpen, LayoutDashboard, PanelLeftOpen, Puzzle } from "@/ui/icons";
 import { item, toggleChat } from "../commands/actions";
 import { api } from "../lib/api";
+import { desktop, type RecentDesign } from "../lib/desktop";
 import { alignSubmenu, booleanSubmenu, shapeItems } from "../commands/contextMenus";
 import { withKeys } from "../commands/keys";
 import { canEdit, setPanels, useEditor } from "../state/store";
@@ -42,14 +43,41 @@ export function viewItems(withIcons: boolean): MenuEntry[] {
   ]);
 }
 
-/** Everything, in a few submenus. Plugins are files that can change: listed fresh each time it opens. */
+/** "Show in Finder", in the words of each system's file manager. */
+const REVEAL = { darwin: "Show in Finder", win32: "Show in Explorer", linux: "Show in Files" } as const;
+
+/** In the desktop app: new, open, recent designs and the design's folder. */
+function desktopItems(recent: RecentDesign[] | null): MenuEntry[] {
+  if (!desktop) return [];
+  const app = desktop;
+  return [
+    { label: "New design…", icon: FilePlus, keys: "Mod+N", run: () => app.newDesign() },
+    { label: "Open…", icon: FolderOpen, keys: "Mod+O", run: () => app.openDesign() },
+    {
+      label: "Open recent",
+      submenu: recent?.length
+        ? recent.map((r) => ({ label: r.name, title: r.dir, run: () => app.openRecent(r.dir) }))
+        : [{ note: recent ? "No other designs yet." : "Loading…" }],
+    },
+    { label: REVEAL[app.platform], icon: Folder, run: () => app.reveal() },
+    "separator",
+  ];
+}
+
+/** Everything, in a few submenus. Plugins and recent designs can change: listed fresh each time it opens. */
 function useMainMenu() {
   const [plugins, setPlugins] = useState<PluginInfo[] | null>(null);
+  const [recent, setRecent] = useState<RecentDesign[] | null>(null);
   const hosted = useEditor((s) => s.hosted);
-  const load = () =>
-    api<{ plugins: PluginInfo[] }>("/api/plugins")
+  const load = () => {
+    void api<{ plugins: PluginInfo[] }>("/api/plugins")
       .then((r) => setPlugins(r.plugins))
       .catch(() => setPlugins([]));
+    void desktop
+      ?.recent()
+      .then(setRecent)
+      .catch(() => setRecent([]));
+  };
   // biome-ignore lint/correctness/useExhaustiveDependencies: loads the plugin list once, when the menu mounts
   useEffect(() => void load(), []);
   return (): MenuEntry[] => {
@@ -57,6 +85,7 @@ function useMainMenu() {
     const st = useEditor.getState();
     return tidy([
       hosted?.user && { label: "All files", icon: LayoutDashboard, run: () => location.assign("/") },
+      ...desktopItems(recent),
       item("file.palette"),
       "separator",
       {
@@ -187,8 +216,8 @@ export function FileHeader({ floating = false }: { floating?: boolean }) {
       className={cn(
         "file-header flex min-w-0 items-center gap-1",
         floating
-          ? "h-10 rounded-xl border bg-popover p-1 pr-1.5 shadow-overlay [--status-ring:var(--color-popover)]"
-          : "h-11 flex-none border-b px-1.5",
+          ? "is-floating h-10 rounded-xl border bg-popover p-1 pr-1.5 shadow-overlay [--status-ring:var(--color-popover)]"
+          : "window-drag h-11 flex-none border-b px-1.5",
       )}
     >
       {/* The name starts with the visible text (for voice control), then says what it is. */}

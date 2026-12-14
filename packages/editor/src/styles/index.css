@@ -284,6 +284,40 @@ body.is-resizing iframe {
  * `auto` keeps the size a frame last had while it isn't drawn (its width is set inside it);
  * `visibility` keeps the host's own box (its shadow) from being painted.
  */
+/* The desktop app (packages/desktop) on macOS has no title bar: the window's buttons sit in the editor's
+   top row, at 16,15 (packages/desktop/src/windows.ts). The top rows make room for them and move the
+   window; their buttons and fields stay clickable. In full screen the buttons are gone, and so is the room. */
+.window-corner {
+  display: none;
+}
+html[data-desktop="darwin"] .window-drag {
+  -webkit-app-region: drag;
+}
+html[data-desktop="darwin"] .window-drag :is(button, a, input, select, textarea, [role="button"], [role="menuitem"], [role="tab"]) {
+  -webkit-app-region: no-drag;
+}
+html[data-desktop="darwin"]:not([data-fullscreen]) {
+  & .window-corner {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 40;
+    width: 78px;
+    height: 44px;
+  }
+  & .file-header:not(.is-floating) {
+    padding-left: 78px;
+  }
+  & .floating-file-header {
+    top: 2px;
+    left: 78px;
+  }
+  & .left-rail {
+    padding-top: 48px;
+  }
+}
+
 /* A frame name too wide for its frame: the shortened copy canvas/labels.ts measured is drawn instead, and the
    name stays the label's text. Not clipped with overflow: see labels.ts. */
 .frame-label[data-short]::before {

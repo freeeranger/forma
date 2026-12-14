@@ -177,6 +177,10 @@ export const BINDINGS: Binding[] = [
   tool("text"),
 ];
 
+/** Key presses a shortcut ran for (the desktop app's menus check, so a command doesn't run twice). */
+const handled = new WeakSet<Event>();
+export const ranShortcut = (e: Event) => handled.has(e);
+
 /** Does a key event match a combo like "Mod+Shift+Z", "Alt+KeyH" or "?"? */
 export function matches(combo: string, e: KeyboardEvent): boolean {
   const plus = combo.endsWith("++");
@@ -205,6 +209,7 @@ export function useShortcuts() {
         const combos = Array.isArray(b.combo) ? b.combo : [b.combo];
         if (!combos.some((c) => matches(c, e)) || (b.when && !b.when(e))) continue;
         if (!b.keep) e.preventDefault();
+        handled.add(e);
         b.run();
         return;
       }

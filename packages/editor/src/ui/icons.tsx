@@ -52,7 +52,10 @@ import {
   ExternalLinkIcon,
   EyeIcon,
   EyeOffIcon,
+  FileAddIcon,
   FileTextIcon,
+  FolderIcon,
+  FolderOpenIcon,
   FrameIcon,
   GaugeIcon,
   Grid2x2Icon,
@@ -226,7 +229,10 @@ export const Download = make(DownloadIcon, "Download");
 export const ExternalLink = make(ExternalLinkIcon, "ExternalLink");
 export const Eye = make(EyeIcon, "Eye");
 export const EyeOff = make(EyeOffIcon, "EyeOff");
+export const FilePlus = make(FileAddIcon, "FilePlus");
 export const FileText = make(FileTextIcon, "FileText");
+export const Folder = make(FolderIcon, "Folder");
+export const FolderOpen = make(FolderOpenIcon, "FolderOpen");
 export const Frame = make(FrameIcon, "Frame");
 export const Gauge = make(GaugeIcon, "Gauge");
 export const Grid2x2 = make(Grid2x2Icon, "Grid2x2");

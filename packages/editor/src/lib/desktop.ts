@@ -1,0 +1,76 @@
+/**
+ * The desktop app (packages/desktop): its preload script gives the editor `window.designDesktop`.
+ * In a browser there's no bridge and none of this runs.
+ *
+ * Its menus run editor commands by id. A key press goes to the page first and reaches the menu only if
+ * the page didn't handle it (a shortcut that doesn't prevent the default, like Shift+1, still gets
+ * there), so a command from a menu shortcut runs only when the editor didn't already run it for that
+ * key press, and not while typing. Undo, redo and select all in a text field are the field's own: on a
+ * Mac they come through the menu, and are done natively.
+ */
+import { ranShortcut } from "../app/shortcuts";
+import { runAction } from "../commands/actions";
+import { modalOpen } from "../dialogs/Dialog";
+import { useEditor } from "../state/store";
+
+export type RecentDesign = { dir: string; name: string };
+export type DesktopPlatform = "darwin" | "win32" | "linux";
+type TextCommand = "undo" | "redo" | "selectAll";
+
+type Bridge = {
+  platform: DesktopPlatform;
+  newDesign(): void;
+  openDesign(): void;
+  openRecent(dir: string): void;
+  recent(): Promise<RecentDesign[]>;
+  /** Show this design's folder in Finder / Explorer / the file manager. */
+  reveal(): void;
+  /** Undo, redo or select all in whatever has the focus (a text field, a plugin's frame). */
+  native(command: TextCommand): void;
+  onCommand(fn: (id: string, viaKey: boolean) => void): () => void;
+  onFullScreen(fn: (on: boolean) => void): () => void;
+};
+
+export const desktop: Bridge | undefined = (window as unknown as { designDesktop?: Bridge }).designDesktop;
+
+const TEXT: Record<string, TextCommand> = { "edit.undo": "undo", "edit.redo": "redo", "edit.selectAll": "selectAll" };
+
+/** The focused element, through shadow roots (text being edited on the canvas is inside one). */
+function focused(): Element | null {
+  let el = document.activeElement;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  return el;
+}
+
+/** Is the person typing somewhere (a field, text on the canvas, a plugin's frame)? */
+function typing(): boolean {
+  if (useEditor.getState().editing) return true;
+  const el = focused();
+  return !!el && (el.tagName === "IFRAME" || !!el.closest("input, textarea, select, [contenteditable]"));
+}
+
+/** Set up the editor for the desktop app (once, at startup). */
+export function installDesktop() {
+  if (!desktop) return;
+  const root = document.documentElement;
+  root.dataset.desktop = desktop.platform;
+  desktop.onFullScreen((on) => {
+    if (on) root.dataset.fullscreen = "";
+    else delete root.dataset.fullscreen;
+  });
+
+  let last: { e: KeyboardEvent; at: number } | null = null;
+  window.addEventListener("keydown", (e) => (last = { e, at: performance.now() }), true);
+  desktop.onCommand((id, viaKey) => {
+    const text = TEXT[id];
+    if (text && typing()) return desktop!.native(text);
+    if (viaKey) {
+      // The key press that got to the menu: the page saw it just now (unless the focus was elsewhere).
+      const seen = last && performance.now() - last.at < 500 ? last.e : null;
+      if (seen && (seen.defaultPrevented || ranShortcut(seen))) return;
+      // Shortcuts wait while you type or a dialog is open, as they do in the page.
+      if (typing() || useEditor.getState().dialog || modalOpen()) return;
+    }
+    runAction(id);
+  });
+}

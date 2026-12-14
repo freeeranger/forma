@@ -168,7 +168,7 @@ export function PanelActions({ floating = false }: { floating?: boolean }) {
     <div
       className={cn(
         "panel-actions flex min-w-0 items-center gap-0.5 [&_svg:not([class*='size-'])]:size-4",
-        floating ? "h-10 rounded-xl border bg-popover p-1 shadow-overlay" : "h-11 flex-none border-b px-1.5",
+        floating ? "h-10 rounded-xl border bg-popover p-1 shadow-overlay" : "window-drag h-11 flex-none border-b px-1.5",
       )}
       role="group"
       aria-label="File actions"

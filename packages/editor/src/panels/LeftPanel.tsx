@@ -334,7 +334,10 @@ export function LeftRail() {
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape closes the flyout from anywhere inside it
     <div ref={wrap} className="relative z-40 flex flex-none" onKeyDown={onKeyDown}>
-      <nav aria-label="Pages and layers" className="flex w-11 flex-col items-center gap-1 border-r bg-background py-2">
+      <nav
+        aria-label="Pages and layers"
+        className="left-rail window-drag flex w-11 flex-col items-center gap-1 border-r bg-background py-2"
+      >
         <RailMenu />
         {TABS.map(({ id, label, icon: Icon }) => (
           <Button
