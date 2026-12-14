@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import express, { type Router } from "express";
 import { closeRenderer } from "./render";
 import { jsonErrors } from "./routes";
@@ -36,15 +36,22 @@ export type HostOptions = {
   host?: string;
 };
 
-/** The folder's id: the same every time it's opened from the same place. */
+/** The folder's id: the same every time it's opened from the same place, before it exists and after. */
 export function designId(dir: string): string {
-  let path = resolve(dir);
+  return createHash("sha256")
+    .update(realPath(resolve(dir)))
+    .digest("hex")
+    .slice(0, 12);
+}
+
+/** The path through any symlinks; for a folder not made yet, through its nearest existing parent's. */
+function realPath(path: string): string {
   try {
-    path = realpathSync(path);
+    return realpathSync(path);
   } catch {
-    // not created yet: the path as given
+    const parent = dirname(path);
+    return parent === path ? path : join(realPath(parent), basename(path));
   }
-  return createHash("sha256").update(path).digest("hex").slice(0, 12);
 }
 
 export class DesignHost {

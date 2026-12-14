@@ -1,6 +1,6 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,14 +8,19 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { WebSocket } from "ws";
 import { createFrame } from "@design/core";
-import { shimTarget } from "./chat/claudeBin";
-import { DesignHost, designId } from "./host";
-import { closeRenderer } from "./render";
-import { DesignStore } from "./store";
-import { Workspace } from "./workspace";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "design-host-test-"));
 process.env.DESIGN_CONFIG_DIR = tmp();
+// A stand-in editor build, so these tests don't need the real one (unit tests run before the build).
+const editor = tmp();
+writeFileSync(join(editor, "index.html"), '<!doctype html><div id="root"></div>');
+process.env.DESIGN_EDITOR_DIST = editor;
+// Loaded after: the server reads where the editor is when it loads.
+const { shimTarget } = await import("./chat/claudeBin");
+const { DesignHost, designId } = await import("./host");
+const { closeRenderer } = await import("./render");
+const { DesignStore } = await import("./store");
+const { Workspace } = await import("./workspace");
 after(() => closeRenderer());
 
 /** A design folder with one frame named `frame`. */
@@ -122,6 +127,17 @@ test("desktop host: several designs on one port, each under /d/<id>, local pages
   } finally {
     await host.stop();
   }
+});
+
+test("desktop host: a new design's id is the same before its folder exists and after (through symlinks)", () => {
+  const root = tmp();
+  mkdirSync(join(root, "real"));
+  symlinkSync(join(root, "real"), join(root, "link"), "dir");
+  const dir = join(root, "link", "New.design");
+  const before = designId(dir);
+  mkdirSync(dir);
+  assert.equal(designId(dir), before);
+  assert.equal(designId(join(root, "real", "New.design")), before);
 });
 
 test("desktop host: the next port when the first is taken", async () => {
