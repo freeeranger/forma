@@ -44,6 +44,11 @@ export type ToolContext = {
   files?: FileAccess;
   /** Where agents report capabilities they missed (report_gap). */
   reportGap?: (text: string) => void;
+  /**
+   * A chat turn with full access that asks first: Claude Code asks the person, in the chat, before it
+   * uses one of its own tools (the MCP `permission` tool, mcp.ts).
+   */
+  askPermission?: (tool: string, input: unknown) => Promise<{ allow: boolean; message?: string }>;
 };
 
 export type FileAccess = {

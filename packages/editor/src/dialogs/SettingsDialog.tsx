@@ -16,6 +16,7 @@ import {
   providerInfo,
   providersFor,
   useAiSettings,
+  type Access,
   type Settings,
   type SettingsPatch,
 } from "../panels/chat/settings";
@@ -361,6 +362,14 @@ function GeneralPage({ s, save }: { s: Settings; save: Save }) {
   );
 }
 
+/** Claude Code's access in the chat, in Claude Code's own terms (its permission modes). */
+const ACCESS: Record<Access, string> = {
+  design: "This design only",
+  ask: "Full, ask first",
+  edits: "Full, allow edits",
+  all: "Full, never ask",
+};
+
 function AiPage({ s, save, hosted }: { s: Settings; save: Save; hosted: boolean }) {
   const provider = s.ai.provider;
   const p = providerInfo(provider);
@@ -400,6 +409,26 @@ function AiPage({ s, save, hosted }: { s: Settings; save: Save; hosted: boolean 
               value={s.ai.localUrl}
               placeholder="http://localhost:11434/v1"
               onSave={(localUrl) => save({ ai: { localUrl } })}
+            />
+          </Row>
+        )}
+        {provider === "claude-code" && !hosted && (
+          <Row
+            title="Access"
+            htmlFor="settings-access"
+            description={s.ai.access !== "design" && "Works in the folder the design is in, with your CLAUDE.md, skills and MCP servers."}
+          >
+            <Picker
+              id="settings-access"
+              label="Access"
+              value={ACCESS[s.ai.access]}
+              items={() =>
+                (Object.keys(ACCESS) as Access[]).map((a) => ({
+                  label: ACCESS[a],
+                  checked: a === s.ai.access,
+                  run: () => void save({ ai: { access: a } }),
+                }))
+              }
             />
           </Row>
         )}

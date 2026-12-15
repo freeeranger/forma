@@ -1,9 +1,6 @@
 /** Helpers shared by the chat provider adapters. */
 import type { ToolOutput } from "../tools";
 
-/** Model calls per turn before the assistant pauses and asks to continue. */
-export const MAX_STEPS = 40;
-
 /** Short, readable summary of a tool result for the chat transcript. */
 export function summarize(out: ToolOutput): string {
   const t = out.content.find((c) => c.type === "text");

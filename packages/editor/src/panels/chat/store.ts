@@ -32,7 +32,9 @@ export type Part =
       look?: boolean;
       status: "running" | "ok" | "error";
       summary?: string;
-    };
+    }
+  /** Claude Code (full access) asks before using a tool: `title` "Run this command?", `detail` the command. */
+  | { kind: "ask"; id: string; title: string; detail: string; status: "waiting" | "allowed" | "denied" | "expired" };
 export type Item =
   /** `images`: thumbnails of the images attached to it. */
   | { id: string; role: "user"; text: string; images?: string[] }
@@ -59,6 +61,7 @@ type ServerEvent =
   | { type: "text" | "thinking"; delta: string }
   | { type: "tool"; id: string; name: string; title: string; doing?: string; failed?: string; look?: boolean }
   | { type: "tool-result"; id: string; ok: boolean; summary: string }
+  | { type: "permission"; id: string; title: string; detail: string }
   | { type: "notice"; text: string }
   | { type: "chat"; id: string }
   | { type: "done"; stop: string }
@@ -81,6 +84,8 @@ type ChatState = {
   /** The latest message's images are still here in full (lost on reload): "Try again" can resend them. */
   canResend: (userId: string) => boolean;
   stop: () => void;
+  /** Answer Claude Code's question (allow or deny what it asked to do). */
+  answer: (id: string, allow: boolean) => Promise<void>;
   /** Start a new conversation; the current one stays in History. */
   reset: () => void;
   open: (id: string) => void;
@@ -200,6 +205,8 @@ export const useChat = create<ChatState>((set, get) => {
         return patchLast((parts) =>
           parts.map((p) => (p.kind === "tool" && p.id === e.id ? { ...p, status: e.ok ? "ok" : "error", summary: e.summary } : p)),
         );
+      case "permission":
+        return patchLast((parts) => [...seal(parts), { kind: "ask", id: e.id, title: e.title, detail: e.detail, status: "waiting" }]);
       case "notice":
         return set((s) => ({ items: [...s.items, { id: uid(), role: "notice", text: e.text }] }));
       case "error":
@@ -279,7 +286,9 @@ export const useChat = create<ChatState>((set, get) => {
             .filter((it) => it.role !== "assistant" || it.parts.length > 0)
             .map((it, i) => {
               if (it.role !== "assistant") return it;
-              const sealed = it.parts.some(open) ? { ...it, parts: seal(it.parts) } : it;
+              // Questions left unanswered when the reply ended (stopped, or failed) can't be answered anymore.
+              const parts = it.parts.map((p) => (p.kind === "ask" && p.status === "waiting" ? { ...p, status: "expired" as const } : p));
+              const sealed = { ...it, parts: seal(parts) };
               // This turn's reply: say what it did, now that it's done.
               if (i < start || !it.changed?.length || it.summary) return sealed;
               const deletes = it.parts.some((p) => p.kind === "tool" && !!p.name && DELETING.has(p.name));
@@ -363,6 +372,24 @@ export const useChat = create<ChatState>((set, get) => {
     },
     stop() {
       controller?.abort("stop");
+    },
+    async answer(id, allow) {
+      const mark = (status: "allowed" | "denied" | "expired") =>
+        set((s) => ({
+          items: s.items.map((it) =>
+            it.role === "assistant" && it.parts.some((p) => p.kind === "ask" && p.id === id)
+              ? { ...it, parts: it.parts.map((p) => (p.kind === "ask" && p.id === id ? { ...p, status } : p)) }
+              : it,
+          ),
+        }));
+      mark(allow ? "allowed" : "denied");
+      const res = await fetch(apiUrl("/api/chat/permission"), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id, allow }),
+      }).catch(() => null);
+      // The reply ended meanwhile (or the server restarted): nothing is waiting for this answer.
+      if (!res?.ok) mark("expired");
     },
     reset() {
       detach();

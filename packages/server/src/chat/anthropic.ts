@@ -6,7 +6,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { ToolOutput } from "../tools";
 import type { TurnInput } from "./agent";
-import { MAX_STEPS, summarize } from "./shared";
+import { summarize } from "./shared";
 
 type Params = Anthropic.Beta.MessageCreateParamsStreaming;
 
@@ -67,7 +67,8 @@ export async function anthropicTurn(t: TurnInput): Promise<string> {
   }));
 
   let retries = 0;
-  for (let step = 0; step < MAX_STEPS; step++) {
+  // No step limit: the turn runs until the model is done, or the person stops it.
+  for (;;) {
     const stream = client.beta.messages.stream(
       {
         model: t.model,
@@ -130,6 +131,4 @@ export async function anthropicTurn(t: TurnInput): Promise<string> {
     history.push({ role: "user", content: results });
     if (t.signal.aborted) return "stopped";
   }
-  t.emit({ type: "notice", text: `Stopped after ${MAX_STEPS} steps. Say "continue" to keep going.` });
-  return "max_steps";
 }

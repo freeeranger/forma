@@ -1,6 +1,7 @@
 /**
  * POST <base>/api/chat  { chatId?, message, images?: [{ mediaType, data }], retry? }  →  text/event-stream of ChatEvents.
  * The final "done" event is preceded by { type: "chat", id } so the editor can continue the conversation.
+ * POST <base>/api/chat/permission  { id, allow }  answers a "permission" event (Claude Code with full access).
  */
 import express, { type Request, type RequestHandler, type Router } from "express";
 import type { Role } from "../sync";
@@ -8,7 +9,7 @@ import type { SettingsStore } from "../settings";
 import type { ToolContext } from "../tools";
 import type { Workspace } from "../workspace";
 import { Conversations, runChat, type ChatEvent } from "./agent";
-import { claudeCodeStatus } from "./claudeCode";
+import { answerPermission, claudeCodeStatus } from "./claudeCode";
 import { describeError, parseImages, type ChatImage } from "./shared";
 
 export type ChatMount = {
@@ -63,6 +64,14 @@ export function mountChat(router: Router, need: (role: Role) => RequestHandler, 
   router.get("/api/chat/claude-code", need("edit"), async (req, res) => {
     if (!opts.context(req).allowPrivateUrls) return void res.json({ installed: false, hosted: true });
     res.json(await claudeCodeStatus(req.query.fresh === "1"));
+  });
+
+  // The person's answer to Claude Code's question (full access): { id, allow }.
+  router.post("/api/chat/permission", need("edit"), express.json(), (req, res) => {
+    const { id, allow } = req.body ?? {};
+    if (typeof id !== "string" || typeof allow !== "boolean") return void res.status(400).json({ error: "Expected { id, allow }." });
+    if (!answerPermission(id, allow)) return void res.status(404).json({ error: "That question isn't waiting anymore." });
+    res.json({ ok: true });
   });
 
   router.delete("/api/chat/:id", need("edit"), (req, res) => {

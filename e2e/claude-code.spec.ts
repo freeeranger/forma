@@ -4,10 +4,11 @@
  * Checks: detection and the one-click setup card, a streamed turn whose MCP edits count as the
  * chat turn (one "Undo AI" step), steps and changes in plain words, follow-up suggestions,
  * "Try again" (undoes the turn first), --resume across turns, a turn scoped to the selection, attached images (stream-json
- * input), past chats, and the signed-out and usage-limit errors.
+ * input), past chats, full access (Claude Code's own tools, asking in the chat first), and the signed-out
+ * and usage-limit errors.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { BrowserContext } from "@playwright/test";
 import { check, eventually, settle, test } from "./support/fixtures";
 import { startServer, type DesignServer } from "./support/server";
@@ -340,6 +341,76 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
       check(/New frame: clean/.test(reply), "a new frame the turn makes isn't flagged");
       check(/Outside: flagged/.test(reply), "a change to an existing frame outside it comes back flagged");
       await soon(() => /padding: 24px/.test(frames(a.design)), "the selected layer changed (saved)");
+    });
+
+    await test.step("access: the design only, or Claude Code's own tools too", async () => {
+      // Each reply runs until it's done: no turn limit is passed, whatever the access.
+      const ask = async (text: string) => {
+        await chat.getByLabel("Message").fill(text);
+        await chat.getByLabel("Message").press("Enter");
+        await until(async () => (await chat.locator(".chat-msg.is-user").last().textContent())?.includes(text) === true);
+      };
+      const reply = async (text: string) => {
+        await ask(text);
+        await idle();
+        return (await lastReply().textContent()) ?? "";
+      };
+      const setAccess = async (label: string) => {
+        await chat.getByRole("button", { name: "AI settings" }).click();
+        const dialog = page.locator(".dialog");
+        await dialog.getByLabel("Access").click();
+        await page.getByRole("menuitemcheckbox", { name: label }).click();
+        await soon(async () => new RegExp(label).test((await dialog.getByLabel("Access").textContent()) ?? ""), `access set to “${label}”`);
+        await dialog.getByRole("button", { name: "Close" }).click();
+      };
+
+      let args = await reply("SHOW-ARGS");
+      check(
+        /strict=true/.test(args) && /tools=""/.test(args) && /ask=none/.test(args) && /turns=unlimited/.test(args),
+        `by default only the design's tools, and no turn limit (${args})`,
+      );
+
+      await setAccess("Full, ask first");
+      args = await reply("SHOW-ARGS");
+      check(
+        /mode=default/.test(args) && /ask=mcp__design__permission/.test(args) && /strict=false/.test(args) && /tools=all/.test(args),
+        `full access: all of Claude Code's tools, asking through the design server (${args})`,
+      );
+      check(args.includes(`cwd=${dirname(a.design)}`), "…working in the folder the design is in");
+      check(
+        (await chat.locator(".chat-msg.is-notice", { hasText: "Started a new conversation" }).count()) > 0,
+        "changing the access starts a new conversation",
+      );
+
+      // A command: the chat asks, with the command; Deny and Allow answer Claude Code.
+      const card = chat.locator(".chat-ask.is-waiting");
+      await ask("RUN-COMMAND");
+      await soon(async () => (await card.count()) === 1, "Claude Code asks in the chat before running a command");
+      check(
+        (await card.textContent())?.includes("Run this command?") === true && (await card.locator("pre").textContent()) === "echo hi",
+        "…saying what it would run",
+      );
+      check(
+        (await lastReply().locator(".chat-tool-title", { hasText: "Running “echo hi”" }).count()) === 1,
+        "its step reads as running the command",
+      );
+      await lastReply().screenshot({ path: join(out, "claude-code-ask-card.png") });
+      await card.getByRole("button", { name: "Deny" }).click();
+      await idle();
+      check(/Command denied/.test((await lastReply().textContent()) ?? ""), "Deny: Claude Code is told no");
+      check((await chat.locator(".chat-ask.is-denied").count()) === 1, "…and the question shrinks to “Denied”");
+
+      await ask("RUN-COMMAND");
+      await soon(async () => (await card.count()) === 1, "it asks again next time");
+      await card.getByRole("button", { name: "Allow" }).click();
+      await idle();
+      check(/Command allowed/.test((await lastReply().textContent()) ?? ""), "Allow: the command runs");
+
+      await setAccess("Full, never ask");
+      check(/skip=true/.test(await reply("SHOW-ARGS")), "“never ask” skips permission questions");
+      check(/Command allowed/.test(await reply("RUN-COMMAND")) && (await card.count()) === 0, "…so nothing is asked");
+      await setAccess("This design only");
+      check(/strict=true/.test(await reply("SHOW-ARGS")), "back to the design only");
     });
 
     await test.step("signed out", async () => {

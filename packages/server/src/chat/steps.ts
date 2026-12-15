@@ -314,3 +314,96 @@ export function describeStep(name: string, input: unknown, doc?: Y.Doc): Step {
   const full = what ? `${title}: ${what}` : title;
   return { title: full, doing: full, failed: `${full} (failed)`, look: !!tool?.readOnly };
 }
+
+// ---------- Claude Code's own tools (full access) ----------
+
+const fileName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return clip(url);
+  }
+};
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+const CV = {
+  run: ["Running", "Ran", "run"],
+  edit: ["Editing", "Edited", "edit"],
+  fetch: ["Fetching", "Fetched", "fetch"],
+  web: ["Searching the web for", "Searched the web for", "search the web for"],
+  task: ["Asking a subagent to", "Asked a subagent to", "ask a subagent to"],
+  use: ["Using", "Used", "use"],
+  update: ["Updating", "Updated", "update"],
+} satisfies Record<string, Verb>;
+
+/** An MCP tool's name, "mcp__server__tool", as "tool (server)". */
+function mcpName(name: string): string | null {
+  const m = /^mcp__(.+?)__(.+)$/.exec(name);
+  return m ? `${m[2].replace(/_/g, " ")} (${m[1]})` : null;
+}
+
+/** A step for one of Claude Code's own tools (Bash, Read, Edit…) or another MCP server's. */
+export function claudeToolStep(name: string, input: unknown): Step {
+  const a = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const str = (k: string) => (typeof a[k] === "string" ? (a[k] as string) : "");
+  const path = str("file_path") || str("notebook_path") || str("path");
+  switch (name) {
+    case "Bash":
+      return step(CV.run, quote(str("command")), false);
+    case "Read":
+      return step(V.read, fileName(path), true);
+    case "Write":
+      return step(V.write, fileName(path), false);
+    case "Edit":
+    case "MultiEdit":
+    case "NotebookEdit":
+      return step(CV.edit, fileName(path), false);
+    case "Glob":
+    case "Grep":
+      return step(V.search, quote(str("pattern")), true);
+    case "WebFetch":
+      return step(CV.fetch, hostOf(str("url")), true);
+    case "WebSearch":
+      return step(CV.web, quote(str("query")), true);
+    case "Task":
+    case "Agent":
+      return step(CV.task, lower(clip(str("description") || "help", 48)), false);
+    case "TodoWrite":
+      return step(CV.update, "the to-do list", true);
+    case "Skill":
+      return step(CV.use, `the ${str("skill") || str("command") || "a"} skill`, true);
+  }
+  return step(CV.use, mcpName(name) ?? name, false);
+}
+
+/** What the chat asks before Claude Code uses a tool: the question, and what exactly (a command, a path, a URL). */
+export function permissionQuestion(name: string, input: unknown): { title: string; detail: string } {
+  const a = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const str = (k: string) => (typeof a[k] === "string" ? (a[k] as string) : "");
+  const path = str("file_path") || str("notebook_path") || str("path");
+  const json = () => {
+    const s = JSON.stringify(input ?? {}, null, 2);
+    return s.length > 600 ? `${s.slice(0, 599)}…` : s;
+  };
+  switch (name) {
+    case "Bash":
+      return { title: "Run this command?", detail: str("command") };
+    case "Write":
+      return { title: `Write ${fileName(path)}?`, detail: path };
+    case "Edit":
+    case "MultiEdit":
+    case "NotebookEdit":
+      return { title: `Edit ${fileName(path)}?`, detail: path };
+    case "Read":
+    case "Glob":
+    case "Grep":
+      return { title: "Read outside the working folder?", detail: path || str("pattern") };
+    case "WebFetch":
+      return { title: `Open ${hostOf(str("url"))}?`, detail: str("url") };
+    case "WebSearch":
+      return { title: "Search the web?", detail: str("query") };
+  }
+  const mcp = mcpName(name);
+  return { title: `Use ${mcp ?? name}?`, detail: json() };
+}

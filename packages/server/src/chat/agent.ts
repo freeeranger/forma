@@ -26,6 +26,8 @@ export type ChatEvent =
   /** A tool call in plain words (steps.ts): `title` when done, `doing` while it runs, `failed`, and whether it only looked. */
   | ({ type: "tool"; id: string; name: string } & Step)
   | { type: "tool-result"; id: string; ok: boolean; summary: string }
+  /** Claude Code with full access asks before using one of its tools; the editor answers (POST /api/chat/permission). */
+  | { type: "permission"; id: string; title: string; detail: string }
   | { type: "notice"; text: string }
   | { type: "done"; stop: string }
   | { type: "error"; message: string; code?: ChatErrorCode };
@@ -70,6 +72,12 @@ You run inside the design editor's chat panel. The person sees every change live
 
 export const SYSTEM_PROMPT = `${AGENT_GUIDE}
 ${CHAT_ROLE}`;
+
+/** Added for Claude Code with full access. */
+export const fullAccessRole = (designDir: string) => `## Full access
+Besides the design's tools you have your usual tools (files, terminal, web), working in the folder the design is in. The design itself is the folder ${designDir}.
+- Change the design only with the design tools, never by editing its files: that way the person sees each change live and can undo the turn.
+- Use the rest for what the request needs around the design: read the person's code and components, turn a design into code, look things up.`;
 
 let toolCache: ChatTool[] | null = null;
 export function chatTools(): ChatTool[] {
@@ -172,8 +180,11 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
       );
   }
 
-  const { conv, restarted } = opts.conversations.get(opts.chatId, provider, model);
-  if (restarted) emit({ type: "notice", text: "Started a new conversation (the model changed or the server restarted)." });
+  // Claude Code's access changes its tools and working folder: that's a new conversation too.
+  const access = settings.ai.access;
+  const variant = provider === "claude-code" ? `${model}|${access}` : model;
+  const { conv, restarted } = opts.conversations.get(opts.chatId, provider, variant);
+  if (restarted) emit({ type: "notice", text: "Started a new conversation (the model or access changed, or the server restarted)." });
   if (conv.busy) throw new Error("The assistant is still working on the previous message.");
   conv.busy = true;
 
@@ -193,8 +204,10 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
       // Claude Code keeps the conversation itself; we keep its session id.
       const { sessionId, stop } = await claudeCodeTurn({
         model,
+        access,
+        designDir: ws.dir,
         sessionId: conv.history[0] as string | undefined,
-        system: CHAT_ROLE,
+        system: access === "design" ? CHAT_ROLE : `${CHAT_ROLE}\n\n${fullAccessRole(ws.dir)}`,
         userText,
         images,
         // The server listens on 127.0.0.1; "localhost" may resolve to ::1 first.

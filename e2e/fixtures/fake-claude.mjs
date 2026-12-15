@@ -9,6 +9,9 @@
  * user message (text and image blocks) and says how many images it got; a retried message says so too.
  * A message sent with a selection ("[Scope: …]") edits the selected layer, draws a new frame, then edits
  * another existing frame, and says whether each tool result warned about leaving the selection.
+ * "SHOW-ARGS" replies with how it was started (access: permission mode, prompt tool, tools, turn limit,
+ * working folder). "RUN-COMMAND" runs a Bash command, asking first through --permission-prompt-tool
+ * (the design server's permission tool) like the real one, and says whether it was allowed.
  */
 import { randomUUID } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -65,9 +68,22 @@ if (prompt.includes("LIMIT")) {
   process.exit(1);
 }
 
+const finish = (reply) => {
+  delta(reply);
+  out({ type: "result", subtype: "success", is_error: false, ...base, stop_reason: "end_turn", result: reply });
+  process.exit(0);
+};
 const delta = (text) =>
   out({ type: "stream_event", ...base, event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } } });
 delta(`On it. ${images ? `Got ${images} image${images === 1 ? "" : "s"}. ` : ""}${retried ? "Trying again. " : ""}`);
+
+if (prompt.includes("SHOW-ARGS")) {
+  const tools = args.includes("--tools") ? `"${flag("--tools")}"` : "all";
+  finish(
+    `mode=${flag("--permission-mode") ?? "none"} ask=${flag("--permission-prompt-tool") ?? "none"} strict=${args.includes("--strict-mcp-config")} ` +
+      `tools=${tools} skip=${args.includes("--dangerously-skip-permissions")} turns=${flag("--max-turns") ?? "unlimited"} cwd=${process.cwd()}`,
+  );
+}
 
 const client = new Client({ name: "claude-code", version: "9.9.9" });
 await client.connect(new StreamableHTTPClientTransport(new URL(server.url), { requestInit: { headers: server.headers } }));
@@ -79,6 +95,21 @@ const call = async (name, input) => {
   out({ type: "user", ...base, message: { content: [{ type: "tool_result", tool_use_id: id, is_error: !!r.isError, content: r.content }] } });
   return r.content.map((c) => c.text ?? "").join("\n");
 };
+if (prompt.includes("RUN-COMMAND")) {
+  const id = "toolu_bash";
+  const input = { command: "echo hi", description: "Say hi" };
+  out({ type: "assistant", ...base, message: { content: [{ type: "tool_use", id, name: "Bash", input }] } });
+  const tool = flag("--permission-prompt-tool");
+  let allowed = args.includes("--dangerously-skip-permissions");
+  if (tool) {
+    const r = await client.callTool({ name: tool.replace(/^mcp__design__/, ""), arguments: { tool_name: "Bash", input, tool_use_id: id } });
+    allowed = JSON.parse(r.content[0].text).behavior === "allow";
+  }
+  out({ type: "user", ...base, message: { content: [{ type: "tool_result", tool_use_id: id, is_error: !allowed, content: allowed ? "hi" : "denied" }] } });
+  await client.close();
+  finish(`Command ${allowed ? "allowed" : "denied"}.`);
+}
+
 const warned = (text) => /Outside the selection/.test(text);
 
 const scoped = /\[Scope:[^\]]*\]\n#(\w+) "/.exec(prompt);

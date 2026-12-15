@@ -11,6 +11,7 @@ import {
   AlignHorizontalCenterIcon,
   AlignHorizontalSpaceAroundIcon,
   AlignHorizontalSpaceBetweenIcon,
+  SecurityIcon,
   TextAlignLeftIcon,
   TextAlignRightIcon,
   AlignStartHorizontalIcon,
@@ -249,6 +250,7 @@ export const ImagePlus = make(ImagePlusIcon, "ImagePlus");
 export const Import = make(ImportIcon, "Import");
 export const Italic = make(ItalicIcon, "Italic");
 export const KeyRound = make(KeyRoundIcon, "KeyRound");
+export const Shield = make(SecurityIcon, "Shield");
 export const Keyboard = make(KeyboardIcon, "Keyboard");
 export const Layers = make(LayersIcon, "Layers");
 export const Layers2 = make(Layers02Icon, "Layers2");

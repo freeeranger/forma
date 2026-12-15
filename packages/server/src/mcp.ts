@@ -17,6 +17,9 @@ const prompt = (text: string) => ({ messages: [{ role: "user" as const, content:
 
 const VERSION = "0.1.0"; // keep in step with packages/server/package.json
 
+/** The tool Claude Code asks permission through, as mcp__design__permission. */
+export const PERMISSION_TOOL = "permission";
+
 function buildServer(ctx: ToolContext) {
   const server = new McpServer({ name: "design", version: VERSION }, { instructions: AGENT_GUIDE });
   // File tools (hosted) work on the account, not the open file, so view-only access keeps them.
@@ -32,6 +35,28 @@ function buildServer(ctx: ToolContext) {
       async (args: unknown) => {
         const r = await callTool(def.name, args, ctx);
         return { content: r.content, isError: r.isError };
+      },
+    );
+  }
+
+  // Claude Code in the chat with full access asks the person here before using its own tools
+  // (--permission-prompt-tool). Only on that turn's requests: no other agent sees this tool.
+  if (ctx.askPermission) {
+    const ask = ctx.askPermission;
+    server.registerTool(
+      PERMISSION_TOOL,
+      {
+        title: "Ask the person",
+        description: "Claude Code calls this itself to ask the person for permission. Never call it.",
+        inputSchema: { tool_name: z.string().optional(), input: z.unknown().optional(), tool_use_id: z.string().optional() },
+      },
+      async ({ tool_name, input }) => {
+        const answer = await ask(tool_name ?? "a tool", input);
+        // One text block with the decision (and the input unchanged), as Claude Code expects.
+        const decision = answer.allow
+          ? { behavior: "allow", updatedInput: input && typeof input === "object" ? input : {} }
+          : { behavior: "deny", message: answer.message ?? "The person said no." };
+        return { content: [{ type: "text" as const, text: JSON.stringify(decision) }] };
       },
     );
   }

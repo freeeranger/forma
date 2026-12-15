@@ -5,7 +5,7 @@
  */
 import type { ToolOutput } from "../tools";
 import type { TurnInput } from "./agent";
-import { MAX_STEPS, ProviderError, summarize } from "./shared";
+import { ProviderError, summarize } from "./shared";
 
 type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 type Message =
@@ -72,7 +72,8 @@ export async function openaiTurn(t: TurnInput, opts: { images: boolean }): Promi
     function: { name: tool.name, description: tool.description, parameters: tool.schema },
   }));
 
-  for (let step = 0; step < MAX_STEPS; step++) {
+  // No step limit: the turn runs until the model is done, or the person stops it.
+  for (let step = 0; ; step++) {
     let res: Response;
     try {
       res = await fetch(`${t.baseUrl}/chat/completions`, {
@@ -149,8 +150,6 @@ export async function openaiTurn(t: TurnInput, opts: { images: boolean }): Promi
     }
     if (t.signal.aborted) return "stopped";
   }
-  t.emit({ type: "notice", text: `Stopped after ${MAX_STEPS} steps. Say "continue" to keep going.` });
-  return "max_steps";
 }
 
 function safeJson(s: string): unknown {

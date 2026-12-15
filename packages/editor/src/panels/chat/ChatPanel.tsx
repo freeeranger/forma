@@ -43,6 +43,7 @@ import { PromptInput } from "./elements/prompt-input";
 import { Reasoning } from "./elements/reasoning";
 import { Working } from "./elements/shimmer";
 import { Suggestions } from "./elements/suggestion";
+import { PermissionCard } from "./elements/permission";
 import { ToolGroup, type ToolPart } from "./elements/tool";
 import { TurnChanges } from "./elements/turn-changes";
 import { useChanges } from "../../state/changes";
@@ -74,7 +75,10 @@ function AssistantView({
     const last = i === parts.length - 1;
     if (p.kind === "text") out.push(<Markdown key={i} text={p.text} streaming={live && last} />);
     else if (p.kind === "thinking") out.push(<Reasoning key={i} text={p.text} active={live && last} ms={p.ms} />);
-    else {
+    else if (p.kind === "ask") {
+      const id = p.id;
+      out.push(<PermissionCard key={i} part={p} onAnswer={(allow) => void useChat.getState().answer(id, allow)} />);
+    } else {
       const tools: ToolPart[] = [];
       while (i < parts.length && parts[i].kind === "tool") tools.push(parts[i++] as ToolPart);
       i--;

@@ -14,6 +14,15 @@ import { dirname, join } from "node:path";
 export const PROVIDERS = ["anthropic", "openai", "openrouter", "local", "claude-code"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 
+/**
+ * What the chat's Claude Code may do. "design": only this design's tools. The others are full access,
+ * as in a terminal (files, commands, web, the person's CLAUDE.md, skills and MCP servers), differing in
+ * what it asks first, like Claude Code's own permission modes: "ask" (edits and commands), "edits"
+ * (commands only), "all" (nothing).
+ */
+export const ACCESS = ["design", "ask", "edits", "all"] as const;
+export type Access = (typeof ACCESS)[number];
+
 export type Settings = {
   ai: {
     provider: Provider;
@@ -22,6 +31,8 @@ export type Settings = {
     keys: Partial<Record<Provider, string>>;
     /** OpenAI-compatible endpoint for local models (Ollama, LM Studio, llama.cpp…). */
     localUrl: string;
+    /** Claude Code's access (local mode only). */
+    access: Access;
   };
   figmaToken?: string;
   /** Display name in local mode (hosted mode uses the account name). */
@@ -29,7 +40,13 @@ export type Settings = {
 };
 
 export type PublicSettings = {
-  ai: { provider: Provider; models: Partial<Record<Provider, string>>; keys: Partial<Record<Provider, boolean>>; localUrl: string };
+  ai: {
+    provider: Provider;
+    models: Partial<Record<Provider, string>>;
+    keys: Partial<Record<Provider, boolean>>;
+    localUrl: string;
+    access: Access;
+  };
   figmaToken: boolean;
   name?: string;
 };
@@ -41,6 +58,7 @@ export type SettingsPatch = {
     /** A key, or "" to remove it. */
     keys?: Partial<Record<Provider, string>>;
     localUrl?: string;
+    access?: Access;
   };
   figmaToken?: string;
   name?: string;
@@ -48,7 +66,7 @@ export type SettingsPatch = {
 
 export const DEFAULT_LOCAL_URL = "http://localhost:11434/v1";
 
-const defaults = (): Settings => ({ ai: { provider: "anthropic", models: {}, keys: {}, localUrl: DEFAULT_LOCAL_URL } });
+const defaults = (): Settings => ({ ai: { provider: "anthropic", models: {}, keys: {}, localUrl: DEFAULT_LOCAL_URL, access: "design" } });
 
 export function configDir(): string {
   return process.env.DESIGN_CONFIG_DIR ?? join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "design");
@@ -63,6 +81,7 @@ export class SettingsStore {
       try {
         const raw = JSON.parse(readFileSync(file, "utf8")) as Partial<Settings>;
         this.data = { ...defaults(), ...raw, ai: { ...defaults().ai, ...raw.ai } };
+        if (!ACCESS.includes(this.data.ai.access)) this.data.ai.access = "design";
       } catch (e) {
         console.warn(`[design] ignoring unreadable settings file ${file}: ${(e as Error).message}`);
       }
@@ -77,7 +96,11 @@ export class SettingsStore {
     const { ai, figmaToken, name } = this.data;
     const keys: Partial<Record<Provider, boolean>> = {};
     for (const p of PROVIDERS) keys[p] = !!ai.keys[p];
-    return { ai: { provider: ai.provider, models: ai.models, keys, localUrl: ai.localUrl }, figmaToken: !!figmaToken, name };
+    return {
+      ai: { provider: ai.provider, models: ai.models, keys, localUrl: ai.localUrl, access: ai.access },
+      figmaToken: !!figmaToken,
+      name,
+    };
   }
 
   async update(patch: SettingsPatch): Promise<PublicSettings> {
@@ -98,6 +121,10 @@ export class SettingsStore {
       const url = patch.ai.localUrl.trim() || DEFAULT_LOCAL_URL;
       if (!/^https?:\/\//.test(url)) throw new Error("The local model URL must start with http:// or https://.");
       ai.localUrl = url.replace(/\/+$/, "");
+    }
+    if (patch.ai?.access !== undefined) {
+      if (!ACCESS.includes(patch.ai.access)) throw new Error(`Unknown access "${patch.ai.access}".`);
+      ai.access = patch.ai.access;
     }
     if (typeof patch.figmaToken === "string") this.data.figmaToken = patch.figmaToken.trim() || undefined;
     if (typeof patch.name === "string") this.data.name = patch.name.trim().slice(0, 60) || undefined;

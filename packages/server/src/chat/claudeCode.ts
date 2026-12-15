@@ -12,17 +12,23 @@
  * The spawned Claude Code reaches the design through MCP like any agent. Its
  * requests carry a per-turn token so the server attributes them to this chat
  * turn: one "Undo AI" step and chat highlights, like the other providers.
+ *
+ * Access (settings): by default it gets only the design's tools. With full access it's Claude Code
+ * as in a terminal, working in the folder the design is in: its own tools, the person's CLAUDE.md,
+ * skills and MCP servers. What it asks before acting follows Claude Code's permission modes; the
+ * questions come to the chat (the design server's `permission` tool) and wait for an answer.
  */
 import { spawn, execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { IncomingMessage } from "node:http";
-import { configDir } from "../settings";
+import { PERMISSION_TOOL } from "../mcp";
+import { type Access, configDir } from "../settings";
 import type { ToolContext } from "../tools";
 import { claudeCommand } from "./claudeBin";
-import { ChatError, MAX_STEPS, type ChatImage } from "./shared";
-import { describeStep, type Step } from "./steps";
+import { ChatError, type ChatImage } from "./shared";
+import { claudeToolStep, describeStep, permissionQuestion, type Step } from "./steps";
 
 export const TURN_HEADER = "x-design-chat-turn";
 const PREFIX = "mcp__design__";
@@ -35,6 +41,18 @@ const turns = new Map<string, ToolContext>();
 export function chatTurnContext(req: IncomingMessage): ToolContext | undefined {
   const token = req.headers[TURN_HEADER];
   return typeof token === "string" ? turns.get(token) : undefined;
+}
+
+// ---------- permission questions ----------
+
+/** Questions waiting for the person, by id: answering resolves them. */
+const questions = new Map<string, (allow: boolean) => void>();
+
+/** The person's answer from the chat. False if there's no such question (answered, or its turn ended). */
+export function answerPermission(id: string, allow: boolean): boolean {
+  const answer = questions.get(id);
+  answer?.(allow);
+  return !!answer;
 }
 
 // ---------- availability ----------
@@ -113,6 +131,9 @@ type StreamLine = {
 export type ClaudeCodeTurn = {
   /** "" lets Claude Code pick its default model. */
   model: string;
+  access: Access;
+  /** The design's folder: with full access Claude Code works in the folder it's in. */
+  designDir: string;
   /** Claude Code's session id from the previous turn, to continue the conversation. */
   sessionId?: string;
   system: string;
@@ -127,6 +148,7 @@ export type ClaudeCodeTurn = {
       | { type: "text" | "thinking"; delta: string }
       | ({ type: "tool"; id: string; name: string } & Step)
       | { type: "tool-result"; id: string; ok: boolean; summary: string }
+      | { type: "permission"; id: string; title: string; detail: string }
       | { type: "notice"; text: string },
   ) => void;
   signal: AbortSignal;
@@ -156,16 +178,48 @@ export function userMessage(text: string, images: ChatImage[]): string {
   return `${JSON.stringify({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, session_id: "" })}\n`;
 }
 
+/** The design's tools always run without asking (they're undoable); the rest per the access setting. */
+function accessArgs(access: Access): string[] {
+  const asks = ["--permission-prompt-tool", `${PREFIX}${PERMISSION_TOOL}`];
+  switch (access) {
+    case "design":
+      // Only the design's tools: no shell, no file access, no web, none of the person's MCP servers.
+      return ["--strict-mcp-config", "--tools", "", "--allowedTools", "mcp__design"];
+    case "ask":
+      return ["--allowedTools", "mcp__design", "--permission-mode", "default", ...asks];
+    case "edits":
+      return ["--allowedTools", "mcp__design", "--permission-mode", "acceptEdits", ...asks];
+    case "all":
+      return ["--allowedTools", "mcp__design", "--dangerously-skip-permissions"];
+  }
+}
+
 /** Claude Code's own wording for "not signed in" varies by version; match the usual ones. */
 const looksSignedOut = (s: string) => /log ?in|sign ?in|not authenticated|invalid api key|oauth|credentials/i.test(s);
 
 /** Run one turn. Resolves with Claude Code's session id and why it stopped. */
 export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: string; stop: string }> {
   const token = randomUUID();
-  turns.set(token, t.ctx);
-  // A fixed, empty working folder: no project files or CLAUDE.md of some random directory leak in,
-  // and Claude Code finds its sessions there again for --resume.
-  const cwd = join(configDir(), "claude-code");
+  const full = t.access !== "design";
+  // This turn's questions, answered "no" if the turn ends first.
+  const asked = new Set<string>();
+  const askPermission = (tool: string, input: unknown) =>
+    new Promise<{ allow: boolean; message?: string }>((resolve) => {
+      if (t.signal.aborted) return resolve({ allow: false, message: "The person stopped the reply." });
+      const id = randomUUID();
+      asked.add(id);
+      questions.set(id, (allow) => {
+        questions.delete(id);
+        asked.delete(id);
+        resolve(allow ? { allow } : { allow, message: "The person said no. Don't retry it; say what you'd need instead." });
+      });
+      t.emit({ type: "permission", id, ...permissionQuestion(tool, input) });
+    });
+  turns.set(token, full && t.access !== "all" ? { ...t.ctx, askPermission } : t.ctx);
+  // Design only: a fixed, empty working folder, so no project files or CLAUDE.md of some random
+  // directory leak in. Full access: the folder the design is in, as if Claude Code were started there.
+  // Either way Claude Code finds its sessions there again for --resume.
+  const cwd = full ? dirname(t.designDir) : join(configDir(), "claude-code");
   await mkdir(cwd, { recursive: true });
 
   const mcpConfig = { mcpServers: { design: { type: "http", url: t.mcpUrl, headers: { [TURN_HEADER]: token } } } };
@@ -181,16 +235,10 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
     images.length ? "stream-json" : "text",
     "--mcp-config",
     JSON.stringify(mcpConfig),
-    "--strict-mcp-config",
-    // Only the design's tools: no shell, no file access, no web.
-    "--tools",
-    "",
-    "--allowedTools",
-    "mcp__design",
+    ...accessArgs(t.access),
     "--append-system-prompt",
     t.system,
-    "--max-turns",
-    String(MAX_STEPS),
+    // No --max-turns: a reply runs until it's done, or the person stops it.
   ];
   if (t.model) args.push("--model", t.model);
   if (t.sessionId) args.push("--resume", t.sessionId);
@@ -244,8 +292,10 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
             // The complete message: tool calls with their input, for readable titles.
             for (const b of line.message?.content ?? []) {
               if (b.type !== "tool_use" || !b.id || !b.name) continue;
-              const name = b.name.startsWith(PREFIX) ? b.name.slice(PREFIX.length) : b.name;
-              t.emit({ type: "tool", id: b.id, name, ...describeStep(name, b.input, t.ctx.ws.doc) });
+              if (b.name.startsWith(PREFIX)) {
+                const name = b.name.slice(PREFIX.length);
+                t.emit({ type: "tool", id: b.id, name, ...describeStep(name, b.input, t.ctx.ws.doc) });
+              } else t.emit({ type: "tool", id: b.id, name: b.name, ...claudeToolStep(b.name, b.input) });
             }
             return;
           case "user":
@@ -257,10 +307,6 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
           case "result": {
             if (!line.is_error && line.subtype === "success")
               return finish(() => resolve({ sessionId, stop: line.stop_reason ?? "end_turn" }));
-            if (line.subtype === "error_max_turns") {
-              t.emit({ type: "notice", text: `Paused after ${MAX_STEPS} steps. Send “continue” to keep going.` });
-              return finish(() => resolve({ sessionId, stop: "max_turns" }));
-            }
             const detail = [line.result, ...(line.errors ?? [])].filter(Boolean).join(" ") || "Claude Code stopped with an error.";
             if (limited) {
               const when = limited.resetsAt
@@ -325,5 +371,6 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
     });
   } finally {
     turns.delete(token);
+    for (const id of asked) questions.get(id)?.(false);
   }
 }

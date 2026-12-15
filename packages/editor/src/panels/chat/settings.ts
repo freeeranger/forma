@@ -7,15 +7,29 @@ import { create } from "zustand";
 import { api } from "../../lib/api";
 
 export type Provider = "anthropic" | "openai" | "openrouter" | "local" | "claude-code";
+/** What Claude Code may do in the chat (server/src/settings.ts): the design only, or everything, asking first or not. */
+export type Access = "design" | "ask" | "edits" | "all";
 /** The person's own Claude Code CLI, as the server finds it (local mode only). */
 export type ClaudeCodeStatus = { installed: boolean; version?: string; loggedIn?: boolean; authMethod?: string; hosted?: boolean };
 export type Settings = {
-  ai: { provider: Provider; models: Partial<Record<Provider, string>>; keys: Partial<Record<Provider, boolean>>; localUrl: string };
+  ai: {
+    provider: Provider;
+    models: Partial<Record<Provider, string>>;
+    keys: Partial<Record<Provider, boolean>>;
+    localUrl: string;
+    access: Access;
+  };
   figmaToken: boolean;
   name?: string;
 };
 export type SettingsPatch = {
-  ai?: { provider?: Provider; models?: Partial<Record<Provider, string>>; keys?: Partial<Record<Provider, string>>; localUrl?: string };
+  ai?: {
+    provider?: Provider;
+    models?: Partial<Record<Provider, string>>;
+    keys?: Partial<Record<Provider, string>>;
+    localUrl?: string;
+    access?: Access;
+  };
   figmaToken?: string;
   name?: string;
 };
