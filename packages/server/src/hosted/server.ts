@@ -33,7 +33,7 @@ import { Workspace } from "../workspace";
 import { HostedDb, newToken, verifyPassword, type FileRecord, type Role, type UserRecord } from "./db";
 import { DesignOAuth, SCOPE } from "./oauth";
 import { consentPage, joinPage, loginPage, messagePage, safeNext, signupPage } from "./pages";
-import { EMPTY_THUMBNAIL, firstFrame, readFirstFrame, THUMBNAIL_CSP, thumbnailPage } from "./thumbnail";
+import { EMPTY_THUMBNAIL, firstFrame, readFirstFrame, THUMBNAIL_CSP, thumbnailPage } from "../thumbnail";
 
 export type HostedOptions = { dataDir: string; port: number; host: string; publicUrl: string; dev?: boolean; allowSignup?: boolean };
 

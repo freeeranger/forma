@@ -1,5 +1,5 @@
 /**
- * File thumbnails for the hosted dashboard: the first frame of the first page
+ * File thumbnails (the hosted dashboard, the desktop start window): the first frame of the first page
  * as a standalone, script-free HTML page scaled to the card's size.
  *
  * Open files render from their live doc. Closed files are read straight from
@@ -26,7 +26,7 @@ const READ = "thumbnail";
 const FALLBACK_WIDTH = 1280;
 /** Taller than this (height / width) is a long page: fit its width and show the top, instead of shrinking it whole. */
 const LONG_PAGE = 2.5;
-/** Canvas around frames that are shown whole, in card pixels. */
+/** Canvas around frames that are shown whole, in card pixels (unless the caller asks for more). */
 const INSET = 10;
 
 /**
@@ -95,11 +95,12 @@ export const EMPTY_THUMBNAIL = `<!doctype html>
  * whole; long pages (and frames that hug their content) fill the width and
  * show their top.
  */
-export function thumbnailPage(doc: Y.Doc, frameId: string, opts: { width: number; height: number; base: string }): string {
+export function thumbnailPage(doc: Y.Doc, frameId: string, opts: { width: number; height: number; base: string; inset?: number }): string {
+  const inset = opts.inset ?? INSET;
   const info = frameInfo(doc, frameId);
   const w = info.width ?? FALLBACK_WIDTH;
   const h = info.height;
-  const room = { w: opts.width - 2 * INSET, h: opts.height - 2 * INSET };
+  const room = { w: opts.width - 2 * inset, h: opts.height - 2 * inset };
   const scale = Number((h !== undefined && h / w <= LONG_PAGE ? Math.min(room.w / w, room.h / h) : room.w / w).toFixed(5));
   // Centered, or from the top when taller than the card. Percentages are of the unscaled body (the frame),
   // so this also works for frames whose height is only known after layout.
@@ -109,7 +110,7 @@ export function thumbnailPage(doc: Y.Doc, frameId: string, opts: { width: number
 html { overflow: hidden; background: transparent; }
 body {
   width: ${w}px; container: ${FRAME_CONTAINER} / inline-size; transform-origin: 0 0;
-  transform: translate(calc(50vw - ${half}), max(${INSET}px, calc(50vh - ${half}))) scale(${scale});
+  transform: translate(calc(50vw - ${half}), max(${inset}px, calc(50vh - ${half}))) scale(${scale});
 }
 [data-frame] { box-shadow: 0 0 0 ${round(1 / scale)}px rgb(0 0 0 / 0.08), 0 ${round(2 / scale)}px ${round(8 / scale)}px rgb(0 0 0 / 0.08); }
 </style>`;

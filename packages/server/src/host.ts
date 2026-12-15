@@ -6,6 +6,9 @@
  * One origin for all of them on purpose: the editor's own preferences (panels, export settings) are
  * per origin, and a design's chat history is per path. A design's id comes from its folder, so its
  * page and its MCP URL stay the same from one launch to the next while the port does.
+ *
+ * The app's start window is the editor's start page at /start, with thumbnails of the designs it
+ * lists from /start/<key>/thumbnail (only folders the app hands over in `thumbnailDir`).
  */
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
@@ -14,6 +17,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import express, { type Router } from "express";
 import { closeRenderer } from "./render";
 import { jsonErrors } from "./routes";
+import { EMPTY_THUMBNAIL, firstFrame, readFirstFrame, THUMBNAIL_CSP, thumbnailPage } from "./thumbnail";
 import {
   LOCAL_FEATURES,
   localDesignRouter,
@@ -71,6 +75,8 @@ export class DesignHost {
   private readonly closing = new Map<string, Promise<void>>();
   private readonly settings = localSettings();
   private hosts: string[] = [];
+  /** The folder of a design the start page shows, by its key (the app's recent, pinned and example designs). */
+  thumbnailDir: (key: string) => string | undefined = () => undefined;
 
   private constructor(
     private readonly server: Server,
@@ -102,6 +108,7 @@ export class DesignHost {
     });
     // The editor's settings (the chat's model and keys, the Figma token) are global, asked for at the root.
     app.use(settingsRouter(this.settings));
+    this.mountThumbnails(app);
     app.use("/d/:id", (req, res, next) => {
       const entry = this.open.get(String(req.params.id));
       if (!entry) return void res.status(404).type("text/plain").send("This design isn't open.");
@@ -122,6 +129,38 @@ export class DesignHost {
       } catch {
         socket.destroy();
       }
+    });
+  }
+
+  /** Thumbnails for the start page: open designs from their live doc, the others read from disk (thumbnail.ts). */
+  private mountThumbnails(app: express.Express) {
+    const size = (v: unknown, fallback: number) => Math.min(1600, Math.max(40, Math.round(Number(v)) || fallback));
+    app.get("/start/:key/thumbnail", async (req, res, next) => {
+      const key = String(req.params.key);
+      const dir = this.thumbnailDir(key);
+      if (!dir) return void res.status(404).type("text/plain").send("No such design.");
+      const width = size(req.query.w, 280);
+      const height = size(req.query.h, Math.round(width * 0.75));
+      try {
+        const open = this.open.get(designId(dir))?.ws.doc;
+        const found = open ? { doc: open, frameId: firstFrame(open) } : await readFirstFrame(dir);
+        res.set({ "content-security-policy": THUMBNAIL_CSP, "cache-control": "no-cache" }).type("html");
+        if (!found?.frameId) return void res.send(EMPTY_THUMBNAIL);
+        // More canvas around the frame than the hosted dashboard's cards: these sit on their own.
+        const inset = Math.round(Math.min(width, height) * 0.12);
+        res.send(thumbnailPage(found.doc, found.frameId, { width, height, inset, base: `/start/${key}/frames/` }));
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") return void res.status(404).type("text/plain").send("No such design.");
+        next(e);
+      }
+    });
+    // A design's images (frames reference them as ../assets/<file>).
+    app.get("/start/:key/assets/:name", (req, res) => {
+      const dir = this.thumbnailDir(String(req.params.key));
+      if (!dir) return void res.status(404).end();
+      res.sendFile(String(req.params.name), { root: join(dir, "assets"), dotfiles: "deny", maxAge: 0 }, (e) => {
+        if (e && !res.headersSent) res.status(404).end();
+      });
     });
   }
 

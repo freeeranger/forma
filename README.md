@@ -22,7 +22,7 @@ Ask it to design something ("design a pricing page for a note-taking app") and w
 
 ## Desktop app
 
-The same editor as an app for macOS, Windows and Linux: each design in its own window, a start window with your recent designs, the menus you'd expect, and `.design` folders that open with a double-click. Get it from [Releases](https://github.com/freeeranger/design/releases), or build it yourself (below).
+The same editor as an app for macOS, Windows and Linux: each design in its own window, a start window with your recent and pinned designs (with thumbnails) and a few examples to start from, the menus you'd expect, and `.design` folders that open with a double-click. Get it from [Releases](https://github.com/freeeranger/design/releases), or build it yourself (below).
 
 The builds aren't signed (that takes paid certificates), so each system asks once before the first launch:
 

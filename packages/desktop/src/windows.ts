@@ -18,12 +18,12 @@ import {
 } from "electron";
 import { designId, type DesignHost, type OpenDesign } from "designhtml/src/host";
 import { LockedError } from "designhtml/src/lock";
+import { copyExample } from "./library";
 import { type Bounds, designName, isDesign, type State } from "./state";
 
 const mac = process.platform === "darwin";
 const here = dirname(fileURLToPath(import.meta.url));
 const PRELOAD = join(here, "preload.cjs");
-const START_PAGE = join(here, "start", "index.html");
 export const ICON = join(here, "icon.png");
 /** Where macOS draws the window's buttons. The editor's top row makes room there (editor styles/index.css). */
 const TRAFFIC_LIGHTS = { x: 16, y: 15 };
@@ -267,20 +267,33 @@ export class Desk {
     return false;
   }
 
-  /** Open a recent design, unless its folder is gone (then it leaves the list). */
+  /** Open a recent or pinned design, unless its folder is gone (then it leaves both lists). */
   async openRecent(dir: string): Promise<void> {
-    if (!this.state.isRecent(dir)) return;
+    if (!this.state.isRecent(dir) && !this.state.isPinned(dir)) return;
     if (!isDesign(dir)) {
       await dialog.showMessageBox({
         type: "warning",
         message: `“${designName(dir)}” isn't there anymore`,
-        detail: `${dir}\n\nIt was moved or deleted, so it's been removed from your recent designs.`,
+        detail: `${dir}\n\nIt was moved or deleted, so it's been removed from your designs.`,
       });
       this.state.forget(dir);
+      this.state.pin(dir, false);
       this.changed();
       return;
     }
     await this.open(dir);
+  }
+
+  /** Open your own copy of an example design (in Documents), leaving the app's copy as it is. */
+  async openExample(key: string): Promise<void> {
+    let dir: string | null;
+    try {
+      dir = copyExample(key, app.getPath("documents"));
+    } catch (e) {
+      await dialog.showMessageBox({ type: "error", message: "Couldn't copy the example", detail: (e as Error).message });
+      return;
+    }
+    if (dir) await this.open(dir);
   }
 
   reveal(contents: WebContents) {
@@ -288,17 +301,18 @@ export class Desk {
     if (design) shell.showItemInFolder(design.dir);
   }
 
-  /** The start window: recent designs, new, open. */
+  /** The start window: the editor's start page (recent, pinned and example designs, new, open). */
   showStart() {
     if (this.start) {
       this.start.focus();
       return;
     }
+    const work = screen.getPrimaryDisplay().workArea;
     const win = new BrowserWindow({
-      width: 760,
-      height: 480,
-      resizable: false,
-      maximizable: false,
+      width: Math.min(1120, Math.round(work.width * 0.9)),
+      height: Math.min(720, Math.round(work.height * 0.9)),
+      minWidth: 640,
+      minHeight: 420,
       fullscreenable: false,
       show: false,
       title: "Design",
@@ -313,7 +327,7 @@ export class Desk {
       this.changed();
     });
     this.start = win;
-    void win.loadFile(START_PAGE);
+    void win.loadURL(`${this.host.origin}/start`);
     this.changed();
   }
 

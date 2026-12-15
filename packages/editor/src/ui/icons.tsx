@@ -24,6 +24,7 @@ import {
   ArrowUp02Icon,
   ArrowUpToLineIcon,
   BlendIcon,
+  BookOpen01Icon,
   BotIcon,
   BracesIcon,
   BrainIcon,
@@ -100,6 +101,7 @@ import {
   MessageSquareIcon,
   MessageSquarePlusIcon,
   MinusIcon,
+  MoreHorizontalIcon,
   MonitorIcon,
   MoveHorizontalIcon,
   MoveUpRightIcon,
@@ -110,6 +112,7 @@ import {
   PencilIcon,
   PilcrowIcon,
   PinIcon,
+  PinOffIcon,
   PipetteIcon,
   PlayIcon,
   PlusIcon,
@@ -210,6 +213,7 @@ export const ArrowRightLeft = make(ArrowDataTransferHorizontalIcon, "ArrowRightL
 export const ArrowUp = make(ArrowUp02Icon, "ArrowUp");
 export const ArrowUpToLine = make(ArrowUpToLineIcon, "ArrowUpToLine");
 export const Blend = make(BlendIcon, "Blend");
+export const BookOpen = make(BookOpen01Icon, "BookOpen");
 export const Bot = make(BotIcon, "Bot");
 export const Braces = make(BracesIcon, "Braces");
 export const Brain = make(BrainIcon, "Brain");
@@ -282,6 +286,7 @@ export const MessageSquare = make(MessageSquareIcon, "MessageSquare");
 export const MessageSquarePlus = make(MessageSquarePlusIcon, "MessageSquarePlus");
 export const Minus = make(MinusIcon, "Minus");
 export const Monitor = make(MonitorIcon, "Monitor");
+export const MoreHorizontal = make(MoreHorizontalIcon, "MoreHorizontal");
 export const MousePointer2 = make(Cursor01Icon, "MousePointer2");
 export const MoveHorizontal = make(MoveHorizontalIcon, "MoveHorizontal");
 export const MoveUpRight = make(MoveUpRightIcon, "MoveUpRight");
@@ -292,6 +297,7 @@ export const PenTool = make(PenTool03Icon, "PenTool");
 export const Pencil = make(PencilIcon, "Pencil");
 export const Pilcrow = make(PilcrowIcon, "Pilcrow");
 export const Pin = make(PinIcon, "Pin");
+export const PinOff = make(PinOffIcon, "PinOff");
 export const Play = make(PlayIcon, "Play");
 export const Plus = make(PlusIcon, "Plus");
 export const Puzzle = make(PuzzleIcon, "Puzzle");

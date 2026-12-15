@@ -1,8 +1,8 @@
 /**
  * Builds the desktop app into dist/ (what electron-builder packages, and what `electron .` runs):
  *   dist/main.js       the main process, with the design server (@design/core, designhtml) bundled in
- *   dist/preload.cjs   the bridge the editor and the start page use
- *   dist/start/        the start window (recent designs, new, open)
+ *   dist/preload.cjs   the bridge the editor and its start page use
+ *   dist/examples/     the example designs the start page offers
  *   dist/editor/       the editor build, served by the design server
  *   dist/plugins/      the built-in plugins
  * Runtime packages that read their own files (Playwright, the geometry engine's WebAssembly) stay in
@@ -28,7 +28,7 @@ rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 cpSync(join(editor, "dist"), join(dist, "editor"), { recursive: true });
 cpSync(join(server, "plugins"), join(dist, "plugins"), { recursive: true });
-cpSync(join(root, "src", "start"), join(dist, "start"), { recursive: true, filter: (f) => !f.endsWith(".ts") });
+cpSync(join(root, "examples"), join(dist, "examples"), { recursive: true });
 cpSync(join(root, "build", "icon.png"), join(dist, "icon.png"));
 // unicode-properties (under fontkit, bundled) reads its table from beside the module: beside main.js.
 const fontkit = createRequire(join(server, "package.json")).resolve("fontkit");
@@ -64,24 +64,8 @@ await build({
 });
 // Preload scripts run sandboxed: one CommonJS file.
 await build({ ...common, entryPoints: [join(root, "src", "preload.ts")], outfile: join(dist, "preload.cjs"), format: "cjs" });
-await build({
-  ...common,
-  platform: "browser",
-  target: "chrome140",
-  entryPoints: [join(root, "src", "start", "start.ts")],
-  outfile: join(dist, "start", "start.js"),
-  format: "esm",
-});
 
-for (const f of [
-  "main.js",
-  "data.trie",
-  "preload.cjs",
-  "start/index.html",
-  "start/start.js",
-  "editor/index.html",
-  "plugins/design-plugin.js",
-]) {
+for (const f of ["main.js", "data.trie", "preload.cjs", "editor/index.html", "plugins/design-plugin.js"]) {
   if (!existsSync(join(dist, f))) throw new Error(`Build is missing dist/${f}`);
 }
 console.log("desktop: built dist/");

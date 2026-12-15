@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "pages": [
+    {
+      "id": "pm8cx3508",
+      "name": "Page 1"
+    }
+  ],
+  "frames": [
+    {
+      "id": "fmah29bji",
+      "file": "frames/home.html",
+      "x": 0,
+      "y": 0,
+      "page": "pm8cx3508"
+    }
+  ]
+}

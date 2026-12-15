@@ -1,7 +1,7 @@
 /**
  * The desktop app end to end: a design opens in its window from the app's server, agents reach it over
  * MCP and get pictures from the bundled headless Chromium, menu commands run in the editor, the open
- * designs come back after a restart, the start window lists recent designs and opens them. On Linux
+ * designs come back after a restart, the start window lists recent, pinned and example designs and opens them. On Linux
  * with xdotool, real key presses check that a shortcut runs once and that typing isn't swallowed.
  *
  * Runs the built app (dist/) or a packaged one (DESIGN_DESKTOP_EXE=path to the executable).
@@ -127,12 +127,24 @@ test("a design in its window: MCP, pictures, menus, restart, the start window", 
   await app.close();
   expect(existsSync(join(design, ".design-lock.json"))).toBe(false);
 
-  // Nothing open last time: the start window, with the design in its recent list.
+  // Nothing open last time: the start window, with the design in its recent list and its thumbnail.
   app = await launch(data);
   const start = await app.firstWindow();
-  await expect(start.locator(".row .name")).toHaveText(["Landing"]);
-  await expect(start.locator("#version")).toHaveText(/^Version \d+\.\d+\.\d+/);
-  await start.locator(".row").click();
+  await expect(start.locator(".start-open")).toHaveText(["Landing"]);
+  await expect(start.locator(".start-item iframe.is-ready")).toHaveCount(1);
+  await expect(start.locator(".start-version")).toHaveText(/^Version \d+\.\d+\.\d+/);
+  // Pinned from its menu, it's on the Pinned list too.
+  await start.locator(".start-item").hover();
+  await start.locator(".start-more").click();
+  await start.getByRole("menuitem", { name: "Pin" }).click();
+  await start.getByRole("button", { name: /^Pinned/ }).click();
+  await expect(start.locator(".start-open")).toHaveText(["Landing"]);
+  // The examples that ship with the app, with their thumbnails.
+  await start.getByRole("button", { name: "Examples" }).click();
+  await expect(start.locator(".start-open")).toHaveText(["Dashboard", "Landing page", "Mobile onboarding", "Pricing"]);
+  await expect(start.locator(".start-item iframe.is-ready")).toHaveCount(4);
+  await start.getByRole("button", { name: "Recent" }).click();
+  await start.locator(".start-open").click();
   page = await designWindow(app);
   await expect.poll(() => labels(page)).toEqual(["Home"]);
   // Opening a design closes the start window.

@@ -1,0 +1,32 @@
+{
+  "version": 2,
+  "pages": [
+    {
+      "id": "pegjj0e6p",
+      "name": "Page 1"
+    }
+  ],
+  "frames": [
+    {
+      "id": "fphbcmepx",
+      "file": "frames/welcome.html",
+      "x": 0,
+      "y": 0,
+      "page": "pegjj0e6p"
+    },
+    {
+      "id": "f6azni7gt",
+      "file": "frames/goals.html",
+      "x": 510,
+      "y": 0,
+      "page": "pegjj0e6p"
+    },
+    {
+      "id": "f0axb9ysz",
+      "file": "frames/ready.html",
+      "x": 1020,
+      "y": 0,
+      "page": "pegjj0e6p"
+    }
+  ]
+}

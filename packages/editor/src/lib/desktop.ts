@@ -14,6 +14,17 @@ import { modalOpen } from "../dialogs/Dialog";
 import { useEditor } from "../state/store";
 
 export type RecentDesign = { dir: string; name: string };
+/** A design the start page lists (packages/desktop/src/library.ts). */
+export type LibraryItem = {
+  key: string;
+  dir: string;
+  name: string;
+  openedAt: number | null;
+  folder: string;
+  exists: boolean;
+  pinned: boolean;
+};
+export type Library = { recent: LibraryItem[]; pinned: LibraryItem[]; examples: LibraryItem[] };
 export type DesktopPlatform = "darwin" | "win32" | "linux";
 type TextCommand = "undo" | "redo" | "selectAll";
 
@@ -23,6 +34,14 @@ type Bridge = {
   openDesign(): void;
   openRecent(dir: string): void;
   recent(): Promise<RecentDesign[]>;
+  /** The start page's lists (null anywhere else). */
+  library(): Promise<Library | null>;
+  forgetRecent(dir: string): void;
+  pin(dir: string, on: boolean): void;
+  revealDir(dir: string): void;
+  openExample(key: string): void;
+  version(): Promise<string>;
+  onRecentChanged(fn: () => void): () => void;
   /** Show this design's folder in Finder / Explorer / the file manager. */
   reveal(): void;
   /** Undo, redo or select all in whatever has the focus (a text field, a plugin's frame). */

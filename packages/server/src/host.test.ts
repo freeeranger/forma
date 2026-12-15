@@ -182,3 +182,33 @@ test("claude on Windows: an npm .cmd shim runs its script with node, or its .exe
 
   assert.equal(shimTarget(join(dir, "missing.cmd")), null);
 });
+
+test("desktop host: start page thumbnails only for the folders the app lists", async () => {
+  const root = tmp();
+  const a = join(root, "Alpha.design");
+  const empty = join(root, "Empty.design");
+  await seed(a, "Alpha home");
+  mkdirSync(join(a, "assets"), { recursive: true });
+  writeFileSync(join(a, "assets", "dot.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const host = await DesignHost.start({ ports: [] });
+  const dirs: Record<string, string> = { alpha: a, empty };
+  host.thumbnailDir = (key) => dirs[key];
+  const get = (path: string) => fetch(`${host.origin}${path}`);
+  try {
+    const page = await get("/start/alpha/thumbnail?w=200&h=150");
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get("content-security-policy") ?? "", /sandbox/);
+    const html = await page.text();
+    assert.match(html, /content="frame"/);
+    assert.match(html, /<base href="\/start\/alpha\/frames\/">/);
+    assert.match(await (await get("/start/empty/thumbnail")).text(), /content="empty"/);
+    assert.equal((await get("/start/alpha/assets/dot.svg")).status, 200);
+    assert.equal((await get("/start/alpha/assets/..%2Fdesign.json")).status, 404);
+    assert.equal((await get("/start/other/thumbnail")).status, 404);
+    // An open design's thumbnail comes from its live doc.
+    await host.openDesign(a);
+    assert.match(await (await get("/start/alpha/thumbnail")).text(), /Alpha home|content="frame"/);
+  } finally {
+    await host.stop();
+  }
+});

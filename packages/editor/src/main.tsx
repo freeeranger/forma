@@ -1,7 +1,7 @@
 import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { api, ApiError, fileId, installBase, type ServerInfo } from "./lib/api";
-import { installDesktop } from "./lib/desktop";
+import { desktop, installDesktop } from "./lib/desktop";
 import { App } from "./app/App";
 import { Dashboard } from "./dashboard/Dashboard";
 import { connect } from "./state/doc";
@@ -19,6 +19,11 @@ const BootError = ({ children }: { children: ReactNode }) => (
 async function boot() {
   installBase();
   installDesktop();
+  // The desktop app's start window.
+  if (desktop && !fileId && location.pathname === "/start") {
+    const { Start } = await import("./start/Start");
+    return render(<Start />);
+  }
   const info = await api<ServerInfo>("/api/info", { global: true });
   if (info.mode === "hosted") useEditor.getState().set({ hosted: { publicUrl: info.publicUrl, user: info.user } });
   if (info.mode === "hosted" && !fileId) {

@@ -1,5 +1,5 @@
 /**
- * What the app remembers between launches, in state.json in its data folder: recent designs, the
+ * What the app remembers between launches, in state.json in its data folder: recent and pinned designs, the
  * designs that were open when it quit (opened again next time), the last window size, and which update
  * it already told you about. Written a moment after a change, and right away when the app quits.
  */
@@ -7,8 +7,9 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { basename, dirname, join } from "node:path";
 
 export type Recent = { dir: string; name: string; openedAt: number };
+export type Pinned = { dir: string; name: string };
 export type Bounds = { x: number; y: number; width: number; height: number; maximized?: boolean };
-type Data = { recent: Recent[]; session: string[]; bounds?: Bounds; notifiedVersion?: string };
+type Data = { recent: Recent[]; pinned: Pinned[]; session: string[]; bounds?: Bounds; notifiedVersion?: string };
 
 const MAX_RECENT = 12;
 
@@ -16,7 +17,7 @@ const MAX_RECENT = 12;
 export const designName = (dir: string) => basename(dir).replace(/\.design$/i, "") || basename(dir);
 
 export class State {
-  private data: Data = { recent: [], session: [] };
+  private data: Data = { recent: [], pinned: [], session: [] };
   private timer: NodeJS.Timeout | null = null;
 
   constructor(private readonly file: string) {
@@ -24,6 +25,7 @@ export class State {
       const raw = JSON.parse(readFileSync(file, "utf8")) as Partial<Data>;
       this.data = {
         recent: Array.isArray(raw.recent) ? raw.recent.filter((r) => typeof r?.dir === "string") : [],
+        pinned: Array.isArray(raw.pinned) ? raw.pinned.filter((r) => typeof r?.dir === "string") : [],
         session: Array.isArray(raw.session) ? raw.session.filter((d) => typeof d === "string") : [],
         bounds: raw.bounds,
         notifiedVersion: raw.notifiedVersion,
@@ -56,6 +58,21 @@ export class State {
 
   isRecent(dir: string): boolean {
     return this.data.recent.some((r) => r.dir === dir);
+  }
+
+  /** Pinned designs stay on the start page however long ago they were opened. */
+  get pinned(): readonly Pinned[] {
+    return this.data.pinned;
+  }
+
+  isPinned(dir: string): boolean {
+    return this.data.pinned.some((p) => p.dir === dir);
+  }
+
+  pin(dir: string, on: boolean) {
+    const rest = this.data.pinned.filter((p) => p.dir !== dir);
+    this.data.pinned = on ? [...rest, { dir, name: designName(dir) }] : rest;
+    this.save();
   }
 
   /** The designs open now (opened again at the next launch). */

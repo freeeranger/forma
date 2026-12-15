@@ -1,5 +1,5 @@
 /** Hosted mode home: your files and files shared with you, sharing, connectors and settings. */
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { LogOut, Pencil, Plus, Share2, Trash2 } from "@/ui/icons";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -11,6 +11,7 @@ import { ShareDialog } from "../dialogs/ShareDialog";
 import { useEditor } from "../state/store";
 import { Toast } from "../app/Toast";
 import { TooltipHost } from "../ui/Tooltip";
+import { Thumb } from "./Thumb";
 
 type FileView = {
   id: string;
@@ -266,7 +267,7 @@ function FileCard({
         "has-[.dash-open:focus-visible]:outline-2 has-[.dash-open:focus-visible]:outline-offset-2 has-[.dash-open:focus-visible]:outline-ring",
       )}
     >
-      <Thumb f={f} />
+      <Thumb className={THUMB} name={f.name} src={(w, h) => `/d/${f.id}/thumbnail?w=${w}&h=${h}&v=${f.updatedAt}`} />
       <div className="flex min-w-0 flex-col gap-0.5 px-3 pt-2.5 pb-3">
         {/* Stretched over the whole card (::after), so the thumbnail opens the file too. */}
         <a
@@ -309,70 +310,5 @@ function FileCard({
         </Button>
       </div>
     </li>
-  );
-}
-
-/**
- * The file's first frame, rendered by the server as a script-free page sized
- * to this box. The sandbox has no allow-scripts; allow-same-origin keeps
- * cookies on the design's image requests and lets us read which page loaded.
- */
-function Thumb({ f }: { f: FileView }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
-  // "none": the server answered with something else (an error): show the bare canvas.
-  const [loaded, setLoaded] = useState<{ src: string; kind: "frame" | "empty" | "none" } | null>(null);
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let first = true;
-    const ro = new ResizeObserver(([e]) => {
-      const next = { w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) };
-      if (!next.w || !next.h) return;
-      clearTimeout(timer);
-      // Each new size reloads the preview: wait until a window resize settles.
-      timer = setTimeout(() => setSize((s) => (s?.w === next.w && s.h === next.h ? s : next)), first ? 0 : 250);
-      first = false;
-    });
-    ro.observe(box.current!);
-    return () => {
-      ro.disconnect();
-      clearTimeout(timer);
-    };
-  }, []);
-  const src = size && `/d/${f.id}/thumbnail?w=${size.w}&h=${size.h}&v=${f.updatedAt}`;
-  const kind = loaded?.src === src ? loaded.kind : null;
-  return (
-    <div className={THUMB} ref={box} aria-hidden="true">
-      {kind === "empty" && (
-        <span className="dash-empty absolute inset-x-[22%] inset-y-[18%] grid place-items-center rounded-md border-[1.5px] border-dashed border-muted-foreground/45 text-center text-xs text-muted-foreground">
-          No frames yet
-        </span>
-      )}
-      {src && (
-        <iframe
-          key={src}
-          src={src}
-          title={`${f.name} preview`}
-          sandbox="allow-same-origin"
-          loading="lazy"
-          tabIndex={-1}
-          aria-hidden="true"
-          // color-scheme matches the thumbnail page's (unset) one, so the iframe stays transparent in dark mode.
-          className={cn(
-            "pointer-events-none absolute inset-0 block size-full border-0 opacity-0 transition-opacity duration-200 [color-scheme:normal]",
-            kind === "frame" && "is-ready opacity-100",
-          )}
-          onLoad={(e) => {
-            let page: string | null | undefined;
-            try {
-              page = e.currentTarget.contentDocument?.querySelector('meta[name="design-thumbnail"]')?.getAttribute("content");
-            } catch {
-              // not readable: show the bare canvas
-            }
-            setLoaded({ src, kind: page === "frame" || page === "empty" ? page : "none" });
-          }}
-        />
-      )}
-    </div>
   );
 }

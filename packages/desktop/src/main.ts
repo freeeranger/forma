@@ -11,6 +11,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, type WebContents } from "electron";
 import { DesignHost } from "designhtml/src/host";
+import { library, listedDir } from "./library";
 import { aboutPanel, buildMenu } from "./menu";
 import { fixPath } from "./shellPath";
 import { isDesign, State } from "./state";
@@ -59,6 +60,7 @@ async function start() {
     fixPath(),
   ]);
   const state = new State(join(app.getPath("userData"), "state.json"));
+  host.thumbnailDir = (key) => listedDir(state, key);
 
   const refreshMenu = () => Menu.setApplicationMenu(menu());
   const recentChanged = () => {
@@ -157,10 +159,26 @@ function ipc(d: Desk, state: State) {
   ipcMain.on("design:open-recent", (e, dir: unknown) => {
     if (from(e.sender) && typeof dir === "string") void d.openRecent(dir);
   });
+  const listChanged = () => {
+    for (const win of d.all()) win.webContents.send("design:recent-changed");
+  };
   ipcMain.on("design:forget-recent", (e, dir: unknown) => {
     if (from(e.sender) !== "start" || typeof dir !== "string") return;
     state.forget(dir);
-    for (const win of d.all()) win.webContents.send("design:recent-changed");
+    listChanged();
+  });
+  // The start window's lists, and what it can do with them.
+  ipcMain.handle("design:library", (e) => (from(e.sender) === "start" ? library(state) : null));
+  ipcMain.on("design:pin", (e, dir: unknown, on: unknown) => {
+    if (from(e.sender) !== "start" || typeof dir !== "string" || !(state.isRecent(dir) || state.isPinned(dir))) return;
+    state.pin(dir, on === true);
+    listChanged();
+  });
+  ipcMain.on("design:reveal-dir", (e, dir: unknown) => {
+    if (from(e.sender) === "start" && typeof dir === "string" && (state.isRecent(dir) || state.isPinned(dir))) shell.showItemInFolder(dir);
+  });
+  ipcMain.on("design:open-example", (e, key: unknown) => {
+    if (from(e.sender) === "start" && typeof key === "string") void d.openExample(key);
   });
   ipcMain.handle("design:recent", (e) => {
     if (!from(e.sender)) return [];

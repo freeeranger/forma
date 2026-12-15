@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "pages": [
+    {
+      "id": "p6qhacash",
+      "name": "Page 1"
+    }
+  ],
+  "frames": [
+    {
+      "id": "fkfbhtym8",
+      "file": "frames/pricing.html",
+      "x": 0,
+      "y": 0,
+      "page": "p6qhacash"
+    }
+  ]
+}
