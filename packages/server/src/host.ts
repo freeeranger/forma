@@ -14,7 +14,16 @@ import { basename, dirname, join, resolve } from "node:path";
 import express, { type Router } from "express";
 import { closeRenderer } from "./render";
 import { jsonErrors } from "./routes";
-import { LOCAL_FEATURES, localDesignRouter, localGuard, localHosts, localSettings, localUpgradeAllowed, localUser } from "./local";
+import {
+  LOCAL_FEATURES,
+  localDesignRouter,
+  localGuard,
+  localHosts,
+  localSettings,
+  localUpgradeAllowed,
+  localUser,
+  settingsRouter,
+} from "./local";
 import { serveEditor } from "./static";
 import { Workspace } from "./workspace";
 
@@ -91,6 +100,8 @@ export class DesignHost {
     app.get("/api/info", (_req, res) => {
       res.json({ mode: "local", name: "", mcpUrl: "", user: localUser(this.settings), features: LOCAL_FEATURES });
     });
+    // The editor's settings (the chat's model and keys, the Figma token) are global, asked for at the root.
+    app.use(settingsRouter(this.settings));
     app.use("/d/:id", (req, res, next) => {
       const entry = this.open.get(String(req.params.id));
       if (!entry) return void res.status(404).type("text/plain").send("This design isn't open.");

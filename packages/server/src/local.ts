@@ -74,6 +74,23 @@ function reportGap(line: string) {
  * One local design's routes (settings, assets, MCP, chat, imports, …), relative to where they're
  * mounted: "/" for the CLI, "/d/<id>" in the desktop app.
  */
+/**
+ * The AI and import settings: one set for the computer, not per design. The editor asks for them at
+ * `/api/settings` on the origin (whichever design it has open), so a host of many designs serves them there too.
+ */
+export function settingsRouter(settings: SettingsStore): Router {
+  const router = express.Router();
+  router.get("/api/settings", (_req, res) => res.json(settings.view()));
+  router.put("/api/settings", express.json(), async (req, res) => {
+    try {
+      res.json(await settings.update(req.body as SettingsPatch));
+    } catch (e) {
+      res.status(400).json({ error: (e as Error).message });
+    }
+  });
+  return router;
+}
+
 export function localDesignRouter(ws: Workspace, settings: SettingsStore, allowedHosts: () => string[]): Router {
   const toolContext = (req: Request, agent?: string): ToolContext => ({
     ws,
@@ -84,14 +101,7 @@ export function localDesignRouter(ws: Workspace, settings: SettingsStore, allowe
   });
 
   const router = express.Router();
-  router.get("/api/settings", (_req, res) => res.json(settings.view()));
-  router.put("/api/settings", express.json(), async (req, res) => {
-    try {
-      res.json(await settings.update(req.body as SettingsPatch));
-    } catch (e) {
-      res.status(400).json({ error: (e as Error).message });
-    }
-  });
+  router.use(settingsRouter(settings));
   router.use(
     workspaceRouter(ws, {
       access: () => ({ user: localUser(settings), role: "edit" }),

@@ -91,6 +91,10 @@ test("desktop host: several designs on one port, each under /d/<id>, local pages
     // Global info for the editor's boot; each design's routes under its id.
     const info = await (await fetch(`${host.origin}/api/info`)).json();
     assert.equal(info.mode, "local");
+    // The editor's global settings (the AI chat's setup) are at the root too, as JSON, not the editor page.
+    const settings = await fetch(`${host.origin}/api/settings`);
+    assert.equal(settings.status, 200);
+    assert.ok((await settings.json()).ai, "global settings answer at the root");
     assert.equal((await fetch(`${host.origin}/d/${one.id}/api/settings`)).status, 200);
     assert.equal((await fetch(`${host.origin}/d/ffffffffffff/api/settings`)).status, 404);
     const page = await fetch(one.url);
