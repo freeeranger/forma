@@ -8,6 +8,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { isInside } from "./paths";
 import * as Y from "yjs";
 import {
   exportFramePage,
@@ -73,7 +74,7 @@ export async function readFirstFrame(dir: string): Promise<{ doc: Y.Doc; frameId
   if (!entry || typeof entry.file !== "string") return null;
   const framesDir = resolve(dir, "frames");
   const path = resolve(dir, entry.file);
-  if (!path.startsWith(`${framesDir}/`)) return null;
+  if (!isInside(framesDir, path)) return null;
   const doc = new Y.Doc();
   setTokensCss(doc, await readFile(join(dir, "tokens.css"), "utf8").catch(() => ""), READ);
   // loadFrame parses (and so sanitizes) the file like any other load.

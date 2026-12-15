@@ -12,6 +12,7 @@
 import { existsSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { dirname, extname, join, resolve } from "node:path";
+import { isInside } from "./paths";
 import { fileURLToPath } from "node:url";
 
 export type PluginInfo = { id: string; name: string; description: string; main: string; builtin: boolean; width?: number; height?: number };
@@ -79,7 +80,7 @@ export async function pluginFile(designDir: string, id: string, rel: string): Pr
     const base = resolve(root, id);
     if (!existsSync(join(base, "manifest.json"))) continue;
     const file = resolve(base, rel || "index.html");
-    if (!file.startsWith(`${base}/`)) return null;
+    if (!isInside(base, file)) return null;
     const path = existsSync(file) ? file : rel === SDK ? join(BUILTIN, SDK) : null;
     if (!path) return null;
     return { data: await readFile(path), type: TYPES[extname(path).toLowerCase()] ?? "application/octet-stream" };

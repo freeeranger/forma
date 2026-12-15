@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { isInside } from "./paths";
 import { ComponentSync, changedLayers, regenerateAll, watchGenerated } from "@design/core";
 import { loadGeometry } from "@design/core/node";
 import { AgentHistory, AgentTasks } from "./agent";
@@ -157,7 +158,7 @@ export class Workspace {
   assetPath(name: string): string | null {
     const assets = resolve(this.dir, "assets");
     const file = resolve(assets, name);
-    return file.startsWith(`${assets}/`) && existsSync(file) ? file : null;
+    return isInside(assets, file) && existsSync(file) ? file : null;
   }
 
   async readAsset(name: string) {
