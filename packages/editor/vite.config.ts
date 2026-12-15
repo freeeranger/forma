@@ -33,7 +33,8 @@ export default defineConfig({
       "/ws": { target: server, ws: true },
       // Hosted files: their API and live sync; the editor page itself (/d/<id>) is served by Vite.
       "^/d/[^/]+/.+": { target: server, ws: true },
-      ...Object.fromEntries(proxied.map((p) => [p, server])),
+      // Whole path segments only: a plain "/s" key would match by prefix and send the editor's own /src/ to the server.
+      ...Object.fromEntries(proxied.map((p) => [`^${p.replaceAll(".", "\\.")}(?:[/?]|$)`, server])),
     },
   },
 });
