@@ -1,4 +1,5 @@
 import { Eye, EyeOff } from "@/ui/icons";
+import { isRelative, resolveRelative } from "../../../lib/math";
 import { GUIDE_COLORS, guidesOf, newGuide, setGuides, toggleGuides, type LayoutGuide } from "../../../canvas/guides";
 import { useEditor } from "../../../state/store";
 import { Columns2, Rows2 } from "@/ui/icons";
@@ -68,6 +69,18 @@ export function FrameSection({ ids }: { ids: string[] }) {
     );
     if (final) undoManager.stopCapturing();
   };
+  /** A field's value for each frame ("+16" on frames that differ: each from its own). */
+  const each = (key: "x" | "y" | "width" | "height", v: string | null, final: boolean) => {
+    if (!isRelative(v)) return update({ [key]: toNum(v) }, final);
+    doc.transact(() => {
+      ids.forEach((id, i) => {
+        const f = infos[i];
+        const base = key === "height" ? (f.height ?? sizes[i]?.offsetHeight ?? 0) : key === "width" ? (f.width ?? 0) : f[key];
+        updateFrame(doc, id, { [key]: Math.max(key === "x" || key === "y" ? -Infinity : 1, resolveRelative(v, base)!) }, LOCAL);
+      });
+    }, LOCAL);
+    if (final) undoManager.stopCapturing();
+  };
   const hug = same(infos.map((f) => f.height === undefined));
   const toNum = (v: string | null) => (v === null ? null : (num(v) ?? null));
   const modes = parseTokenModes(tokensCss(doc)).modes;
@@ -79,30 +92,24 @@ export function FrameSection({ ids }: { ids: string[] }) {
         <NumberField
           label="X"
           value={str(same(infos.map((f) => f.x)))}
-          onChange={(v, f) => toNum(v) !== null && update({ x: toNum(v)! }, f)}
+          onChange={(v, f) => (isRelative(v) || toNum(v) !== null) && each("x", v, f)}
           unit=""
         />
         <NumberField
           label="Y"
           value={str(same(infos.map((f) => f.y)))}
-          onChange={(v, f) => toNum(v) !== null && update({ y: toNum(v)! }, f)}
+          onChange={(v, f) => (isRelative(v) || toNum(v) !== null) && each("y", v, f)}
           unit=""
         />
       </Row>
       <Row>
-        <NumberField
-          label="W"
-          value={str(same(infos.map((f) => f.width)))}
-          min={1}
-          onChange={(v, f) => update({ width: toNum(v) }, f)}
-          unit=""
-        />
+        <NumberField label="W" value={str(same(infos.map((f) => f.width)))} min={1} onChange={(v, f) => each("width", v, f)} unit="" />
         <NumberField
           label="H"
           value={str(same(infos.map((f) => f.height)))}
           placeholder={hug === true ? String(same(sizes.map((el) => el?.offsetHeight ?? 0))) : undefined}
           min={1}
-          onChange={(v, f) => update({ height: toNum(v) }, f)}
+          onChange={(v, f) => each("height", v, f)}
           unit=""
         />
       </Row>

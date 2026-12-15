@@ -13,7 +13,7 @@ import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
-import * as Y from "yjs";
+import type * as Y from "yjs";
 import {
   deleteNodes,
   frameInfo,
@@ -22,6 +22,7 @@ import {
   loadFrame,
   pageOf,
   pagesOf,
+  pageEntry,
   reader,
   serialize,
   setTokensCss,
@@ -175,14 +176,7 @@ export function applySnapshot(doc: Y.Doc, snap: Snapshot) {
     if (frames.length) deleteNodes(doc, frames, RESTORE);
     const pages = pagesOf(doc);
     pages.delete(0, pages.length);
-    pages.push(
-      snap.pages.map((p) => {
-        const m = new Y.Map<string>();
-        m.set("id", p.id);
-        m.set("name", p.name);
-        return m;
-      }),
-    );
+    pages.push(snap.pages.map(pageEntry));
     snap.frames.forEach((f, i) => {
       loadFrame(doc, f.html, { x: f.x, y: f.y }, RESTORE, i, f.page);
     });

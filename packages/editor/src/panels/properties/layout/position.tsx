@@ -1,4 +1,5 @@
 import { MoveHorizontal, MoveVertical, RotateCw } from "@/ui/icons";
+import { isRelative, resolveRelative } from "../../../lib/math";
 import { getNode, parentOf, setStyles } from "@design/core";
 import { doc, LOCAL, undoManager } from "../../../state/doc";
 import { elementFor } from "../../../canvas/renderer";
@@ -168,13 +169,15 @@ export function PositionSection({ ids }: { ids: string[] }) {
   /** Move to an x or y (from the parent's left/top edge), keeping each layer's constraints. */
   const moveTo = (axis: "x" | "y", v: string | null, final: boolean) => {
     const n = num(v ?? "");
-    if (n === undefined) return;
+    if (n === undefined && !isRelative(v)) return;
     applyEach(
       ids,
       (id) => {
         const m = measure(id);
         if (!m) return {};
-        return placeStyles(constraintsOf(id), { ...m.box, [axis]: n }, m.parent, false);
+        // "+16" on layers at different places: each moves from its own.
+        const at = isRelative(v) ? resolveRelative(v, m.box[axis])! : n!;
+        return placeStyles(constraintsOf(id), { ...m.box, [axis]: at }, m.parent, false);
       },
       final,
     );

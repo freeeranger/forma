@@ -11,6 +11,7 @@ import {
   frameOf,
   framesOf,
   frameShadowHTML,
+  isFrame,
   isSafeAttribute,
   tokensOf,
   frameStyleText,
@@ -39,6 +40,14 @@ const found = new Map<string, HTMLElement>();
 const EDITOR_FRAME_CSS = `<style data-editor>
 .design-dragging { opacity: 0.35 !important; }
 [contenteditable] { outline: none; cursor: text; caret-color: #0969da; user-select: text; -webkit-user-select: text; }
+:host([data-outlines]) [data-id], :host([data-outlines]) [data-id]::before, :host([data-outlines]) [data-id]::after {
+  background: transparent !important; border-color: transparent !important; box-shadow: none !important; text-shadow: none !important;
+  filter: none !important; backdrop-filter: none !important; opacity: 1 !important; color: var(--outline-ink) !important;
+  -webkit-text-fill-color: var(--outline-ink) !important;
+}
+:host([data-outlines]) [data-id] { outline: 1px solid var(--outline-ink) !important; outline-offset: -1px !important; }
+:host([data-outlines]) svg[data-id] *, :host([data-outlines]) svg [data-id] { fill: none !important; stroke: var(--outline-ink) !important; stroke-width: 1px !important; vector-effect: non-scaling-stroke; }
+:host([data-outlines]) img, :host([data-outlines]) video { opacity: 0.15 !important; }
 </style>`;
 /** The node instance each host last rendered, to detect frames replaced wholesale (reload from disk, a draw that replaces it). */
 const renderedNode = new Map<string, YNode>();
@@ -131,8 +140,16 @@ export function onFrameHost(fn: (frameId: string, host: HTMLElement | null) => v
   };
 }
 
+/** Outline view (Mod+Y): each frame host carries data-outlines, which its editor styles draw. */
+const markOutlines = (host: HTMLElement) => host.toggleAttribute("data-outlines", useEditor.getState().outlines);
+useEditor.subscribe((s, p) => {
+  if (s.outlines === p.outlines) return;
+  for (const host of hosts.values()) markOutlines(host);
+});
+
 export function attachFrame(frameId: string, host: HTMLElement) {
   hosts.set(frameId, host);
+  markOutlines(host);
   frameOfHost.set(host, frameId);
   inert(host.shadowRoot ?? host.attachShadow({ mode: "open" }));
   renderFrame(frameId);
@@ -286,6 +303,8 @@ nodesOf(doc).observeDeep((events) => {
       if (f) d.css.add(f); // new layers may have breakpoint and state styles
     } else {
       d.attrs.add(id);
+      // A frame's own size is in its style too: the host's container rule (:host { width }) follows it.
+      if (isFrame(owner)) d.css.add(id);
       // Breakpoint and state styles live in data-style-* attributes and render as frame CSS.
       if (owner.get("attrs") === t && [...(e as Y.YMapEvent<unknown>).keysChanged].some((k) => k.startsWith("data-style-"))) {
         const f = frameOf(doc, id);

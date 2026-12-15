@@ -1,9 +1,11 @@
+import type { SnapDraw } from "../canvas/snapping";
 import { create } from "zustand";
 import type { Features } from "../lib/api";
 
 export type Camera = { x: number; y: number; zoom: number };
 export type Tool =
   | "move"
+  | "scale"
   | "hand"
   | "frame"
   | "rect"
@@ -29,7 +31,7 @@ export type AgentActivity = { ids: string[]; agent: string; label: string; at: n
 export type AgentStatus = { agent: string; label: string; working: boolean };
 export type LeftTab = "layers" | "assets" | "variables";
 export type RightTab = "design" | "prototype" | "code";
-export type Dialog = "preview" | "versions" | "import" | "settings" | "share" | "shortcuts" | "palette" | "brief" | null;
+export type Dialog = "preview" | "versions" | "import" | "settings" | "share" | "shortcuts" | "palette" | "brief" | "rename" | null;
 /** The page Settings opens at (null: the first one). */
 export type SettingsSection = "general" | "ai" | "agents" | "figma";
 /** Which side panels show, and their widths (remembered per browser). */
@@ -75,6 +77,23 @@ export function setFollowAI(on: boolean) {
   } catch {
     // storage unavailable: for this session only
   }
+}
+
+/** View toggles that outlast a reload (outline mode is a quick check, so it doesn't). */
+const VIEW_KEY = "design-view";
+type View = { rulers: boolean; pixelGrid: boolean };
+function loadView(): View {
+  const view = { rulers: false, pixelGrid: true };
+  try {
+    const saved = JSON.parse(localStorage.getItem(VIEW_KEY) ?? "null") as Partial<View> | null;
+    if (saved && typeof saved === "object") {
+      if (typeof saved.rulers === "boolean") view.rulers = saved.rulers;
+      if (typeof saved.pixelGrid === "boolean") view.pixelGrid = saved.pixelGrid;
+    }
+  } catch {
+    // storage unavailable: defaults
+  }
+  return view;
 }
 
 const PANELS_KEY = "design-panels";
@@ -147,6 +166,14 @@ type EditorState = {
   vectorEdit: VectorEdit | null;
   /** Layout guides on frames are drawn (Shift+G). */
   guidesVisible: boolean;
+  /** Rulers along the canvas's top and left edges (Shift+R); drag guides out of them. */
+  rulers: boolean;
+  /** The pixel grid at high zoom (Shift+'). */
+  pixelGrid: boolean;
+  /** Outline view (Mod+Y): every layer as a thin outline, no fills. */
+  outlines: boolean;
+  /** The find and replace bar (Mod+F). */
+  findOpen: boolean;
   /** The path the pen is drawing: the vector and which of its subpaths. */
   pen: { id: string; si: number } | null;
 
@@ -206,6 +233,9 @@ export const useEditor = create<EditorState>((set) => ({
   breakpointFrame: null,
   vectorEdit: null,
   guidesVisible: true,
+  ...loadView(),
+  outlines: false,
+  findOpen: false,
   pen: null,
 
   setCamera: (camera) => set({ camera }),
@@ -226,6 +256,15 @@ export const useEditor = create<EditorState>((set) => ({
 }));
 
 useEditor.subscribe((s, prev) => {
+  if (s.rulers === prev.rulers && s.pixelGrid === prev.pixelGrid) return;
+  try {
+    localStorage.setItem(VIEW_KEY, JSON.stringify({ rulers: s.rulers, pixelGrid: s.pixelGrid }));
+  } catch {
+    // not remembered: fine
+  }
+});
+
+useEditor.subscribe((s, prev) => {
   if (s.panels === prev.panels) return;
   try {
     localStorage.setItem(PANELS_KEY, JSON.stringify(s.panels));
@@ -243,25 +282,31 @@ export const canEdit = () => useEditor.getState().me?.role !== "view";
 export type Guide = { x1: number; y1: number; x2: number; y2: number; label?: string };
 type OverlayState = {
   guides: Guide[];
+  /** Smart guides while moving, resizing or drawing (snapping.ts). */
+  snap: SnapDraw | null;
   insertion: Rect | null;
   dropTarget: string | null;
   marquee: Rect | null;
   draft: Rect | null;
   /** A line being drawn (line and arrow tools). */
   draftLine: { x1: number; y1: number; x2: number; y2: number; arrow: boolean } | null;
+  /** A layer being turned: its angle, shown by the pointer. */
+  angle: { x: number; y: number; deg: number } | null;
   set: (p: Partial<Omit<OverlayState, "set" | "clear">>) => void;
   clear: () => void;
 };
 
 export const useOverlay = create<OverlayState>((set) => ({
   guides: [],
+  snap: null,
   insertion: null,
   dropTarget: null,
   marquee: null,
   draft: null,
   draftLine: null,
+  angle: null,
   set: (p) => set(p),
-  clear: () => set({ guides: [], insertion: null, dropTarget: null, marquee: null, draft: null, draftLine: null }),
+  clear: () => set({ guides: [], snap: null, insertion: null, dropTarget: null, marquee: null, draft: null, draftLine: null, angle: null }),
 }));
 
 /**

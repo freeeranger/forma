@@ -15,7 +15,20 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { doc, undoManager } from "../../state/doc";
 import { useEditor } from "../../state/store";
 import { uploadImage } from "../../commands/editing";
-import { AddButton, IconButton, Note, NumberField, RemoveButton, Row, Section, Segmented, SelectField, TextField } from "./controls";
+import { remember } from "../../commands/eyedropper";
+import {
+  AddButton,
+  ColorTools,
+  IconButton,
+  Note,
+  NumberField,
+  RemoveButton,
+  Row,
+  Section,
+  Segmented,
+  SelectField,
+  TextField,
+} from "./controls";
 import { apply, colorTokens, computedVal, isColorToken, MIXED, round, splitTop, styleVal, toHex } from "./model";
 import { useChanges, layerTopics } from "../../state/changes";
 
@@ -207,7 +220,8 @@ const KINDS = [
 ];
 
 /** A fill as a CSS background for a preview chip (images shown as a picture icon instead). */
-const previewCss = (f: Fill) => (f.kind === "image" ? undefined : f.kind === "raw" ? f.css : layerCss(f, true));
+// Not the bottom layer: a bare color must come last in a background list, and the checker goes under it.
+const previewCss = (f: Fill) => (f.kind === "image" ? undefined : f.kind === "raw" ? f.css : layerCss(f, false));
 const CHECKER = "repeating-conic-gradient(#d8d8d8 0 25%, #fff 0 50%) 0 0 / 8px 8px";
 
 function describe(f: Fill): string {
@@ -349,7 +363,15 @@ function FillRow({
           fill.kind === "solid" && "color-field",
         )}
       >
-        <Popover onOpenChange={(open) => !open && undoManager.stopCapturing()}>
+        <Popover
+          onOpenChange={(open) => {
+            if (open) return;
+            undoManager.stopCapturing();
+            // What the picker ended on goes in the recent colors.
+            const hex = fill.kind === "solid" ? toHex(fill.color) : null;
+            if (hex) remember(hex);
+          }}
+        >
           <PopoverTrigger
             className="ml-1.5 grid size-4 flex-none place-items-center rounded-xs shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-default dark:shadow-[inset_0_0_0_1px_rgb(255_255_255/0.16)]"
             aria-label={`${label}: edit`}
@@ -417,6 +439,14 @@ function ColorPicker({ color, onChange }: { color: string; onChange: (c: string,
   return (
     <div className="flex flex-col gap-2 [&_.react-colorful]:h-40 [&_.react-colorful]:w-full">
       <HexAlphaColorPicker color={hex} onChange={(c) => onChange(c, false)} />
+      <ColorTools
+        hex={hex}
+        current={color}
+        onPick={(c, viaSwatch) => {
+          if (viaSwatch) remember(c);
+          onChange(c, true);
+        }}
+      />
       {tokens.length > 0 && (
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Color tokens">
           {tokens.map((t) => (

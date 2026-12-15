@@ -20,7 +20,7 @@ type PluginInfo = { id: string; name: string; description: string; main: string;
 
 /** View settings, shared by the main menu's View submenu and the zoom menu. */
 export function viewItems(withIcons: boolean): MenuEntry[] {
-  const { panels, commentsOpen, chatOpen } = useEditor.getState();
+  const { panels, commentsOpen, chatOpen, rulers, pixelGrid, outlines, guidesVisible } = useEditor.getState();
   const icon = withIcons ? {} : { icon: undefined };
   return tidy([
     withIcons && item("view.zoomIn"),
@@ -35,6 +35,12 @@ export function viewItems(withIcons: boolean): MenuEntry[] {
     item("view.minimap", { checked: panels.minimap, ...icon }),
     item("view.followAI", { checked: useEditor.getState().followAI, ...icon }),
     item("view.panels"),
+    "separator",
+    item("view.rulers", { checked: rulers, ...icon }),
+    item("view.guides", { checked: guidesVisible, ...icon }),
+    item("view.pixelGrid", { checked: pixelGrid, ...icon }),
+    item("view.outlines", { checked: outlines, ...icon }),
+    withIcons && item("view.collapseLayers"),
     withIcons && "separator",
     withIcons && item("view.preview"),
     withIcons && item("view.comments", { checked: commentsOpen }),
@@ -97,12 +103,34 @@ function useMainMenu() {
           item("edit.cut"),
           item("edit.copy"),
           item("edit.paste"),
-          item("edit.copyCode"),
+          item("edit.pasteInPlace"),
+          item("edit.pasteReplace"),
+          {
+            label: "Copy as",
+            submenu: tidy([item("edit.copyCode"), item("edit.copyPNG"), item("edit.copySVG")]),
+          },
+          item("edit.copyProperties"),
+          item("edit.pasteProperties"),
           item("edit.duplicate"),
           item("edit.delete"),
           "separator",
           item("edit.selectAll"),
+          {
+            label: "Select matching",
+            submenu: tidy([
+              item("edit.selectMatching", { label: "Matching layers" }),
+              "separator",
+              item("edit.selectSameFill", { label: "Same fill" }),
+              item("edit.selectSameStroke", { label: "Same stroke" }),
+              item("edit.selectSameFont", { label: "Same font" }),
+              item("edit.selectSameInstance", { label: "Same component" }),
+            ]),
+          },
           item("edit.rename"),
+          "separator",
+          item("edit.find"),
+          item("edit.searchLayers"),
+          item("edit.eyedropper"),
         ]),
       },
       { label: "View", submenu: viewItems(true) },
@@ -110,9 +138,13 @@ function useMainMenu() {
         label: "Object",
         submenu: tidy([
           item("arrange.group"),
+          item("arrange.frame"),
           item("arrange.ungroup"),
           item("arrange.autoLayout"),
           alignSubmenu(true),
+          item("arrange.tidy"),
+          item("arrange.flipH"),
+          item("arrange.flipV"),
           "separator",
           booleanSubmenu(true),
           ...shapeItems((id) => item(id)),

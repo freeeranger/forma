@@ -38,6 +38,7 @@ import {
   pageOf,
   safeCssText,
   pagesOf,
+  pageEntry,
   reader,
   serialize,
   setTokensCss,
@@ -124,18 +125,17 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
   private applyPages(pages: PageInfo[]) {
     if (!pages.length) return;
     const current = listPages(this.doc);
-    if (JSON.stringify(current) === JSON.stringify(pages.map(({ id, name }) => ({ id, name: name ?? "Page" })))) return;
+    // Compared as the doc lists them (guides only when there are some).
+    const wanted = pages.map((p) => {
+      const m = pageEntry(p);
+      const guides = m.get("guides");
+      return { id: p.id, name: p.name ?? "Page", ...(guides ? { guides: JSON.parse(guides) } : {}) };
+    });
+    if (JSON.stringify(current) === JSON.stringify(wanted)) return;
     this.doc.transact(() => {
       const list = pagesOf(this.doc);
       list.delete(0, list.length);
-      list.push(
-        pages.map((p) => {
-          const m = new Y.Map<string>();
-          m.set("id", p.id);
-          m.set("name", p.name ?? "Page");
-          return m;
-        }),
-      );
+      list.push(pages.map(pageEntry));
     }, DISK);
   }
 

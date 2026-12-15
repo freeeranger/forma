@@ -8,6 +8,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { PixelGrid } from "./PixelGrid";
 import { frameInfo, frameOf, getNode, globalFrameCss, isFrame } from "@design/core";
 import { insertImageFile, zoomToFit } from "../commands/editing";
 import { doc, sendPresence } from "../state/doc";
@@ -34,6 +35,7 @@ import {
   startResize,
   type Handle,
 } from "./gestures";
+import { startRotate, startTransform } from "./transform";
 import { clientToViewport, toWorld } from "./geometry";
 import { Overlay } from "./Overlay";
 import { PeerCursors } from "./PeerCursors";
@@ -203,12 +205,16 @@ export function Canvas() {
     // Editing a vector's points: the editor takes the pointer (unless it's outside the vector).
     if (st.vectorEdit && editable && vectorPointerDown(e)) return;
     const handle = (e.target as Element).closest?.("[data-handle]")?.getAttribute("data-handle") as Handle | null;
-    if (handle && st.selection.length === 1 && editable) return startResize(e, st.selection[0], handle);
+    if (handle && editable && st.selection.length) {
+      if (st.tool === "scale" || st.selection.length > 1) return startTransform(e, st.selection, handle, st.tool === "scale");
+      return startResize(e, st.selection[0], handle);
+    }
+    if ((e.target as Element).closest?.("[data-rotate]") && st.selection.length === 1 && editable) return startRotate(e, st.selection[0]);
     const end = (e.target as Element).closest?.("[data-endpoint]")?.getAttribute("data-endpoint") as "start" | "end" | null;
     if (end && st.selection.length === 1 && editable) return startEndpointDrag(e, st.selection[0], end);
 
     // Thin lines are hard to hit: one within a few pixels of the pointer wins over what's under it.
-    const near = st.tool === "move" ? lineNear(e.clientX, e.clientY) : null;
+    const near = st.tool === "move" || st.tool === "scale" ? lineNear(e.clientX, e.clientY) : null;
     const hit = near ? { id: near, label: false } : hitFromEvent(e.nativeEvent);
     const hitId = hit?.id ?? null;
     if (editable && (st.tool === "frame" || st.tool === "rect" || st.tool === "ellipse")) return startDrawShape(e, st.tool, hitId);
@@ -238,7 +244,7 @@ export function Canvas() {
       return;
     }
     if (!st.selection.includes(target)) st.select(target);
-    if (editable) startMove(e, useEditor.getState().selection);
+    if (editable) startMove(e, useEditor.getState().selection, e.altKey);
   };
 
   // The design's own buttons, links and fields must not take focus on a click: keys (Enter to edit text,
@@ -379,6 +385,7 @@ export function Canvas() {
         <Variations />
         <PeerCursors />
       </div>
+      <PixelGrid />
       <Overlay viewport={viewport} />
       <VectorOverlay />
       <ShapeOverlay />

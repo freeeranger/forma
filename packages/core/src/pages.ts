@@ -10,7 +10,9 @@ import { framesOf, getNode, isFrame, nodesOf, requireNode } from "./doc";
 import { newId } from "./ids";
 import type { OpResult } from "./ops";
 
-export type PageInfo = { id: string; name: string };
+/** Ruler guides on a page: vertical lines at canvas x, horizontal lines at canvas y. */
+export type PageGuides = { x: number[]; y: number[] };
+export type PageInfo = { id: string; name: string; guides?: PageGuides };
 export type YPage = Y.Map<string>;
 
 export const pagesOf = (doc: Y.Doc) => doc.getArray<YPage>("pages");
@@ -18,7 +20,51 @@ export const pagesOf = (doc: Y.Doc) => doc.getArray<YPage>("pages");
 export function listPages(doc: Y.Doc): PageInfo[] {
   return pagesOf(doc)
     .toArray()
-    .map((p) => ({ id: String(p.get("id")), name: String(p.get("name") ?? "Page") }));
+    .map((p) => {
+      const guides = readGuides(p);
+      return { id: String(p.get("id")), name: String(p.get("name") ?? "Page"), ...(guides ? { guides } : {}) };
+    });
+}
+
+/** A page's guides (stored as JSON on the page), or null when it has none. */
+function readGuides(p: YPage): PageGuides | null {
+  const raw = p.get("guides");
+  if (!raw) return null;
+  try {
+    const g = JSON.parse(raw) as Partial<PageGuides>;
+    const nums = (a: unknown) => (Array.isArray(a) ? a.filter((n): n is number => typeof n === "number" && Number.isFinite(n)) : []);
+    const out = { x: nums(g.x), y: nums(g.y) };
+    return out.x.length || out.y.length ? out : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A page entry for the pages list (loading design.json, restoring a version). */
+export function pageEntry(p: PageInfo): YPage {
+  const m = new Y.Map<string>();
+  m.set("id", p.id);
+  m.set("name", p.name ?? "Page");
+  if (p.guides && (p.guides.x?.length || p.guides.y?.length)) m.set("guides", JSON.stringify({ x: p.guides.x ?? [], y: p.guides.y ?? [] }));
+  return m;
+}
+
+export function pageGuides(doc: Y.Doc, id: string): PageGuides {
+  const p = pageMap(doc, id);
+  return (p && readGuides(p)) ?? { x: [], y: [] };
+}
+
+/** Replace a page's ruler guides (whole canvas px). */
+export function setPageGuides(doc: Y.Doc, id: string, guides: PageGuides, origin: unknown): OpResult {
+  const p = pageMap(doc, id);
+  if (!p) throw new Error(`Unknown page "${id}".`);
+  const clean = (a: number[]) => [...new Set(a.filter(Number.isFinite).map((n) => Math.round(n)))];
+  const g = { x: clean(guides.x), y: clean(guides.y) };
+  doc.transact(() => {
+    if (g.x.length || g.y.length) p.set("guides", JSON.stringify(g));
+    else p.delete("guides");
+  }, origin);
+  return { ids: [id], warnings: [] };
 }
 
 function pageMap(doc: Y.Doc, id: string): YPage | undefined {
@@ -126,8 +172,10 @@ export function movePage(doc: Y.Doc, id: string, index: number, origin: unknown)
   if (from < 0) throw new Error(`Unknown page "${id}".`);
   doc.transact(() => {
     const name = String(pages.get(from).get("name"));
+    const guides = pages.get(from).get("guides");
     pages.delete(from, 1);
     insertPage(doc, name, index, id);
+    if (guides) pageMap(doc, id)?.set("guides", guides);
   }, origin);
   return { ids: [id], warnings: [] };
 }

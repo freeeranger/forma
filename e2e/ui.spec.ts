@@ -178,8 +178,8 @@ test("menus, panels, keyboard and in-app dialogs @browsers", async ({ mcp, page,
       () => /data-name="Card"[^>]*hidden|hidden[^>]*data-name="Card"/.test(frameFiles()),
       "Hide from the context menu hides the layer (saved)",
     );
-    await page.keyboard.press("Shift+h");
-    await eventually(() => !/data-name="Card"[^>]*hidden/.test(frameFiles()), "Shift+H shows it again");
+    await page.keyboard.press("ControlOrMeta+Shift+h");
+    await eventually(() => !/data-name="Card"[^>]*hidden/.test(frameFiles()), "Mod+Shift+H shows it again");
     await settle(page);
 
     // “Select layer” lists the stack under the pointer.
@@ -196,6 +196,7 @@ test("menus, panels, keyboard and in-app dialogs @browsers", async ({ mcp, page,
     // Copy as HTML lands in the clipboard.
     await page.mouse.click(titleBox.x + 4, titleBox.y + 4, { button: "right" });
     if (isChromium) {
+      await menuItem("Copy as").hover(); // the submenu
       await menuItem("Copy as HTML").click();
       await eventually(
         async () => /<h2[^>]*>Card title<\/h2>/.test(await page.evaluate(() => navigator.clipboard.readText())),

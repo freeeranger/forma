@@ -4,7 +4,7 @@
  * content as a flyout over the canvas.
  */
 import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
-import { ChevronDown, ChevronRight, FileText, Layers, PanelLeft, Pin, Plus, Shapes, SwatchBook, Trash2, X } from "@/ui/icons";
+import { ChevronDown, ChevronRight, FileText, Layers, PanelLeft, Pin, Plus, Search, Shapes, SwatchBook, Trash2, X } from "@/ui/icons";
 import { createPage, deletePage, framesOnPage, listPages, movePage, renamePage } from "@design/core";
 import { cn } from "@/lib/utils";
 import { doc, LOCAL, undoManager } from "../state/doc";
@@ -18,7 +18,7 @@ import { Input } from "../ui/input";
 import { openContextMenu } from "../ui/Menu";
 import { PanelTabs } from "../ui/Tabs";
 import { AssetsPanel } from "./assets/AssetsPanel";
-import { LayersPanel } from "./Layers";
+import { focusLayerSearch, LayersPanel, useLayerView } from "./Layers";
 import { VariablesPanel } from "./VariablesPanel";
 import { useChanges } from "../state/changes";
 import { FileHeader, RailMenu } from "../app/FileMenu";
@@ -234,6 +234,24 @@ function TabContent({ tab }: { tab: LeftTab }) {
   return <LayersPanel />;
 }
 
+/** Shows or hides the search above the layers. */
+function LayerSearchButton() {
+  const searching = useLayerView((s) => s.searching);
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      className="aria-pressed:bg-accent aria-pressed:text-foreground"
+      aria-label="Search layers"
+      aria-pressed={searching}
+      title="Search layers"
+      onClick={() => (searching ? useLayerView.setState({ searching: false, query: "" }) : focusLayerSearch())}
+    >
+      <Search className="size-3.5" />
+    </Button>
+  );
+}
+
 export function LeftPanel() {
   const tab = useEditor((s) => s.leftTab);
   return (
@@ -246,15 +264,18 @@ export function LeftPanel() {
         value={tab}
         onChange={(t) => useEditor.getState().set({ leftTab: t })}
         end={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Hide left panel"
-            title={withKeys("Hide left panel", "Mod+\\")}
-            onClick={() => setPanels({ left: false })}
-          >
-            <PanelLeft className="size-3.5" />
-          </Button>
+          <>
+            {tab === "layers" && <LayerSearchButton />}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Hide left panel"
+              title={withKeys("Hide left panel", "Mod+\\")}
+              onClick={() => setPanels({ left: false })}
+            >
+              <PanelLeft className="size-3.5" />
+            </Button>
+          </>
         }
       >
         <TabContent tab={tab} />

@@ -47,6 +47,7 @@ import { placeImage } from "../canvas/gestures";
 import { elementFor } from "../canvas/renderer";
 import { elementChildren, hasAttr, hitAtPoint, isContainer, topLevelOnly } from "../canvas/selection";
 import { isShapeGroup, ungroupShapes } from "./shapes";
+import { pasteInPlace, rememberCopy } from "./objects";
 
 const state = () => useEditor.getState();
 const selected = () => state().selection.filter((id) => getNode(doc, id));
@@ -87,6 +88,7 @@ export function copy(e: ClipboardEvent) {
   const ids = selectionInOrder();
   if (!ids.length) return;
   const html = serializeForClipboard(doc, ids);
+  rememberCopy(html, ids);
   e.clipboardData?.setData("text/html", html);
   e.clipboardData?.setData("text/plain", html);
   e.preventDefault();
@@ -102,6 +104,7 @@ export async function copySelection(andDelete = false) {
   const ids = selectionInOrder();
   if (!ids.length) return;
   const html = serializeForClipboard(doc, ids);
+  rememberCopy(html, ids);
   try {
     if (typeof ClipboardItem !== "undefined") {
       await navigator.clipboard.write([
@@ -153,10 +156,27 @@ function pasteContent(html: string, file: File | null) {
   });
 }
 
+/** Mod+Shift+V sets this: the paste event it brings pastes in place. */
+let inPlace = 0;
+export function expectPasteInPlace() {
+  const mark = ++inPlace;
+  // No paste event (the browser kept the key to itself): read the clipboard instead.
+  setTimeout(() => {
+    if (inPlace !== mark) return;
+    inPlace = 0;
+    void pasteInPlace();
+  }, 60);
+}
+
 export async function paste(e: ClipboardEvent) {
   const data = e.clipboardData;
   if (!data) return;
   e.preventDefault();
+  if (inPlace) {
+    inPlace = 0;
+    const html = data.getData("text/html") || data.getData("text/plain");
+    if (looksLikeHTML(html)) return void pasteInPlace(html);
+  }
   pasteContent(data.getData("text/html") || data.getData("text/plain"), [...data.files].find((f) => f.type.startsWith("image/")) ?? null);
 }
 
@@ -178,30 +198,118 @@ export async function pasteFromClipboard() {
   }
 }
 
+/** Where a layer is, for repeating a duplicate's step: a frame's x/y, a free layer's left/top (CSS px). */
+function placeOf(id: string): { x: number; y: number } | null {
+  const n = getNode(doc, id);
+  if (!n) return null;
+  if (isFrame(n)) {
+    const f = frameInfo(doc, id);
+    return { x: f.x, y: f.y };
+  }
+  const el = elementFor(id);
+  if (!el || !isAbsoluteEl(el)) return null;
+  const m = measure(id);
+  return m ? { x: m.box.x, y: m.box.y } : null;
+}
+
+/** Move layers by (dx, dy) CSS px in their own terms (frames by x/y, free layers by their constraints). */
+function shiftBy(ids: string[], dx: number, dy: number) {
+  for (const id of ids) {
+    const n = getNode(doc, id);
+    if (!n) continue;
+    if (isFrame(n)) {
+      const f = frameInfo(doc, id);
+      updateFrame(doc, id, { x: f.x + dx, y: f.y + dy }, LOCAL);
+      continue;
+    }
+    const m = measure(id);
+    const el = elementFor(id);
+    if (m && el && isAbsoluteEl(el))
+      writeGeometry([id], placeStyles(constraintsOf(id), { ...m.box, x: m.box.x + dx, y: m.box.y + dy }, m.parent, false));
+  }
+}
+
+/** Copies of layers right after them (frames: on this page), selected; null target = place frames as pasted. */
+function pasteCopies(ids: string[]): string[] {
+  const html = serializeForClipboard(doc, ids);
+  if (ids.every((id) => isFrame(getNode(doc, id)))) return pasteHTML(doc, html, null, LOCAL, { page: state().page ?? undefined }).ids;
+  const last = ids[ids.length - 1];
+  const parent = parentOf(getNode(doc, last)!)!;
+  const index = childrenOf(getNode(doc, parent)!)!.toArray().indexOf(last) + 1;
+  return pasteHTML(doc, html, { parentId: parent, index }, LOCAL).ids;
+}
+
+/**
+ * The last duplicate, for smart duplicate: duplicate, move the copy, duplicate again, and the
+ * next copy goes the same step further (a row of evenly spaced copies in a few keystrokes).
+ */
+let lastDuplicate: { originals: string[]; copies: string[] } | null = null;
+
 export function duplicate() {
   const ids = selectionInOrder();
   if (!ids.length) return;
   run(() => {
-    const html = serializeForClipboard(doc, ids);
-    const frames = ids.filter((id) => isFrame(getNode(doc, id)));
-    let newIds: string[];
-    if (frames.length === ids.length) newIds = pasteHTML(doc, html, null, LOCAL, { page: state().page ?? undefined }).ids;
-    else {
-      const last = ids[ids.length - 1];
-      const parent = parentOf(getNode(doc, last)!)!;
-      const index = childrenOf(getNode(doc, parent)!)!.toArray().indexOf(last) + 1;
-      newIds = pasteHTML(doc, html, { parentId: parent, index }, LOCAL).ids;
+    // Duplicating the copies just made: repeat the step between them and their originals.
+    const again = lastDuplicate && sameList(ids, lastDuplicate.copies) ? lastDuplicate : null;
+    const step = again ? stepBetween(again.originals, again.copies) : null;
+    const newIds = pasteCopies(ids);
+    if (step && newIds.length === ids.length) {
+      // (After the paste's transaction: the copies are drawn now, so they can be measured.)
+      doc.transact(() => {
+        // Frames land after the page's frames: put them at the copy's place first, then a step on.
+        ids.forEach((id, i) => {
+          const n = getNode(doc, newIds[i]);
+          if (n && isFrame(n)) {
+            const f = frameInfo(doc, id);
+            updateFrame(doc, newIds[i], { x: f.x, y: f.y }, LOCAL);
+          }
+        });
+        shiftBy(newIds, step.dx, step.dy);
+      }, LOCAL);
     }
+    lastDuplicate = { originals: ids, copies: newIds };
     state().select(newIds);
   });
 }
 
+const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+
+/** How far the first copy sits from its original (null: not free to move, or not moved). */
+function stepBetween(originals: string[], copies: string[]): { dx: number; dy: number } | null {
+  const a = originals[0] ? placeOf(originals[0]) : null;
+  const b = copies[0] ? placeOf(copies[0]) : null;
+  if (!a || !b) return null;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  return dx || dy ? { dx, dy } : null;
+}
+
+/** Copies of layers exactly where they are (Alt+drag moves these, the originals stay). */
+export function duplicateInPlace(ids: string[]): string[] {
+  let copies: string[] = [];
+  doc.transact(() => {
+    copies = pasteCopies(ids);
+    ids.forEach((id, i) => {
+      const n = getNode(doc, copies[i]);
+      if (n && isFrame(n)) {
+        const f = frameInfo(doc, id);
+        updateFrame(doc, copies[i], { x: f.x, y: f.y }, LOCAL);
+      }
+    });
+  }, LOCAL);
+  lastDuplicate = { originals: ids, copies };
+  return copies;
+}
+
 // ---------- structure ----------
 
-/** Wrap the selection in a container (Cmd+G), or in an auto layout container (autoLayout). */
-export function group(autoLayout = false) {
+/** Wrap the selection in a container (Cmd+G), an auto layout container (autoLayout) or a frame that clips (Mod+Alt+G). */
+export function group(autoLayout = false, asFrame = false) {
   const ids = selectionInOrder().filter((id) => !isFrame(getNode(doc, id)));
-  if (!ids.length) return;
+  if (!ids.length) {
+    if (asFrame && selected().length) state().notify("Frames sit on the canvas: select layers inside a frame to frame them.");
+    return;
+  }
   const parent = parentOf(getNode(doc, ids[0])!)!;
   const siblings = ids.filter((id) => parentOf(getNode(doc, id)!) === parent);
   if (siblings.length !== ids.length) return state().notify("Group layers that are in the same container.");
@@ -230,9 +338,14 @@ export function group(autoLayout = false) {
       if (parentFlex && pcs!.alignItems !== "normal") wrapper["align-items"] = pcs!.alignItems;
       if (allAbsolute) for (const id of siblings) childStyles[id] = { position: null, left: null, top: null, right: null, bottom: null };
     }
+    // A frame clips what's in it, and places free layers inside itself.
+    if (asFrame) {
+      wrapper.overflow = "hidden";
+      if (!wrapper.position) wrapper.position = "relative";
+    }
     const {
       ids: [w],
-    } = groupNodes(doc, siblings, { name: autoLayout ? "Auto layout" : "Group", style: wrapper }, childStyles, LOCAL);
+    } = groupNodes(doc, siblings, { name: asFrame ? "Frame" : autoLayout ? "Auto layout" : "Group", style: wrapper }, childStyles, LOCAL);
     state().select(w);
   });
 }
@@ -359,10 +472,12 @@ export function moveSelectionToPage(pageId: string) {
 }
 
 /** Rename the selected layer in the Layers panel. */
+/** F2: rename the layer in the Layers panel; several layers at once in the batch rename dialog. */
 export function renameSelection() {
-  const id = selected()[0];
-  if (!id || !canEdit()) return;
-  state().set({ leftTab: "layers", renaming: id, panels: { ...state().panels, left: true } });
+  const ids = selected();
+  if (!ids.length || !canEdit()) return;
+  if (ids.length > 1) return state().set({ dialog: "rename" });
+  state().set({ leftTab: "layers", renaming: ids[0], panels: { ...state().panels, left: true } });
 }
 
 export function toggleAttr(ids: string[], attr: "hidden" | "data-locked") {

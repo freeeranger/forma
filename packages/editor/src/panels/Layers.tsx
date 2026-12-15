@@ -45,8 +45,12 @@ import {
   Rows3,
   TextCursorInput,
   Video,
+  Search,
+  X,
   type IconComponent,
 } from "@/ui/icons";
+import { create } from "zustand";
+import { withKeys } from "../commands/keys";
 import {
   attrsOf,
   childrenOf,
@@ -79,8 +83,36 @@ import { elementChildren, hasAttr, isContainer, isTextLayer, tagOf, topLevelOnly
 import { useChanges } from "../state/changes";
 
 const DRAG_TYPE = "application/x-design-layers";
-/** Layers opened or closed by hand (against the default), for this session. */
-let keptToggled = new Set<string>();
+
+/**
+ * The tree's view, kept across mounts (switching tabs or closing the rail's flyout doesn't
+ * collapse the tree): layers opened or closed by hand (against the default), and the search.
+ */
+export const useLayerView = create<{ toggled: Set<string>; searching: boolean; query: string }>(() => ({
+  toggled: new Set(),
+  searching: false,
+  query: "",
+}));
+
+/** Alt+L: every layer closed, frames included. */
+export function collapseAllLayers() {
+  useLayerView.setState({ toggled: new Set(currentFrames()) });
+}
+
+/** Show the layer search and put the cursor in it. */
+export function focusLayerSearch() {
+  const st = useEditor.getState();
+  st.set({ leftTab: "layers", panels: { ...st.panels, left: true } });
+  useLayerView.setState({ searching: true });
+  requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".layer-search input")?.focus());
+}
+
+/** What a row shows as its name (and what search looks in). */
+function labelOf(id: string): string {
+  const n = getNode(doc, id);
+  const name = n ? attrsOf(n)?.get("data-name") : undefined;
+  return name ?? (isTextLayer(id) ? textContent(doc, id, 40) || tagOf(id) : tagOf(id));
+}
 /** Indent per tree level, in px. */
 const INDENT = 14;
 type Zone = "before" | "after" | "inside";
@@ -151,6 +183,8 @@ type Ctx = {
   focusRow: string | null;
   /** Only some rows are rendered: the panel scrolls the selection into view, not each row. */
   virtual: boolean;
+  /** While searching: rows shown only for where the matches are (dimmed). */
+  context: Set<string>;
 };
 
 function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx; top?: number }) {
@@ -181,7 +215,7 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
   const name = attrsOf(n)?.get("data-name");
   const hidden = hasAttr(id, "hidden");
   const locked = hasAttr(id, "data-locked");
-  const label = name ?? (isTextLayer(id) ? textContent(doc, id, 40) || tagOf(id) : tagOf(id));
+  const label = labelOf(id);
   const Icon = iconFor(id);
   const dropHere = ctx.drop?.id === id ? ctx.drop.zone : null;
   const editable = canEdit();
@@ -380,7 +414,10 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
           }}
         />
       ) : (
-        <span className={cn("layer-name min-w-0 truncate", hidden && "opacity-50")} title={frame ? undefined : `<${tagOf(id)}>`}>
+        <span
+          className={cn("layer-name min-w-0 truncate", hidden && "opacity-50", ctx.context.has(id) && "text-muted-foreground")}
+          title={frame ? undefined : `<${tagOf(id)}>`}
+        >
           {label}
         </span>
       )}
@@ -391,7 +428,7 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
             size="icon-xs"
             className={cn("hover:bg-foreground/8", locked ? "text-foreground" : "text-muted-foreground")}
             aria-label={locked ? "Unlock" : "Lock"}
-            title={locked ? "Unlock (Shift+Cmd+L)" : "Lock (Shift+Cmd+L)"}
+            title={withKeys(locked ? "Unlock" : "Lock", "Mod+Shift+L")}
             onClick={(e) => {
               e.stopPropagation();
               toggleAttr([id], "data-locked");
@@ -404,7 +441,7 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
             size="icon-xs"
             className={cn("hover:bg-foreground/8", hidden ? "text-foreground" : "text-muted-foreground")}
             aria-label={hidden ? "Show" : "Hide"}
-            title={hidden ? "Show (Shift+H)" : "Hide (Shift+H)"}
+            title={withKeys(hidden ? "Show" : "Hide", "Mod+Shift+H")}
             onClick={(e) => {
               e.stopPropagation();
               toggleAttr([id], "hidden");
@@ -421,9 +458,8 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
 export function LayersPanel() {
   useChanges(["structure"]);
   const selection = useEditor((s) => s.selection);
-  // Kept across mounts, so switching tabs or closing the rail's flyout doesn't collapse the tree.
-  const [toggled, setToggledState] = useState(() => keptToggled);
-  const setToggled = (fn: (prev: Set<string>) => Set<string>) => setToggledState((prev) => (keptToggled = fn(prev)));
+  const { toggled, searching, query } = useLayerView();
+  const setToggled = (fn: (prev: Set<string>) => Set<string>) => useLayerView.setState((s) => ({ toggled: fn(s.toggled) }));
   const [drop, setDrop] = useState<DropState>(null);
   const dragging = useRef<string[]>([]);
   const anchor = useRef<string | null>(null);
@@ -438,11 +474,27 @@ export function LayersPanel() {
       openForSelection.add(p);
     }
   }
-  const open = (id: string, depth: number) => (depth === 0) !== toggled.has(id) || openForSelection.has(id);
+  // Searching: the layers whose name (or text) matches, with the layers around them (open, for where they are).
+  const q = query.trim().toLowerCase();
+  const found = q ? new Set<string>() : null;
+  const around = new Set<string>();
+  if (found) {
+    const look = (id: string): boolean => {
+      // The name, and a text layer's text.
+      let hit = labelOf(id).toLowerCase().includes(q) || (isTextLayer(id) && textContent(doc, id, 400).toLowerCase().includes(q));
+      if (hit) found.add(id);
+      for (const c of elementChildren(id)) if (look(c)) hit = true;
+      if (hit && !found.has(id)) around.add(id);
+      return hit;
+    };
+    for (const f of frames) look(f);
+  }
+  const open = (id: string, depth: number) => (found ? around.has(id) : (depth === 0) !== toggled.has(id) || openForSelection.has(id));
   const tree = useRef<HTMLDivElement>(null);
   /** Visible rows top to bottom, with their depth. */
   const flat: { id: string; depth: number }[] = [];
   const walk = (id: string, depth: number) => {
+    if (found && !found.has(id) && !around.has(id)) return;
     flat.push({ id, depth });
     if (open(id, depth)) for (const c of elementChildren(id)) walk(c, depth + 1);
   };
@@ -556,30 +608,78 @@ export function LayersPanel() {
     setDrop,
     dragging,
     anchor,
+    context: around,
+  };
+
+  const closeSearch = () => {
+    useLayerView.setState({ searching: false, query: "" });
+    tree.current?.querySelector<HTMLElement>("[role=treeitem][tabindex='0']")?.focus();
   };
 
   return (
-    <div
-      className="group/tree px-1.5 pt-1 pb-3 text-xs"
-      role="tree"
-      aria-label="Layers"
-      aria-multiselectable
-      ref={tree}
-      onKeyDown={onKeyDown}
-    >
-      {frames.length === 0 && <p className="px-1.5 py-1 text-muted-foreground">No frames on this page yet.</p>}
-      {virtual ? (
-        <div className="relative" style={{ height: rows.length * view.rowHeight }}>
-          {flat.map((r, i) =>
-            (i >= view.start && i < view.end) || r.id === focusRow || r.id === renaming ? (
-              <LayerRow key={r.id} id={r.id} depth={r.depth} ctx={ctx} top={i * view.rowHeight} />
-            ) : null,
-          )}
+    <>
+      {searching && (
+        <div className="layer-search sticky top-0 z-1 bg-background px-1.5 pt-1.5 pb-0.5">
+          <div className="flex h-7 items-center gap-1.5 rounded-md bg-muted px-2 has-focus-visible:outline-2 has-focus-visible:outline-solid has-focus-visible:-outline-offset-1 has-focus-visible:outline-ring">
+            <Search className="size-3.5 flex-none text-muted-foreground" aria-hidden />
+            <input
+              className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
+              placeholder="Search layers"
+              aria-label="Search layers"
+              value={query}
+              onChange={(e) => useLayerView.setState({ query: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.stopPropagation();
+                  closeSearch();
+                }
+                if (e.key === "ArrowDown" || e.key === "Enter") {
+                  // Into the results: the first match.
+                  const first = flat.find((r) => found?.has(r.id))?.id ?? flat[0]?.id;
+                  if (!first) return;
+                  e.preventDefault();
+                  useEditor.getState().select(first);
+                  focusId(first);
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="grid size-4 flex-none place-items-center rounded-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+              aria-label="Close search"
+              title="Close search (Esc)"
+              onClick={closeSearch}
+            >
+              <X className="size-3" />
+            </button>
+          </div>
         </div>
-      ) : (
-        flat.map((r) => <LayerRow key={r.id} id={r.id} depth={r.depth} ctx={ctx} />)
       )}
-    </div>
+      <div
+        className="group/tree px-1.5 pt-1 pb-3 text-xs"
+        role="tree"
+        aria-label="Layers"
+        aria-multiselectable
+        ref={tree}
+        onKeyDown={onKeyDown}
+      >
+        {frames.length === 0 && <p className="px-1.5 py-1 text-muted-foreground">No frames on this page yet.</p>}
+        {found && frames.length > 0 && flat.length === 0 && (
+          <p className="px-1.5 py-1 text-muted-foreground">No layers match “{query.trim()}”.</p>
+        )}
+        {virtual ? (
+          <div className="relative" style={{ height: rows.length * view.rowHeight }}>
+            {flat.map((r, i) =>
+              (i >= view.start && i < view.end) || r.id === focusRow || r.id === renaming ? (
+                <LayerRow key={r.id} id={r.id} depth={r.depth} ctx={ctx} top={i * view.rowHeight} />
+              ) : null,
+            )}
+          </div>
+        ) : (
+          flat.map((r) => <LayerRow key={r.id} id={r.id} depth={r.depth} ctx={ctx} />)
+        )}
+      </div>
+    </>
   );
 }
 

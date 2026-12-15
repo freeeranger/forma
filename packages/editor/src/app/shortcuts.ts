@@ -19,6 +19,7 @@ import {
   deleteSelection,
   detachSelection,
   duplicate,
+  expectPasteInPlace,
   group,
   nudge,
   paste,
@@ -87,7 +88,7 @@ const tool = (t: Tool, editOnly = true): Binding => ({
         ? "H"
         : t === "frame"
           ? ["F", "A"]
-          : { rect: "R", ellipse: "O", line: "L", pen: "P", text: "T" }[t as string]!,
+          : { rect: "R", ellipse: "O", line: "L", pen: "P", text: "T", scale: "K" }[t as string]!,
   run: () => st().setTool(t),
   when: () => !editOnly || canEdit(),
   keep: true,
@@ -113,9 +114,20 @@ export const BINDINGS: Binding[] = [
   { combo: "Mod+Alt+BracketRight", run: () => reorderToEnd(true) },
   { combo: "Mod+Alt+BracketLeft", run: () => reorderToEnd(false) },
   { combo: "Mod+Z", run: () => canEdit() && undoManager.undo() },
-  { combo: ["Mod+Shift+Z", "Mod+Y"], run: () => canEdit() && undoManager.redo() },
+  { combo: "Mod+Shift+Z", run: () => canEdit() && undoManager.redo() },
+  { combo: "Mod+Y", run: () => runAction("view.outlines") },
   { combo: "Mod+D", run: () => duplicate() },
   { combo: "Mod+G", run: () => group() },
+  { combo: "Mod+Alt+KeyG", run: () => group(false, true) },
+  { combo: "Mod+Alt+KeyC", when: hasSelection, run: () => runAction("edit.copyProperties") },
+  { combo: "Mod+Alt+KeyV", when: hasSelection, run: () => runAction("edit.pasteProperties") },
+  { combo: "Mod+Alt+KeyA", when: hasSelection, run: () => runAction("edit.selectMatching") },
+  { combo: "Mod+Alt+KeyT", when: hasSelection, run: () => runAction("arrange.tidy") },
+  // Paste in place: the paste event the key brings (or, without one, the clipboard read) pastes in place.
+  { combo: "Mod+Shift+V", when: canEdit, run: () => expectPasteInPlace(), keep: true },
+  { combo: "Mod+Shift+R", when: hasSelection, run: () => runAction("edit.pasteReplace") },
+  { combo: "Mod+Shift+C", when: hasSelection, run: () => runAction("edit.copyPNG") },
+  { combo: "Mod+F", run: () => runAction("edit.find") },
   { combo: "Mod+Shift+G", run: () => ungroup() },
   { combo: "Mod+A", run: () => selectAll() },
   { combo: "Mod+Shift+K", when: canEdit, run: () => st().setTool("image") },
@@ -162,12 +174,19 @@ export const BINDINGS: Binding[] = [
   { combo: "Mod+Alt+KeyO", when: hasSelection, run: () => runAction("shape.outlineStroke") },
   { combo: "Mod+Alt+KeyM", when: hasSelection, run: () => runAction("shape.mask") },
   { combo: "Shift+M", when: canEdit, run: () => (st().tool === "shapeBuilder" ? st().setTool("move") : runAction("tool.shapeBuilder")) },
-  { combo: "Shift+H", run: () => toggleAttr(st().selection, "hidden") },
+  { combo: "Mod+Shift+H", run: () => toggleAttr(st().selection, "hidden") },
+  { combo: "Shift+H", when: hasSelection, run: () => runAction("arrange.flipH") },
+  { combo: "Shift+V", when: hasSelection, run: () => runAction("arrange.flipV") },
+  { combo: "Shift+R", run: () => runAction("view.rulers") },
+  { combo: "Shift+Quote", run: () => runAction("view.pixelGrid") },
+  { combo: "Alt+KeyL", run: () => runAction("view.collapseLayers") },
+  { combo: "I", when: canEdit, run: () => runAction("edit.eyedropper") },
   { combo: "Shift+L", when: canEdit, run: () => st().setTool("arrow") },
   { combo: "Shift+G", run: () => toggleGuides() },
 
   { combo: "C", when: canEdit, run: () => st().set({ tool: "comment", commentsOpen: true }), keep: true },
   tool("move", false),
+  tool("scale"),
   tool("hand", false),
   tool("frame"),
   tool("rect"),
@@ -188,7 +207,7 @@ export function matches(combo: string, e: KeyboardEvent): boolean {
   const key = plus ? "+" : parts.pop()!;
   if (e.metaKey || e.ctrlKey ? !parts.includes("Mod") : parts.includes("Mod")) return false;
   if (e.altKey !== parts.includes("Alt")) return false;
-  const byPosition = /^(Key[A-Z]|Digit\d|Bracket(Left|Right))$/.test(key);
+  const byPosition = /^(Key[A-Z]|Digit\d|Bracket(Left|Right)|Quote)$/.test(key);
   const punctuation = !byPosition && key.length === 1 && !/[a-z0-9]/i.test(key);
   if (!punctuation && e.shiftKey !== parts.includes("Shift")) return false;
   if (byPosition) {

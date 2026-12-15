@@ -1,11 +1,12 @@
 import { guideShapes } from "./guides";
-import { childrenOf, frameOf, getNode, isFrame, parentOf } from "@design/core";
+import { childrenOf, frameOf, getNode, isFrame, pageGuides, parentOf } from "@design/core";
 import { doc } from "../state/doc";
-import { useEditor, type Guide, type Rect } from "../state/store";
+import { useEditor, type Rect } from "../state/store";
 import { elementFor } from "./renderer";
 import { frameBox, hostsAt } from "./frameGeometry";
 import { currentFrames } from "../state/page";
-import { elementChildren, isContainer } from "./selection";
+import { elementChildren, isContainer, isHidden } from "./selection";
+import { SNAP, type SnapScene } from "./snapping";
 import { drawnCamera } from "./motion";
 
 export function viewportEl(): HTMLElement {
@@ -76,86 +77,92 @@ export function scaleOf(el: HTMLElement): number {
 
 // ---------- snapping ----------
 
-const SNAP = 6;
-type Snap = { delta: number; at: number; other: Rect } | null;
+/** The page's ruler guides as snap targets, in screen px (while the rulers show). */
+function guideLines(): { x: number[]; y: number[] } {
+  const st = useEditor.getState();
+  if (!st.rulers || !st.page) return { x: [], y: [] };
+  const g = pageGuides(doc, st.page);
+  const c = drawnCamera(st.camera);
+  return { x: g.x.map((v) => v * c.zoom + c.x), y: g.y.map((v) => v * c.zoom + c.y) };
+}
 
-function snapAxis(values: number[], candidates: { v: number; r: Rect }[]): Snap {
-  let best: Snap = null;
-  for (const v of values) {
-    for (const c of candidates) {
-      const d = c.v - v;
-      if (Math.abs(d) <= SNAP && (!best || Math.abs(d) < Math.abs(best.delta))) best = { delta: d, at: c.v, other: c.r };
-    }
+/** At most this many layers to snap to (the ones in view; more is noise and time). */
+const MAX_LAYERS = 1500;
+
+/** Layers inside `root` that are in view (screen rects), except the ones `skip` says. */
+function layersInView(root: HTMLElement, vr: DOMRect, skip: (el: Element) => boolean, out: Rect[]) {
+  const view = { x: -SNAP, y: -SNAP, w: vr.width + 2 * SNAP, h: vr.height + 2 * SNAP };
+  for (const el of root.querySelectorAll("[data-id]")) {
+    if (out.length >= MAX_LAYERS) return;
+    if (skip(el)) continue;
+    const r = rectOf(el, vr);
+    if ((r.w > 0 || r.h > 0) && intersects(r, view)) out.push(r);
   }
-  return best;
 }
 
 /**
- * Snap a moving rect's edges/centers to other rects. Pass which edges move
- * (for resizing) or all of them (for moving). Returns the correction and guides.
+ * What a box snaps to, in screen terms. `parent`: the layer it's in (null: the canvas, so other
+ * frames and what's in them); `moving`: the layers being moved or resized (left out, with what's in them).
  */
-export function snapRect(
-  r: Rect,
-  others: Rect[],
-  edges: { x: ("l" | "c" | "r")[]; y: ("t" | "m" | "b")[] } = { x: ["l", "c", "r"], y: ["t", "m", "b"] },
-): { dx: number; dy: number; guides: Guide[] } {
-  const xs = { l: r.x, c: r.x + r.w / 2, r: r.x + r.w };
-  const ys = { t: r.y, m: r.y + r.h / 2, b: r.y + r.h };
-  const xc = others.flatMap((o) => [o.x, o.x + o.w / 2, o.x + o.w].map((v) => ({ v, r: o })));
-  const yc = others.flatMap((o) => [o.y, o.y + o.h / 2, o.y + o.h].map((v) => ({ v, r: o })));
-  const sx = snapAxis(
-    edges.x.map((k) => xs[k]),
-    xc,
-  );
-  const sy = snapAxis(
-    edges.y.map((k) => ys[k]),
-    yc,
-  );
-  const dx = sx?.delta ?? 0;
-  const dy = sy?.delta ?? 0;
-  const guides: Guide[] = [];
-  const moved = { x: r.x + dx, y: r.y + dy, w: r.w, h: r.h };
-  if (sx) {
-    const top = Math.min(moved.y, sx.other.y);
-    const bottom = Math.max(moved.y + moved.h, sx.other.y + sx.other.h);
-    guides.push({ x1: sx.at, y1: top, x2: sx.at, y2: bottom });
-  }
-  if (sy) {
-    const left = Math.min(moved.x, sy.other.x);
-    const right = Math.max(moved.x + moved.w, sy.other.x + sy.other.w);
-    guides.push({ x1: left, y1: sy.at, x2: right, y2: sy.at });
-  }
-  return { dx, dy, guides };
-}
-
-/** Rects to snap against: the other frames (from the frames' index), or siblings + parent of a layer. */
-export function snapTargets(ids: string[]): Rect[] {
+export function snapScene(parent: string | null, moving: string[]): SnapScene {
   const vr = viewportEl().getBoundingClientRect();
-  const moving = new Set(ids);
-  if (ids.every((id) => isFrame(getNode(doc, id)))) {
-    return currentFrames()
-      .filter((id) => !moving.has(id))
-      .map((id) => frameBox(id))
-      .filter((b): b is Rect => !!b)
-      .map(toScreenRect);
+  const zoom = drawnCamera(useEditor.getState().camera).zoom;
+  const movingSet = new Set(moving);
+  const movingEls = moving.map((id) => elementFor(id)).filter((el): el is HTMLElement => !!el);
+  const skip = (el: Element) => movingEls.some((m) => m.contains(el));
+  const rects: Rect[] = [];
+  const view = { x: 0, y: 0, w: vr.width, h: vr.height };
+
+  if (!parent) {
+    // On the canvas: the other frames, and the layers inside the ones in view.
+    const peers: Rect[] = [];
+    for (const id of currentFrames()) {
+      if (movingSet.has(id) || isHidden(id)) continue;
+      const box = frameBox(id);
+      if (!box) continue;
+      const r = toScreenRect(box);
+      peers.push(r);
+      const root = intersects(r, view) ? elementFor(id) : null;
+      if (root && rects.length < MAX_LAYERS) layersInView(root, vr, skip, rects);
+    }
+    return { rects: [...peers, ...rects], peers, grids: [], scale: zoom, parent: null, lines: guideLines() };
   }
-  const parent = parentOf(getNode(doc, ids[0])!);
-  if (!parent) return [];
-  const rects = elementChildren(parent)
-    .filter((c) => !moving.has(c))
-    .map((c) => elementFor(c))
+
+  const pEl = elementFor(parent);
+  const frame = frameOf(doc, parent) ?? parent;
+  const root = elementFor(frame);
+  // Siblings: neighbors for spacing and sizes.
+  const peers = elementChildren(parent)
+    .filter((id) => !movingSet.has(id) && !isHidden(id))
+    .map((id) => elementFor(id))
     .filter((el): el is HTMLElement => !!el && el.offsetParent !== null)
     .map((el) => rectOf(el, vr));
-  const p = elementFor(parent);
-  if (p) rects.push(rectOf(p, vr));
-  // Column and row edges of the frame's layout guides.
-  const frame = frameOf(doc, ids[0]);
-  const fEl = frame ? elementFor(frame) : null;
-  if (fEl && useEditor.getState().guidesVisible) {
-    const g = guideShapes(fEl, vr);
-    rects.push(...g.cols, ...g.rows);
+  // Everything in view in the same frame (the frame too), to align with.
+  if (root) {
+    rects.push(rectOf(root, vr));
+    layersInView(root, vr, skip, rects);
   }
-  return rects;
+  const grids: SnapScene["grids"] = [];
+  if (root && useEditor.getState().guidesVisible) {
+    const g = guideShapes(root, vr);
+    rects.push(...g.cols, ...g.rows);
+    grids.push(...g.grids.map((s) => ({ rect: s.rect, step: s.step })));
+  }
+  const first = movingEls[0] ?? pEl;
+  return {
+    rects,
+    peers,
+    grids,
+    scale: first ? scaleOf(first) : zoom,
+    parent: pEl ? rectOf(pEl, vr) : null,
+    lines: guideLines(),
+  };
+}
+
+/** The scene for moving or resizing layers: frames snap on the canvas, layers in their parent. */
+export function sceneFor(ids: string[]): SnapScene {
+  if (ids.every((id) => isFrame(getNode(doc, id)))) return snapScene(null, ids);
+  return snapScene(parentOf(getNode(doc, ids[0])!), ids);
 }
 
 // ---------- drop targets ----------

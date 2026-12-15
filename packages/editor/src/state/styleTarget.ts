@@ -23,12 +23,15 @@ import {
 } from "@design/core";
 import { doc, LOCAL } from "./doc";
 import { useEditor, type StyleTarget } from "./store";
+import { isRelative, resolveRelative } from "../lib/math";
+import { elementFor } from "../canvas/renderer";
 
 export const isBreakpoint = (t: StyleTarget): t is BreakpointKey => !!breakpointOf(t);
 export const isState = (t: StyleTarget) => t === "hover" || t === "active" || t === "focus";
 
 /** Styles from the properties panel: to the current target. */
 export function writeStyles(ids: string[], styles: Record<string, string | null>) {
+  if (perLayer(ids, styles, writeStyles)) return;
   const t = useEditor.getState().styleTarget;
   if (t === "base") setStyles(doc, ids, styles, LOCAL);
   else writeOverride(ids, t as OverrideKey, styles);
@@ -36,9 +39,40 @@ export function writeStyles(ids: string[], styles: Record<string, string | null>
 
 /** Styles from canvas gestures (position and size): to the breakpoint being edited, else the base. */
 export function writeGeometry(ids: string[], styles: Record<string, string | null>) {
+  if (perLayer(ids, styles, writeGeometry)) return;
   const t = useEditor.getState().styleTarget;
   if (isBreakpoint(t)) writeOverride(ids, t, styles);
   else setStyles(doc, ids, styles, LOCAL);
+}
+
+/**
+ * A relative edit ("+16" typed for layers with different values, lib/math.ts): each layer's own
+ * value changes. Written one layer at a time; false when there's nothing relative.
+ */
+function perLayer(ids: string[], styles: Record<string, string | null>, write: (ids: string[], s: Record<string, string | null>) => void) {
+  if (!Object.values(styles).some(isRelative)) return false;
+  doc.transact(() => {
+    for (const id of ids) {
+      const out: Record<string, string | null> = {};
+      for (const [p, v] of Object.entries(styles)) {
+        if (!isRelative(v)) {
+          out[p] = v;
+          continue;
+        }
+        // Its value now: as written (in px, deg, %…), else as rendered.
+        const own = effectiveStyle(id).get(p)?.trim();
+        const el = elementFor(id);
+        const shown = own && /^-?\d*\.?\d+[a-z%]*$/i.test(own) ? own : el ? getComputedStyle(el).getPropertyValue(p).trim() : "";
+        const m = /^(-?\d*\.?\d+)([a-z%]*)$/i.exec(shown);
+        const base = m ? Number(m[1]) : 0;
+        const unit = m?.[2] || (p === "rotate" ? "deg" : /opacity|z-index|weight|flex-grow|line-height/.test(p) ? "" : "px");
+        const n = resolveRelative(v, base)!;
+        out[p] = `${Math.round(n * 100) / 100}${unit}`;
+      }
+      write([id], out);
+    }
+  }, LOCAL);
+  return true;
 }
 
 /**

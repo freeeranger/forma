@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { frameOf } from "@design/core";
+import { frameOf, getNode, isFrame } from "@design/core";
 import { doc } from "../state/doc";
 import { changeCount } from "../state/changes";
 import { currentFrames } from "../state/page";
@@ -12,7 +12,9 @@ import { isLine, lineEndsOnScreen } from "./selection";
 import { guideShapesAt, guidesOf, type GuideShapes } from "./guides";
 import { HANDLES, type Handle } from "./gestures";
 import { FastRect } from "./FastRect";
+import { ROTATE_CURSOR } from "./transform";
 import { Sparkle } from "@/ui/icons";
+import type { Mark, SnapDraw } from "./snapping";
 import { withKeys } from "../commands/keys";
 
 // Static class strings (the overlay re-renders often, so nothing is computed per box).
@@ -28,6 +30,13 @@ const HANDLE_AT: Record<Handle, string> = {
   sw: "left-0 top-full cursor-nesw-resize",
   w: "left-0 top-1/2 cursor-ew-resize",
 };
+/** Rotate zones: a 16px square diagonally outside each corner. */
+const ROTATE_ZONES = [
+  ["nw", "-top-4 -left-4"],
+  ["ne", "-top-4 -right-4"],
+  ["se", "-right-4 -bottom-4"],
+  ["sw", "-bottom-4 -left-4"],
+] as const;
 const HANDLE = "pointer-events-auto absolute -mt-1 -ml-1 size-2 rounded-xs border-[1.5px] border-primary bg-white";
 // Name tags on people's and the agent's boxes, sitting on the box's top edge.
 const TAG = "absolute -top-4.5 rounded-t-sm px-1 text-3xs leading-4 whitespace-nowrap text-white";
@@ -52,6 +61,8 @@ type Measured = {
   cells: Rect[];
   /** A selected absolute line: its ends (it gets end handles, not a box). */
   line: Arrow | null;
+  /** The one selected layer can be turned on the canvas (not a frame). */
+  rotatable: boolean;
   /** Layout guides of the page's frames. */
   guides: GuideShapes;
 };
@@ -68,6 +79,7 @@ const EMPTY: Measured = {
   measure: [],
   cells: [],
   line: null,
+  rotatable: false,
   guides: { cols: [], rows: [], grids: [] },
 };
 /** How long an agent's change stays highlighted. */
@@ -194,6 +206,83 @@ function Line({ g, className }: { g: Guide; className: string }) {
   );
 }
 
+const LABEL = "absolute -translate-1/2 rounded-sm px-1 text-3xs leading-4 whitespace-nowrap text-white tabular-nums";
+
+/** A marker line with short ticks across both ends (spacing, sizes). */
+function ticked(g: Mark): string {
+  const horizontal = g.y1 === g.y2;
+  const t = 3;
+  return horizontal
+    ? `M${g.x1} ${g.y1}H${g.x2}M${g.x1} ${g.y1 - t}V${g.y1 + t}M${g.x2} ${g.y2 - t}V${g.y2 + t}`
+    : `M${g.x1} ${g.y1}V${g.y2}M${g.x1 - t} ${g.y1}H${g.x1 + t}M${g.x2 - t} ${g.y2}H${g.x2 + t}`;
+}
+
+/**
+ * Smart guides (snapping.ts): alignment lines with an × where they meet each box, equal gaps in
+ * pink with their size, matching sizes, and distances to neighbors.
+ */
+function SmartGuides({ d }: { d: SnapDraw }) {
+  const mid = (g: Mark) => ({ left: (g.x1 + g.x2) / 2, top: (g.y1 + g.y2) / 2 });
+  return (
+    <>
+      <svg className="smart-guides absolute inset-0 size-full overflow-visible" aria-hidden>
+        {d.gaps.map((g, i) =>
+          g.area ? <rect key={`a${i}`} x={g.area.x} y={g.area.y} width={g.area.w} height={g.area.h} className="fill-spacing/15" /> : null,
+        )}
+        <g className="stroke-guide" strokeWidth={1} shapeRendering="crispEdges">
+          {d.lines.map((g, i) => (
+            <line key={`l${i}`} className="snap-line" x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2} />
+          ))}
+          {d.sizes.map((g, i) => (
+            <path key={`s${i}`} className="snap-size fill-none" d={ticked(g)} />
+          ))}
+        </g>
+        <g className="stroke-guide" strokeWidth={1}>
+          {d.points.map((p, i) => (
+            <path key={`p${i}`} className="snap-point" d={`M${p.x - 2.5} ${p.y - 2.5}l5 5m0 -5l-5 5`} />
+          ))}
+        </g>
+        <g className="stroke-spacing" strokeWidth={1} shapeRendering="crispEdges">
+          {d.gaps.map((g, i) => (
+            <path key={`g${i}`} className="snap-gap fill-none" d={ticked(g)} />
+          ))}
+        </g>
+      </svg>
+      {d.gaps.map((g, i) => (
+        <span key={`gl${i}`} className={`snap-gap-label ${LABEL} bg-spacing`} style={mid(g)}>
+          {g.label}
+        </span>
+      ))}
+      {d.sizes.map((g, i) => (
+        // A height's label sits outside its line, clear of the box.
+        <span
+          key={`sl${i}`}
+          className={`snap-size-label ${LABEL} bg-guide ${g.x1 === g.x2 ? "-translate-x-[calc(100%+4px)]" : ""}`}
+          style={g.x1 === g.x2 ? { left: g.x1, top: (g.y1 + g.y2) / 2 } : mid(g)}
+        >
+          {g.label}
+        </span>
+      ))}
+      {d.distances.map((g, i) => (
+        <Line key={`d${i}`} g={g} className="snap-distance" />
+      ))}
+    </>
+  );
+}
+
+/**
+ * Would a smart guide's label sit on the size label (centered under the selection)? Then the size
+ * label steps aside while it's there. `r` is in the follow layer's terms (measured at `cam`).
+ */
+function labelsUnder(d: SnapDraw, r: Rect, cam: Camera): boolean {
+  const c = drawnCamera(useEditor.getState().camera);
+  const k = c.zoom / cam.zoom;
+  const x = r.x * k + c.x - cam.x * k + (r.w * k) / 2;
+  const y = (r.y + r.h) * k + c.y - cam.y * k + 8;
+  const hit = (g: Guide) => Math.abs((g.x1 + g.x2) / 2 - x) < 52 && (g.y1 + g.y2) / 2 > y - 12 && (g.y1 + g.y2) / 2 < y + 30;
+  return [...d.gaps, ...d.sizes, ...d.distances].some(hit);
+}
+
 /** Move the follow layer from the camera its contents were measured at to the camera now. */
 function placeFollow(el: HTMLElement, at: Camera) {
   const c = drawnCamera(useEditor.getState().camera);
@@ -215,7 +304,7 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
   const [m, setM] = useState<Measured>(EMPTY);
   const [alt, setAlt] = useState(false);
   const follow = useRef<HTMLDivElement>(null);
-  const { guides, insertion, marquee, draft, draftLine } = useOverlay();
+  const { guides, snap, insertion, marquee, draft, draftLine, angle } = useOverlay();
   const editing = useEditor((s) => s.editing);
   const editable = useEditor((s) => s.me?.role !== "view");
   const chat = useEditor((s) => s.features.chat);
@@ -335,6 +424,7 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
         measure: distances,
         cells,
         line,
+        rotatable: !!el && !isFrame(getNode(doc, selection[0])),
         guides: layoutGuides,
       };
       const key = JSON.stringify(next);
@@ -483,14 +573,26 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
             />
           ))}
         {m.union && <div className="selection-box absolute outline-[1.5px] outline-primary" style={box(m.union)} />}
-        {m.single && !m.line && !pointEditing && !editing && editable && (
-          <div className="handles absolute" style={box(m.single)}>
+        {(m.single ?? m.union) && !m.line && !pointEditing && !editing && editable && (
+          <div className="handles absolute" style={box((m.single ?? m.union)!)}>
+            {/* Turning: just outside the corners (one layer, not a frame), under the handles. */}
+            {m.single &&
+              m.rotatable &&
+              ROTATE_ZONES.map(([corner, at]) => (
+                <div
+                  key={corner}
+                  className={`rotate-zone rotate-${corner} pointer-events-auto absolute size-4 ${at}`}
+                  style={{ cursor: ROTATE_CURSOR[corner] }}
+                  data-rotate={corner}
+                />
+              ))}
             {HANDLES.map((h) => (
               <div key={h} className={`handle handle-${h} ${HANDLE} ${HANDLE_AT[h]}`} data-handle={h} />
             ))}
           </div>
         )}
-        {sizeOf && !editing && !pointEditing && (
+
+        {sizeOf && !editing && !pointEditing && !(snap && labelsUnder(snap, sizeOf, m.cam)) && (
           <div
             className="size-label absolute -translate-x-1/2 translate-y-2 rounded-sm bg-primary px-1.5 text-2xs leading-4.5 whitespace-nowrap text-primary-foreground tabular-nums"
             style={{ left: sizeOf.x + sizeOf.w / 2, top: sizeOf.y + sizeOf.h }}
@@ -506,6 +608,7 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
           !pointEditing &&
           (m.single ?? m.union) &&
           guides.length === 0 &&
+          !snap &&
           !insertion &&
           !marquee &&
           !draft && <AskAI r={(m.single ?? m.union)!} />}
@@ -516,6 +619,15 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
       {guides.map((g, i) => (
         <Line key={i} g={g} className="guide" />
       ))}
+      {snap && <SmartGuides d={snap} />}
+      {angle && (
+        <div
+          className="angle-label absolute translate-x-3 translate-y-3 rounded-sm bg-primary px-1.5 text-2xs leading-4.5 whitespace-nowrap text-primary-foreground tabular-nums"
+          style={{ left: angle.x, top: angle.y }}
+        >
+          {angle.deg}°
+        </div>
+      )}
       {insertion && <div className="insertion absolute min-h-0.5 min-w-0.5 rounded-full bg-primary" style={box(insertion)} />}
       {marquee && <FastRect r={marquee} className="marquee" fill="bg-primary/8" edge="bg-primary" />}
       {draft && <FastRect r={draft} className="draft" fill="bg-primary/4" edge="bg-primary" width={1.5} />}
@@ -541,7 +653,7 @@ function AskAI({ r }: { r: Rect }) {
     <button
       type="button"
       // `ask-ai`: a test hook.
-      className="ask-ai pointer-events-auto absolute flex h-5 -translate-x-full translate-y-2 items-center gap-1 rounded-full bg-ai px-2 text-2xs font-medium whitespace-nowrap text-white shadow-[0_1px_2px_rgb(0_0_0/0.25),0_0_0_1px_rgb(255_255_255/0.08)_inset] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring dark:bg-violet-700"
+      className="ask-ai pointer-events-auto absolute flex h-5 -translate-x-full translate-y-2 items-center gap-1 rounded-full bg-primary px-2 text-2xs font-medium whitespace-nowrap text-white shadow-[0_1px_2px_rgb(0_0_0/0.25),0_0_0_1px_rgb(255_255_255/0.08)_inset] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring"
       style={{ left: right, top: r.y + r.h }}
       title={withKeys("Ask AI about the selection", "Mod+L")}
       onPointerDown={(e) => e.stopPropagation()}

@@ -124,6 +124,7 @@
   --color-component: var(--of-component);
   --color-ok: var(--of-ok);
   --color-guide: #f24822;
+  --color-spacing: #ec4899;
 
   --shadow-overlay: var(--of-shadow);
 }
@@ -350,6 +351,15 @@ html[data-desktop="darwin"]:not([data-fullscreen]) {
 
 .frame-host {
   contain-intrinsic-size: auto 1px auto 1px;
+  /* Outline view (Mod+Y): the color layers are drawn in (canvas/renderer.ts). */
+  --outline-ink: var(--of-muted);
+}
+.frame-host[data-outlines] {
+  box-shadow: none;
+}
+/* The eyedropper without screen sampling: the next click takes a layer's color. */
+.is-picking-color .viewport {
+  cursor: crosshair !important;
 }
 .frame-host[data-culled] {
   content-visibility: hidden;

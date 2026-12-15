@@ -4,9 +4,12 @@
  * field with its picker popover, and the "+" add menu. One look for all of
  * them: h-7 controls, rounded-md, muted fill that turns plain on focus.
  */
+import { applyOp, evalMath, parseRelative, relativeValue } from "../../lib/math";
 import { Children, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { HexAlphaColorPicker } from "react-colorful";
-import { ChevronDown, Minus, Plus } from "@/ui/icons";
+import { ChevronDown, Minus, Pipette, Plus } from "@/ui/icons";
+import { canSampleScreen, documentColors, eyedropper, recentColors, remember } from "../../commands/eyedropper";
+import { withKeys } from "../../commands/keys";
 import { tokensCss } from "@design/core";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -203,7 +206,7 @@ export function TextField({
 /**
  * Numeric field. Shows plain numbers for px values and the raw value for
  * anything else (var(--x), 50%, auto). Drag the label to scrub; arrow keys
- * step (Shift = ×10).
+ * step (Shift = ×10). Takes math (`120/2`) and relative edits (`+16`, `*2`).
  */
 export function NumberField({
   label,
@@ -249,8 +252,17 @@ export function NumberField({
     const v = draft.trim();
     if (v === display) return;
     if (v === "") return onChange(null, true);
-    const n = Number(v);
-    onChange(Number.isFinite(n) ? make(n) : v, true);
+    // Relative: "+16", "*2", "/2" change the value there is; for layers that differ, each its own.
+    const rel = parseRelative(v);
+    if (rel) {
+      const base = parseFloat(display !== "" ? display : (placeholder ?? ""));
+      if (value !== MIXED && Number.isFinite(base)) return onChange(make(applyOp(base, rel.op, rel.n)), true);
+      if (!toDisplay && !fromNumber) return onChange(relativeValue(rel.op, rel.n), true);
+      return;
+    }
+    // Math: "120/2", "(16+8)*2".
+    const n = evalMath(v);
+    onChange(n !== null ? make(n) : v, true);
   };
 
   const scrub = (e: ReactPointerEvent<HTMLElement>) => {
@@ -391,6 +403,62 @@ const CHECKER = "repeating-conic-gradient(#d8d8d8 0 25%, #fff 0 50%) 0 0 / 8px 8
 /** A color chip over a checkerboard, so transparency shows. */
 const swatchStyle = (color: string): CSSProperties => ({ background: `linear-gradient(${color}, ${color}), ${CHECKER}` });
 
+/** A row of color chips in the picker (document colors, recent ones). */
+function Swatches({ title, colors, current, onPick }: { title: string; colors: string[]; current?: string; onPick: (c: string) => void }) {
+  if (!colors.length) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-2xs font-semibold text-muted-foreground">{title}</span>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label={title}>
+        {colors.map((c) => (
+          <button
+            type="button"
+            key={c}
+            className="color-swatch size-5 rounded-sm shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring data-active:ring-2 data-active:ring-primary data-active:ring-offset-2 data-active:ring-offset-popover dark:shadow-[inset_0_0_0_1px_rgb(255_255_255/0.16)]"
+            data-active={(current && toHex(current) === c) || undefined}
+            title={c}
+            aria-label={c}
+            style={swatchStyle(c)}
+            onClick={() => onPick(c)}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Under a color picker: the pipette with the current hex, then the document's and recent colors. */
+export function ColorTools({
+  hex,
+  current,
+  onPick,
+}: {
+  hex: string;
+  current?: string;
+  /** viaSwatch: picked from the document or recent colors (already a color worth remembering). */
+  onPick: (c: string, viaSwatch: boolean) => void;
+}) {
+  return (
+    <>
+      <div className="-mt-1 flex items-center gap-1.5">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="eyedropper -ml-1 flex-none"
+          aria-label="Pick a color"
+          title={withKeys(canSampleScreen() ? "Pick a color from the screen" : "Pick a layer's color", "I")}
+          onClick={() => void eyedropper((c) => onPick(c, false))}
+        >
+          <Pipette className="size-3.5" />
+        </Button>
+        <span className="truncate font-mono text-2xs text-muted-foreground uppercase">{hex}</span>
+      </div>
+      <Swatches title="Document colors" colors={documentColors(16)} current={current} onPick={(c) => onPick(c, true)} />
+      <Swatches title="Recent" colors={recentColors()} current={current} onPick={(c) => onPick(c, true)} />
+    </>
+  );
+}
+
 export function ColorField({
   value,
   computed,
@@ -407,15 +475,29 @@ export function ColorField({
   const editable = useEditable();
   const tokens = colorTokens(tokensCss(doc));
   const shown = value === MIXED ? undefined : value;
+  const useLiveValue = useRef<string | undefined>(undefined);
+  useLiveValue.current = shown ? (toHex(shown) ?? undefined) : undefined;
   const rendered = computed && computed !== MIXED ? computed : undefined;
   // var(--x) means nothing in the editor's own page: show the token's value (or what it renders as).
   const token = shown && /^var\((--[\w-]+)\)$/.exec(shown.trim())?.[1];
   const chip = (token ? (tokens.find((t) => t.name === token)?.value ?? rendered) : shown || rendered) ?? "transparent";
   const hex = (shown && toHex(shown)) || (rendered && toHex(rendered)) || "#000000";
+  const pickSwatch = (c: string) => {
+    remember(c);
+    onChange(c, true);
+  };
 
   return (
     <div className={cn(FIELD, "color-field")}>
-      <Popover onOpenChange={(open) => !open && undoManager.stopCapturing()}>
+      <Popover
+        onOpenChange={(open) => {
+          if (open) return;
+          undoManager.stopCapturing();
+          // What the picker ended on goes in the recent colors.
+          const now = useLiveValue.current;
+          if (now) remember(now);
+        }}
+      >
         <PopoverTrigger
           className="swatch ml-1.5 size-4 flex-none rounded-xs shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-default dark:shadow-[inset_0_0_0_1px_rgb(255_255_255/0.16)]"
           aria-label={`${label ?? "Color"}: open picker`}
@@ -424,6 +506,7 @@ export function ColorField({
         />
         <PopoverContent align="end" sideOffset={6} className="color-popover w-60 gap-3 [&_.react-colorful]:h-44 [&_.react-colorful]:w-full">
           <HexAlphaColorPicker color={hex} onChange={(c) => onChange(c, false)} />
+          <ColorTools hex={hex} current={shown} onPick={(c, viaSwatch) => (viaSwatch ? pickSwatch(c) : onChange(c, true))} />
           {tokens.length > 0 && (
             <div className="flex flex-col gap-1.5">
               <span className="text-2xs font-semibold text-muted-foreground">Variables</span>

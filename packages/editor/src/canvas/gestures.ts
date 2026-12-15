@@ -11,6 +11,7 @@
  */
 import type { PointerEvent as ReactPointerEvent } from "react";
 import {
+  attrsOf,
   createFrame,
   createInstance,
   frameInfo,
@@ -38,24 +39,25 @@ import {
   layerRect,
   rectOf,
   scaleOf,
-  snapRect,
-  snapTargets,
+  sceneFor,
+  snapScene,
   toWorld,
   toWorldRect,
   unionRect,
   viewportEl,
 } from "./geometry";
 import { elementFor, frameHosts } from "./renderer";
-import { framesIn } from "./frameGeometry";
+import { framesIn, hostsAt } from "./frameGeometry";
 import { chainOf, elementChildren, isHidden, isLocked, topLevelOnly } from "./selection";
 import { startTextEdit } from "./textEdit";
 import { currentFrames } from "../state/page";
-import { revealSelection } from "../commands/editing";
+import { duplicateInPlace, revealSelection } from "../commands/editing";
 import { setGesture } from "./shield";
 import { lineGeometry, lineHTML, polygonPath, serializePath, starPath, vectorHTML } from "@design/core";
 import { lineEndsOnScreen } from "./selection";
 import { constraintsOf, measure, placeStyles } from "./constraints";
 import { writeGeometry } from "../state/styleTarget";
+import { MOVE, POINT, snapBox, type SnapMode, type SnapScene, type XEdge, type YEdge } from "./snapping";
 
 const THRESHOLD = 3;
 type Point = { clientX: number; clientY: number };
@@ -79,16 +81,58 @@ export function track(
   const up = (ev: PointerEvent) => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
-    undoManager.stopCapturing(); // one gesture = one undo step
     useOverlay.getState().clear();
     onEnd?.(moved, ev);
+    undoManager.stopCapturing(); // one gesture = one undo step
   };
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
 }
 
 const px = (n: number) => `${Math.round(n)}px`;
-const noSnap = (ev: PointerEvent) => ev.ctrlKey || ev.metaKey;
+const noSnap = (ev: { ctrlKey: boolean; metaKey: boolean }) => ev.ctrlKey || ev.metaKey;
+
+type Pt = { x: number; y: number };
+
+/**
+ * Snapping for drawing in `container` (null: the canvas): the point a drag starts at, the box it
+ * draws (the corner under the pointer snaps; Shift draws a square, unsnapped) and a line's end.
+ * Nothing snaps in auto layout, where the new layer goes in the flow.
+ */
+function drawSnapper(container: string | null) {
+  const cEl = container ? elementFor(container) : null;
+  const flow = !!cEl && /flex|grid/.test(getComputedStyle(cEl).display);
+  const scene: SnapScene | null = flow ? null : snapScene(container, []);
+  const point = (p: Pt, ev: { ctrlKey: boolean; metaKey: boolean }): Pt => {
+    if (!scene || noSnap(ev)) {
+      useOverlay.getState().set({ snap: null });
+      return p;
+    }
+    const s = snapBox({ x: p.x, y: p.y, w: 0, h: 0 }, scene, POINT);
+    useOverlay.getState().set({ snap: s.draw });
+    return { x: p.x + s.dx, y: p.y + s.dy };
+  };
+  const box = (start: Pt, p: Pt, ev: PointerEvent): Rect => {
+    let w = Math.abs(p.x - start.x);
+    let h = Math.abs(p.y - start.y);
+    if (ev.shiftKey) w = h = Math.max(w, h);
+    const r = { x: p.x < start.x ? start.x - w : start.x, y: p.y < start.y ? start.y - h : start.y, w, h };
+    if (!scene || ev.shiftKey || noSnap(ev)) {
+      useOverlay.getState().set({ snap: null });
+      return r;
+    }
+    const x: XEdge = p.x < start.x ? "l" : "r";
+    const y: YEdge = p.y < start.y ? "t" : "b";
+    const s = snapBox(r, scene, { x: [x], y: [y], spacing: true, size: true });
+    if (x === "l") r.x += s.dx;
+    r.w += x === "l" ? -s.dx : s.dx;
+    if (y === "t") r.y += s.dy;
+    r.h += y === "t" ? -s.dy : s.dy;
+    useOverlay.getState().set({ snap: s.draw });
+    return r;
+  };
+  return { point, box };
+}
 
 // ---------- pan ----------
 
@@ -106,24 +150,33 @@ export function startPan(e: ReactPointerEvent) {
 
 // ---------- move ----------
 
-export function startMove(e: ReactPointerEvent, selection: string[]) {
+export function startMove(e: ReactPointerEvent, selection: string[], copy = false) {
   const ids = topLevelOnly(selection.filter((id) => getNode(doc, id) && !isLocked(id)));
   if (!ids.length) return;
   const free = ids.filter((id) => isFrame(getNode(doc, id)) || (elementFor(id) && isAbsoluteEl(elementFor(id)!)));
-  if (free.length === ids.length) return startFreeMove(e, ids);
+  if (free.length === ids.length) return startFreeMove(e, ids, copy);
   // Anything in normal flow: drag to reorder / reparent.
   return startReorder(
     e,
     ids.filter((id) => !free.includes(id)),
+    copy,
   );
 }
 
-function startFreeMove(e: ReactPointerEvent, ids: string[]) {
+/** Alt+drag: the copies move and the originals stay. Copies sit exactly where their originals are. */
+function copiesOf(ids: string[]): string[] {
+  const copies = duplicateInPlace(ids);
+  useEditor.getState().select(copies);
+  return copies;
+}
+
+function startFreeMove(e: ReactPointerEvent, ids0: string[], copy: boolean) {
+  let ids = ids0;
   const vr = viewportEl().getBoundingClientRect();
   const r0 = unionRect(ids.map((id) => layerRect(id, vr)).filter((r): r is Rect => !!r));
   if (!r0) return;
-  const targets = snapTargets(ids);
-  const starts = ids.map((id) => {
+  let scene = copy ? null : sceneFor(ids);
+  let starts = ids.map((id) => {
     const n = getNode(doc, id)!;
     if (isFrame(n)) {
       const f = frameInfo(doc, id);
@@ -132,42 +185,194 @@ function startFreeMove(e: ReactPointerEvent, ids: string[]) {
     const m = measure(id);
     return { id, frame: false, x0: m?.box.x ?? 0, y0: m?.box.y ?? 0, m, c: constraintsOf(id), scale: scaleOf(elementFor(id)!) };
   });
+  // Free layers (not frames) can leave their container: into another one, or out onto the canvas.
+  const layers = starts.every((s) => !s.frame);
+  const from = layers ? parentOf(getNode(doc, ids[0])!) : null;
+  let into: string | null | undefined;
 
-  track(e, (dxs, dys, ev) => {
-    let dx = dxs;
-    let dy = dys;
-    if (!noSnap(ev)) {
-      const s = snapRect({ ...r0, x: r0.x + dx, y: r0.y + dy }, targets);
-      dx += s.dx;
-      dy += s.dy;
-      useOverlay.getState().set({ guides: s.guides });
-    } else useOverlay.getState().set({ guides: [] });
-    if (ev.shiftKey) {
-      if (Math.abs(dx) > Math.abs(dy)) dy = 0;
-      else dx = 0;
-    }
-    doc.transact(() => {
-      for (const s of starts) {
-        const wx = dx / s.scale;
-        const wy = dy / s.scale;
-        if (s.frame) updateFrame(doc, s.id, { x: s.x0 + wx, y: s.y0 + wy }, LOCAL);
-        else if (s.m && s.c) {
-          // Moved in the terms of its constraints: pinned right stays pinned right, centered stays centered.
-          writeGeometry([s.id], placeStyles(s.c, { ...s.m.box, x: s.x0 + wx, y: s.y0 + wy }, s.m.parent, false));
-        }
+  track(
+    e,
+    (dxs, dys, ev) => {
+      if (!scene) {
+        // The first move of an Alt+drag makes the copies; what's moved from here on is them.
+        ids = copiesOf(ids);
+        starts = starts.map((s, i) => ({ ...s, id: ids[i] }));
+        scene = sceneFor(ids);
       }
-    }, LOCAL);
-  });
+      let dx = dxs;
+      let dy = dys;
+      // Shift keeps to one axis (decided before snapping, so snapping can't flip it).
+      const axis = ev.shiftKey ? (Math.abs(dx) > Math.abs(dy) ? "x" : "y") : null;
+      if (axis === "x") dy = 0;
+      if (axis === "y") dx = 0;
+      if (!noSnap(ev)) {
+        const mode: SnapMode = { ...MOVE, x: axis === "y" ? [] : MOVE.x, y: axis === "x" ? [] : MOVE.y };
+        const s = snapBox({ ...r0, x: r0.x + dx, y: r0.y + dy }, scene, mode, ev.altKey);
+        dx += s.dx;
+        dy += s.dy;
+        useOverlay.getState().set({ snap: s.draw });
+      } else useOverlay.getState().set({ snap: null });
+      doc.transact(() => {
+        for (const s of starts) {
+          const wx = dx / s.scale;
+          const wy = dy / s.scale;
+          if (s.frame) updateFrame(doc, s.id, { x: s.x0 + wx, y: s.y0 + wy }, LOCAL);
+          else if (s.m && s.c) {
+            // Moved in the terms of its constraints: pinned right stays pinned right, centered stays centered.
+            writeGeometry([s.id], placeStyles(s.c, { ...s.m.box, x: s.x0 + wx, y: s.y0 + wy }, s.m.parent, false));
+          }
+        }
+      }, LOCAL);
+      if (layers) {
+        into = newParentAt(ev.clientX, ev.clientY, ids, from);
+        useOverlay.getState().set({ dropTarget: into ?? null });
+      }
+    },
+    () => {
+      if (!layers || into === undefined) return;
+      try {
+        reparentFree(ids, into);
+      } catch (err) {
+        useEditor.getState().notify((err as Error).message);
+      }
+    },
+  );
 }
 
-function startReorder(e: ReactPointerEvent, ids: string[]) {
-  const moving = new Set(ids);
+/**
+ * Where free layers dragged to a point would go: another container under the pointer (one that
+ * places layers freely, not auto layout), null for the empty canvas, or undefined to stay put.
+ */
+function newParentAt(cx: number, cy: number, ids: string[], from: string | null): string | null | undefined {
+  const moving = ids.map((id) => elementFor(id)).filter((el): el is HTMLElement => !!el);
+  let under: string | null = null;
+  let overFrame = false;
+  for (const host of hostsAt(cx, cy)) {
+    overFrame = true;
+    const el = (host.shadowRoot?.elementsFromPoint(cx, cy) ?? []).find(
+      (el) => el.hasAttribute("data-id") && !moving.some((m) => m.contains(el)),
+    );
+    if (el) {
+      under = el.getAttribute("data-id");
+      break;
+    }
+  }
+  if (!under) return overFrame ? undefined : null;
+  let target = containerOf(under);
+  // Not into an instance (it would be reset), a locked layer or auto layout.
+  while (target && (instanceRootOf(doc, target) || isLocked(target))) target = containerOf(parentOf(getNode(doc, target)!));
+  // Only into what holds layers: frames, containers with layers in them, layers named as frames (not a plain rectangle).
+  while (target && !holdsLayers(target)) target = containerOf(parentOf(getNode(doc, target)!));
+  if (!target || target === from) return undefined;
+  const tEl = elementFor(target);
+  if (!tEl || /flex|grid/.test(getComputedStyle(tEl).display)) return undefined;
+  return target;
+}
+
+const holdsLayers = (id: string) => {
+  const n = getNode(doc, id)!;
+  return isFrame(n) || elementChildren(id).length > 0 || /^frame\b/i.test(attrsOf(n)?.get("data-name") ?? "");
+};
+
+/** Move free layers into `parent` (null: a new frame on the canvas) without moving them on screen. */
+function reparentFree(ids: string[], parent: string | null) {
+  const vr = viewportEl().getBoundingClientRect();
+  const boxes = ids.map((id) => {
+    const el = elementFor(id)!;
+    const k = scaleOf(el);
+    const r = el.getBoundingClientRect();
+    // The layout box (a turned layer's bounding box is bigger): centered on the same point.
+    const w = el.offsetWidth * k;
+    const h = el.offsetHeight * k;
+    return {
+      id,
+      x: r.left + r.width / 2 - w / 2 - vr.left,
+      y: r.top + r.height / 2 - h / 2 - vr.top,
+      W: el.offsetWidth,
+      H: el.offsetHeight,
+    };
+  });
+  doc.transact(() => {
+    let target = parent;
+    if (!target) {
+      // Out on the canvas: in a new frame around them (only frames sit on the canvas).
+      const u = unionRect(boxes.map((b) => ({ x: b.x, y: b.y, w: b.W, h: b.H })))!;
+      const zoom = useEditor.getState().camera.zoom;
+      const tl = toWorld(u.x, u.y);
+      const right = Math.max(...boxes.map((b) => b.x + b.W * zoom));
+      const bottom = Math.max(...boxes.map((b) => b.y + b.H * zoom));
+      target = createFrame(
+        doc,
+        {
+          name: ids.length === 1 ? layerName(doc, ids[0]) : "Frame",
+          html: "",
+          x: Math.round(tl.x),
+          y: Math.round(tl.y),
+          width: Math.max(1, Math.round((right - u.x) / zoom)),
+          height: Math.max(1, Math.round((bottom - u.y) / zoom)),
+          background: "transparent",
+          page: useEditor.getState().page ?? undefined,
+        },
+        LOCAL,
+      ).ids[0];
+      moveNodes(doc, ids, target, undefined, LOCAL);
+      for (const b of boxes)
+        setStyles(
+          doc,
+          [b.id],
+          {
+            position: "absolute",
+            left: px((b.x - u.x) / zoom),
+            top: px((b.y - u.y) / zoom),
+            right: null,
+            bottom: null,
+            width: px(b.W),
+            height: px(b.H),
+          },
+          LOCAL,
+        );
+      return;
+    }
+    moveNodes(doc, ids, target, undefined, LOCAL);
+    for (const b of boxes) {
+      const spot = spotIn(target, b);
+      if (!spot.absolute) continue;
+      setStyles(
+        doc,
+        [b.id],
+        {
+          position: "absolute",
+          left: px(spot.absolute.left),
+          top: px(spot.absolute.top),
+          right: null,
+          bottom: null,
+          width: px(b.W),
+          height: px(b.H),
+        },
+        LOCAL,
+      );
+    }
+  }, LOCAL);
+}
+
+function startReorder(e: ReactPointerEvent, ids0: string[], copy: boolean) {
+  let ids = ids0;
+  let moving = new Set(ids);
   const isMoving = (id: string) => chainOf(id).some((a) => moving.has(a));
   let drop: ReturnType<typeof dropAt> = null;
-  for (const id of ids) elementFor(id)?.classList.add("design-dragging");
+  let started = false;
+  const start = () => {
+    started = true;
+    if (copy) {
+      ids = copiesOf(ids);
+      moving = new Set(ids);
+    }
+    for (const id of ids) elementFor(id)?.classList.add("design-dragging");
+  };
   track(
     e,
     (_dx, _dy, ev) => {
+      if (!started) start();
       setGesture("is-dragging", true);
       drop = dropAt(ev.clientX, ev.clientY, moving, isMoving);
       useOverlay.getState().set({ insertion: drop?.line ?? null, dropTarget: drop?.parent ?? null });
@@ -207,7 +412,7 @@ export function startResize(e: ReactPointerEvent, id: string, handle: Handle) {
   const f0 = frame ? frameInfo(doc, id) : null;
   const horiz = handle.includes("e") || handle.includes("w");
   const vert = handle.includes("n") || handle.includes("s");
-  const targets = snapTargets([id]);
+  const scene = sceneFor([id]);
 
   track(e, (dxs, dys, ev) => {
     // New rect in screen space.
@@ -238,9 +443,11 @@ export function startResize(e: ReactPointerEvent, id: string, handle: Handle) {
       }
     }
     if (!noSnap(ev) && !ev.shiftKey) {
-      const s = snapRect({ x, y, w, h }, targets, {
+      const s = snapBox({ x, y, w, h }, scene, {
         x: handle.includes("e") ? ["r"] : handle.includes("w") ? ["l"] : [],
         y: handle.includes("s") ? ["b"] : handle.includes("n") ? ["t"] : [],
+        spacing: true,
+        size: true,
       });
       if (handle.includes("e")) w += s.dx;
       if (handle.includes("w")) {
@@ -252,8 +459,8 @@ export function startResize(e: ReactPointerEvent, id: string, handle: Handle) {
         y += s.dy;
         h -= s.dy;
       }
-      useOverlay.getState().set({ guides: s.guides });
-    }
+      useOverlay.getState().set({ snap: s.draw });
+    } else useOverlay.getState().set({ snap: null });
     const W = Math.max(1, w / scale);
     const H = Math.max(1, h / scale);
     const ox = (x - r0.x) / scale; // how far the left/top edge moved, in CSS px
@@ -349,28 +556,20 @@ const DEFAULTS = {
 
 /** Drag (or click) with the frame / rectangle / ellipse tool. Shift draws a square or circle. */
 export function startDrawShape(e: ReactPointerEvent, kind: "frame" | "rect" | "ellipse", hit: string | null) {
-  const start = clientToViewport(e.clientX, e.clientY);
   const container = containerOf(hit);
+  const snapper = drawSnapper(container);
+  const start = snapper.point(clientToViewport(e.clientX, e.clientY), e);
+  let last: Rect | null = null;
   track(
     e,
-    (dx, dy) => {
-      useOverlay.getState().set({
-        draft: { x: Math.min(start.x, start.x + dx), y: Math.min(start.y, start.y + dy), w: Math.abs(dx), h: Math.abs(dy) },
-      });
+    (_dx, _dy, ev) => {
+      last = snapper.box(start, clientToViewport(ev.clientX, ev.clientY), ev);
+      useOverlay.getState().set({ draft: last });
     },
-    (moved, ev) => {
-      const end = clientToViewport(ev.clientX, ev.clientY);
+    (moved) => {
       const d = DEFAULTS[kind];
       const zoom = useEditor.getState().camera.zoom;
-      const screen = moved
-        ? { x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), w: Math.abs(end.x - start.x), h: Math.abs(end.y - start.y) }
-        : { x: start.x, y: start.y, w: d.w * zoom, h: d.h * zoom };
-      if (moved && ev.shiftKey) {
-        const side = Math.max(screen.w, screen.h);
-        if (end.x < start.x) screen.x = start.x - side;
-        if (end.y < start.y) screen.y = start.y - side;
-        screen.w = screen.h = side;
-      }
+      const screen = moved && last ? last : { x: start.x, y: start.y, w: d.w * zoom, h: d.h * zoom };
       const style = `background: ${d.background}${kind === "ellipse" ? "; border-radius: 50%" : ""}`;
       const W = Math.max(1, Math.round(screen.w / zoom));
       const H = Math.max(1, Math.round(screen.h / zoom));
@@ -395,23 +594,20 @@ export function startDrawShape(e: ReactPointerEvent, kind: "frame" | "rect" | "e
 
 /** Drag with the polygon or star tool (Shift: as wide as tall). A click makes a 100×100 one. */
 export function startDrawPolygon(e: ReactPointerEvent, kind: "polygon" | "star", hit: string | null) {
-  const start = clientToViewport(e.clientX, e.clientY);
   const container = containerOf(hit);
+  const snapper = drawSnapper(container);
+  const start = snapper.point(clientToViewport(e.clientX, e.clientY), e);
+  let last: Rect | null = null;
   track(
     e,
-    (dx, dy, ev) => {
-      let w = Math.abs(dx),
-        h = Math.abs(dy);
-      if (ev.shiftKey) w = h = Math.max(w, h);
-      useOverlay.getState().set({ draft: { x: dx < 0 ? start.x - w : start.x, y: dy < 0 ? start.y - h : start.y, w, h } });
+    (_dx, _dy, ev) => {
+      last = snapper.box(start, clientToViewport(ev.clientX, ev.clientY), ev);
+      useOverlay.getState().set({ draft: last });
     },
-    (moved, ev) => {
+    (moved) => {
       const zoom = useEditor.getState().camera.zoom;
-      const end = clientToViewport(ev.clientX, ev.clientY);
-      let w = moved ? Math.abs(end.x - start.x) : 100 * zoom,
-        h = moved ? Math.abs(end.y - start.y) : 100 * zoom;
-      if (moved && ev.shiftKey) w = h = Math.max(w, h);
-      const screen = { x: moved && end.x < start.x ? start.x - w : start.x, y: moved && end.y < start.y ? start.y - h : start.y, w, h };
+      const screen = moved && last ? last : { x: start.x, y: start.y, w: 100 * zoom, h: 100 * zoom };
+      const { w, h } = screen;
       const W = Math.max(2, Math.round(w / zoom)),
         H = Math.max(2, Math.round(h / zoom));
       const path = kind === "polygon" ? polygonPath(W, H, 3) : starPath(W, H, 5, 0.38);
@@ -433,21 +629,25 @@ export function startDrawPolygon(e: ReactPointerEvent, kind: "polygon" | "star",
 
 /** Drag with the line or arrow tool. Shift keeps the angle to steps of 45°. */
 export function startDrawLine(e: ReactPointerEvent, kind: "line" | "arrow", hit: string | null) {
-  const start = clientToViewport(e.clientX, e.clientY);
   const container = containerOf(hit);
-  const endOf = (ev: PointerEvent, moved: boolean) => {
-    if (!moved) return { x: start.x + 160 * useEditor.getState().camera.zoom, y: start.y };
+  const snapper = drawSnapper(container);
+  const start = snapper.point(clientToViewport(e.clientX, e.clientY), e);
+  let last: Pt | null = null;
+  const endOf = (ev: PointerEvent) => {
     const p = clientToViewport(ev.clientX, ev.clientY);
-    return ev.shiftKey ? snapAngle(start, p, 45) : p;
+    if (!ev.shiftKey) return snapper.point(p, ev);
+    useOverlay.getState().set({ snap: null });
+    return snapAngle(start, p, 45);
   };
   track(
     e,
     (_dx, _dy, ev) => {
-      const p = endOf(ev, true);
+      const p = endOf(ev);
+      last = p;
       useOverlay.getState().set({ draftLine: { x1: start.x, y1: start.y, x2: p.x, y2: p.y, arrow: kind === "arrow" } });
     },
-    (moved, ev) => {
-      const end = endOf(ev, moved);
+    (moved) => {
+      const end = moved && last ? last : { x: start.x + 160 * useEditor.getState().camera.zoom, y: start.y };
       const heads = kind === "arrow" ? "end" : "none";
       const vr = viewportEl().getBoundingClientRect();
       let id: string | null = null;
@@ -519,9 +719,19 @@ export function startEndpointDrag(e: ReactPointerEvent, id: string, which: "star
   });
   const fixed = which === "start" ? toParent(ends.b.x, ends.b.y) : toParent(ends.a.x, ends.a.y);
   const sw = parseFloat(getComputedStyle(el).strokeWidth) || el.offsetHeight || 2;
+  // The end snaps like a point (not to the line itself).
+  const scene = snapScene(parentOf(getNode(doc, id)!), [id]);
+  const vr = viewportEl().getBoundingClientRect();
   track(e, (_dx, _dy, ev) => {
     let p = toParent(ev.clientX, ev.clientY);
-    if (ev.shiftKey) p = snapAngle(fixed, p, 15);
+    if (ev.shiftKey) {
+      p = snapAngle(fixed, p, 15);
+      useOverlay.getState().set({ snap: null });
+    } else if (!noSnap(ev)) {
+      const s = snapBox({ x: ev.clientX - vr.left, y: ev.clientY - vr.top, w: 0, h: 0 }, scene, POINT);
+      useOverlay.getState().set({ snap: s.draw });
+      p = toParent(ev.clientX + s.dx, ev.clientY + s.dy);
+    } else useOverlay.getState().set({ snap: null });
     const [a, b] = which === "start" ? [p, fixed] : [fixed, p];
     writeGeometry([id], { ...lineGeometry(a, b, sw), right: null, bottom: null, position: "absolute" });
   });

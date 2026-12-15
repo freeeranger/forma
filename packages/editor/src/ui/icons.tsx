@@ -11,9 +11,6 @@ import {
   AlignHorizontalCenterIcon,
   AlignHorizontalSpaceAroundIcon,
   AlignHorizontalSpaceBetweenIcon,
-  SecurityIcon,
-  TextAlignLeftIcon,
-  TextAlignRightIcon,
   AlignStartHorizontalIcon,
   AlignStartVerticalIcon,
   AlignVerticalCenterIcon,
@@ -23,6 +20,7 @@ import {
   ArrowDownToLineIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
+  ChevronUpIcon,
   ArrowUp02Icon,
   ArrowUpToLineIcon,
   BlendIcon,
@@ -48,6 +46,8 @@ import {
   CornerUpRightIcon,
   CrosshairIcon,
   Cursor01Icon,
+  CursorMagicSelection02Icon,
+  DashboardSquare02Icon,
   Delete02Icon,
   DiamondIcon,
   DownloadIcon,
@@ -55,13 +55,17 @@ import {
   EyeIcon,
   EyeOffIcon,
   FileAddIcon,
+  FileCodeIcon,
   FileTextIcon,
+  FlipHorizontalIcon,
+  FlipVerticalIcon,
   FolderIcon,
   FolderOpenIcon,
   FrameIcon,
   GaugeIcon,
   Grid2x2Icon,
   Grid3x3Icon,
+  GridIcon,
   GroupIcon,
   HandIcon,
   HeadingIcon,
@@ -106,6 +110,7 @@ import {
   PencilIcon,
   PilcrowIcon,
   PinIcon,
+  PipetteIcon,
   PlayIcon,
   PlusIcon,
   PuzzleIcon,
@@ -116,9 +121,12 @@ import {
   RotateCwIcon,
   Rows2Icon,
   Rows3Icon,
+  RulerIcon,
   ScanIcon,
   ScissorsIcon,
   SearchIcon,
+  SearchReplaceIcon,
+  SecurityIcon,
   SendToBackIcon,
   SettingsIcon,
   ShapesIcon,
@@ -127,6 +135,7 @@ import {
   SmartphoneIcon,
   SparkleIcon,
   SplineIcon,
+  SquareArrowExpand01Icon,
   SquareCheckIcon,
   SquareDashedIcon,
   SquareIcon,
@@ -144,12 +153,15 @@ import {
   TabletIcon,
   TextAlignCenterIcon,
   TextAlignJustifyCenterIcon,
+  TextAlignLeftIcon,
+  TextAlignRightIcon,
   TextWrapIcon,
   ToggleRightIcon,
   TriangleIcon,
   TypeIcon,
   UnderlineIcon,
   Undo02Icon,
+  UnfoldLessIcon,
   UnfoldMoreIcon,
   UngroupIcon,
   Unlink02Icon,
@@ -334,3 +346,16 @@ export const X = make(XIcon, "X");
 export const ZoomIn = make(ZoomInIcon, "ZoomIn");
 export const ZoomOut = make(ZoomOutIcon, "ZoomOut");
 export { Check as CheckIcon, ChevronDown as ChevronDownIcon, Minus as MinusIcon };
+export const Scale = make(SquareArrowExpand01Icon, "Scale");
+export const FlipHorizontal = make(FlipHorizontalIcon, "FlipHorizontal");
+export const FlipVertical = make(FlipVerticalIcon, "FlipVertical");
+export const Pipette = make(PipetteIcon, "Pipette");
+export const Ruler = make(RulerIcon, "Ruler");
+export const SearchReplace = make(SearchReplaceIcon, "SearchReplace");
+export const PixelGrid = make(GridIcon, "PixelGrid");
+export const Outline = make(SquareDashedIcon, "Outline");
+export const SelectMatching = make(CursorMagicSelection02Icon, "SelectMatching");
+export const CollapseAll = make(UnfoldLessIcon, "CollapseAll");
+export const FileCode = make(FileCodeIcon, "FileCode");
+export const Tidy = make(DashboardSquare02Icon, "Tidy");
+export const ChevronUp = make(ChevronUpIcon, "ChevronUp");

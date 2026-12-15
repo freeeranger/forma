@@ -18,8 +18,9 @@ import { MenuButton, tidy } from "../ui/Menu";
 
 /** Tools in the toolbar, in groups (separators between them). */
 const TOOL_GROUPS: Tool[][] = [["move", "hand"], ["frame", "rect", "pen", "text", "image"], ["comment"]];
-/** The shape tools share one toolbar button (the last one used) with a menu of all of them. */
+/** The shape tools share one toolbar button (the last one used) with a menu of all of them; so do move and scale. */
 const SHAPES: Tool[] = ["rect", "line", "arrow", "ellipse", "polygon", "star"];
+const MOVES: Tool[] = ["move", "scale"];
 const toolAction = (t: Tool) => ACTIONS.find((a) => a.id === `tool.${t}`)!;
 /** Toolbar buttons: 32px, 16px icons. */
 const ICON = "size-4";
@@ -29,16 +30,16 @@ const SPLIT =
 /** The active tool is solid, like a pressed key; toggles elsewhere use the soft look. */
 const PRESSED = "aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary-hover";
 
-/** Rectangle, line, arrow and ellipse: one button for the last shape used, and a menu for the others. */
-function ShapeTools() {
+/** One button for the last tool of a set used, and a menu for the others (shapes; move and scale). */
+function SplitTools({ tools, label }: { tools: Tool[]; label: string }) {
   const tool = useEditor((s) => s.tool);
-  const [last, setLast] = useState<Tool>("rect");
+  const [last, setLast] = useState<Tool>(tools[0]);
   useEffect(() => {
-    if (SHAPES.includes(tool)) setLast(tool);
-  }, [tool]);
+    if (tools.includes(tool)) setLast(tool);
+  }, [tool, tools]);
   const a = toolAction(last);
   const Icon = a.icon!;
-  const active = SHAPES.includes(tool);
+  const active = tools.includes(tool);
   return (
     <div className="flex items-center">
       <Button
@@ -55,11 +56,11 @@ function ShapeTools() {
         <Icon className={ICON} />
       </Button>
       <MenuButton
-        label="Shape tools"
+        label={label}
         side="top"
         className={cn(SPLIT, active && "bg-primary text-primary-foreground hover:bg-primary-hover hover:text-primary-foreground")}
         items={() =>
-          SHAPES.map((t) => {
+          tools.map((t) => {
             const s = toolAction(t);
             return { label: s.label, icon: s.icon, keys: s.keys, checked: tool === t, run: s.run };
           })
@@ -215,7 +216,8 @@ export function Tools() {
         <Fragment key={gi}>
           {gi > 0 && <span className="mx-1 h-5 w-px flex-none bg-border" aria-hidden />}
           {g.map((t) => {
-            if (t === "rect") return <ShapeTools key="shapes" />;
+            if (t === "rect") return <SplitTools key="shapes" tools={SHAPES} label="Shape tools" />;
+            if (t === "move") return editable ? <SplitTools key="moves" tools={MOVES} label="Move tools" /> : toolButton(t);
             if (t === "pen")
               return (
                 <Fragment key="pen">

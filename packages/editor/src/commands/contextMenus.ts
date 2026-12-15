@@ -4,7 +4,7 @@ import { canEditPoints, startVectorEdit } from "../canvas/vector";
 import { isVector } from "../canvas/selection";
 import { AlignStartVertical, ArrowRightLeft, FileText, Layers, MessageSquarePlus, Pencil, Play, Trash2 } from "@/ui/icons";
 import { frameInfo, frameOf, getNode, isFrame, layerName, listPages } from "@design/core";
-import { SquaresUnite } from "@/ui/icons";
+import { ClipboardPaste, Copy, SelectMatching, SquaresUnite } from "@/ui/icons";
 import type { BoolOp } from "@design/core";
 import { setBooleanPreview } from "../canvas/shapeBuilder";
 import { ALIGN_ACTIONS, BOOL_ACTIONS, item as anyItem, preview, togglePanels } from "./actions";
@@ -34,6 +34,40 @@ function commentAt(client: { x: number; y: number }, hit: string | null) {
  * Align and distribute as a submenu, each disabled when it can't apply. The right-click
  * menu leaves it out when none can (`always` keeps it, for the main menu).
  */
+/** Copy as: HTML, PNG, SVG, and the layer's properties. */
+export function copySubmenu(): MenuItem {
+  return {
+    label: "Copy as",
+    icon: Copy,
+    submenu: tidy([item("edit.copyCode"), item("edit.copyPNG"), item("edit.copySVG"), "separator", item("edit.copyProperties")]),
+  };
+}
+
+/** Paste in place, over the selection, or properties only. */
+export function pasteSubmenu(): MenuItem {
+  return {
+    label: "Paste as",
+    icon: ClipboardPaste,
+    submenu: tidy([item("edit.pasteInPlace"), item("edit.pasteReplace"), item("edit.pasteProperties")]),
+  };
+}
+
+/** Select layers like the selection: all alike, or by fill, stroke, font or component. */
+export function selectMatchingSubmenu(): MenuItem {
+  return {
+    label: "Select matching",
+    icon: SelectMatching,
+    submenu: tidy([
+      item("edit.selectMatching", { label: "Matching layers" }),
+      "separator",
+      item("edit.selectSameFill", { label: "Same fill" }),
+      item("edit.selectSameStroke", { label: "Same stroke" }),
+      item("edit.selectSameFont", { label: "Same font" }),
+      item("edit.selectSameInstance", { label: "Same component" }),
+    ]),
+  };
+}
+
 export function alignSubmenu(always = false): MenuItem | null {
   const entries = ALIGN_ACTIONS.map((id) => anyItem(id));
   if (!canEdit() || (!always && !entries.some((e) => e && !e.disabled))) return null;
@@ -83,7 +117,8 @@ export function selectionMenu(opts: { at?: { x: number; y: number }; hit?: strin
     item("edit.copy"),
     item("edit.cut"),
     item("edit.paste", { label: "Paste here" }),
-    item("edit.copyCode"),
+    copySubmenu(),
+    pasteSubmenu(),
     item("edit.duplicate"),
     item("edit.delete", { danger: true }),
     "separator",
@@ -104,12 +139,17 @@ export function selectionMenu(opts: { at?: { x: number; y: number }; hit?: strin
         keys: isVector(ids[0]) ? "Enter" : undefined,
         run: () => void startVectorEdit(ids[0]),
       },
+    selectMatchingSubmenu(),
     item("edit.rename"),
     item("view.selection"),
     "separator",
     item("arrange.group"),
+    item("arrange.frame"),
     item("arrange.ungroup"),
     item("arrange.autoLayout"),
+    item("arrange.tidy"),
+    item("arrange.flipH"),
+    item("arrange.flipV"),
     alignSubmenu(),
     "separator",
     booleanSubmenu(),

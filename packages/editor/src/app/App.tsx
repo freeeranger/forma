@@ -1,4 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
+import { Rulers } from "../canvas/Rulers";
+import { FindBar } from "./FindBar";
+import { RenameDialog } from "../dialogs/RenameDialog";
 import { getNode, pasteHTML } from "@design/core";
 import { api, fileId } from "../lib/api";
 import { Canvas } from "../canvas/Canvas";
@@ -64,6 +67,8 @@ function Dialogs() {
       return <QuickActions />;
     case "brief":
       return <BriefDialog />;
+    case "rename":
+      return <RenameDialog />;
     case "share":
       return hosted && fileId && file ? (
         <ShareDialog
@@ -238,6 +243,8 @@ export function App() {
           ))}
         <main className="canvas-area @container relative flex min-w-0 flex-1" aria-label="Canvas">
           <Canvas />
+          <Rulers />
+          <FindBar />
           <FloatingChrome />
           <FollowIndicator />
           <AgentBar />

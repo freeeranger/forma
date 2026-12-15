@@ -114,13 +114,15 @@ test("constraints, grid, breakpoints and states @browsers", async ({ call, edito
       /left: 1040px/.test(stretched) && /right: 40px/.test(stretched) && !/width:/.test(stretched),
       `Left & right pins both sides and lets the width follow (${stretched})`,
     );
-    // Moving keeps the constraint: drag the badge left by 100 screen px.
+    // Moving keeps the constraint: drag the badge left by 100 screen px (Ctrl: no snapping, so it keeps its height).
     const r0 = (await rectOf(badge))!;
     await page.mouse.move(r0.x + r0.w / 2, r0.y + r0.h / 2);
     await page.mouse.down();
+    await page.keyboard.down("Control");
     await page.mouse.move(r0.x + r0.w / 2 - 50, r0.y + r0.h / 2, { steps: 4 });
     await page.mouse.move(r0.x + r0.w / 2 - 100, r0.y + r0.h / 2 + 0.4, { steps: 4 });
     await page.mouse.up();
+    await page.keyboard.up("Control");
     await settle(page);
     const moved = await styleOf(badge);
     check(
