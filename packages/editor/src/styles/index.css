@@ -283,6 +283,18 @@
   display: block;
   cursor: grabbing;
 }
+/* Fingers: selection handles and line ends take a press around them, not just on their few pixels. */
+@media (any-pointer: coarse) {
+  .handle::before,
+  .line-end::before {
+    content: "";
+    position: absolute;
+    inset: -10px;
+  }
+}
+.viewport {
+  -webkit-touch-callout: none;
+}
 .is-scrubbing .gesture-shield {
   display: block;
   cursor: ew-resize;

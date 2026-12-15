@@ -8,8 +8,8 @@
 import { useEditor, type Camera } from "../state/store";
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-const MIN_ZOOM = 0.02;
-const MAX_ZOOM = 16;
+export const MIN_ZOOM = 0.02;
+export const MAX_ZOOM = 16;
 /** Time constant of the glide: ~95% of the way after 3τ. */
 const TAU = 55;
 

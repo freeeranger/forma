@@ -49,6 +49,7 @@ import { layerRect } from "./geometry";
 import { SelectionAnnouncer } from "./SelectionAnnouncer";
 import { Variations } from "./Variations";
 import { onCanvasWheel } from "./wheel";
+import { attachTouch, type TouchActions } from "./touch";
 import { drawnCamera, onCameraRest } from "./motion";
 import "./culling";
 import { useChanges } from "../state/changes";
@@ -157,6 +158,10 @@ export function Canvas() {
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
+  // Fingers: pinch to zoom, long press for the menu, double tap (touch.ts).
+  const touchActions = useRef<TouchActions>(null!);
+  useEffect(() => attachTouch(viewport.current!, () => touchActions.current), []);
+
   // Space held = temporary hand tool.
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -229,13 +234,17 @@ export function Canvas() {
       return;
     }
 
+    // A finger on empty canvas (or a frame's background) pans; a tap there selects as a click would.
+    const touch = e.pointerType === "touch" && (st.tool === "move" || st.tool === "scale");
     if (!hit) {
+      if (touch) return startPan(e, () => st.select([]));
       if (!e.shiftKey) st.select([]);
       return startMarquee(e, null, e.shiftKey);
     }
     const target = hit.label ? hit.id : e.metaKey || e.ctrlKey ? hit.id : resolveClick(hit.id, st.selection);
     // Dragging on a frame's empty background selects layers inside it.
     if (!hit.label && target === hit.id && isFrame(getNode(doc, target)) && !st.selection.includes(target) && !e.shiftKey) {
+      if (touch) return startPan(e, () => st.select(target));
       return startMarquee(e, target, false);
     }
     if (e.shiftKey) {
@@ -256,9 +265,10 @@ export function Canvas() {
     if ((e.target as Element).closest?.(".frame-host")) e.preventDefault();
   };
 
-  const onDoubleClick = (e: ReactMouseEvent) => {
+  const onDoubleClick = (e: ReactMouseEvent) => doubleClick(e.nativeEvent);
+  const doubleClick = (e: MouseEvent) => {
     if (useEditor.getState().vectorEdit && vectorDoubleClick(e)) return;
-    const hit = hitFromEvent(e.nativeEvent);
+    const hit = hitFromEvent(e);
     if (!hit || hit.label) return;
     const st = useEditor.getState();
     // Double-click a selected vector, polygon or star: edit its points.
@@ -290,7 +300,7 @@ export function Canvas() {
   };
 
   /** The right-click menu; from the keyboard (Shift+F10, the Menu key) it opens at the selection. */
-  const openMenu = (pointer: { x: number; y: number; event: Event } | null) => {
+  const openMenu = (pointer: { x: number; y: number; event?: Event } | null) => {
     const st = useEditor.getState();
     if (st.editing) return;
     let at: { x: number; y: number };
@@ -302,7 +312,10 @@ export function Canvas() {
       hit = st.selection[0] ?? null;
     } else {
       at = { x: pointer.x, y: pointer.y };
-      const h = hitFromEvent(pointer.event);
+      // A long press (touch.ts) comes after its event was dispatched: find what's under the finger instead.
+      const h = pointer.event
+        ? hitFromEvent(pointer.event)
+        : ((id) => (id ? { id, label: false } : null))(hitAtPoint(pointer.x, pointer.y));
       hit = h?.id ?? null;
       if (h) {
         const target = h.label ? h.id : resolveClick(h.id, st.selection);
@@ -313,6 +326,7 @@ export function Canvas() {
     const items = useEditor.getState().selection.length ? selectionMenu({ at, hit }) : canvasMenu(at);
     openContextMenu(at, items, "Canvas menu", !pointer);
   };
+  touchActions.current = { menu: (x, y) => openMenu({ x, y }), doubleTap: doubleClick };
   const onContextMenu = (e: ReactMouseEvent) => {
     e.preventDefault();
     // Chromium sends a contextmenu event at 0,0 for Shift+F10 when the key isn't handled first.

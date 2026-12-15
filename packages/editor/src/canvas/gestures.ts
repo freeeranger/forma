@@ -60,33 +60,72 @@ import { writeGeometry } from "../state/styleTarget";
 import { MOVE, POINT, snapBox, type SnapMode, type SnapScene, type XEdge, type YEdge } from "./snapping";
 
 const THRESHOLD = 3;
-type Point = { clientX: number; clientY: number };
+/** A finger is less exact than a mouse or a pen: it has to move further before a tap becomes a drag. */
+const TOUCH_THRESHOLD = 8;
+type Point = { clientX: number; clientY: number; pointerId?: number; pointerType?: string };
+
+/** The drag in progress, so a second finger (touch.ts) can stop it before it does anything. */
+let current: { pointerId: number | undefined; cancel: () => void } | null = null;
+
+/**
+ * Stop the drag in progress, as if it hadn't started when it hasn't moved yet; when it has,
+ * it ends where it is. Returns whether there was one.
+ */
+export function cancelDrag(): boolean {
+  if (!current) return false;
+  current.cancel();
+  return true;
+}
 
 export function track(
   e: Point,
   onMove: (dx: number, dy: number, ev: PointerEvent) => void,
   onEnd?: (moved: boolean, ev: PointerEvent) => void,
 ) {
+  current?.cancel();
   const sx = e.clientX;
   const sy = e.clientY;
+  const threshold = e.pointerType === "touch" ? TOUCH_THRESHOLD : THRESHOLD;
   let moved = false;
+  let last: PointerEvent | null = null;
+  // Only the pointer that started the drag moves it (another finger, or a mouse next to a pen, doesn't).
+  const mine = (ev: PointerEvent) => e.pointerId === undefined || ev.pointerId === e.pointerId;
   const move = (ev: PointerEvent) => {
+    if (!mine(ev)) return;
+    last = ev;
     // The canvas doesn't see the pointer under a drag's shield (shield.ts): share it from here.
     const p = clientToViewport(ev.clientX, ev.clientY);
     sendPresence(toWorld(p.x, p.y));
-    if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < THRESHOLD) return;
+    if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < threshold) return;
     moved = true;
     onMove(ev.clientX - sx, ev.clientY - sy, ev);
   };
-  const up = (ev: PointerEvent) => {
+  const stop = () => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
+    if (current === self) current = null;
     useOverlay.getState().clear();
-    onEnd?.(moved, ev);
+  };
+  const up = (ev: PointerEvent) => {
+    if (!mine(ev)) return;
+    stop();
+    // A cancelled pointer (the browser took it over) ends the drag where it is, never as a click.
+    if (ev.type === "pointerup" || moved) onEnd?.(moved, ev);
     undoManager.stopCapturing(); // one gesture = one undo step
   };
+  const self = {
+    pointerId: e.pointerId,
+    cancel: () => {
+      stop();
+      if (moved && last) onEnd?.(true, last);
+      undoManager.stopCapturing();
+    },
+  };
+  current = self;
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
 }
 
 const px = (n: number) => `${Math.round(n)}px`;
@@ -136,7 +175,8 @@ function drawSnapper(container: string | null) {
 
 // ---------- pan ----------
 
-export function startPan(e: ReactPointerEvent) {
+/** Drag to pan. `onTap`: what a press that doesn't move does (a finger on empty canvas pans, but a tap there deselects). */
+export function startPan(e: ReactPointerEvent, onTap?: () => void) {
   const { camera, setCamera } = useEditor.getState();
   track(
     e,
@@ -144,7 +184,10 @@ export function startPan(e: ReactPointerEvent) {
       setGesture("is-panning", true);
       setCamera({ ...camera, x: camera.x + dx, y: camera.y + dy });
     },
-    () => setGesture("is-panning", false),
+    (moved) => {
+      setGesture("is-panning", false);
+      if (!moved) onTap?.();
+    },
   );
 }
 
