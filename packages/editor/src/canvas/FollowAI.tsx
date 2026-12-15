@@ -48,7 +48,7 @@ export function FollowPill() {
   return (
     // `follow-indicator`: a test hook.
     <div
-      className="follow-indicator flex items-center gap-1 rounded-full bg-ai py-0.5 pr-0.5 pl-2.5 text-2xs font-medium whitespace-nowrap text-white shadow-overlay dark:bg-violet-700"
+      className="follow-indicator flex items-center gap-1 rounded-full bg-primary py-0.5 pr-0.5 pl-2.5 text-2xs font-medium whitespace-nowrap text-white shadow-overlay"
       role="status"
       title={paused ? "Following resumes when you stop moving the view" : undefined}
     >

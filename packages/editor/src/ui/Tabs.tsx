@@ -28,17 +28,16 @@ export function PanelTabs<T extends string>({
 }) {
   return (
     <TabsPrimitive.Root value={value} onValueChange={(v) => onChange(v as T)} className={cn("flex min-h-0 flex-1 flex-col", className)}>
-      <div className="flex flex-none items-center gap-0.5 border-b pr-1.5 pl-2">
-        <TabsPrimitive.List aria-label={label} activateOnFocus className="flex h-9 min-w-0 flex-1 items-stretch gap-0.5">
+      <div className="flex h-10 flex-none items-center gap-0.5 border-b pr-1.5 pl-2">
+        <TabsPrimitive.List aria-label={label} activateOnFocus className="flex min-w-0 flex-1 items-center gap-0.5">
           {tabs.map((t) => (
             <TabsPrimitive.Tab
               key={t.id}
               value={t.id}
               className={cn(
-                "relative px-2 text-xs font-semibold text-muted-foreground outline-none hover:text-foreground",
-                "after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-transparent",
-                "data-active:text-foreground data-active:after:bg-primary",
-                "focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                "h-7 cursor-pointer rounded-md px-2 text-xs font-medium text-muted-foreground outline-none hover:text-foreground",
+                "data-active:bg-muted data-active:text-foreground",
+                "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
               )}
             >
               {t.label}

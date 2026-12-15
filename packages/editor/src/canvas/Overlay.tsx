@@ -12,7 +12,7 @@ import { isLine, lineEndsOnScreen } from "./selection";
 import { guideShapesAt, guidesOf, type GuideShapes } from "./guides";
 import { HANDLES, type Handle } from "./gestures";
 import { FastRect } from "./FastRect";
-import { Sparkles } from "@/ui/icons";
+import { Sparkle } from "@/ui/icons";
 import { withKeys } from "../commands/keys";
 
 // Static class strings (the overlay re-renders often, so nothing is computed per box).
@@ -399,8 +399,8 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
             // The fade runs on its own (a CSS animation, started where it is now): no measuring while it fades.
             style={{ ...box(r), animation: `agent-fade ${AGENT_MS}ms linear ${Math.min(0, r.at - now)}ms forwards` }}
           >
-            {/* Top right: the top left is where frame names and people's tags go. A fixed deep violet: --of-ai is too light for white text in dark mode. */}
-            {i === 0 && <span className={`agent-tag ${TAG} -right-0.5 bg-violet-700 px-1.5`}>{r.label}</span>}
+            {/* Top right: the top left is where frame names and people's tags go. The accent fill: --of-ai is too light for white text in dark mode. */}
+            {i === 0 && <span className={`agent-tag ${TAG} -right-0.5 bg-primary px-1.5`}>{r.label}</span>}
           </div>
         ))}
         {m.arrows.length > 0 && (
@@ -550,7 +550,7 @@ function AskAI({ r }: { r: Rect }) {
         st.set({ chatOpen: true, chatFocusRequest: st.chatFocusRequest + 1 });
       }}
     >
-      <Sparkles className="size-3" aria-hidden />
+      <Sparkle className="size-3" aria-hidden />
       Ask AI
     </button>
   );

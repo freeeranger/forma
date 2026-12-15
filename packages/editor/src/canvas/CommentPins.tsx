@@ -61,8 +61,8 @@ export function CommentPins() {
           className={
             PIN +
             (open ? ` ${OPEN}` : "") +
-            // White text: violet-600 keeps it readable where --of-ai turns light (dark mode).
-            (c.ai ? " is-ai bg-ai text-white dark:bg-violet-600" : " bg-primary text-primary-foreground") +
+            // White text on the accent fill (--of-ai is a lighter text tone in dark mode).
+            (c.ai ? " is-ai bg-primary text-white" : " bg-primary text-primary-foreground") +
             (unread ? " is-unread" : "") +
             (c.resolved ? " is-resolved" : "")
           }

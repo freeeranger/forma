@@ -22,7 +22,7 @@ import {
 } from "../panels/chat/settings";
 import { relativeDate } from "../panels/chat/elements/history";
 import { ModelPicker } from "../panels/chat/ModelPicker";
-import { Bot, Check, CircleAlert, Copy, Import, RefreshCw, Search, SlidersHorizontal, Sparkles, X } from "@/ui/icons";
+import { Bot, Check, CircleAlert, Copy, Import, RefreshCw, Search, SlidersHorizontal, Sparkle, X } from "@/ui/icons";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { Code, type Lang } from "@/ui/highlight";
@@ -53,7 +53,7 @@ export function SettingsDialog() {
     {
       id: "ai",
       label: "AI chat",
-      icon: Sparkles,
+      icon: Sparkle,
       keywords: "model provider claude code api key anthropic openai gpt openrouter local ollama lm studio",
     },
     ...(design

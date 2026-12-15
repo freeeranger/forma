@@ -1,8 +1,9 @@
 /**
- * The top of the right panel (like Figma): who's here, the AI's changes, comments, the AI chat,
- * preview, share and zoom. With the right panel hidden it floats at the canvas's top right.
+ * The top of the right panel (like Figma): who's here, comments and the AI chat on the left; the
+ * AI's undo, preview, share and the panel toggle on the right. Zoom sits at the end of the tab row
+ * below; with the right panel hidden, this row floats at the canvas's top right and has it too.
  */
-import { ChevronDown, MessageSquare, PanelRightOpen, Play, Redo2, Share2, Sparkles, Undo2 } from "@/ui/icons";
+import { ChevronDown, MessageSquare, PanelRight, Play, Redo2, Share2, Sparkle, Undo2 } from "@/ui/icons";
 import { ACTIONS, item, preview, toggleChat } from "../commands/actions";
 import { fileId } from "../lib/api";
 import { agentUndo, sendPresence } from "../state/doc";
@@ -21,7 +22,7 @@ const chatKeys = ACTIONS.find((a) => a.id === "view.chat")?.keys;
 /** Selected look for toggles (comments, chat). */
 const PRESSED = "aria-pressed:bg-primary-soft aria-pressed:text-primary-text";
 
-function ZoomMenu() {
+export function ZoomMenu() {
   const zoom = useZoomReadout();
   const set = (z: number) => () => {
     const st = useEditor.getState();
@@ -144,7 +145,7 @@ function AgentUndo() {
         onClick={() => agentUndo()}
       >
         <Undo2 className="size-4" aria-hidden />
-        <Sparkles className="absolute top-0.5 right-0.5 size-2.5 fill-current" aria-hidden />
+        <Sparkle className="absolute top-0.5 right-0.5 size-2.5 fill-current" aria-hidden />
         <span className="sr-only">Undo AI</span>
       </Button>
       {redo && (
@@ -183,8 +184,6 @@ export function PanelActions({ floating = false }: { floating?: boolean }) {
       aria-label="File actions"
     >
       <Avatars />
-      <AgentUndo />
-      <span className="min-w-1 flex-1" />
       <Button
         variant="ghost"
         size="icon"
@@ -208,15 +207,17 @@ export function PanelActions({ floating = false }: { floating?: boolean }) {
         <Button
           variant="ghost"
           size="icon"
-          className={PRESSED}
+          className="aria-pressed:bg-ai-soft aria-pressed:text-ai"
           aria-pressed={chatOpen}
           aria-label="AI chat"
           title={withKeys("AI chat", chatKeys)}
           onClick={toggleChat}
         >
-          <Sparkles />
+          <Sparkle />
         </Button>
       )}
+      <span className="min-w-1 flex-1" />
+      <AgentUndo />
       <Button variant="ghost" size="icon" aria-label="Preview" title={withKeys("Preview", "Mod+Alt+Enter")} onClick={preview}>
         <Play />
       </Button>
@@ -225,18 +226,16 @@ export function PanelActions({ floating = false }: { floating?: boolean }) {
           <Share2 aria-hidden /> Share
         </Button>
       )}
-      <ZoomMenu />
-      {floating && (
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Show right panel"
-          title={withKeys("Show right panel", "Mod+\\")}
-          onClick={() => setPanels({ right: true })}
-        >
-          <PanelRightOpen />
-        </Button>
-      )}
+      {floating && <ZoomMenu />}
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={floating ? "Show right panel" : "Hide right panel"}
+        title={withKeys(floating ? "Show right panel" : "Hide right panel", "Mod+\\")}
+        onClick={() => setPanels({ right: floating })}
+      >
+        <PanelRight />
+      </Button>
     </div>
   );
 }

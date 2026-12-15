@@ -1,5 +1,5 @@
 /** At the top of the canvas while agents work: what they're doing, and following them (or not). */
-import { Sparkles } from "@/ui/icons";
+import { Sparkle } from "@/ui/icons";
 import { FollowPill } from "../canvas/FollowAI";
 import { cn } from "../lib/utils";
 import { useEditor } from "../state/store";
@@ -15,7 +15,7 @@ function AgentStatus() {
       role="status"
       title={statuses.map((s) => `${s.agent}: ${s.label || "working"}`).join("\n")}
     >
-      <Sparkles className="pulse size-3 flex-none animate-pulse motion-reduce:animate-none" aria-hidden />
+      <Sparkle className="pulse size-3 flex-none animate-pulse motion-reduce:animate-none" aria-hidden />
       <span className="truncate">
         <strong className="font-semibold">{first.agent}</strong>
         {first.label ? ` · ${first.label}` : " is working"}

@@ -23,7 +23,7 @@ import {
   ArrowDownToLineIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
-  ArrowUpIcon,
+  ArrowUp02Icon,
   ArrowUpToLineIcon,
   BlendIcon,
   BotIcon,
@@ -44,6 +44,7 @@ import {
   ContrastIcon,
   CopyIcon,
   CopyPlusIcon,
+  CornerDownRightIcon,
   CornerUpRightIcon,
   CrosshairIcon,
   Cursor01Icon,
@@ -99,12 +100,8 @@ import {
   MoveHorizontalIcon,
   MoveUpRightIcon,
   MoveVerticalIcon,
-  PanelLeftCloseIcon,
   PanelLeftIcon,
-  PanelLeftOpenIcon,
-  PanelRightCloseIcon,
   PanelRightIcon,
-  PanelRightOpenIcon,
   PenTool03Icon,
   PencilIcon,
   PilcrowIcon,
@@ -128,7 +125,7 @@ import {
   Share01Icon,
   SlidersHorizontalIcon,
   SmartphoneIcon,
-  SparklesIcon,
+  SparkleIcon,
   SplineIcon,
   SquareCheckIcon,
   SquareDashedIcon,
@@ -198,7 +195,7 @@ export const ArrowDownToLine = make(ArrowDownToLineIcon, "ArrowDownToLine");
 export const ArrowLeft = make(ArrowLeftIcon, "ArrowLeft");
 export const ArrowRight = make(ArrowRightIcon, "ArrowRight");
 export const ArrowRightLeft = make(ArrowDataTransferHorizontalIcon, "ArrowRightLeft");
-export const ArrowUp = make(ArrowUpIcon, "ArrowUp");
+export const ArrowUp = make(ArrowUp02Icon, "ArrowUp");
 export const ArrowUpToLine = make(ArrowUpToLineIcon, "ArrowUpToLine");
 export const Blend = make(BlendIcon, "Blend");
 export const Bot = make(BotIcon, "Bot");
@@ -278,11 +275,7 @@ export const MoveHorizontal = make(MoveHorizontalIcon, "MoveHorizontal");
 export const MoveUpRight = make(MoveUpRightIcon, "MoveUpRight");
 export const MoveVertical = make(MoveVerticalIcon, "MoveVertical");
 export const PanelLeft = make(PanelLeftIcon, "PanelLeft");
-export const PanelLeftClose = make(PanelLeftCloseIcon, "PanelLeftClose");
-export const PanelLeftOpen = make(PanelLeftOpenIcon, "PanelLeftOpen");
 export const PanelRight = make(PanelRightIcon, "PanelRight");
-export const PanelRightClose = make(PanelRightCloseIcon, "PanelRightClose");
-export const PanelRightOpen = make(PanelRightOpenIcon, "PanelRightOpen");
 export const PenTool = make(PenTool03Icon, "PenTool");
 export const Pencil = make(PencilIcon, "Pencil");
 export const Pilcrow = make(PilcrowIcon, "Pilcrow");
@@ -306,7 +299,7 @@ export const Shapes = make(ShapesIcon, "Shapes");
 export const Share2 = make(Share01Icon, "Share2");
 export const SlidersHorizontal = make(SlidersHorizontalIcon, "SlidersHorizontal");
 export const Smartphone = make(SmartphoneIcon, "Smartphone");
-export const Sparkles = make(SparklesIcon, "Sparkles");
+export const Sparkle = make(SparkleIcon, "Sparkle");
 export const Spline = make(SplineIcon, "Spline");
 export const Square = make(SquareIcon, "Square");
 export const SquareCheck = make(SquareCheckIcon, "SquareCheck");
@@ -328,6 +321,7 @@ export const Triangle = make(TriangleIcon, "Triangle");
 export const Type = make(TypeIcon, "Type");
 export const Underline = make(UnderlineIcon, "Underline");
 export const Undo2 = make(Undo02Icon, "Undo2");
+export const CornerDownRight = make(CornerDownRightIcon, "CornerDownRight");
 export const Ungroup = make(UngroupIcon, "Ungroup");
 export const Unlink = make(UnlinkIcon, "Unlink");
 export const Unlock = make(SquareUnlock02Icon, "Unlock");

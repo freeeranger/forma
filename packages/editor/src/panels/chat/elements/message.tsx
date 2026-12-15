@@ -33,9 +33,7 @@ export function UserMessage({ text, images, actions }: { text: string; images?: 
         </div>
       )}
       <div className="flex min-w-0 max-w-full flex-row-reverse items-end gap-1">
-        <div className="chat-bubble min-w-0 rounded-xl rounded-br-sm bg-muted px-3 py-2 text-sm/relaxed whitespace-pre-wrap wrap-anywhere">
-          {text}
-        </div>
+        <div className="chat-bubble min-w-0 rounded-lg bg-muted px-3 py-1.5 text-sm/relaxed whitespace-pre-wrap wrap-anywhere">{text}</div>
         {actions}
       </div>
     </div>

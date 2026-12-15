@@ -6,7 +6,7 @@
  * behind "Other providers…".
  */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { CircleAlert, RefreshCw, Sparkles } from "@/ui/icons";
+import { CircleAlert, RefreshCw, Sparkle } from "@/ui/icons";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
@@ -95,7 +95,7 @@ function ClaudeCodeState({ status, id }: { status: ClaudeCodeStatus | null; id: 
   }
   return (
     <div
-      className="chat-setup-status flex flex-col items-start gap-2 rounded-md bg-muted p-2.5 text-xs/[1.5]"
+      className="chat-setup-status flex flex-col items-start gap-2 rounded-md bg-muted p-2.5 text-xs/normal"
       id={`${id}-hint`}
       role="status"
     >
@@ -122,17 +122,15 @@ function QuickStart({ status, onOthers, onDone }: { status: ClaudeCodeStatus; on
     }
   };
   return (
-    <section className="chat-setup flex flex-col gap-3 rounded-lg border p-3" aria-labelledby={`${id}-title`}>
+    <section className="chat-setup my-auto flex flex-col gap-3 rounded-lg border p-3" aria-labelledby={`${id}-title`}>
       <div className="flex flex-col gap-1">
         <h3 id={`${id}-title`} className="m-0 text-sm font-semibold">
           Connect a model
         </h3>
-        <p className="m-0 flex gap-1.5 text-xs/[1.5] text-muted-foreground" role="status">
+        <p className="m-0 flex gap-1.5 text-xs/normal text-muted-foreground" role="status">
           <span className="mt-1.5 size-1.5 flex-none rounded-full bg-ok" aria-hidden />
-          <span>
-            Found Claude Code {status.version}, signed in{" "}
-            {status.authMethod === "claude.ai" ? "with your Claude plan" : "with its own API key"}. It runs on this computer; design never
-            sees your credentials.
+          <span title="It runs on this computer; design never sees your credentials.">
+            Claude Code {status.version}, signed in {status.authMethod === "claude.ai" ? "with your Claude plan" : "with an API key"}
           </span>
         </p>
       </div>
@@ -144,7 +142,7 @@ function QuickStart({ status, onOthers, onDone }: { status: ClaudeCodeStatus; on
       )}
       <div className="flex flex-col gap-1.5">
         <Button className="chat-setup-use w-full" data-autofocus disabled={saving} onClick={() => void use()}>
-          <Sparkles aria-hidden /> {saving ? "Connecting…" : "Use Claude Code"}
+          <Sparkle aria-hidden /> {saving ? "Connecting…" : "Use Claude Code"}
         </Button>
         <Button variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={onOthers}>
           Other providers…
@@ -242,7 +240,7 @@ export function SetupCard({
 
   return (
     <form
-      className="chat-setup flex flex-col gap-3 rounded-lg border p-3"
+      className="chat-setup my-auto flex flex-col gap-3 rounded-lg border p-3"
       aria-labelledby={`${id}-title`}
       onSubmit={(e) => {
         e.preventDefault();
@@ -253,7 +251,7 @@ export function SetupCard({
         <h3 id={`${id}-title`} className="m-0 text-sm font-semibold">
           {fix && !cc ? "Update your API key" : "Connect a model"}
         </h3>
-        <p className="m-0 text-xs/[1.5] text-muted-foreground">
+        <p className="m-0 text-xs/normal text-muted-foreground">
           {cc
             ? info.keyHint
             : fix

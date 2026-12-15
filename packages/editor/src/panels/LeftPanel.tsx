@@ -4,20 +4,7 @@
  * content as a flyout over the canvas.
  */
 import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
-import {
-  ChevronDown,
-  ChevronRight,
-  FileText,
-  Layers,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Pin,
-  Plus,
-  Shapes,
-  SwatchBook,
-  Trash2,
-  X,
-} from "@/ui/icons";
+import { ChevronDown, ChevronRight, FileText, Layers, PanelLeft, Pin, Plus, Shapes, SwatchBook, Trash2, X } from "@/ui/icons";
 import { createPage, deletePage, framesOnPage, listPages, movePage, renamePage } from "@design/core";
 import { cn } from "@/lib/utils";
 import { doc, LOCAL, undoManager } from "../state/doc";
@@ -266,7 +253,7 @@ export function LeftPanel() {
             title={withKeys("Hide left panel", "Mod+\\")}
             onClick={() => setPanels({ left: false })}
           >
-            <PanelLeftClose className="size-3.5" />
+            <PanelLeft className="size-3.5" />
           </Button>
         }
       >
@@ -371,7 +358,7 @@ export function LeftRail() {
             setPanels({ leftRail: false });
           }}
         >
-          <PanelLeftOpen />
+          <PanelLeft />
         </Button>
       </nav>
       {current && (

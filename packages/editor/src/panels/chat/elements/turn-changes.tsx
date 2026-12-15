@@ -25,17 +25,16 @@ export function TurnChanges({ item }: { item: Extract<Item, { role: "assistant" 
   const canRedo = own.id === id && own.redo;
   return (
     // `chat-changes`: a test hook.
-    <div className="chat-changes flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground animate-in fade-in-0 duration-300">
+    <div className="chat-changes flex h-8 min-w-0 items-center gap-1.5 rounded-md border bg-muted/40 pr-1 pl-2 text-xs text-muted-foreground animate-in fade-in-0 duration-300">
       <Layers className="size-3.5 flex-none" aria-hidden />
-      <span className="chat-changes-text min-w-0 truncate" title={undone ? undefined : said}>
+      <span className="chat-changes-text mr-auto min-w-0 truncate" title={undone ? undefined : said}>
         {undone ? `${said} · undone` : targets.length === 0 ? "Its changes were undone or removed" : said}
       </span>
-      <span className="h-px min-w-2 flex-1 bg-border" aria-hidden />
       {targets.length > 0 && (
         <Button
           variant="ghost"
           size="sm"
-          className="h-6 flex-none px-2 text-xs"
+          className="h-6 flex-none px-1.5 text-xs text-foreground"
           title="Select them and bring them into view"
           onClick={() => showLayers(targets)}
         >
@@ -46,7 +45,7 @@ export function TurnChanges({ item }: { item: Extract<Item, { role: "assistant" 
         <Button
           variant="ghost"
           size="sm"
-          className="h-6 flex-none px-2 text-xs text-ai hover:bg-ai-soft hover:text-ai"
+          className="h-6 flex-none px-1.5 text-xs text-ai hover:bg-ai-soft hover:text-ai"
           onClick={() => {
             agentUndo();
             useChat.getState().setUndone(id, true);
@@ -59,7 +58,7 @@ export function TurnChanges({ item }: { item: Extract<Item, { role: "assistant" 
         <Button
           variant="ghost"
           size="sm"
-          className="h-6 flex-none px-2 text-xs text-ai hover:bg-ai-soft hover:text-ai"
+          className="h-6 flex-none px-1.5 text-xs text-ai hover:bg-ai-soft hover:text-ai"
           onClick={() => {
             agentUndo(true);
             useChat.getState().setUndone(id, false);

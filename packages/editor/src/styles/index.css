@@ -38,8 +38,9 @@
   /* Generic families only: a design's @font-face can't redefine them. */
   --of-font: system-ui, ui-sans-serif, sans-serif;
   --of-mono: ui-monospace, monospace;
-  --of-ai: #7c3aed;
-  --of-ai-soft: #f3edff;
+  /* The AI's color is the app's one accent. */
+  --of-ai: var(--of-accent-text);
+  --of-ai-soft: var(--of-accent-soft);
   --of-component: #7a2ee6;
   --of-danger: #d92d20;
   --of-danger-hover: #b42318;
@@ -71,9 +72,7 @@
     --of-hover: #2a2a2f;
     --of-accent-soft: #16304d;
     --of-accent-text: #5aa9ff;
-    --of-ai: #a78bfa;
     --of-danger-text: #f97066;
-    --of-ai-soft: #2c2142;
     --of-component: #b68cff;
     --of-shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 10px 32px rgb(0 0 0 / 0.5);
     --hl-tag: #7ee787;

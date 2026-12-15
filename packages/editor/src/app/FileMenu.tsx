@@ -4,7 +4,7 @@
  * left panel hidden, floats at the canvas's top left.
  */
 import { useEffect, useState } from "react";
-import { ChevronDown, FilePlus, Folder, FolderOpen, LayoutDashboard, PanelLeftOpen, Puzzle } from "@/ui/icons";
+import { ChevronDown, FilePlus, Folder, FolderOpen, LayoutDashboard, PanelLeft, Puzzle } from "@/ui/icons";
 import { item, toggleChat } from "../commands/actions";
 import { api } from "../lib/api";
 import { desktop, type RecentDesign } from "../lib/desktop";
@@ -249,7 +249,7 @@ export function FileHeader({ floating = false }: { floating?: boolean }) {
           title={withKeys("Show left panel", "Mod+\\")}
           onClick={() => setPanels({ left: true })}
         >
-          <PanelLeftOpen />
+          <PanelLeft />
         </Button>
       )}
     </div>

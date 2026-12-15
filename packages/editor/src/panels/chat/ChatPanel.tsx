@@ -11,7 +11,7 @@ import {
   MousePointer2,
   RotateCcw,
   Settings,
-  Sparkles,
+  Sparkle,
   SquarePen,
   X,
 } from "@/ui/icons";
@@ -94,7 +94,8 @@ function AssistantView({
     <AssistantMessage>
       {out}
       {waiting && <Working />}
-      {/* After the reply: Copy and Try again, then what the turn changed (Show / Undo), then follow-ups. */}
+      {!live && !!item.changed?.length && <TurnChanges item={item} />}
+      {/* After the reply: what the turn changed (Show / Undo), Copy and Try again, then follow-ups. */}
       {!live && (text || onRetry) && (
         <MessageActions shown={latest} className="-mt-1 -ml-1">
           {text && <CopyButton text={() => text} label="Copy reply" />}
@@ -112,10 +113,9 @@ function AssistantView({
           )}
         </MessageActions>
       )}
-      {!live && !!item.changed?.length && <TurnChanges item={item} />}
       {!live && !!suggestions?.length && (
-        <div className="chat-followups pt-0.5">
-          <Suggestions items={suggestions} onPick={onPick} align="start" label="Suggestions" />
+        <div className="chat-followups -mt-1">
+          <Suggestions items={suggestions} onPick={onPick} label="Suggestions" />
         </div>
       )}
     </AssistantMessage>
@@ -244,7 +244,7 @@ function ModelMenu({ settings, hosted }: { settings: AiSettings; hosted: boolean
 
   return (
     <MenuButton
-      className="chat-model-btn inline-flex h-6 max-w-[45%] min-w-0 flex-none items-center gap-0.5 rounded-full pr-1.5 pl-2 text-xs text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring aria-expanded:bg-foreground/5 aria-expanded:text-foreground"
+      className="chat-model-btn inline-flex h-6 max-w-[45%] min-w-0 flex-none items-center gap-0.5 rounded-md pr-1 pl-1.5 text-xs text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring aria-expanded:bg-foreground/5 aria-expanded:text-foreground"
       label={`Model: ${name}`}
       title={`${PROVIDERS.find((p) => p.id === current)!.short}: ${model || "default model"}`}
       items={() => tidy(items())}
@@ -272,7 +272,7 @@ function ContextChip() {
     : `The AI sees the page “${page}”. Select layers to point it at them.`;
   return (
     <span
-      className="chat-context inline-flex h-6 max-w-[50%] min-w-0 items-center gap-1 rounded-full border bg-muted/50 px-2 text-xs text-muted-foreground"
+      className="chat-context inline-flex h-6 max-w-[50%] min-w-0 items-center gap-1 rounded-md bg-muted px-1.5 text-xs text-muted-foreground"
       title={title}
     >
       <Icon className="size-3 flex-none" aria-hidden />
@@ -285,11 +285,9 @@ function ContextChip() {
 
 function EmptyState({ hasSelection }: { hasSelection: boolean }) {
   return (
-    <div className="chat-empty my-auto flex flex-col items-center gap-3 px-2 py-6 text-center animate-in fade-in-0 duration-300">
-      <span className="grid size-10 place-items-center rounded-xl bg-ai-soft text-ai" aria-hidden>
-        <Sparkles className="size-5" />
-      </span>
-      <p className="m-0 text-sm font-semibold">{hasSelection ? "What should change?" : "What should we design?"}</p>
+    <div className="chat-empty my-auto flex flex-col items-center gap-2 px-2 py-6 text-center animate-in fade-in-0 duration-300">
+      <Sparkle className="size-5 text-ai" aria-hidden />
+      <p className="m-0 text-sm font-medium text-muted-foreground">{hasSelection ? "What should change?" : "What should we design?"}</p>
     </div>
   );
 }
@@ -430,7 +428,7 @@ export function ChatPanel() {
       )}
       <header className="chat-head flex h-11 flex-none items-center gap-0.5 border-b pr-1.5 pl-3">
         <h2 className="m-0 mr-auto flex items-center gap-1.5 text-xs font-semibold">
-          <Sparkles className="size-3.5 text-ai" aria-hidden />
+          <Sparkle className="size-3.5 text-ai" aria-hidden />
           AI
         </h2>
         <FollowToggle className="size-6 [&_svg]:size-3.5" />

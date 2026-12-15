@@ -84,7 +84,7 @@ export function PromptInput({
 
   return (
     <form
-      className="chat-input flex-none px-3 pt-1 pb-3"
+      className="chat-input flex-none px-2.5 pt-1 pb-2.5"
       onSubmit={(e) => {
         e.preventDefault();
         if (!busy) onSubmit();
@@ -92,7 +92,7 @@ export function PromptInput({
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a click on the box's padding focuses the text (the textarea itself takes the keys) */}
       <div
-        className="flex cursor-text flex-col rounded-xl border bg-background shadow-xs transition-[border-color,box-shadow] duration-150 has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-3 has-[textarea:focus-visible]:ring-ring/15"
+        className="flex cursor-text flex-col rounded-lg border bg-muted/30 transition-colors duration-150 hover:border-foreground/20 has-[textarea:focus-visible]:border-ring"
         // Clicks on the box's padding focus the text, like one big field.
         onMouseDown={(e) => {
           if (e.target === e.currentTarget) {
@@ -138,12 +138,12 @@ export function PromptInput({
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={onKey}
           onPaste={onPaste}
-          className="field-sizing-fixed min-h-11 overflow-y-auto rounded-xl border-0 bg-transparent px-3 pt-2.5 pb-1 text-sm/relaxed hover:border-0 focus-visible:bg-transparent"
+          className="field-sizing-fixed min-h-10 overflow-y-auto rounded-lg border-0 bg-transparent px-2.5 pt-2 pb-1 text-sm/relaxed hover:border-0 focus-visible:bg-transparent"
           style={{ maxHeight: MAX_HEIGHT }}
         />
         {/* biome-ignore lint/a11y/noStaticElementInteractions: a click between the buttons focuses the text */}
         <div
-          className="flex min-w-0 items-center gap-1 px-2 pb-2"
+          className="flex min-w-0 items-center gap-1 px-1.5 pb-1.5"
           onMouseDown={(e) => {
             if (e.target !== e.currentTarget) return;
             e.preventDefault();
@@ -156,7 +156,7 @@ export function PromptInput({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                className="chat-attach size-6 flex-none rounded-full text-muted-foreground [&_svg]:size-3.5"
+                className="chat-attach size-6 flex-none text-muted-foreground [&_svg]:size-3.5"
                 aria-label="Attach images"
                 title={
                   attachments.length >= maxAttachments
@@ -185,9 +185,9 @@ export function PromptInput({
           {toolbar}
           <span className="flex-1" />
           {busy ? (
-            <Button type="button" size="icon" className="rounded-full" aria-label="Stop" title="Stop (Esc)" onClick={onStop}>
+            <Button type="button" size="icon-sm" aria-label="Stop" title="Stop (Esc)" onClick={onStop}>
               {waiting ? (
-                <LoaderCircle className="spin size-4 animate-spin" aria-hidden />
+                <LoaderCircle className="spin size-3.5 animate-spin" aria-hidden />
               ) : (
                 <Square className="size-2.5 fill-current" aria-hidden />
               )}
@@ -195,13 +195,13 @@ export function PromptInput({
           ) : (
             <Button
               type="submit"
-              size="icon"
-              className="rounded-full transition-opacity"
+              size="icon-sm"
+              className="disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
               aria-label="Send"
               title="Send (Enter)"
               disabled={!value.trim()}
             >
-              <ArrowUp className="size-4" aria-hidden />
+              <ArrowUp className="size-3.5" aria-hidden />
             </Button>
           )}
         </div>
