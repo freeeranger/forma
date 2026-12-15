@@ -155,8 +155,8 @@ function BooleanTools() {
 function InsertMenu() {
   return (
     <MenuButton
-      label="Insert form control or video"
-      title="Insert: text field, dropdown, checkbox, toggle, slider, button, video…"
+      label="Insert"
+      title="Insert"
       side="top"
       className="grid size-8 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
       items={() =>

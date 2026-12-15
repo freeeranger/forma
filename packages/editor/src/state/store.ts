@@ -30,6 +30,8 @@ export type AgentStatus = { agent: string; label: string; working: boolean };
 export type LeftTab = "layers" | "assets" | "variables";
 export type RightTab = "design" | "prototype" | "code";
 export type Dialog = "preview" | "versions" | "import" | "settings" | "share" | "shortcuts" | "palette" | "brief" | null;
+/** The page Settings opens at (null: the first one). */
+export type SettingsSection = "general" | "ai" | "agents" | "figma";
 /** Which side panels show, and their widths (remembered per browser). */
 /**
  * `leftRail`: the left panel shown as a narrow icon rail (its tabs open as flyouts over the canvas).
@@ -132,6 +134,8 @@ type EditorState = {
   activeComment: string | null;
   draftComment: DraftComment | null;
   dialog: Dialog;
+  /** Where Settings opens; set with `dialog: "settings"`. */
+  settingsSection: SettingsSection | null;
   /** Frame shown by the preview dialog. */
   previewFrame: string | null;
   /** Plugin running in the floating plugin panel. */
@@ -195,6 +199,7 @@ export const useEditor = create<EditorState>((set) => ({
   activeComment: null,
   draftComment: null,
   dialog: null,
+  settingsSection: null,
   previewFrame: null,
   plugin: null,
   styleTarget: "base",

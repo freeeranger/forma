@@ -6,9 +6,7 @@ import { doc, LOCAL, undoManager } from "../../state/doc";
 import { useEditor } from "../../state/store";
 import { isTextLayer, tagOf } from "../../canvas/selection";
 import { uploadImage } from "../../commands/editing";
-import { ConnectCard } from "../EmptyState";
 import { BriefSection } from "./brief";
-import { currentFrames } from "../../state/page";
 import { IconButton, Row, Section, SelectField, TextField } from "./controls";
 import { cn } from "@/lib/utils";
 import { AppearanceSection, EffectsSection, StrokeSection, styleProps } from "./appearance";
@@ -286,13 +284,8 @@ export function DesignTab() {
   useChanges([...layerTopics(ids), "tokens"]);
 
   if (ids.length === 0) {
-    return (
-      <>
-        <BriefSection />
-        {/* On an empty page the canvas card already offers this. */}
-        {currentFrames().length > 0 && <ConnectCard compact title="Connect an agent" />}
-      </>
-    );
+    // Connecting your own agent lives in Settings → Agents.
+    return <BriefSection />;
   }
 
   const frames = ids.filter((id) => isFrame(getNode(doc, id)));

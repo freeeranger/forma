@@ -72,7 +72,7 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
       await setup.screenshot({ path: join(out, "claude-code-setup.png") });
       await setup.getByRole("button", { name: "Other providers…" }).click();
       check(
-        (await setup.getByLabel("Provider").inputValue()) === "anthropic" && (await setup.getByLabel(/API key/).count()) === 1,
+        /Anthropic/.test((await setup.getByLabel("Provider").textContent()) ?? "") && (await setup.getByLabel(/API key/).count()) === 1,
         "“Other providers…” shows the provider, key and model form",
       );
       await page.reload();
@@ -353,7 +353,8 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
         (await card.getByRole("button", { name: "Use Claude Code" }).count()) === 0,
         "signed out: no one-click button, the form instead",
       );
-      await card.getByLabel("Provider").selectOption("claude-code");
+      await card.getByLabel("Provider").click();
+      await p2.getByRole("menuitemcheckbox", { name: /^Claude Code/ }).click();
       await soon(
         async () => /claude auth login/.test((await card.locator(".chat-setup-status").textContent()) ?? ""),
         "signed out: the card says to run claude auth login",

@@ -32,7 +32,6 @@ import {
   useAiSettings,
   type Settings as AiSettings,
 } from "./settings";
-import { IDEAS, IDEAS_SELECTED } from "./ideas";
 import { SetupCard } from "./SetupCard";
 import { useChat, type Item } from "./store";
 import { MAX_IMAGES, pickImages, prepareImage, type Attachment } from "./images";
@@ -166,7 +165,7 @@ function ErrorView({
         title="The chat isn't set up yet."
         actions={
           <>
-            <Button variant="outline" size="sm" onClick={() => useEditor.getState().set({ dialog: "settings" })}>
+            <Button variant="outline" size="sm" onClick={() => useEditor.getState().set({ dialog: "settings", settingsSection: "ai" })}>
               Providers and keys
             </Button>
             {retry}
@@ -218,14 +217,8 @@ function ModelMenu({ settings, hosted }: { settings: AiSettings; hosted: boolean
   const items = (): MenuEntry[] => [
     ...providersFor(hosted)
       .filter((p) => isReady(settings, hosted, p.id))
-      .flatMap((p): MenuEntry[] => [
-        { heading: p.short },
-        // Claude Code can also be left on its own default model ("").
-        ...[
-          ...new Set(
-            [...(p.id === "claude-code" ? [""] : []), ...p.models, modelOf(settings, p.id)].filter((m) => m || p.id === "claude-code"),
-          ),
-        ].map((m) => ({
+      .flatMap((p): MenuEntry[] => {
+        const pick = (m: string): MenuEntry => ({
           label: m ? modelLabel(m) : "Default model",
           title: m || "Claude Code's default",
           checked: p.id === current && m === model,
@@ -234,10 +227,17 @@ function ModelMenu({ settings, hosted }: { settings: AiSettings; hosted: boolean
               .getState()
               .save({ ai: { provider: p.id, models: { [p.id]: m } } })
               .catch((e: Error) => useEditor.getState().notify(e.message)),
-        })),
-      ]),
+        });
+        const more = p.more ?? [];
+        const saved = modelOf(settings, p.id);
+        // Claude Code can also be left on its own default model (""); a custom id stays listed.
+        const top = [
+          ...new Set([...(p.id === "claude-code" ? [""] : []), ...p.models, ...(saved && !more.includes(saved) ? [saved] : [])]),
+        ];
+        return [{ heading: p.short }, ...top.map(pick), ...(more.length ? [{ label: "More models", submenu: more.map(pick) }] : [])];
+      }),
     "separator",
-    { label: "Providers and keys…", icon: Settings, run: () => useEditor.getState().set({ dialog: "settings" }) },
+    { label: "Providers and keys…", icon: Settings, run: () => useEditor.getState().set({ dialog: "settings", settingsSection: "ai" }) },
   ];
 
   return (
@@ -281,22 +281,13 @@ function ContextChip() {
   );
 }
 
-function EmptyState({ hasSelection, ready, onPick }: { hasSelection: boolean; ready: boolean; onPick: (s: string) => void }) {
+function EmptyState({ hasSelection }: { hasSelection: boolean }) {
   return (
     <div className="chat-empty my-auto flex flex-col items-center gap-3 px-2 py-6 text-center animate-in fade-in-0 duration-300">
       <span className="grid size-10 place-items-center rounded-xl bg-ai-soft text-ai" aria-hidden>
         <Sparkles className="size-5" />
       </span>
-      <div className="flex flex-col gap-1">
-        <p className="m-0 text-sm font-semibold">{hasSelection ? "What should change?" : "What should we design?"}</p>
-        <p className="m-0 max-w-64 text-xs/relaxed text-muted-foreground">
-          {hasSelection
-            ? "Ask for a change to the selection. Edits land live; undo the whole turn in one step."
-            : "Ask for a design or a change. Edits land live on the canvas; undo the whole turn in one step."}
-        </p>
-      </div>
-      {ready && <Suggestions items={hasSelection ? IDEAS_SELECTED : IDEAS} onPick={onPick} />}
-      {ready && !hasSelection && <p className="m-0 text-xs text-muted-foreground">Select layers first to change just that part.</p>}
+      <p className="m-0 text-sm font-semibold">{hasSelection ? "What should change?" : "What should we design?"}</p>
     </div>
   );
 }
@@ -363,7 +354,8 @@ export function ChatPanel() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: focuses the message box on each request (focusRequest is the trigger)
   useEffect(() => {
     if (composer) input.current?.focus();
-    else if (setup) document.querySelector<HTMLElement>(".chat-setup [data-autofocus], .chat-setup :is(select, input)")?.focus();
+    else if (setup)
+      document.querySelector<HTMLElement>(".chat-setup [data-autofocus], .chat-setup :is(.chat-setup-provider, input)")?.focus();
   }, [composer, setup, focusRequest]);
 
   // Announce the start and end of a turn, not every token.
@@ -459,7 +451,7 @@ export function ChatPanel() {
           size="icon-sm"
           aria-label="AI settings"
           title="Providers and keys"
-          onClick={() => useEditor.getState().set({ dialog: "settings" })}
+          onClick={() => useEditor.getState().set({ dialog: "settings", settingsSection: "ai" })}
         >
           <Settings className="size-3.5" />
         </Button>
@@ -474,7 +466,7 @@ export function ChatPanel() {
         </Button>
       </header>
       <Conversation ref={conversation} label="Conversation" className="chat-body">
-        {items.length === 0 && !setup && <EmptyState hasSelection={hasSelection} ready={!!ready} onPick={submit} />}
+        {items.length === 0 && !setup && <EmptyState hasSelection={hasSelection} />}
         {items.map((item, i) => {
           if (item.role === "user") {
             return (

@@ -6,7 +6,7 @@
  * Right/Left for submenus, Escape) and placement that stays in the window;
  * focus goes back where it was when the menu closes.
  */
-import { useEffect, useRef, useState, type ComponentType, type ReactNode, type Ref } from "react";
+import { createContext, use, useEffect, useRef, useState, type ComponentType, type ReactNode, type Ref } from "react";
 import { Menu as M } from "@base-ui/react/menu";
 import { Check, ChevronRight } from "@/ui/icons";
 import { create } from "zustand";
@@ -167,6 +167,10 @@ function popupLayer(): HTMLElement {
 
 type PopupProps = {
   label: string;
+  /** Where the menu renders (default: the shared layer at the end of the page). */
+  container?: HTMLElement;
+  /** At least as wide as the button that opened it (a field-like picker). */
+  wide?: boolean;
   items: MenuEntry[];
   anchor?: M.Positioner.Props["anchor"];
   side?: M.Positioner.Props["side"];
@@ -178,10 +182,25 @@ type PopupProps = {
 /** Beside a point or item: flip to the other side when there's no room, and slide up or down to fit. */
 const BESIDE = { side: "flip", align: "shift", fallbackAxisSide: "none" } as const;
 
-function Popup({ label, items, anchor, side = "bottom", align = "start", sideOffset = 4, alignOffset = 0, popupRef }: PopupProps) {
+/** The container of the menu a submenu opens from, so it renders in the same place. */
+const Layer = createContext<HTMLElement | undefined>(undefined);
+
+function Popup({
+  label,
+  container,
+  wide,
+  items,
+  anchor,
+  side = "bottom",
+  align = "start",
+  sideOffset = 4,
+  alignOffset = 0,
+  popupRef,
+}: PopupProps) {
   const beside = side === "inline-end";
+  const where = container ?? use(Layer);
   return (
-    <M.Portal container={popupLayer()}>
+    <M.Portal container={where ?? popupLayer()}>
       <M.Positioner
         className="isolate z-100 outline-none"
         anchor={anchor}
@@ -192,7 +211,12 @@ function Popup({ label, items, anchor, side = "bottom", align = "start", sideOff
         collisionPadding={8}
         collisionAvoidance={beside ? BESIDE : undefined}
       >
-        <M.Popup ref={popupRef} className={POPUP} aria-label={label} onContextMenu={(e) => e.preventDefault()}>
+        <M.Popup
+          ref={popupRef}
+          className={cn(POPUP, wide && "min-w-(--anchor-width)")}
+          aria-label={label}
+          onContextMenu={(e) => e.preventDefault()}
+        >
           <Entries items={items} />
         </M.Popup>
       </M.Positioner>
@@ -210,9 +234,14 @@ export function MenuButton({
   side = "bottom",
   title,
   onClose,
+  id,
+  wide,
 }: {
   label: string;
   items: () => MenuEntry[];
+  id?: string;
+  /** The menu is at least as wide as the button. */
+  wide?: boolean;
   children: ReactNode;
   className?: string;
   align?: "start" | "center" | "end";
@@ -224,20 +253,26 @@ export function MenuButton({
 }) {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<MenuEntry[]>([]);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [container, setContainer] = useState<HTMLElement>();
   return (
     <M.Root
       open={open}
       modal={false}
       onOpenChange={(next) => {
-        if (next) setList(items());
-        else onClose?.();
+        if (next) {
+          setList(items());
+          // A modal dialog hides everything outside itself from screen readers, the shared layer
+          // included: a menu opened from one renders beside it, in the dialog's own portal.
+          setContainer(trigger.current?.closest<HTMLElement>("[role=dialog]")?.parentElement ?? undefined);
+        } else onClose?.();
         setOpen(next);
       }}
     >
-      <M.Trigger className={className} aria-label={label} title={title ?? label}>
+      <M.Trigger ref={trigger} id={id} className={className} aria-label={label} title={title ?? label}>
         {children}
       </M.Trigger>
-      <Popup label={label} items={list} align={align} side={side} />
+      <Popup label={label} container={container} items={list} align={align} side={side} wide={wide} />
     </M.Root>
   );
 }

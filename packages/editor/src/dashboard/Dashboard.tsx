@@ -174,7 +174,7 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
       <header className="sticky top-0 z-5 flex h-12 items-center gap-2 border-b bg-background pr-3 pl-4">
         <span className="text-base font-bold tracking-tight">design</span>
         <span className="flex-1" />
-        <Button variant="ghost" onClick={() => useEditor.getState().set({ dialog: "settings" })}>
+        <Button variant="ghost" onClick={() => useEditor.getState().set({ dialog: "settings", settingsSection: null })}>
           Settings
         </Button>
         <span className="max-w-50 truncate text-muted-foreground max-sm:hidden">{info.user?.name}</span>

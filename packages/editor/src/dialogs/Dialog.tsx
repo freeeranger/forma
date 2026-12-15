@@ -37,12 +37,15 @@ const POPUP = {
   // Near the top, so the results grow downwards without the input jumping.
   palette: "top-[12vh] left-1/2 w-[min(560px,calc(100vw-2rem))] max-h-[calc(88vh-1rem)] -translate-x-1/2 rounded-xl shadow-overlay",
   fullscreen: "inset-0 bg-canvas",
+  // A window of its own: a sidebar of pages and a page (Settings).
+  pages: "top-1/2 left-1/2 w-[min(920px,calc(100vw-2rem))] h-[min(660px,calc(100dvh-2rem))] -translate-1/2 rounded-xl shadow-overlay",
 };
 const BODY = {
   default: "gap-2.5 px-4 pt-2 pb-4",
   wide: "gap-2.5 px-4 pt-2 pb-4",
   palette: "gap-1.5 p-2.5",
   fullscreen: "",
+  pages: "",
 };
 
 export function Dialog({
@@ -63,9 +66,10 @@ export function Dialog({
   wide?: boolean;
   /**
    * palette: near the top with no visible header (quick actions);
-   * fullscreen: covers the window, the content brings its own bar (preview).
+   * fullscreen: covers the window, the content brings its own bar (preview);
+   * pages: large, the content brings its own header and close button (Settings).
    */
-  variant?: "default" | "wide" | "palette" | "fullscreen";
+  variant?: "default" | "wide" | "palette" | "fullscreen" | "pages";
   /** A question that needs an answer (confirmations): announced as an alert dialog. */
   alert?: boolean;
   className?: string;
@@ -98,7 +102,7 @@ export function Dialog({
     };
   }, []);
 
-  const bare = variant === "palette" || variant === "fullscreen";
+  const bare = variant === "palette" || variant === "fullscreen" || variant === "pages";
   return (
     <Base.Root open onOpenChange={(open) => !open && isTop() && close.current()}>
       <Base.Portal>

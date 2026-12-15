@@ -311,10 +311,13 @@ test("pages, variables, components, comments, chat, preview, versions, plugins @
     await test.step("dialogs keep focus while typing", async () => {
       await page.getByRole("button", { name: /main menu/i }).click();
       await page.getByRole("menuitem", { name: /Settings/ }).click();
-      await page.getByPlaceholder("Paste your key").click();
-      await page.keyboard.type("sk-test-123");
-      check((await page.getByPlaceholder("Paste your key").inputValue()) === "sk-test-123", "typing in a dialog field keeps focus there");
-      await page.getByRole("button", { name: "Cancel" }).click();
+      await page.getByRole("navigation", { name: "Settings pages" }).getByRole("button", { name: "Figma import" }).click();
+      const token = page.getByLabel(/Access token/);
+      await token.click();
+      await page.keyboard.type("figd_test");
+      check((await token.inputValue()) === "figd_test", "typing in a dialog field keeps focus there");
+      await token.fill(""); // an empty secret field saves nothing when it loses focus
+      await page.getByRole("button", { name: "Close" }).click();
     });
 
     const chat = page.locator(".chat-panel");
@@ -346,13 +349,25 @@ test("pages, variables, components, comments, chat, preview, versions, plugins @
         async () => (await chat.locator(".chat-model-btn").textContent())?.includes("GPT-5") === true,
         "the header shows the model by name",
       );
-      // Switch to the fake local model in Settings: the header follows.
+      // Switch to the fake local model in Settings (each change saves itself): the header follows.
       await chat.getByRole("button", { name: "AI settings" }).click();
       const dialog = page.locator(".dialog");
-      await dialog.getByLabel("Provider").selectOption("local");
+      await dialog.getByLabel("Provider").click();
+      await page.getByRole("menuitemcheckbox", { name: /^Local model/ }).click();
+      await dialog.getByLabel(/Server URL/).waitFor(); // the local provider is saved: its fields show
       await dialog.getByLabel("Model", { exact: true }).fill("fake");
+      await dialog.getByLabel("Model", { exact: true }).press("Enter");
       await dialog.getByLabel(/Server URL/).fill(`http://127.0.0.1:${fake.port}/v1`);
-      await dialog.getByRole("button", { name: "Save" }).click();
+      await dialog.getByLabel(/Server URL/).press("Enter");
+      await eventually(async () => {
+        const saved = (await (await page.request.get(`${base}/api/settings`)).json()) as {
+          ai: { provider: string; models: Record<string, string>; localUrl: string };
+        };
+        return (
+          saved.ai.provider === "local" && saved.ai.models.local === "fake" && saved.ai.localUrl === `http://127.0.0.1:${fake.port}/v1`
+        );
+      }, "Settings saves each change on the server");
+      await dialog.getByRole("button", { name: "Close" }).click();
       await eventually(
         async () => (await chat.locator(".chat-model-btn").textContent())?.includes("fake") === true,
         "the header follows a model change saved in Settings",

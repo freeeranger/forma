@@ -20,13 +20,30 @@ export type SettingsPatch = {
   name?: string;
 };
 
-/** The first model listed is the server's default for that provider (server/src/chat/agent.ts). */
-/** `localOnly`: runs on this computer, so a hosted server never offers it. */
+/**
+ * `models`: the newest of each family, offered first; the first is the server's default for
+ * that provider (server/src/chat/agent.ts). `more`: older versions, behind "More models".
+ * `localOnly`: runs on this computer, so a hosted server never offers it.
+ */
+const CLAUDE = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"];
+const OLDER_CLAUDE = [
+  "claude-fable-5-1",
+  "claude-fable-5",
+  "claude-opus-5",
+  "claude-opus-4-8",
+  "claude-opus-4-7",
+  "claude-opus-4-6",
+  "claude-sonnet-5",
+  "claude-sonnet-4-6",
+  "claude-haiku-4-5",
+];
+
 export const PROVIDERS: {
   id: Provider;
   label: string;
   short: string;
   models: string[];
+  more?: string[];
   keyHint: string;
   keyUrl?: string;
   localOnly?: boolean;
@@ -35,7 +52,8 @@ export const PROVIDERS: {
     id: "claude-code",
     label: "Claude Code (your Claude plan)",
     short: "Claude Code",
-    models: ["opus", "sonnet", "haiku", "fable"],
+    models: CLAUDE,
+    more: OLDER_CLAUDE,
     localOnly: true,
     keyHint:
       "Runs the Claude Code installed on this computer, with its own sign-in. Uses your Claude plan; design never sees your credentials.",
@@ -44,7 +62,8 @@ export const PROVIDERS: {
     id: "anthropic",
     label: "Anthropic (Claude)",
     short: "Anthropic",
-    models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"],
+    models: CLAUDE,
+    more: OLDER_CLAUDE,
     keyHint: "console.anthropic.com → API keys",
     keyUrl: "https://console.anthropic.com/settings/keys",
   },

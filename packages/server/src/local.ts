@@ -100,13 +100,27 @@ export function localDesignRouter(ws: Workspace, settings: SettingsStore, allowe
     reportGap: (line) => reportGap(line),
   });
 
+  // Agents that used this design's MCP endpoint since it opened (the built-in chat's turns aside):
+  // name → last request. Settings shows them, so you can tell your agent is connected.
+  const agents = new Map<string, number>();
+
   const router = express.Router();
   router.use(settingsRouter(settings));
+  router.get("/api/agents", (_req, res) => {
+    const list = [...agents].map(([name, lastSeen]) => ({ name, lastSeen })).sort((a, b) => b.lastSeen - a.lastSeen);
+    res.json({ agents: list });
+  });
   router.use(
     workspaceRouter(ws, {
       access: () => ({ user: localUser(settings), role: "edit" }),
       // Requests from a Claude Code chat turn act as that turn (one undo step, chat highlights).
-      mcpContext: (req) => chatTurnContext(req) ?? toolContext(req),
+      mcpContext: (req) => {
+        const turn = chatTurnContext(req);
+        if (turn) return turn;
+        const ctx = toolContext(req);
+        agents.set(ctx.agent, Date.now());
+        return ctx;
+      },
       allowedHosts: allowedHosts(),
       extend: (r, need) => {
         mountChat(r, need, { ws, settings: () => settings, context: (req) => toolContext(req, "Chat") });

@@ -59,7 +59,7 @@ test("form controls, video, sticky, order, guides, paragraphs @browsers", async 
     await settle(page);
   };
   const insert = async (label: string) => {
-    await page.getByRole("button", { name: "Insert form control or video" }).click();
+    await page.getByRole("button", { name: "Insert", exact: true }).click();
     await page.getByRole("menuitem", { name: label, exact: true }).click();
     await settle(page);
   };

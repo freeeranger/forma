@@ -110,6 +110,10 @@ test("desktop host: several designs on one port, each under /d/<id>, local pages
     assert.match(await outline(one.mcpUrl), /Alpha home/);
     assert.match(await outline(two.mcpUrl), /Beta home/);
     assert.doesNotMatch(await outline(two.mcpUrl), /Alpha home/);
+    // Settings lists the agents that used a design's MCP endpoint.
+    const seen = await (await fetch(`${host.origin}/d/${one.id}/api/agents`)).json();
+    assert.equal(seen.agents.length, 1);
+    assert.equal(typeof seen.agents[0].name, "string");
     const hi = await hello(`ws://localhost:${host.port}/d/${two.id}/ws`);
     assert.equal(hi.name, two.name);
     assert.equal(hi.mcpUrl, two.mcpUrl);

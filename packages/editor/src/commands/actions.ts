@@ -849,8 +849,8 @@ export const ACTIONS: Action[] = [
     label: "Settings…",
     group: "File",
     icon: Settings,
-    run: () => st().set({ dialog: "settings" }),
-    aliases: "api key model name",
+    run: () => st().set({ dialog: "settings", settingsSection: null }),
+    aliases: "api key model name agent mcp connect claude code figma token",
     when: () => !(st().hosted && !st().hosted!.user),
   },
 ];

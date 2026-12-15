@@ -13,11 +13,15 @@ test("minimap, smooth scrolling, tooltips and highlighting @browsers", async ({ 
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
 
-  await test.step("highlighted command before there's anything", async () => {
+  await test.step("highlighted connect command in Settings", async () => {
+    await page.getByRole("button", { name: "Main menu" }).click();
+    await page.getByRole("menuitem", { name: "Settings…" }).click();
+    await page.getByRole("navigation", { name: "Settings pages" }).getByRole("button", { name: "Agents" }).click();
     await eventually(
-      async () => (await page.locator(".empty-state .hl-fn", { hasText: "claude" }).count()) === 1,
+      async () => (await page.locator(".settings .hl-fn", { hasText: "claude" }).count()) === 1,
       "the connect command is highlighted",
     );
+    await page.keyboard.press("Escape");
   });
 
   await call("draw", {

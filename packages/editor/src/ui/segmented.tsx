@@ -42,7 +42,7 @@ export function Segmented<T extends string>({
           aria-label={o.icon ? o.label : undefined}
           title={o.icon ? o.label : undefined}
           className={cn(
-            "grid min-w-0 flex-1 place-items-center truncate rounded-sm px-1.5 text-muted-foreground outline-none",
+            "grid min-w-0 flex-1 cursor-pointer place-items-center truncate rounded-sm px-1.5 text-muted-foreground outline-none select-none",
             size === "sm" && "text-2xs",
             "hover:text-foreground data-disabled:pointer-events-none data-disabled:opacity-50 data-checked:bg-background data-checked:text-foreground data-checked:shadow-xs",
             "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring",

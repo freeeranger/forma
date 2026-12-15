@@ -57,11 +57,7 @@ export function CodePanel() {
   const [mode, setMode] = useState<CodeMode>("classes");
   const id = selection.length === 1 && getNode(doc, selection[0])?.get("type") === "element" ? selection[0] : null;
   if (!id) {
-    return (
-      <p className="px-3 pt-3 text-xs text-muted-foreground">
-        Select one layer or frame to see its code. Agents get the same with the export_code tool.
-      </p>
-    );
+    return <p className="px-3 pt-3 text-xs text-muted-foreground">Select a layer to see its code.</p>;
   }
   const { html, css } = exportCode(doc, id, mode, tokensCss(doc));
   return (

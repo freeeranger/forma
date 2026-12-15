@@ -11,10 +11,9 @@ import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
-import { NativeSelect, NativeSelectOption } from "@/ui/native-select";
+import { Picker } from "@/ui/picker";
 import {
   claudeCodeReady,
-  modelLabel,
   modelOf,
   providerInfo,
   providersFor,
@@ -23,6 +22,7 @@ import {
   type Provider,
   type Settings,
 } from "./settings";
+import { ModelPicker } from "./ModelPicker";
 import { Code } from "../../ui/highlight";
 
 const INSTALL_URL = "https://code.claude.com/docs/en/setup";
@@ -184,7 +184,7 @@ export function SetupCard({
   const [saving, setSaving] = useState(false);
   const id = useId();
   const first = useRef<HTMLInputElement>(null);
-  const providerField = useRef<HTMLSelectElement>(null);
+  const providerField = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (fix) first.current?.focus();
   }, [fix]);
@@ -192,7 +192,7 @@ export function SetupCard({
   const [others, setOthers] = useState(false);
   const quick = !hosted && !fix && !others && claudeCodeReady(claudeCode) && (fresh || settings.ai.provider === "claude-code");
   useEffect(() => {
-    if (others) providerField.current?.focus();
+    if (others) providerField.current?.querySelector("button")?.focus();
   }, [others]);
 
   const info = providerInfo(provider);
@@ -262,26 +262,26 @@ export function SetupCard({
         </p>
       </div>
       <Field id={`${id}-provider`} label="Provider">
-        <NativeSelect
-          ref={providerField}
-          data-autofocus
-          id={`${id}-provider`}
-          className="w-full"
-          value={provider}
-          onChange={(e) => {
-            const p = e.target.value as Provider;
-            setProvider(p);
-            setKey("");
-            setModel(settings.ai.models[p] ?? "");
-          }}
-        >
-          {/* A hosted server can't run things on your machine. */}
-          {offered.map((x) => (
-            <NativeSelectOption key={x.id} value={x.id}>
-              {x.label}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+        <div ref={providerField} className="contents">
+          <Picker
+            id={`${id}-provider`}
+            className="chat-setup-provider"
+            label="Provider"
+            value={info.label}
+            // A hosted server can't run things on your machine.
+            items={() =>
+              offered.map((x) => ({
+                label: x.label,
+                checked: x.id === provider,
+                run: () => {
+                  setProvider(x.id);
+                  setKey("");
+                  setModel(settings.ai.models[x.id] ?? "");
+                },
+              }))
+            }
+          />
+        </div>
       </Field>
       {local && (
         <Field id={`${id}-url`} label="Server URL">
@@ -325,25 +325,8 @@ export function SetupCard({
           An OpenAI-compatible server such as Ollama or LM Studio.
         </p>
       )}
-      <Field
-        id={`${id}-model`}
-        label={<>Model {(!!fallback || cc) && <span className="font-normal text-muted-foreground">(optional)</span>}</>}
-      >
-        <Input
-          id={`${id}-model`}
-          list={`${id}-models`}
-          value={model}
-          spellCheck={false}
-          placeholder={cc ? "Claude Code's default" : fallback || (local ? "e.g. qwen3:32b" : "vendor/model")}
-          onChange={(e) => setModel(e.target.value)}
-        />
-        <datalist id={`${id}-models`}>
-          {info.models.map((m) => (
-            <option key={m} value={m}>
-              {modelLabel(m)}
-            </option>
-          ))}
-        </datalist>
+      <Field id={`${id}-model`} label="Model">
+        <ModelPicker key={provider} id={`${id}-model`} provider={provider} value={model} onChange={setModel} live />
       </Field>
       {error && (
         <p className="m-0 flex gap-1.5 text-xs" role="alert">
