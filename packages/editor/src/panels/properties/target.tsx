@@ -1,14 +1,24 @@
 /**
- * What the Design tab edits: all sizes, one breakpoint (Tablet, Phone) or one state (Hover,
- * Pressed, Focus). A dot marks the ones the selection has styles for. While one is picked, a
+ * What the Design tab edits: all sizes or one breakpoint (Tablet, Phone), and optionally a
+ * state at that size (Hover, Pressed, Focus; Phone · Hover is `phone-hover`). A dot marks the
+ * ones the selection has styles for. While one is picked, a
  * tinted bar says what it means and how to get back, and the canvas shows it: the frame at
  * that width, or the layer in that state.
  */
 import { Monitor, Smartphone, Tablet, X } from "@/ui/icons";
-import { BREAKPOINTS, clearOverrides, overrideKeys, overrideLabel, STATES, type OverrideKey } from "@design/core";
+import {
+  BREAKPOINTS,
+  clearOverrides,
+  joinOverrideKey,
+  overrideKeys,
+  overrideLabel,
+  STATES,
+  type OverrideKey,
+  type StateKey,
+} from "@design/core";
 import { doc, LOCAL, undoManager } from "../../state/doc";
-import { useEditor, type StyleTarget } from "../../state/store";
-import { isBreakpoint, setStyleTarget } from "../../state/styleTarget";
+import { useEditor } from "../../state/store";
+import { breakpointPart, setStyleTarget, statePart, withParts } from "../../state/styleTarget";
 import { Button } from "@/ui/button";
 import { cn } from "@/lib/utils";
 import { Segmented, SelectField } from "./controls";
@@ -30,10 +40,14 @@ export function TargetBar({ ids }: { ids: string[] }) {
   useChanges(layerTopics(ids));
   const target = useEditor((s) => s.styleTarget);
   const has = new Set<OverrideKey>(ids.flatMap((id) => overrideKeys(doc, id)));
-  const withDot = (label: string, k: OverrideKey) => (has.has(k) ? `${label} (has styles)` : label);
+  // A size has styles when it does, or a state at that size does.
+  const sizeHas = (b: OverrideKey) => [...has].some((k) => k === b || k.startsWith(`${b}-`));
+  const withDot = (label: string, on: boolean) => (on ? `${label} (has styles)` : label);
 
-  const bp = isBreakpoint(target) ? BREAKPOINTS.find((b) => b.key === target)! : null;
-  const state = STATES.find((s) => s.key === target);
+  const bp = BREAKPOINTS.find((b) => b.key === breakpointPart(target)) ?? null;
+  const state = STATES.find((s) => s.key === statePart(target)) ?? null;
+  const STATE_NOTE = { hover: "while the pointer is over it", active: "while it's pressed", focus: "with keyboard focus" };
+  const STATE_SHORT = { hover: "on hover", active: "while pressed", focus: "on focus" };
   const clear = () => {
     if (target === "base") return;
     clearOverrides(doc, ids, target as OverrideKey, LOCAL);
@@ -45,25 +59,25 @@ export function TargetBar({ ids }: { ids: string[] }) {
       <div className="grid grid-cols-[minmax(0,1fr)_104px] gap-1.5">
         <Segmented
           label="Edit styles for"
-          value={target === "base" || bp ? target : null}
+          value={bp?.key ?? "base"}
           options={[
             { value: "base", label: "All sizes", icon: <Icon k="base" dot={false} /> },
             ...BREAKPOINTS.map((b) => ({
-              value: b.key as StyleTarget,
-              label: withDot(`${b.label}: ${b.max}px and narrower`, b.key),
-              icon: <Icon k={b.key} dot={has.has(b.key)} />,
+              value: b.key as "tablet" | "phone",
+              label: withDot(`${b.label}: ${b.max}px and narrower`, sizeHas(b.key)),
+              icon: <Icon k={b.key} dot={sizeHas(b.key)} />,
             })),
           ]}
-          onChange={setStyleTarget}
+          onChange={(v) => setStyleTarget(withParts(target, { breakpoint: v === "base" ? null : v }))}
         />
         <SelectField
           title="Style a state: how the layer looks on hover, while pressed, or with keyboard focus"
           value={state ? state.key : "none"}
           options={[
             { value: "none", label: "No state" },
-            ...STATES.map((s) => ({ value: s.key, label: has.has(s.key) ? `${s.label} •` : s.label })),
+            ...STATES.map((s) => ({ value: s.key, label: has.has(joinOverrideKey(bp?.key ?? null, s.key)!) ? `${s.label} •` : s.label })),
           ]}
-          onChange={(v) => setStyleTarget(v === "none" ? "base" : (v as StyleTarget))}
+          onChange={(v) => setStyleTarget(withParts(target, { state: v === "none" ? null : (v as StateKey) }))}
         />
       </div>
       {target !== "base" && (
@@ -73,9 +87,9 @@ export function TargetBar({ ids }: { ids: string[] }) {
         >
           <span className="min-w-0 flex-1">
             <strong className="font-semibold">{overrideLabel(target as OverrideKey)}</strong>
-            {bp
-              ? ` · edits apply at ${bp.max}px and narrower`
-              : ` · edits apply ${state!.key === "hover" ? "while the pointer is over it" : state!.key === "active" ? "while it's pressed" : "with keyboard focus"}`}
+            {state && bp
+              ? ` · edits apply ${STATE_SHORT[state.key]} at ≤${bp.max}px`
+              : ` · edits apply ${state ? STATE_NOTE[state.key] : `at ${bp!.max}px and narrower`}`}
           </span>
           {has.has(target as OverrideKey) && (
             <Button variant="ghost" size="xs" className="h-5 px-1.5 text-2xs text-primary-text hover:bg-primary/10" onClick={clear}>

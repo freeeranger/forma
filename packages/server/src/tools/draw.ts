@@ -24,6 +24,7 @@ import {
   variationSetOf,
   type LayerChange,
   type OpResult,
+  OVERRIDE_KEYS,
 } from "@design/core";
 import { importUsedFonts } from "../fonts";
 import { resolveIcons } from "../media";
@@ -90,14 +91,10 @@ const changeSchema = z.object({
   style: z.record(z.string(), z.string().nullable()).optional().describe("CSS (kebab-case); null removes a property"),
   // An object with optional keys: z.record with enum keys would require every key.
   at: z
-    .object(
-      Object.fromEntries(
-        ["tablet", "phone", "hover", "active", "focus"].map((k) => [k, z.record(z.string(), z.string().nullable()).optional()]),
-      ),
-    )
+    .object(Object.fromEntries(OVERRIDE_KEYS.map((k) => [k, z.record(z.string(), z.string().nullable()).optional()])))
     .optional()
     .describe(
-      'CSS for one breakpoint or state only, over style: { phone: { "flex-direction": "column" }, hover: { background: "#1d4ed8" } }. tablet ≤1023px, phone ≤767px, active = pressed, focus = keyboard focus',
+      'CSS for one breakpoint or state only, over style: { phone: { "flex-direction": "column" }, hover: { background: "#1d4ed8" } }. tablet ≤1023px, phone ≤767px, active = pressed, focus = keyboard focus; both together as "phone-hover", "tablet-active"…',
     ),
   text: z.string().optional().describe("Replace the layer's content with plain text"),
   attrs: z.record(z.string(), z.string().nullable()).optional().describe("HTML attributes: src, href, alt, placeholder…; null removes"),

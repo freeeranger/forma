@@ -42,7 +42,7 @@ tool({
   name: "capture_url",
   title: "Capture web page",
   description:
-    "Capture a live web page into a new frame of editable layers (HTML with inline styles), e.g. to redesign an existing site. width is the browser width (default 1440).",
+    "Capture a live web page into a new frame of editable layers (HTML with inline styles), e.g. to redesign an existing site. What changes at tablet and phone width, and on hover, press and focus, comes along as data-style-* overrides. width is the browser width (default 1440).",
   input: {
     url: z.string(),
     width: z.number().int().min(320).max(3840).optional(),

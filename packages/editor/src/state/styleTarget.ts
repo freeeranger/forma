@@ -1,6 +1,6 @@
 /**
  * Where style edits go. With "All sizes" (base) they change a layer's inline styles; with a
- * breakpoint or a state they change that override (core/overrides.ts). The properties panel
+ * breakpoint, a state or both (`phone-hover`) they change that override (core/overrides.ts). The properties panel
  * writes through here for every target; canvas gestures (move, resize, align) follow
  * breakpoints (a layer can sit elsewhere on a phone) but not states (dragging a layer while
  * styling its hover look moves the layer).
@@ -11,6 +11,8 @@
 import {
   breakpointOf,
   frameInfo,
+  joinOverrideKey,
+  splitOverrideKey,
   frameOf,
   getNode,
   overrideOf,
@@ -20,14 +22,23 @@ import {
   BREAKPOINTS,
   type BreakpointKey,
   type OverrideKey,
+  type StateKey,
 } from "@design/core";
 import { doc, LOCAL } from "./doc";
 import { useEditor, type StyleTarget } from "./store";
 import { isRelative, resolveRelative } from "../lib/math";
 import { elementFor } from "../canvas/renderer";
 
-export const isBreakpoint = (t: StyleTarget): t is BreakpointKey => !!breakpointOf(t);
-export const isState = (t: StyleTarget) => t === "hover" || t === "active" || t === "focus";
+/** The breakpoint part of a target (`phone-hover` → phone), or null. */
+export const breakpointPart = (t: StyleTarget): BreakpointKey | null => (t === "base" ? null : splitOverrideKey(t).breakpoint);
+/** The state part of a target (`phone-hover` → hover), or null. */
+export const statePart = (t: StyleTarget): StateKey | null => (t === "base" ? null : splitOverrideKey(t).state);
+/** A target with one part changed: the other part stays. */
+export const withParts = (t: StyleTarget, parts: { breakpoint?: BreakpointKey | null; state?: StateKey | null }): StyleTarget =>
+  joinOverrideKey(
+    parts.breakpoint !== undefined ? parts.breakpoint : breakpointPart(t),
+    parts.state !== undefined ? parts.state : statePart(t),
+  ) ?? "base";
 
 /** Styles from the properties panel: to the current target. */
 export function writeStyles(ids: string[], styles: Record<string, string | null>) {
@@ -40,8 +51,8 @@ export function writeStyles(ids: string[], styles: Record<string, string | null>
 /** Styles from canvas gestures (position and size): to the breakpoint being edited, else the base. */
 export function writeGeometry(ids: string[], styles: Record<string, string | null>) {
   if (perLayer(ids, styles, writeGeometry)) return;
-  const t = useEditor.getState().styleTarget;
-  if (isBreakpoint(t)) writeOverride(ids, t, styles);
+  const bp = breakpointPart(useEditor.getState().styleTarget);
+  if (bp) writeOverride(ids, bp, styles);
   else setStyles(doc, ids, styles, LOCAL);
 }
 
@@ -83,7 +94,7 @@ function perLayer(ids: string[], styles: Record<string, string | null>, write: (
 function writeOverride(ids: string[], key: OverrideKey, styles: Record<string, string | null>) {
   doc.transact(() => {
     for (const id of ids) {
-      const below = effectiveStyle(id, previousTarget(key));
+      const below = stacked(id, layersFor(key).slice(0, -1));
       const out: Record<string, string | null> = {};
       for (const [p, v] of Object.entries(styles)) out[p] = v === null && below.has(p) && below.get(p) !== "unset" ? "unset" : v;
       setOverrides(doc, [id], key, out, LOCAL);
@@ -91,11 +102,19 @@ function writeOverride(ids: string[], key: OverrideKey, styles: Record<string, s
   }, LOCAL);
 }
 
-/** What an override sits on: the base, or for Phone the base with Tablet's overrides. */
-const previousTarget = (key: OverrideKey): StyleTarget => {
-  const i = BREAKPOINTS.findIndex((b) => b.key === key);
-  return i > 0 ? BREAKPOINTS[i - 1].key : "base";
-};
+/**
+ * The overrides that apply at a target, in cascade order (the target's own last): wider
+ * breakpoints, the state, then the state at each of those sizes. Phone · Hover is tablet,
+ * phone, hover, tablet-hover, phone-hover.
+ */
+function layersFor(t: StyleTarget): OverrideKey[] {
+  if (t === "base") return [];
+  const bp = breakpointPart(t);
+  const state = statePart(t);
+  const sizes = bp ? BREAKPOINTS.slice(0, BREAKPOINTS.findIndex((b) => b.key === bp) + 1).map((b) => b.key) : [];
+  if (!state) return sizes;
+  return [...sizes, state, ...sizes.map((b) => joinOverrideKey(b, state)!)];
+}
 
 /** A value that means "not set" for reading a layer's position (unset, auto, initial). */
 export const isUnset = (v: string | undefined) => !v || v === "unset" || v === "auto" || v === "initial";
@@ -105,27 +124,28 @@ export const isUnset = (v: string | undefined) => !v || v === "unset" || v === "
  * on top. At Phone, Tablet's overrides apply too (a phone is narrower than a tablet).
  */
 export function effectiveStyle(id: string, t: StyleTarget = useEditor.getState().styleTarget): Map<string, string> {
+  return stacked(id, layersFor(t));
+}
+
+function stacked(id: string, layers: OverrideKey[]): Map<string, string> {
   const n = getNode(doc, id);
   const out = new Map<string, string>(n ? [...(styleOf(n)?.entries() ?? [])] : []);
-  if (t === "base" || !n) return out;
-  const layers: OverrideKey[] = isBreakpoint(t)
-    ? BREAKPOINTS.slice(0, BREAKPOINTS.findIndex((b) => b.key === t) + 1).map((b) => b.key)
-    : [t as OverrideKey];
+  if (!n) return out;
   for (const k of layers) for (const [p, v] of overrideOf(doc, id, k)) out.set(p, v);
   return out;
 }
 
 /** A layer's styles as canvas gestures see them: at the breakpoint being edited, else the base (states don't move layers). */
 export const geometryStyle = (id: string) => {
-  const t = useEditor.getState().styleTarget;
-  return effectiveStyle(id, isBreakpoint(t) ? t : "base");
+  return effectiveStyle(id, breakpointPart(useEditor.getState().styleTarget) ?? "base");
 };
 
 /** The width a frame is drawn at for the current target (undefined: its own width). */
 export function previewWidth(frameId: string): number | undefined {
   const { styleTarget, breakpointFrame } = useEditor.getState();
-  if (!isBreakpoint(styleTarget) || breakpointFrame !== frameId || !getNode(doc, frameId)) return undefined;
-  const bp = breakpointOf(styleTarget)!;
+  const key = breakpointPart(styleTarget);
+  if (!key || breakpointFrame !== frameId || !getNode(doc, frameId)) return undefined;
+  const bp = breakpointOf(key)!;
   const own = frameInfo(doc, frameId).width;
   // A frame that's already this size shows as it is (a 390px frame is a phone).
   const i = BREAKPOINTS.findIndex((b) => b.key === bp.key);
@@ -134,16 +154,16 @@ export function previewWidth(frameId: string): number | undefined {
   return bp.preview;
 }
 
-/** Edit a breakpoint or state (or the base again). */
+/** Edit a breakpoint, a state or both (or the base again). */
 export function setStyleTarget(t: StyleTarget) {
   const st = useEditor.getState();
   const frame = st.selection.map((id) => frameOf(doc, id)).find(Boolean) ?? st.breakpointFrame;
-  st.set({ styleTarget: t, breakpointFrame: isBreakpoint(t) ? (frame ?? null) : null });
+  st.set({ styleTarget: t, breakpointFrame: breakpointPart(t) ? (frame ?? null) : null });
 }
 
 // The breakpoint preview follows the selection to other frames.
 useEditor.subscribe((s, prev) => {
-  if (s.selection === prev.selection || !isBreakpoint(s.styleTarget)) return;
+  if (s.selection === prev.selection || !breakpointPart(s.styleTarget)) return;
   const frame = s.selection.map((id) => frameOf(doc, id)).find(Boolean);
   if (frame && frame !== s.breakpointFrame) s.set({ breakpointFrame: frame });
 });

@@ -5,7 +5,7 @@ import { useEditor } from "../state/store";
 import { attachFrame, detachFrame } from "./renderer";
 import { isHidden } from "./selection";
 import { breakpointOf } from "@design/core";
-import { previewWidth } from "../state/styleTarget";
+import { breakpointPart, previewWidth } from "../state/styleTarget";
 import { useChanges } from "../state/changes";
 import { drawnZoomNow } from "./motion";
 import { LABEL_PX, trackLabel } from "./labels";
@@ -23,7 +23,7 @@ export const FrameHost = memo(function FrameHost({ id }: { id: string }) {
   const selected = useEditor((s) => s.selection.includes(id));
   // Drawn at a breakpoint's width while that breakpoint is being edited.
   const breakpoint = useEditor((s) =>
-    s.breakpointFrame === id && previewWidth(id) !== undefined ? breakpointOf(s.styleTarget) : undefined,
+    s.breakpointFrame === id && previewWidth(id) !== undefined ? breakpointOf(breakpointPart(s.styleTarget) ?? "") : undefined,
   );
 
   useLayoutEffect(() => {

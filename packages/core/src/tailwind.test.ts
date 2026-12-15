@@ -89,6 +89,7 @@ test("tailwind: breakpoints and states as variants", async () => {
   setOverrides(doc, [row], "tablet", { padding: "16px" }, O);
   setOverrides(doc, [buy], "hover", { background: "#1d4ed8" }, O);
   setOverrides(doc, [buy], "focus", { outline: "2px solid #1d4ed8" }, O);
+  setOverrides(doc, [buy], "phone-hover", { background: "#1e40af" }, O);
   const { html } = exportTailwind(doc, f, "", await loadTailwind(""));
   assert.doesNotMatch(html, /data-style-/);
   assert.deepEqual(classesOf(html, "div", 1), ["flex", "gap-6", "p-8", "max-lg:p-4", "max-md:flex-col", "max-md:gap-3"]);
@@ -97,6 +98,7 @@ test("tailwind: breakpoints and states as variants", async () => {
     "hover:bg-[#1d4ed8]",
     "focus-visible:outline-2",
     "focus-visible:outline-[#1d4ed8]",
+    "max-md:hover:bg-[#1e40af]",
   ]);
 });
 

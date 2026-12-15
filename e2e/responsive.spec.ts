@@ -267,6 +267,29 @@ test("constraints, grid, breakpoints and states @browsers", async ({ call, edito
     check(/background: #2563eb/.test(await styleOf(cta)), "…not the base fill");
     check((await computed(cta, "background-color")) === "rgb(29, 78, 216)", "…and the canvas shows it while Hover is picked");
     await page.screenshot({ path: join(out, "responsive-hover.png") });
+    // A state at a size: Phone with Hover still picked edits the hover look on phones.
+    await panel.getByRole("radio", { name: /^Phone/ }).click();
+    await settle(page);
+    check(await page.locator(".target-note", { hasText: "Phone · Hover" }).isVisible(), "Phone and Hover together: Phone · Hover");
+    await eventually(async () => Math.round((await rectOf(pageId))!.w / zoom) === 390, "…drawn at the phone's width");
+    check((await attrOf(cta, "data-show-state")) === "hover", "…still in the hover state");
+    check((await computed(cta, "background-color")) === "rgb(29, 78, 216)", "…showing the hover fill, which applies on phones too");
+    await fill.click();
+    await fill.fill("#1e3a8a");
+    await fill.press("Enter");
+    await settle(page);
+    check(/background: #1e3a8a/.test((await attrOf(cta, "data-style-phone-hover")) ?? ""), "the fill goes into data-style-phone-hover");
+    check(/background: #1d4ed8/.test((await attrOf(cta, "data-style-hover")) ?? ""), "…and the hover look elsewhere stays");
+    check((await computed(cta, "background-color")) === "rgb(30, 58, 138)", "…and the canvas shows the phone's hover look");
+    await page.screenshot({ path: join(out, "responsive-phone-hover.png") });
+    await panel.getByRole("radio", { name: "All sizes" }).click();
+    await settle(page);
+    check((await computed(cta, "background-color")) === "rgb(29, 78, 216)", "All sizes keeps Hover: the wide hover look");
+    const hoverCode = await call("export_code", { id: pageId, mode: "classes" });
+    check(
+      /@media \(max-width: 767px\)\s*\{[^@]*\.cta:hover \{\s*background: #1e3a8a;/.test(hoverCode),
+      "exported code has the phone hover inside @media",
+    );
     await panel.getByRole("button", { name: "Back to all sizes" }).click();
     await settle(page);
     check((await computed(cta, "background-color")) === "rgb(37, 99, 235)", "back to all sizes: the resting look");

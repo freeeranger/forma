@@ -50,7 +50,13 @@ const jsonForScript = (s: string) => JSON.stringify(s).replace(/</g, "\\u003c");
 const CHUNK = 1500;
 
 function pageHTML(doc: Y.Doc, frames: string[], width?: number): string {
-  const hosts = frames.map((id) => `<div class="host" data-host="${id}"></div>`).join("");
+  // A frame with a width is a size container: its host needs that width (max-content would be 0 under containment).
+  const hosts = frames
+    .map((id) => {
+      const w = width ?? frameInfo(doc, id).width;
+      return `<div class="host" data-host="${id}"${w === undefined ? "" : ` style="width: ${w}px"`}></div>`;
+    })
+    .join("");
   const fill = frames
     .map(
       (id) =>

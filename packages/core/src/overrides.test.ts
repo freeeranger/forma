@@ -20,6 +20,10 @@ import {
   updateLine,
   getNode,
   attrsOf,
+  isOverrideAttr,
+  joinOverrideKey,
+  overrideLabel,
+  splitOverrideKey,
   styleOf,
   childrenOf,
 } from "./index";
@@ -97,9 +101,34 @@ test("exports: a class per layer, real @media and :hover, no data-style attribut
 
 test("edit's at sets breakpoint and state styles", () => {
   const { doc, buy } = setup();
-  editLayers(doc, [{ id: buy, at: { phone: { width: "100%" }, active: { background: "#1e40af" } } }], O);
+  editLayers(doc, [{ id: buy, at: { phone: { width: "100%" }, active: { background: "#1e40af" }, "phone-hover": { color: "#fff" } } }], O);
   assert.equal(attrsOf(getNode(doc, buy)!)!.get("data-style-phone"), "width: 100%");
   assert.equal(attrsOf(getNode(doc, buy)!)!.get("data-style-active"), "background: #1e40af");
+  assert.equal(attrsOf(getNode(doc, buy)!)!.get("data-style-phone-hover"), "color: #fff");
+});
+
+test("a state at a size: keys, labels, and rules inside the size's @media after the plain state", () => {
+  assert.deepEqual(splitOverrideKey("phone-hover"), { breakpoint: "phone", state: "hover" });
+  assert.deepEqual(splitOverrideKey("hover"), { breakpoint: null, state: "hover" });
+  assert.deepEqual(splitOverrideKey("tablet"), { breakpoint: "tablet", state: null });
+  assert.equal(joinOverrideKey("tablet", "focus"), "tablet-focus");
+  assert.equal(joinOverrideKey(null, null), null);
+  assert.equal(overrideLabel("phone-active"), "Phone · Pressed");
+  assert.ok(isOverrideAttr("data-style-phone-hover") && !isOverrideAttr("data-style-hover-phone"));
+
+  const { doc, frame, buy } = setup();
+  setOverrides(doc, [buy], "hover", { background: "#1d4ed8" }, O);
+  setOverrides(doc, [buy], "phone-hover", { background: "#1e40af" }, O);
+  assert.deepEqual(overrideKeys(doc, buy), ["hover", "phone-hover"]);
+  const canvas = canvasOverrideCss(reader(doc), frame);
+  const combo = new RegExp(
+    `@media \\(max-width: 767px\\) \\{\\s*\\[data-id="${buy}"\\]\\[data-show-state="hover"\\] \\{\\s*background: #1e40af !important;`,
+  );
+  assert.match(canvas, combo);
+  assert.ok(canvas.indexOf("#1d4ed8") < canvas.indexOf("#1e40af"), "the phone hover comes after the plain hover, so it wins on phones");
+  const classes = exportCode(doc, frame, "classes", "");
+  assert.match(classes.css, /@media \(max-width: 767px\) \{\s*\.buy:hover \{\s*background: #1e40af;\s*\}\s*\}/);
+  assert.ok(classes.css.indexOf("#1d4ed8") < classes.css.indexOf("#1e40af"));
 });
 
 test("lines: geometry round-trips, arrowheads follow the weight", () => {

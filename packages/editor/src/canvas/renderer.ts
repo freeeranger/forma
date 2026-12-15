@@ -25,7 +25,7 @@ import {
 } from "@design/core";
 import { doc } from "../state/doc";
 import { useEditor } from "../state/store";
-import { isState, previewWidth } from "../state/styleTarget";
+import { previewWidth, statePart } from "../state/styleTarget";
 
 const hosts = new Map<string, HTMLElement>();
 /** Each host's frame, for change records (a frame's host can be swapped by React). */
@@ -330,11 +330,12 @@ function markStates() {
   const { styleTarget, selection } = useEditor.getState();
   for (const el of marked) el.removeAttribute("data-show-state");
   marked = [];
-  if (!isState(styleTarget)) return;
+  const state = statePart(styleTarget);
+  if (!state) return;
   for (const id of selection) {
     const el = elementFor(id);
     if (!el) continue;
-    el.setAttribute("data-show-state", styleTarget);
+    el.setAttribute("data-show-state", state);
     marked.push(el);
   }
 }

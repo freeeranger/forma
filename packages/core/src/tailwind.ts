@@ -25,7 +25,7 @@ import { frameInfo, getNode, isFrame } from "./doc";
 import { serialize, type Reader } from "./html";
 import { splitTop } from "./css";
 import { cleanReader, tokenExtras, usedTokens, type ExportedCode } from "./export";
-import { isOverrideAttr, overrideAttr, OVERRIDE_KEYS, type OverrideKey } from "./overrides";
+import { breakpointOf, isOverrideAttr, overrideAttr, OVERRIDE_KEYS, type OverrideKey, splitOverrideKey, stateOf } from "./overrides";
 import { PARAGRAPH_CSS, splitFrameCss } from "./render";
 import { isCoveredBy, parseStyle, pxValue, type StyleEntry } from "./styles";
 import { parseTokens, type Token } from "./tokens";
@@ -43,14 +43,15 @@ export type TailwindEngine = {
   cache: Map<string, string[] | null>;
 };
 
-/** Prefixes for each breakpoint and state. */
-export const TAILWIND_VARIANTS: Record<OverrideKey, string> = {
-  tablet: "max-lg:",
-  phone: "max-md:",
-  hover: "hover:",
-  active: "active:",
-  focus: "focus-visible:",
-};
+const SIZE_VARIANTS = { tablet: "max-lg:", phone: "max-md:" } as const;
+const STATE_VARIANTS = { hover: "hover:", active: "active:", focus: "focus-visible:" } as const;
+/** Prefixes for each breakpoint and state, and both together (`max-md:hover:`). */
+export const TAILWIND_VARIANTS = Object.fromEntries(
+  OVERRIDE_KEYS.map((k) => {
+    const { breakpoint, state } = splitOverrideKey(k);
+    return [k, (breakpoint ? SIZE_VARIANTS[breakpoint] : "") + (state ? STATE_VARIANTS[state] : "")];
+  }),
+) as Record<OverrideKey, string>;
 
 /** Tailwind theme namespaces a design token can join. `--font-size-*` would read as a font family. */
 const NAMESPACE = /^--(color|font|text|font-weight|tracking|leading|radius|shadow|inset-shadow|drop-shadow|blur|ease|aspect)-[\w-]+$/;
@@ -1024,12 +1025,9 @@ export function exportTailwind(doc: Y.Doc, id: string, tokensCss: string, tw: Ta
       const cls = `layer-${++count}`;
       all.push(cls);
       for (const [key, entries] of restOverrides) {
-        const decl = entries.map(([p, x]) => `  ${p}: ${x};`).join("\n");
-        leftover.push(
-          key === "tablet" || key === "phone"
-            ? `@media (max-width: ${key === "tablet" ? 1023 : 767}px) {\n  .${cls} {\n${decl.replace(/^/gm, "  ")}\n  }\n}`
-            : `.${cls}${{ hover: ":hover", active: ":active", focus: ":focus-visible" }[key]} {\n${decl}\n}`,
-        );
+        const { breakpoint, state } = splitOverrideKey(key);
+        const rule = `.${cls}${state ? stateOf(state)!.pseudo : ""} {\n${entries.map(([p, x]) => `  ${p}: ${x};`).join("\n")}\n}`;
+        leftover.push(breakpoint ? `@media (max-width: ${breakpointOf(breakpoint)!.max}px) {\n${rule.replace(/^/gm, "  ")}\n}` : rule);
       }
     }
     const attrs = v.attrs.filter(([k]) => k !== "class" && !isOverrideAttr(k));

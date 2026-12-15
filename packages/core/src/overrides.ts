@@ -6,7 +6,10 @@
  *
  *   <div style="display: flex; flex-direction: row; gap: 24px"
  *        data-style-phone="flex-direction: column; gap: 12px"
- *        data-style-hover="background: #1d4ed8">
+ *        data-style-hover="background: #1d4ed8"
+ *        data-style-phone-hover="background: #1e40af">
+ *
+ * A breakpoint and a state together (`phone-hover`) is the state's look at that size.
  *
  * Being attributes, they travel with the layer everywhere HTML goes: copy and paste,
  * components and instances, undo, files on disk, and what the AI reads and writes.
@@ -25,7 +28,9 @@ import { longhandsOf, parseStyle, serializeStyle, type StyleEntry } from "./styl
 
 export type BreakpointKey = "tablet" | "phone";
 export type StateKey = "hover" | "active" | "focus";
-export type OverrideKey = BreakpointKey | StateKey;
+/** A state at a breakpoint: `phone-hover` is the hover look on phones. */
+export type ComboKey = `${BreakpointKey}-${StateKey}`;
+export type OverrideKey = BreakpointKey | StateKey | ComboKey;
 
 export const BREAKPOINTS: { key: BreakpointKey; label: string; max: number; preview: number }[] = [
   { key: "tablet", label: "Tablet", max: 1023, preview: 768 },
@@ -36,14 +41,36 @@ export const STATES: { key: StateKey; label: string; pseudo: string }[] = [
   { key: "active", label: "Pressed", pseudo: ":active" },
   { key: "focus", label: "Focus", pseudo: ":focus-visible" },
 ];
-/** Cascade order: wider breakpoints first (narrower ones win), then states (they win over sizes). */
-export const OVERRIDE_KEYS: OverrideKey[] = [...BREAKPOINTS.map((b) => b.key), ...STATES.map((s) => s.key)];
+/**
+ * Cascade order: wider breakpoints first (narrower ones win), then states (they win over sizes),
+ * then states at a size (wider first again).
+ */
+export const OVERRIDE_KEYS: OverrideKey[] = [
+  ...BREAKPOINTS.map((b) => b.key),
+  ...STATES.map((s) => s.key),
+  ...BREAKPOINTS.flatMap((b) => STATES.map((s): ComboKey => `${b.key}-${s.key}`)),
+];
 
 export const overrideAttr = (key: OverrideKey) => `data-style-${key}`;
-export const isOverrideAttr = (name: string) => /^data-style-(tablet|phone|hover|active|focus)$/.test(name);
+export const isOverrideAttr = (name: string) => /^data-style-((tablet|phone)(-(hover|active|focus))?|hover|active|focus)$/.test(name);
+export const isOverrideKey = (key: string): key is OverrideKey => (OVERRIDE_KEYS as string[]).includes(key);
 export const breakpointOf = (key: string) => BREAKPOINTS.find((b) => b.key === key);
 export const stateOf = (key: string) => STATES.find((s) => s.key === key);
-export const overrideLabel = (key: OverrideKey) => (breakpointOf(key) ?? stateOf(key))!.label;
+/** A key's breakpoint and state parts (`phone-hover` → phone, hover). */
+export function splitOverrideKey(key: OverrideKey): { breakpoint: BreakpointKey | null; state: StateKey | null } {
+  const [a, b] = key.split("-");
+  const bp = breakpointOf(a)?.key ?? null;
+  return { breakpoint: bp, state: (stateOf(bp ? (b ?? "") : a)?.key ?? null) as StateKey | null };
+}
+/** The key for a breakpoint and a state (either may be missing); null for neither. */
+export function joinOverrideKey(breakpoint: BreakpointKey | null, state: StateKey | null): OverrideKey | null {
+  if (breakpoint && state) return `${breakpoint}-${state}`;
+  return breakpoint ?? state;
+}
+export const overrideLabel = (key: OverrideKey) => {
+  const { breakpoint, state } = splitOverrideKey(key);
+  return [breakpoint && breakpointOf(breakpoint)!.label, state && stateOf(state)!.label].filter(Boolean).join(" · ");
+};
 
 /** A layer's overrides for one breakpoint or state. */
 export function overrideOf(doc: Y.Doc, id: string, key: OverrideKey): Map<string, string> {
@@ -128,18 +155,34 @@ function rulesFor(
   stateSel: (sel: string, key: StateKey) => string,
 ): string {
   const out: string[] = [];
+  const rule = (sel: string, e: StyleEntry[]) => `${sel} {\n${decls(e, important)}\n}`;
+  const media = (bp: BreakpointKey, rules: string[]) => {
+    if (rules.length) out.push(`${mediaFor(bp)} {\n${rules.join("\n").replace(/^/gm, "  ")}\n}`);
+  };
+  const find = (it: (typeof items)[number], key: OverrideKey) => it.overrides.find(([k]) => k === key)?.[1];
   for (const it of items) if (it.base?.length) out.push(`${it.sel} {\n${decls(it.base, false)}\n}`);
-  for (const bp of BREAKPOINTS) {
-    const rules = items.flatMap((it) =>
-      it.overrides.filter(([k]) => k === bp.key).map(([, e]) => `${it.sel} {\n${decls(e, important)}\n}`),
+  for (const bp of BREAKPOINTS)
+    media(
+      bp.key,
+      items.flatMap((it) => (find(it, bp.key) ? [rule(it.sel, find(it, bp.key)!)] : [])),
     );
-    if (rules.length) out.push(`${mediaFor(bp.key)} {\n${rules.join("\n").replace(/^/gm, "  ")}\n}`);
-  }
   for (const st of STATES) {
     for (const it of items) {
-      const e = it.overrides.find(([k]) => k === st.key)?.[1];
-      if (e) out.push(`${stateSel(it.sel, st.key)} {\n${decls(e, important)}\n}`);
+      const e = find(it, st.key);
+      if (e) out.push(rule(stateSel(it.sel, st.key), e));
     }
+  }
+  // A state at a size: inside the size's @media, after the plain states so it wins there.
+  for (const bp of BREAKPOINTS) {
+    media(
+      bp.key,
+      STATES.flatMap((st) =>
+        items.flatMap((it) => {
+          const e = find(it, `${bp.key}-${st.key}`);
+          return e ? [rule(stateSel(it.sel, st.key), e)] : [];
+        }),
+      ),
+    );
   }
   return out.join("\n");
 }

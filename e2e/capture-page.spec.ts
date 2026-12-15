@@ -135,6 +135,19 @@ test("URL capture of a landing page, pixel diff and SSRF guard", async ({ out })
         "spaces between and at the edges of inline elements kept (as margin)",
       );
 
+      // Other widths and states, as overrides.
+      check(/data-name="ul\.menu"[^>]*data-style-phone="display: none"/.test(html), "a menu hidden on phones gets data-style-phone");
+      check(/data-style-tablet="[^"]*grid-template-columns: 1fr/.test(html), "the cards' single column below 1000px is a tablet override");
+      check(/<h1[^>]*data-style-phone="[^"]*font-size: 36px/.test(html), "the phone's smaller heading");
+      check(
+        /<button[^>]*data-style-hover="background-color: rgb\(91, 33, 182\)"[^>]*data-style-focus="[^"]*outline: 3px solid rgb\(253, 224, 71\)/.test(
+          html,
+        ),
+        "the button's hover and focus looks",
+      );
+      check(/<a[^>]*data-style-hover="color: rgb\(15, 23, 42\)"[^>]*>Pricing/.test(html), "the menu links' hover color");
+      check(!/data-capture-/.test(html), "no capture markers left");
+
       const parsed = parseHTML(html);
       check(parsed.warnings.length === 0, `parses cleanly${parsed.warnings.length ? `: ${parsed.warnings.join(", ")}` : ""}`);
       return cap;

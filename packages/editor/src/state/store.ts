@@ -1,3 +1,4 @@
+import type { OverrideKey } from "@design/core";
 import type { SnapDraw } from "../canvas/snapping";
 import { create } from "zustand";
 import type { Features } from "../lib/api";
@@ -22,7 +23,7 @@ export type Tool =
 /** A vector being edited point by point (canvas/vector.ts): its id and the selected points ("subpath:node"). */
 export type VectorEdit = { id: string; sel: string[] };
 /** Where style edits go: the layer's base styles, or a breakpoint's or state's overrides (core/overrides.ts). */
-export type StyleTarget = "base" | "tablet" | "phone" | "hover" | "active" | "focus";
+export type StyleTarget = "base" | OverrideKey;
 export type Rect = { x: number; y: number; w: number; h: number };
 export type User = { id: string; name: string; color: string };
 export type Peer = User & { client: string; cursor: { x: number; y: number } | null; page: string | null; selection: string[] };
