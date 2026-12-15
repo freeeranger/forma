@@ -68,6 +68,8 @@ An agent designs on the canvas, you watch it live, you edit by hand, and the age
 - [x] Form controls and video as real HTML elements (`editor/insert.ts`); videos upload and stream from `assets/`
 - [x] Firefox and WebKit pass the editor's end-to-end suites; large designs stay smooth (virtualized layers, incremental saves)
 - [x] Shape tools: live boolean groups with a hover preview, flatten, outline stroke, outline text (fontkit glyphs), divide, the shape builder, masks (alpha, vector, luminance), live corner radius (per point), offset and simplify; one `shape` tool for agents (`core/geometry/`, Skia PathOps via pathkit-wasm, path-bool, fit-curve)
+- [x] A breakpoint and a state together (Phone · Hover, `data-style-phone-hover`), and URL capture that brings a page's tablet and phone layouts and its hover, pressed and focus looks as overrides (`server/capture.ts`: width passes, and states forced through the DevTools protocol)
+- [x] Touch and pen on the canvas: pinch to zoom, one finger on empty canvas pans, long press for the menu, double tap to edit, bigger handles for fingers (`editor/canvas/touch.ts`)
 - [x] No top bar: tools float at the bottom of the canvas, the main menu and status head the left panel, people, Undo AI, comments, chat, preview, share and zoom head the right panel, and agent status floats over the canvas; with a panel hidden, its header floats in the corner
 
 ## Next
@@ -77,6 +79,4 @@ An agent designs on the canvas, you watch it live, you edit by hand, and the age
 - Publish `designhtml` to npm (needs the maintainer's npm account)
 - Instance swap as a component property
 - Figma import onto the new model: constraints, editable vectors, breakpoints
-- A breakpoint and a state together (hover on phone); URL capture of `:hover` and `@media` rules into editable overrides
-- Touch and pen-tablet input on the canvas
 - A real database backend for large hosted installs (the JSON store suits teams)

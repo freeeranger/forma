@@ -1,6 +1,6 @@
 {
   "name": "designhtml",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local-first design canvas built on HTML. Design by hand or let AI agents design over MCP, with your own AI subscription.",
   "keywords": [
     "design",

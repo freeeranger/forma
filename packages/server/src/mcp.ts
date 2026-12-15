@@ -15,7 +15,7 @@ import { allTools, callTool, type ToolContext } from "./tools";
 
 const prompt = (text: string) => ({ messages: [{ role: "user" as const, content: { type: "text" as const, text } }] });
 
-const VERSION = "0.1.0"; // keep in step with packages/server/package.json
+const VERSION = "0.2.0"; // keep in step with packages/server/package.json
 
 /** The tool Claude Code asks permission through, as mcp__design__permission. */
 export const PERMISSION_TOOL = "permission";
