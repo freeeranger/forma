@@ -46,7 +46,8 @@ export const SHORTHANDS: Record<string, string[]> = {
   "grid-template": ["grid-template-columns", "grid-template-rows", "grid-template-areas"],
 };
 
-function isCoveredBy(prop: string, shorthand: string): boolean {
+/** Does `shorthand` set `prop` (padding covers padding-top, border-top covers border-top-width)? */
+export function isCoveredBy(prop: string, shorthand: string): boolean {
   if (prop === shorthand) return false;
   if (SHORTHANDS[shorthand]?.includes(prop)) return true;
   // border-top covers border-top-width etc.

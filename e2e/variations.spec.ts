@@ -274,11 +274,10 @@ test("variations: make options, compare, keep one @browsers", async ({ server, e
         "…and find “Try 3 variations”",
       );
       await page.keyboard.press("Enter");
+      // No model is connected in this test, so the chat holds the message until one is.
       await eventually(
         async () =>
-          (await page
-            .locator(".chat-msg.is-user", { hasText: 'Make 3 distinct variations of "Hero" side by side so I can pick one.' })
-            .count()) === 1,
+          (await page.locator(".chat-msg.is-notice", { hasText: 'Make 3 distinct variations of "Hero" side by side' }).count()) === 1,
         "it asks the chat for 3 variations of the selection",
       );
     });

@@ -9,7 +9,7 @@ import { safeCssText, serialize, type Reader } from "./html";
 import { PAGE_BASE_CSS, PARAGRAPH_CSS, splitFrameCss } from "./render";
 import { serializeStyle } from "./styles";
 import { exportOverrides } from "./overrides";
-import { parseTokens } from "./tokens";
+import { parseTokenModes, parseTokens, type Token } from "./tokens";
 
 /** Attributes that only mean something to the editor. */
 export const EDITOR_ATTRS = new Set([
@@ -73,24 +73,55 @@ const nameReader = (doc: Y.Doc) => {
   return (id: string) => raw(id)?.attrs.find(([k]) => k === "data-name")?.[1];
 };
 
-/** Declarations from tokens.css for the variables some CSS uses (and the ones those use). */
-export function usedTokensCss(tokensCss: string, ...sources: string[]): string {
+/** The tokens some CSS uses (and the ones those use, in any mode), in tokens.css order. */
+export function usedTokens(tokensCss: string, ...sources: string[]): Token[] {
   const tokens = parseTokens(tokensCss);
   const byName = new Map(tokens.map((t) => [t.name, t]));
+  const modes = new Map(parseTokenModes(tokensCss).tokens.map((t) => [t.name, Object.values(t.modes)]));
   const used = new Set<string>();
   const visit = (css: string) => {
     for (const m of css.matchAll(/var\(\s*(--[\w-]+)/g)) {
       if (used.has(m[1]) || !byName.has(m[1])) continue;
       used.add(m[1]);
       visit(byName.get(m[1])!.value);
+      for (const v of modes.get(m[1]) ?? []) visit(v);
     }
   };
   sources.forEach(visit);
-  if (!used.size) return "";
-  return `:root {\n${tokens
-    .filter((t) => used.has(t.name))
-    .map((t) => `  ${t.name}: ${t.value};`)
-    .join("\n")}\n}`;
+  return tokens.filter((t) => used.has(t.name));
+}
+
+/**
+ * What tokens.css adds around the variables, for exported code: the web fonts it imports, and
+ * the `[data-theme="…"]` values of `names` for the modes the exported HTML uses.
+ */
+export function tokenExtras(tokensCss: string, names: Set<string>, html: string): { fonts: string; modes: string } {
+  const fonts = splitFrameCss(tokensCss).global;
+  const used = new Set([...html.matchAll(/data-theme="([\w-]+)"/g)].map((m) => m[1]));
+  const { tokens } = parseTokenModes(tokensCss);
+  const modes = [...used]
+    .map((mode) => {
+      const decls = tokens.filter((t) => names.has(t.name) && t.modes[mode] !== undefined).map((t) => `  ${t.name}: ${t.modes[mode]};`);
+      return decls.length ? `[data-theme="${mode}"] {\n${decls.join("\n")}\n}` : "";
+    })
+    .filter(Boolean)
+    .join("\n\n");
+  return { fonts, modes };
+}
+
+/** Declarations from tokens.css for the variables some CSS uses (and the ones those use). */
+export function usedTokensCss(tokensCss: string, ...sources: string[]): string {
+  const used = usedTokens(tokensCss, ...sources);
+  if (!used.length) return "";
+  return `:root {\n${used.map((t) => `  ${t.name}: ${t.value};`).join("\n")}\n}`;
+}
+
+/** usedTokensCss with the web fonts tokens.css imports and the modes `html` uses. */
+function tokensFor(tokensCss: string, html: string, ...sources: string[]): { fonts: string; vars: string } {
+  const used = usedTokens(tokensCss, html, ...sources);
+  const extras = tokenExtras(tokensCss, new Set(used.map((t) => t.name)), html);
+  const root = used.length ? `:root {\n${used.map((t) => `  ${t.name}: ${t.value};`).join("\n")}\n}` : "";
+  return { fonts: extras.fonts, vars: [root, extras.modes].filter(Boolean).join("\n\n") };
 }
 
 export type PageOptions = {
@@ -159,7 +190,9 @@ export function exportCode(doc: Y.Doc, id: string, mode: CodeMode, tokensCss: st
     // Inline styles stay as designed; breakpoints and states need a class and !important to beat them.
     const o = exportOverrides(cleanReader(doc), id, { keepInline: true, nameOf: nameReader(doc) });
     const html = serialize(o.read, id, { ids: false });
-    const css = [usedTokensCss(tokensCss, html, frameCss, o.css), frameCss, o.css, html.includes("data-p") ? PARAGRAPH_CSS : ""]
+    const { global, scoped } = splitFrameCss(frameCss);
+    const tokens = tokensFor(tokensCss, html, frameCss, o.css);
+    const css = [tokens.fonts, global, tokens.vars, scoped, o.css, html.includes("data-p") ? PARAGRAPH_CSS : ""]
       .filter(Boolean)
       .join("\n\n");
     return { html, css };
@@ -198,13 +231,9 @@ export function exportCode(doc: Y.Doc, id: string, mode: CodeMode, tokensCss: st
     return { ...v, attrs, style: [] };
   };
   const html = serialize(read, id, { ids: false });
-  const css = [
-    usedTokensCss(tokensCss, rules.join("\n"), frameCss, o.css),
-    rules.join("\n\n"),
-    frameCss,
-    o.css,
-    html.includes("data-p") ? PARAGRAPH_CSS : "",
-  ]
+  const { global, scoped } = splitFrameCss(frameCss);
+  const tokens = tokensFor(tokensCss, html, rules.join("\n"), frameCss, o.css);
+  const css = [tokens.fonts, global, tokens.vars, rules.join("\n\n"), scoped, o.css, html.includes("data-p") ? PARAGRAPH_CSS : ""]
     .filter(Boolean)
     .join("\n\n");
   return { html, css };

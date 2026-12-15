@@ -1,6 +1,6 @@
 /** A comment thread (popover on the canvas and the comments panel) and the composer for new comments. */
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Bot, Check, RotateCcw, Sparkles, Trash2 } from "@/ui/icons";
+import { Bot, Check, RotateCcw, Trash2 } from "@/ui/icons";
 import { addComment, deleteComment, layerName, getNode, mentionsAI, replyToComment, resolveComment, type Comment } from "@design/core";
 import { doc, LOCAL } from "../../state/doc";
 import { canEdit, useEditor, type DraftComment } from "../../state/store";
@@ -96,22 +96,21 @@ export function NewComment({ draft }: { draft: DraftComment }) {
   );
 }
 
-/** Hand an @ai comment to the built-in chat (MCP agents pick them up with the comments tool). */
-function askAboutComment(id: string, text: string) {
-  askChat(`Handle comment #${id}: "${text}". Make the change, then reply to the comment and resolve it.`);
-}
-
-/** Connected agents see @ai comments on their own; the built-in chat only when asked. */
+/**
+ * @ai in a comment asks the AI: the built-in chat takes it as its next message, makes the change and
+ * answers in the thread. Without the chat (view-only access), agents connected over MCP still see it
+ * with their comments tool.
+ */
 function sentToAI(id: string, text: string) {
   const { features, notify } = useEditor.getState();
-  notify("Sent to AI agents", features.chat && canEdit() ? { label: "Ask AI chat", run: () => askAboutComment(id, text) } : undefined);
+  if (features.chat && canEdit()) askChat(`Handle comment #${id}: "${text}". Make the change, then reply to the comment and resolve it.`);
+  else notify("Agents connected to this design will see it");
 }
 
 export function CommentThread({ comment: c, compact = false }: { comment: Comment; compact?: boolean }) {
   const editable = canEdit();
   const target = c.target && getNode(doc, c.target) ? c.target : null;
   const messages = [{ id: c.id, author: c.author, text: c.text, at: c.at, ai: c.ai }, ...c.replies];
-  const lastHuman = [...messages].reverse().find((m) => !m.ai);
   return (
     <div className={cn("flex flex-col gap-2", compact && "is-compact")}>
       <div className="-mr-1 flex min-h-6 items-center justify-between gap-2">
@@ -127,18 +126,6 @@ export function CommentThread({ comment: c, compact = false }: { comment: Commen
           <span />
         )}
         <span className="inline-flex flex-none gap-0.5">
-          {editable && useEditor.getState().features.chat && lastHuman && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={cn(ICON, "text-ai hover:text-ai")}
-              title="Ask the built-in AI to handle this"
-              aria-label="Ask AI"
-              onClick={() => askAboutComment(c.id, lastHuman.text)}
-            >
-              <Sparkles />
-            </Button>
-          )}
           {editable && (
             <Button
               variant="ghost"

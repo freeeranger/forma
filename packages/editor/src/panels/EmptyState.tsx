@@ -11,14 +11,10 @@ import { canEdit, useEditor } from "../state/store";
 import { useChanges } from "../state/changes";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
-import { useChat } from "./chat/store";
+import { askChat } from "./chat/store";
 
 /** Send a first prompt to the AI chat (it opens, sets up if needed, then sends). */
-function startWith(text: string) {
-  if (!text.trim()) return;
-  useChat.setState({ draft: text.trim() });
-  useEditor.getState().set({ chatOpen: true });
-}
+const startWith = askChat;
 
 /** Write or edit the design brief. */
 function BriefButton() {

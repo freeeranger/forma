@@ -11,6 +11,7 @@ export * from "./comments";
 export * from "./render";
 export * from "./outline";
 export * from "./export";
+export * from "./tailwind";
 export * from "./figma";
 export * from "./guide";
 export * from "./agentops";

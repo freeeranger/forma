@@ -60,7 +60,7 @@ Installers for every system come from the **Desktop** workflow: run it from the 
   - **Comments addressed to the AI**: comment on the canvas with `@ai tighten this spacing`; agents pick it up with `comments`, make the change and reply.
   - **You see what agents do**: their edits are highlighted, a pill over the canvas shows what each agent is working on, and **Undo AI** undoes an agent's whole task (or a chat turn) in one step without touching your edits. Write a **design brief** (`design.md`) and every agent follows it.
 - **Prototypes and preview**: link layers to frames; preview frames in a real browser frame at device widths, where `@media` rules apply. On the canvas, a frame's `@media (max-width)` rules respond to the frame's own width.
-- **Developer handoff**: the Code tab gives clean HTML with inline styles or with CSS classes; download a frame as an HTML page. Coding agents get the same through `export_code` and MCP resources (`design://frames/<id>.html`).
+- **Developer handoff**: the Code tab gives clean HTML with CSS classes, inline styles or **Tailwind CSS v4** classes (the design's tokens as `@theme`, so `var(--color-primary)` reads `bg-primary`); download a frame as an HTML page. Coding agents get the same through `export_code` and MCP resources (`design://frames/<id>.html`).
 - **Import**: capture a live web page into editable layers (its web fonts are copied into the design, so they keep working), or import a Figma file (pages, auto layout, text, images, vectors, components).
 - **Version history**: named versions and autosaves; restore any of them.
 - **Plugins**: small web apps that extend the editor through a sandboxed API. Two come built in (contrast checker, placeholder content); see [docs/plugins.md](docs/plugins.md).

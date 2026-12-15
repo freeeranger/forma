@@ -1,7 +1,7 @@
 /**
- * Follow AI controls: the toggle (the agent bar while an agent works, chat header,
- * View menu via actions.ts) and the canvas indicator that shows the view is
- * following an agent, with a way to stop. Behavior is in follow.ts.
+ * Follow AI controls: the toggle (in the chat header, and the View menu via
+ * actions.ts) and the canvas indicator that shows the view is following an
+ * agent, with a way to stop. Behavior is in follow.ts.
  */
 import { LocateFixed, LocateOff } from "@/ui/icons";
 import { cn } from "@/lib/utils";

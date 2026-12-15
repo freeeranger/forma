@@ -226,12 +226,17 @@ test("pages, variables, components, comments, chat, preview, versions, plugins @
       await page.keyboard.press("Enter");
       await eventually(() => /@ai make this bigger/.test(read("comments.json")), "posting a comment saves comments.json");
       const toast = page.locator(".toast");
+      // @ai asks the built-in chat: it opens with the comment as its next message (here after setup, which
+      // this design hasn't done yet), and that can be called off.
+      const chatPanel = page.locator(".chat-panel");
+      const queued = chatPanel.locator(".chat-msg.is-notice", { hasText: "Connect a model below and this will be sent" });
       await eventually(
-        async () =>
-          (await toast.textContent())?.startsWith("Sent to AI agents") === true &&
-          (await toast.getByRole("button", { name: "Ask AI chat" }).count()) === 1,
-        "posting an @ai comment says it was sent, with an Ask AI chat action",
+        async () => /Handle comment #\w+: “?"@ai make this bigger"/.test((await queued.textContent()) ?? ""),
+        "posting an @ai comment hands it to the chat, which sends it once it's set up",
       );
+      await queued.getByRole("button", { name: "Don't send" }).click();
+      await eventually(async () => (await queued.count()) === 0, "…unless you say not to");
+      await chatPanel.getByRole("button", { name: "Close chat" }).click();
       const unreadPins = page.locator(".comment-pin.is-unread");
       const unreadItems = page.locator(".comment-list > li.is-unread");
       check((await unreadPins.count()) === 0 && (await unreadItems.count()) === 0, "your own comment doesn't count as unread");
@@ -392,12 +397,9 @@ test("pages, variables, components, comments, chat, preview, versions, plugins @
       );
       await eventually(
         async () =>
-          /Chat: Make a frame/.test(
-            (await page
-              .getByRole("button", { name: /Undo AI/ })
-              .evaluate((el) => el.getAttribute("title") ?? el.getAttribute("data-tip"))) ?? "",
-          ),
-        "the whole chat turn is one AI undo step",
+          (await chat.locator(".chat-changes").last().getByRole("button", { name: "Undo" }).count()) === 1 &&
+          (await page.locator(".agent-undo").count()) === 0,
+        "the whole chat turn is one AI undo step, offered under the reply (not twice)",
       );
     });
 

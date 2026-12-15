@@ -90,8 +90,13 @@ type ChatState = {
   reset: () => void;
   open: (id: string) => void;
   remove: (id: string) => void;
-  /** Text handed over from elsewhere (the empty canvas) to put in the message box. */
-  draft: string | null;
+  /**
+   * Prompts handed over from elsewhere (the empty canvas, an @ai comment, Variations), sent in order as
+   * soon as the chat can: after setup if it needs it, and after the reply under way.
+   */
+  queue: string[];
+  /** Drop the prompts waiting to be sent. */
+  clearQueue: () => void;
   /** Mark the latest turn's changes as undone or redone (the AI undo itself goes through the server). */
   setUndone: (id: string, undone: boolean) => void;
 };
@@ -330,7 +335,8 @@ export const useChat = create<ChatState>((set, get) => {
     chatId: current?.chatId ?? null,
     history: listOf(initial),
     busy: false,
-    draft: null,
+    queue: [],
+    clearQueue: () => set({ queue: [] }),
     send: (text, images) => run(text, { images }),
     setUndone(id, undone) {
       set((s) => ({ items: s.items.map((it) => (it.id === id && it.role === "assistant" ? { ...it, undone } : it)) }));
@@ -463,8 +469,26 @@ useEditor.subscribe((s, prev) => {
   });
 });
 
-/** Open the chat panel and send a message (e.g. from a comment's "Ask AI"). */
+/**
+ * Whether the AI's latest change (or the one to redo) is this conversation's latest reply that changed
+ * the design: then that reply offers Undo (or Redo), and the canvas's AI undo button stays out of the
+ * way. Anything else (an agent over MCP, an older chat, someone else's) is undone from the canvas.
+ */
+export function chatOwnsUndo(items: Item[], history: { undo: string | null; redo: string | null }) {
+  const i = items.findLastIndex((it) => it.role === "assistant" && !!it.changed?.length);
+  const reply = items[i] as Extract<Item, { role: "assistant" }> | undefined;
+  const user = items.slice(0, Math.max(i, 0)).findLast((it) => it.role === "user") as Extract<Item, { role: "user" }> | undefined;
+  if (!reply || !user) return { id: null, undo: false, redo: false };
+  const label = turnLabel(user.text);
+  return { id: reply.id, undo: !reply.undone && history.undo === label, redo: !!reply.undone && history.redo === label };
+}
+
+/**
+ * Open the chat and send a prompt from elsewhere in the editor (the empty canvas, an @ai comment,
+ * Variations). It waits its turn: after setup if the chat needs it, after the reply under way.
+ */
 export function askChat(text: string) {
+  if (!text.trim()) return;
+  useChat.setState((s) => ({ queue: [...s.queue, text.trim()] }));
   useEditor.getState().set({ chatOpen: true });
-  void useChat.getState().send(text);
 }

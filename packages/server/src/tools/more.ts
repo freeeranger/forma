@@ -1,6 +1,6 @@
 /** Gaps, code export, imports (web pages, Figma), and files. */
 import { z } from "zod";
-import { exportCode, layerName, tokensCss } from "@design/core";
+import { exportCode, exportTailwind, layerName, loadTailwind, tokensCss } from "@design/core";
 import { captureToFrame, importFigma } from "../imports";
 import { lines, text, tool } from "./registry";
 import { defaultPage, feedback, requireLayer } from "./shared";
@@ -24,12 +24,16 @@ tool({
   name: "export_code",
   title: "Export code",
   description:
-    "Clean HTML and CSS for a frame or layer, for building it in a codebase: no editor ids, the tokens it uses included. mode inline (as designed) or classes (styles in named classes).",
-  input: { id: z.string(), mode: z.enum(["inline", "classes"]).optional() },
+    "Clean HTML and CSS for a frame or layer, for building it in a codebase: no editor ids, the tokens it uses included. " +
+    "mode classes (styles in named classes, default), inline (as designed) or tailwind (Tailwind CSS v4 classes; css holds the @theme for the tokens it uses).",
+  input: { id: z.string(), mode: z.enum(["classes", "inline", "tailwind"]).optional() },
   readOnly: true,
-  run: ({ id, mode }, ctx) => {
+  run: async ({ id, mode }, ctx) => {
     requireLayer(ctx, id);
-    const { html, css } = exportCode(ctx.ws.doc, id, mode ?? "classes", tokensCss(ctx.ws.doc));
+    const doc = ctx.ws.doc;
+    const tokens = tokensCss(doc);
+    const { html, css } =
+      mode === "tailwind" ? exportTailwind(doc, id, tokens, await loadTailwind(tokens)) : exportCode(doc, id, mode ?? "classes", tokens);
     return text(`<!-- HTML -->\n${html}\n\n/* CSS */\n${css || "/* (none) */"}`);
   },
 });

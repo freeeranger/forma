@@ -141,10 +141,16 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
         `follow-ups suit a new 400px frame (${chips.join(", ")})`,
       );
       check((await chat.getByRole("button", { name: "Try again" }).count()) === 1, "the latest reply can be tried again");
+      check(
+        (await page.locator(".agent-undo").count()) === 0,
+        "with the chat open, its reply is the one place to undo it (no second AI undo on the canvas)",
+      );
+      await chat.getByRole("button", { name: "Close chat" }).click();
       await soon(
         async () => /^Undo Chat: /.test((await undo.evaluate((el) => el.getAttribute("title") ?? el.getAttribute("data-tip"))) ?? ""),
-        "the edits count as the chat turn (“Undo Chat: …”), not as a separate agent",
+        "with it closed, the canvas offers it, as the chat turn (“Undo Chat: …”), not as a separate agent",
       );
+      await page.getByRole("button", { name: "AI chat" }).click();
       await page.screenshot({ path: join(out, "claude-code-chat.png") });
     });
 
@@ -317,8 +323,10 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
         "hitting the plan's usage limit says so",
       );
       const before = named();
+      await chat.getByRole("button", { name: "Close chat" }).click();
       await undo.click();
       await soon(() => named() === before - 1, "Undo AI removes the last turn's edits");
+      await page.getByRole("button", { name: "AI chat" }).click();
     });
 
     await test.step("a turn about the selection keeps to it", async () => {

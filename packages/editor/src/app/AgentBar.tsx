@@ -1,6 +1,6 @@
 /** At the top of the canvas while agents work: what they're doing, and following them (or not). */
 import { Sparkles } from "@/ui/icons";
-import { FollowPill, FollowToggle } from "../canvas/FollowAI";
+import { FollowPill } from "../canvas/FollowAI";
 import { cn } from "../lib/utils";
 import { useEditor } from "../state/store";
 
@@ -28,7 +28,6 @@ function AgentStatus() {
 export function AgentBar() {
   const working = useEditor((s) => s.agentStatus.length > 0);
   const following = useEditor((s) => s.followAI);
-  const chatOpen = useEditor((s) => s.chatOpen);
   // With a panel hidden, its header floats in a top corner of the canvas: stay between them, or under them when narrow.
   const corners = useEditor((s) => !s.panels.left || (!s.panels.right && !s.commentsOpen));
   if (!working) return null;
@@ -40,8 +39,8 @@ export function AgentBar() {
       )}
     >
       <AgentStatus />
-      {/* Follow AI is offered where agents show up: here while one works, and in the chat. */}
-      {following ? <FollowPill /> : !chatOpen && <FollowToggle className="flex-none rounded-full bg-popover shadow-overlay" />}
+      {/* While following: that it is, with Stop. The toggle itself is in the chat header (and the View menu). */}
+      {following && <FollowPill />}
     </div>
   );
 }

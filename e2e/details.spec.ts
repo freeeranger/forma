@@ -180,13 +180,27 @@ test("minimap, smooth scrolling, tooltips and highlighting @browsers", async ({ 
       (await codePanel.locator(".hl-attr").count()) > 0 && (await codePanel.locator(".hl-string").count()) > 0,
       "…attributes and values",
     );
-    await page.getByRole("radio", { name: "Inline styles" }).click();
+    await page.getByRole("radio", { name: "Inline" }).click();
     await eventually(
       async () => (await codePanel.locator(".hl-prop", { hasText: "font-size" }).count()) > 0,
       "inline styles are highlighted as CSS inside the HTML",
     );
     check((await codePanel.locator(".hl-var", { hasText: "--color-primary" }).count()) > 0, "token variables stand out");
-    await page.getByRole("radio", { name: "CSS classes" }).click();
+    // Tailwind v4: the same HTML with Tailwind classes; the tokens they use come as @theme.
+    const htmlCode = codePanel.getByRole("region", { name: "HTML code" });
+    const cssCode = codePanel.getByRole("region", { name: "CSS code" });
+    await page.getByRole("radio", { name: "Tailwind" }).click();
+    await eventually(
+      async () => /class="[^"]*\btext-primary\b/.test((await htmlCode.textContent()) ?? ""),
+      "Tailwind: classes, with the color token as its theme name (text-primary)",
+    );
+    check(!/style=/.test((await htmlCode.textContent()) ?? ""), "…and no inline styles left");
+    check(/@theme \{[\s\S]*--color-primary:/.test((await cssCode.textContent()) ?? ""), "…the token it uses is in @theme");
+    await page.screenshot({ path: join(out, "details-code-tailwind.png") });
+    await page.getByRole("tab", { name: "Design" }).click();
+    await page.getByRole("tab", { name: "Code" }).click();
+    check((await page.getByRole("radio", { name: "Tailwind" }).getAttribute("aria-checked")) === "true", "the code style is remembered");
+    await page.getByRole("radio", { name: "CSS" }).click();
     await eventually(async () => (await codePanel.locator(".hl-selector").count()) > 0, "the CSS block is highlighted (selectors)");
     await page.screenshot({ path: join(out, "details-code.png") });
 

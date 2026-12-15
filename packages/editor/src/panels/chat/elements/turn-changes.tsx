@@ -8,19 +8,21 @@ import { Layers, Redo2, Undo2 } from "@/ui/icons";
 import { agentUndo, showLayers } from "../../../state/doc";
 import { useEditor } from "../../../state/store";
 import { Button } from "../../../ui/button";
-import { useChat, type Item } from "../store";
+import { chatOwnsUndo, useChat, type Item } from "../store";
 import { describeTurn, showTargets } from "../turn";
 import { useChanges } from "../../../state/changes";
 
-export function TurnChanges({ item, latest }: { item: Extract<Item, { role: "assistant" }>; latest: boolean }) {
+export function TurnChanges({ item }: { item: Extract<Item, { role: "assistant" }> }) {
   useChanges(["structure"]);
   const history = useEditor((s) => s.agentHistory);
+  const items = useChat((s) => s.items);
   const { id, undone } = item;
   const targets = undone ? [] : showTargets(item);
   const said = describeTurn(item);
-  // Undo and redo work on the AI's most recent change only, and only when that's this chat's turn.
-  const canUndo = latest && !undone && !!history.undo?.startsWith("Chat:");
-  const canRedo = latest && undone && !!history.redo?.startsWith("Chat:");
+  // Undo and redo work on the AI's most recent change only, and only when that's this reply.
+  const own = chatOwnsUndo(items, history);
+  const canUndo = own.id === id && own.undo;
+  const canRedo = own.id === id && own.redo;
   return (
     // `chat-changes`: a test hook.
     <div className="chat-changes flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground animate-in fade-in-0 duration-300">

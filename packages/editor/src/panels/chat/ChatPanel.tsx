@@ -53,7 +53,6 @@ function AssistantView({
   item,
   live,
   latest,
-  latestChange,
   onRetry,
   suggestions,
   onPick,
@@ -61,7 +60,6 @@ function AssistantView({
   item: Extract<Item, { role: "assistant" }>;
   live: boolean;
   latest: boolean;
-  latestChange: boolean;
   /** "Try again" (the latest reply only). */
   onRetry?: () => void;
   /** Follow-ups to offer under it (the latest finished reply only). */
@@ -114,7 +112,7 @@ function AssistantView({
           )}
         </MessageActions>
       )}
-      {!live && !!item.changed?.length && <TurnChanges item={item} latest={latestChange} />}
+      {!live && !!item.changed?.length && <TurnChanges item={item} />}
       {!live && !!suggestions?.length && (
         <div className="chat-followups pt-0.5">
           <Suggestions items={suggestions} onPick={onPick} align="start" label="Suggestions" />
@@ -386,19 +384,19 @@ export function ChatPanel() {
     }
   };
 
-  // A prompt handed over from the empty canvas: sent as soon as the chat can (after setup if it needs it).
-  const draft = useChat((s) => s.draft);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: sends the queued draft once, when the chat becomes ready
+  // Prompts handed over from elsewhere (askChat), one at a time: once the chat is set up and between replies.
+  const queue = useChat((s) => s.queue);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sends the next queued prompt when the chat is free
   useEffect(() => {
-    if (!composer || !draft) return;
-    useChat.setState({ draft: null });
-    submit(draft);
-  }, [composer, draft]);
+    if (!composer || busy || !queue.length) return;
+    const [next, ...rest] = queue;
+    useChat.setState({ queue: rest });
+    submit(next);
+  }, [composer, busy, queue]);
 
   const last = items[items.length - 1];
   const lastUser = items.findLastIndex((it) => it.role === "user");
   const lastAssistant = items.findLastIndex((it) => it.role === "assistant");
-  const lastChange = items.findLastIndex((it) => it.role === "assistant" && !!it.changed?.length);
   // The latest reply, once finished, gets follow-ups and can be tried again (with its images, while they're still here).
   const replyDone = !busy && !setup && lastAssistant === items.length - 1 && lastUser >= 0 && lastUser < lastAssistant;
   const canRegenerate = replyDone && canResend(items[lastUser].id);
@@ -494,7 +492,6 @@ export function ChatPanel() {
                 item={item}
                 live={busy && item === last}
                 latest={isLatest}
-                latestChange={i === lastChange}
                 onRetry={
                   isLatest && canRegenerate
                     ? () => {
@@ -527,7 +524,15 @@ export function ChatPanel() {
             />
           );
         })}
-        {setup && draft && <Notice>Connect a model below and your message will be sent: “{draft}”</Notice>}
+        {queue.length > 0 && (setup || busy) && (
+          <Notice>
+            {setup ? "Connect a model below and this will be sent" : "Next, after this reply"}: “
+            {queue[0].length > 60 ? `${queue[0].slice(0, 60).trimEnd()}…` : queue[0]}”{queue.length > 1 && ` and ${queue.length - 1} more`}{" "}
+            <Button variant="link" size="xs" className="chat-queue-cancel h-auto p-0" onClick={() => useChat.getState().clearQueue()}>
+              Don't send
+            </Button>
+          </Notice>
+        )}
         {setup && settings && (
           <SetupCard
             key={settings.ai.provider}

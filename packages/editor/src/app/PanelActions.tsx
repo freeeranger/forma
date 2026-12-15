@@ -9,6 +9,7 @@ import { agentUndo, sendPresence } from "../state/doc";
 import { withKeys } from "../commands/keys";
 import { goToPage } from "../state/page";
 import { useUnreadCount } from "../panels/comments/unread";
+import { chatOwnsUndo, useChat } from "../panels/chat/store";
 import { setPanels, useEditor } from "../state/store";
 import { Button, buttonVariants } from "../ui/button";
 import { cn } from "../lib/utils";
@@ -117,11 +118,19 @@ function Avatars() {
   );
 }
 
-/** Undo and redo the AI's last changes (separate from your own undo). */
+/**
+ * Undo and redo the AI's last changes (separate from your own undo). While the open chat offers it
+ * under its reply, that's the one place: this button is for the rest (agents over MCP, older chats).
+ */
 function AgentUndo() {
   const history = useEditor((s) => s.agentHistory);
   const editable = useEditor((s) => s.me?.role !== "view");
-  if (!editable || (!history.undo && !history.redo)) return null;
+  const chatOpen = useEditor((s) => s.chatOpen);
+  const items = useChat((s) => s.items);
+  const own = chatOpen ? chatOwnsUndo(items, history) : { undo: false, redo: false };
+  const undo = own.undo ? null : history.undo;
+  const redo = own.redo ? null : history.redo;
+  if (!editable || (!undo && !redo)) return null;
   return (
     // `agent-undo`: a test hook.
     <span className="agent-undo inline-flex flex-none items-center" role="group" aria-label="AI changes">
@@ -130,21 +139,21 @@ function AgentUndo() {
         variant="ghost"
         size="icon"
         className="relative text-ai hover:bg-ai-soft hover:text-ai"
-        disabled={!history.undo}
-        title={history.undo ? `Undo ${history.undo}` : "Undo AI"}
+        disabled={!undo}
+        title={undo ? `Undo ${undo}` : "Undo AI"}
         onClick={() => agentUndo()}
       >
         <Undo2 className="size-4" aria-hidden />
         <Sparkles className="absolute top-0.5 right-0.5 size-2.5 fill-current" aria-hidden />
         <span className="sr-only">Undo AI</span>
       </Button>
-      {history.redo && (
+      {redo && (
         <Button
           variant="ghost"
           size="icon"
           className="text-ai hover:bg-ai-soft hover:text-ai"
           aria-label="Redo AI change"
-          title={`Redo ${history.redo}`}
+          title={`Redo ${redo}`}
           onClick={() => agentUndo(true)}
         >
           <Redo2 className="size-4" />
