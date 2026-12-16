@@ -12,7 +12,10 @@ import { useChanges } from "../../state/changes";
 
 export function BriefSection() {
   useChanges(["brief"]);
-  const text = briefText(doc).trim();
+  // A first heading that only repeats the title ("# Design brief") isn't shown.
+  const text = briefText(doc)
+    .trim()
+    .replace(/^#\s*(design\s+)?brief\s*\n+/i, "");
   const open = () => useEditor.getState().set({ dialog: "brief" });
   return (
     // `brief-section`: a test hook.

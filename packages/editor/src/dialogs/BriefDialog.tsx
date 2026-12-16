@@ -12,12 +12,12 @@ import { Textarea } from "@/ui/textarea";
 import { Dialog, DialogActions, Hint } from "./Dialog";
 import { useChanges } from "../state/changes";
 
-const PLACEHOLDER = `What is this design for, and who is it for?
+const PLACEHOLDER = `What it's for, and who it's for
 
-Brand: personality, voice, what to avoid
-Type: e.g. Fraunces for headings, Inter for text
+Brand: voice, what to avoid
+Type: Fraunces headings, Inter text
 Color: primary, accent, surfaces
-Rules: e.g. 8px spacing grid, buttons are pills, photos are warm and natural`;
+Rules: 8px grid, pill buttons`;
 
 export function BriefDialog() {
   useChanges(["brief"]);
@@ -36,12 +36,7 @@ export function BriefDialog() {
   }, [current]);
 
   return (
-    <Dialog
-      title="Design brief"
-      description="Notes for everyone working on this design. AI agents read it before they design, so they follow your brand and rules. Saved as design.md."
-      onClose={close}
-      wide
-    >
+    <Dialog title="Design brief" description="The AI reads this before every change." onClose={close} wide>
       <Textarea
         className="min-h-80 resize-y px-3 py-2.5 font-mono text-xs/relaxed field-sizing-fixed"
         value={draft}
@@ -51,9 +46,7 @@ export function BriefDialog() {
         data-autofocus
         onChange={(e) => setDraft(e.target.value)}
       />
-      {draft !== current && current !== base && (
-        <Hint small>Someone changed the brief while you were editing; saving replaces their version.</Hint>
-      )}
+      {draft !== current && current !== base && <Hint small>Changed elsewhere while you were editing. Saving replaces that version.</Hint>}
       <DialogActions>
         <Button variant="outline" onClick={close}>
           {editable && draft !== base ? "Cancel" : "Close"}
