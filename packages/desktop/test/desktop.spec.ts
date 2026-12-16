@@ -139,7 +139,13 @@ test("a design in its window: MCP, pictures, menus, restart, the start window", 
   const start = await app.firstWindow();
   await expect(start.locator(".start-open")).toHaveText(["Landing"]);
   await expect(start.locator(".start-item iframe.is-ready")).toHaveCount(1);
-  await expect(start.locator(".start-version")).toHaveText(/^Version \d+\.\d+\.\d+/);
+  // The logo's menu: the version, and Settings (the same dialog as in a design).
+  await start.getByRole("button", { name: "Forma menu" }).click();
+  await expect(start.locator(".menu").getByText(/^Version \d+\.\d+\.\d+/)).toBeVisible();
+  await start.getByRole("menuitem", { name: /^Settings…/ }).click();
+  await expect(start.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  await start.keyboard.press("Escape");
+  await expect(start.getByRole("dialog")).toHaveCount(0);
   // Pinned from its menu, it's on the Pinned list too.
   await start.locator(".start-item").hover();
   await start.locator(".start-more").click();

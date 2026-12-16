@@ -235,6 +235,10 @@ function ipc(d: Desk, state: State, updates: Updates) {
     if (from(e.sender) === "design") d.reveal(e.sender);
   });
   ipcMain.handle("app:version", () => app.getVersion());
+  ipcMain.handle("app:update", () => ({ checked: updates.checked, version: updates.available?.version ?? null }));
+  ipcMain.on("app:download-update", (e) => {
+    if (from(e.sender) && updates.available) void shell.openExternal(updates.available.url);
+  });
   // How the windows look, and the app menu's own commands (the editor draws the menus on Windows and Linux).
   ipcMain.on("app:dark", (e, dark: unknown) => {
     if (from(e.sender) && typeof dark === "boolean") d.setDark(dark);

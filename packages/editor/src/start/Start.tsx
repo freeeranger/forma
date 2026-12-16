@@ -9,11 +9,14 @@ import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/ui/button";
 import {
   BookOpen,
+  ChevronDown,
   ClipboardCopy,
+  Download,
   ExternalLink,
   Folder,
   FolderOpen,
   History,
+  Info,
   LayoutGrid,
   List,
   MoreHorizontal,
@@ -21,7 +24,9 @@ import {
   Pin,
   PinOff,
   Plus,
+  RefreshCw,
   Search,
+  Settings,
   Trash2,
   X,
 } from "@/ui/icons";
@@ -35,6 +40,8 @@ import { desktop, type Library, type LibraryItem } from "../lib/desktop";
 import { ContextMenuHost, type MenuEntry, MenuButton, openContextMenu, tidy } from "../ui/Menu";
 import { BRAND, Mark, Wordmark } from "../ui/brand";
 import { TooltipHost } from "../ui/Tooltip";
+import { SettingsDialog } from "../dialogs/SettingsDialog";
+import { useEditor } from "../state/store";
 
 type View = { kind: "recent" | "pinned" | "examples" } | { kind: "folder"; folder: string };
 type Prefs = { sort: "opened" | "name"; layout: "grid" | "list" };
@@ -82,9 +89,24 @@ function folderLabels(folders: string[]): Map<string, string> {
   return labels;
 }
 
+const openSettings = () => useEditor.getState().set({ dialog: "settings", settingsSection: null });
+
 export function Start() {
   const [lib, setLib] = useState<Library | null>(null);
   const [version, setVersion] = useState("");
+  const [update, setUpdate] = useState<{ checked: boolean; version: string | null }>({ checked: false, version: null });
+  const dialog = useEditor((s) => s.dialog);
+  // The logo's menu: the app's own things, and which version this is.
+  const appMenu = (): MenuEntry[] =>
+    tidy([
+      { label: "Settings…", icon: Settings, keys: "Mod+,", run: openSettings },
+      update.version
+        ? { label: `Download ${BRAND} ${update.version}…`, icon: Download, run: () => desktop?.downloadUpdate() }
+        : { label: "Check for updates…", icon: RefreshCw, run: () => desktop?.checkForUpdates() },
+      { label: `About ${BRAND}`, icon: Info, run: () => desktop?.about() },
+      "separator",
+      { note: `Version ${shortVersion(version)}${update.checked && !update.version ? " · Up to date" : ""}` },
+    ]);
   const [view, setView] = useState<View>({ kind: "recent" });
   const [query, setQuery] = useState("");
   const [prefs, setPrefs] = useState(loadPrefs);
@@ -95,7 +117,13 @@ export function Start() {
     const load = () => void desktop?.library().then((l) => l && setLib(l));
     load();
     void desktop?.version().then(setVersion);
+    void desktop?.update().then(setUpdate);
     const focusSearch = (e: globalThis.KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === ",") {
+        e.preventDefault();
+        openSettings();
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
         e.preventDefault();
         search.current?.focus();
@@ -155,17 +183,21 @@ export function Start() {
   let body: ReactNode = null;
   if (lib && !items.length) {
     body = query.trim() ? (
-      <Empty title={`No designs match “${query.trim()}”`} />
+      <Empty layout={prefs.layout} title={`No designs match “${query.trim()}”`} />
     ) : current.kind === "pinned" ? (
-      <Empty title="Nothing pinned yet" text="Pin a design from its menu to keep it here." />
+      <Empty layout={prefs.layout} title="Nothing pinned yet" text="Pin a design from its menu to keep it here." />
     ) : current.kind === "examples" ? (
-      <Empty title="No examples" />
+      <Empty layout={prefs.layout} title="No examples" />
     ) : (
-      <Empty title="No recent designs" text="Designs you open show up here.">
+      <Empty layout={prefs.layout} title="No recent designs" text="Designs you open show up here.">
         {lib.examples.length > 0 && (
-          <Button variant="outline" className="mt-2" onClick={() => go({ kind: "examples" })}>
-            Browse examples
-          </Button>
+          <button
+            type="button"
+            className="mt-2 cursor-pointer rounded-sm text-sm text-primary-text outline-none hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+            onClick={() => go({ kind: "examples" })}
+          >
+            Browse examples →
+          </button>
         )}
       </Empty>
     );
@@ -177,9 +209,17 @@ export function Start() {
     <div className="flex h-full bg-background text-xs">
       <div className="window-corner window-drag" aria-hidden />
       <aside className="flex w-56 flex-none flex-col border-r" aria-label="Designs">
-        <div className="window-drag flex h-12 flex-none items-center gap-2 px-4 [html[data-desktop=darwin]:not([data-fullscreen])_&]:pl-[86px]">
-          <Mark className="size-6 rounded-md" />
-          <Wordmark className="h-3 w-auto" />
+        <div className="window-drag flex h-12 flex-none items-center px-2.5 [html[data-desktop=darwin]:not([data-fullscreen])_&]:pl-[80px]">
+          <MenuButton
+            className={cn(buttonVariants({ variant: "ghost" }), "start-app-menu h-8 gap-2 px-1.5 [&_svg]:text-muted-foreground")}
+            label={`${BRAND} menu`}
+            title={`${BRAND} menu`}
+            items={appMenu}
+          >
+            <Mark className="size-6 rounded-md" />
+            <Wordmark className="h-3 text-foreground!" />
+            <ChevronDown className="size-3" aria-hidden />
+          </MenuButton>
         </div>
         <div className="px-2 pb-2">
           <div className="relative">
@@ -239,7 +279,6 @@ export function Start() {
             </>
           )}
         </nav>
-        <p className="start-version m-0 min-h-11 flex-none px-4 py-3 text-2xs text-muted-foreground">{version && `Version ${version}`}</p>
       </aside>
       <main className="flex min-w-0 flex-1 flex-col">
         <header className="titlebar-end window-drag flex h-12 flex-none items-center gap-2 border-b pr-3 pl-5">
@@ -273,6 +312,7 @@ export function Start() {
         </header>
         <div className="start-content min-h-0 flex-1 overflow-y-auto p-5">{body}</div>
       </main>
+      {dialog === "settings" && <SettingsDialog />}
       <ContextMenuHost />
       <TooltipHost />
       <AskHost />
@@ -317,12 +357,48 @@ function NavItem({
   );
 }
 
-function Empty({ title, text, children }: { title: string; text?: string; children?: ReactNode }) {
+/**
+ * Nothing to show: faint placeholder designs where they'd be (cards or rows, as the view is set), fading out,
+ * and the message under them.
+ */
+function Empty({ layout, title, text, children }: { layout: string; title: string; text?: string; children?: ReactNode }) {
+  const bar = "rounded-sm bg-muted";
+  const ghosts =
+    layout === "list" ? (
+      <div className="flex flex-col gap-1 pt-7">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="grid h-14 grid-cols-[64px_minmax(0,2fr)_minmax(0,3fr)_144px] items-center gap-4 px-2">
+            <div className="aspect-4/3 w-16 rounded-sm border bg-canvas" />
+            <div className={cn(bar, "h-2.5 w-3/5")} />
+            <div className={cn(bar, "h-2 w-2/5")} />
+            <div className={cn(bar, "h-2 w-1/2")} />
+          </div>
+        ))}
+      </div>
+    ) : (
+      // One row of cards, however many fit (later rows are 0 high).
+      <div className="grid auto-rows-[0] grid-cols-[repeat(auto-fill,minmax(200px,1fr))] grid-rows-[auto] gap-x-4 overflow-hidden">
+        {Array.from({ length: 12 }, (_, i) => (
+          <div key={i} className="flex min-w-0 flex-col gap-2 overflow-hidden">
+            <div className="aspect-4/3 rounded-lg border bg-canvas" />
+            <div className="flex flex-col gap-1.5 px-0.5 pt-0.5 pb-1">
+              <div className={cn(bar, "h-2.5 w-3/5")} />
+              <div className={cn(bar, "h-2 w-2/5")} />
+            </div>
+          </div>
+        ))}
+      </div>
+    );
   return (
-    <div className="start-empty flex flex-col items-center gap-1.5 rounded-xl border border-dashed px-4 py-10 text-center text-sm">
-      <p className="m-0 text-base font-semibold">{title}</p>
-      {text && <p className="m-0 max-w-[46ch] text-muted-foreground">{text}</p>}
-      {children}
+    <div className="start-empty flex flex-col">
+      <div className="pointer-events-none mask-b-from-0% mask-b-to-100% opacity-80 select-none" aria-hidden>
+        {ghosts}
+      </div>
+      <div className="mt-6 flex flex-col items-center gap-1 text-center text-sm">
+        <p className="m-0 font-semibold">{title}</p>
+        {text && <p className="m-0 max-w-[46ch] text-muted-foreground">{text}</p>}
+        {children}
+      </div>
     </div>
   );
 }
@@ -527,4 +603,10 @@ function Designs({ items, layout, examples }: { items: LibraryItem[]; layout: Pr
       ))}
     </ul>
   );
+}
+
+/** "0.2.0" for a release; a development build's "0.2.0-dev.13+9c8b3e7" reads "0.2.0 dev". */
+function shortVersion(v: string): string {
+  const m = /^(\d+\.\d+\.\d+)-([a-z]+)/i.exec(v);
+  return m ? `${m[1]} ${m[2]}` : v;
 }

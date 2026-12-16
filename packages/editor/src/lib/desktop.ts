@@ -41,6 +41,10 @@ type Bridge = {
   revealDir(dir: string): void;
   openExample(key: string): void;
   version(): Promise<string>;
+  /** What the last update check found: `version` is the newer release, if there is one. */
+  update(): Promise<{ checked: boolean; version: string | null }>;
+  /** Open the newer release's download page. */
+  downloadUpdate(): void;
   onRecentChanged(fn: () => void): () => void;
   /** Show this design's folder in Finder / Explorer / the file manager. */
   reveal(): void;

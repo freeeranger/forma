@@ -53,6 +53,8 @@ contextBridge.exposeInMainWorld("designDesktop", {
   about: () => ipcRenderer.send("app:about"),
   checkForUpdates: () => ipcRenderer.send("app:check-updates"),
   version: () => ipcRenderer.invoke("app:version"),
+  update: () => ipcRenderer.invoke("app:update"),
+  downloadUpdate: () => ipcRenderer.send("app:download-update"),
   native: (command: TextCommand) => ipcRenderer.send("edit:native", command),
   onCommand: (fn: (id: string, viaKey: boolean) => void) => listen("menu:command", fn),
   onFullScreen: (fn: (on: boolean) => void) => listen("window:fullscreen", fn),

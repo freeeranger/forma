@@ -38,6 +38,8 @@ async function latest(): Promise<Update | null> {
 
 export class Updates {
   available: Update | null = null;
+  /** A check has finished, so no `available` means up to date (not just unknown). */
+  checked = false;
   private timer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -71,6 +73,7 @@ export class Updates {
       return;
     }
     const update = found && newer(found.version, app.getVersion()) ? found : null;
+    this.checked = true;
     if (update?.version !== this.available?.version) {
       this.available = update;
       this.opts.changed();
