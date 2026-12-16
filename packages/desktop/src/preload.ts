@@ -15,6 +15,19 @@ function listen<A extends unknown[]>(channel: string, fn: (...args: A) => void):
   };
 }
 
+// Linux pastes the primary selection (the last text selected anywhere) on a middle click, which here
+// is the button that pans the canvas. Chromium skips that paste when the mouseup is cancelled; pointer
+// events still arrive, so panning works.
+if (process.platform === "linux") {
+  window.addEventListener(
+    "mouseup",
+    (e) => {
+      if (e.button === 1) e.preventDefault();
+    },
+    true,
+  );
+}
+
 contextBridge.exposeInMainWorld("designDesktop", {
   platform: process.platform,
   newDesign: () => ipcRenderer.send("design:new"),

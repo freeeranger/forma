@@ -28,8 +28,10 @@ function launch(data: string, args: string[] = []): Promise<ElectronApplication>
   };
   // CI machines and containers often block the user namespaces Chromium's sandbox needs.
   if (process.platform === "linux") env.ELECTRON_DISABLE_SANDBOX = "1";
+  // On X, so xdotool and xclip reach the app (in a Wayland session it would open there instead).
+  const flags = process.platform === "linux" && process.env.DISPLAY ? ["--ozone-platform=x11"] : [];
   const exe = process.env.DESIGN_DESKTOP_EXE;
-  return electron.launch(exe ? { executablePath: exe, args, env } : { args: [APP_DIR, ...args], env });
+  return electron.launch(exe ? { executablePath: exe, args: [...flags, ...args], env } : { args: [...flags, APP_DIR, ...args], env });
 }
 
 /** The window showing a design (its page is /d/<id>/), once the editor is connected. */
@@ -204,6 +206,26 @@ test("keys: a shortcut runs once, typing isn't swallowed, the menu's own shortcu
   type("Hi!");
   await expect(field).toHaveValue("Hi!");
   press("Escape");
+  await app.evaluate(({ app }) => app.quit());
+  await app.close();
+});
+
+test("a middle click doesn't paste the primary selection (the last text selected anywhere)", async () => {
+  test.skip(!xdotool, "needs Linux with X and xdotool");
+  // xclip stays on to serve the selection, so it mustn't hold our pipes open.
+  execFileSync("xclip", ["-selection", "primary"], { input: "pasted", stdio: ["pipe", "ignore", "ignore"] });
+  const data = scratch("middle");
+  const app = await launch(data, [join(scratch("designs"), "Middle.design")]);
+  const page = await designWindow(app);
+  await page.keyboard.press("Control+k");
+  const field = page.getByPlaceholder("Search commands, pages and frames");
+  await expect(field).toBeFocused();
+  const box = (await field.boundingBox())!;
+  const at = await page.evaluate(() => ({ x: window.screenX, y: window.screenY }));
+  const [x, y] = [at.x + box.x + 20, at.y + box.y + box.height / 2].map((n) => String(Math.round(n)));
+  execFileSync("xdotool", ["mousemove", "--sync", x, y, "click", "2"]);
+  await page.waitForTimeout(500);
+  await expect(field).toHaveValue("");
   await app.evaluate(({ app }) => app.quit());
   await app.close();
 });
