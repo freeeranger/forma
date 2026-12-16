@@ -135,6 +135,23 @@ test("minimap, smooth scrolling, tooltips and highlighting @browsers", async ({ 
     const vpx = (await page.locator(".viewport").boundingBox())!;
     const wx = (c: { x: number; zoom: number }) => (600 - vpx.x - c.x) / c.zoom;
     check(Math.abs(wx(c2) - wx(c1)) < 0.5, "…around the pointer");
+    // A high-resolution wheel (and Linux) splits a notch into small steps: still 1.25× a notch, not a pinch's rate.
+    await page.keyboard.down("Control");
+    for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -25);
+    await page.keyboard.up("Control");
+    await settle(page);
+    const c3 = await cam();
+    check(Math.abs(c3.zoom / c2.zoom - 1.25) < 0.01, `a notch in small steps zooms 1.25× too (${(c3.zoom / c2.zoom).toFixed(3)})`);
+    // A pinch: ctrlKey set with no key down. It follows the fingers (10px ≈ 1.105×).
+    await page
+      .locator(".viewport")
+      .evaluate((el) =>
+        el.dispatchEvent(
+          new WheelEvent("wheel", { deltaY: -10, ctrlKey: true, clientX: 600, clientY: 400, bubbles: true, cancelable: true }),
+        ),
+      );
+    const c4 = await cam();
+    check(Math.abs(c4.zoom / c3.zoom - Math.exp(0.1)) < 0.01, `a pinch follows the fingers (${(c4.zoom / c3.zoom).toFixed(3)})`);
     await page.getByRole("button", { name: /^Zoom/ }).click();
     await page.getByRole("menuitem", { name: "Zoom to fit" }).click();
     await settle(page);

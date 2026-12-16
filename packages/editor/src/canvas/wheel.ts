@@ -4,6 +4,11 @@
  * behind the fingers). A mouse wheel sends big notches (100px, or 3 lines);
  * those glide to where they lead over a few frames instead of jumping, and
  * notches in a row add up. Zoom keeps the point under the pointer still.
+ *
+ * Zoom: a wheel with Ctrl (or ⌘) held zooms 1.25× a notch, however the mouse
+ * splits one up (high-resolution wheels and Linux send a notch as many small
+ * steps). A trackpad pinch comes as a wheel with ctrlKey set while no key is
+ * down, and follows the fingers more closely.
  */
 import { useEditor, type Camera } from "../state/store";
 
@@ -27,6 +32,19 @@ const isNotch = (e: WheelEvent) => {
   const legacy = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY;
   return Number.isInteger(e.deltaY) || (!!legacy && legacy % 120 === 0);
 };
+
+/** Is Ctrl or ⌘ really down (as the last key or pointer event said)? Tells a pinch from Ctrl+wheel. */
+let modifierDown = false;
+if (typeof window !== "undefined") {
+  const track = (e: KeyboardEvent | PointerEvent) => {
+    modifierDown = e.ctrlKey || e.metaKey;
+  };
+  for (const type of ["keydown", "keyup", "pointermove", "pointerdown"] as const)
+    window.addEventListener(type, track, { capture: true, passive: true });
+  window.addEventListener("blur", () => {
+    modifierDown = false;
+  });
+}
 
 type Glide = { kind: "pan"; x: number; y: number } | { kind: "zoom"; zoom: number; px: number; py: number };
 
@@ -88,7 +106,8 @@ function start(g: Glide) {
 export function onCanvasWheel(e: WheelEvent, el: HTMLElement) {
   e.preventDefault();
   const { camera, setCamera } = useEditor.getState();
-  const notch = isNotch(e) && !reduceMotion();
+  const wheel = isNotch(e);
+  const notch = wheel && !reduceMotion();
   const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1;
   const gliding = glide && camera === mine ? glide : null;
 
@@ -96,15 +115,19 @@ export function onCanvasWheel(e: WheelEvent, el: HTMLElement) {
     const r = el.getBoundingClientRect();
     const px = e.clientX - r.left;
     const py = e.clientY - r.top;
-    if (!notch) {
+    if (!wheel && !modifierDown && !e.metaKey) {
       stop();
       // Pinch: small deltas, followed closely.
       return setCamera(around(camera, clamp(camera.zoom * Math.exp(-e.deltaY * unit * 0.01), MIN_ZOOM, MAX_ZOOM), px, py));
     }
-    // A notch zooms by 1.25× (a fast spin adds up), from where the zoom is heading.
-    const from = gliding?.kind === "zoom" ? gliding.zoom : camera.zoom;
-    // Lines come three to a notch (Firefox); pixels 100.
+    // A notch zooms by 1.25× (a fast spin adds up), from where the zoom is heading. Lines come three to a
+    // notch (Firefox); pixels 100, maybe in many small steps.
     const notches = clamp(e.deltaMode === 1 ? e.deltaY / 3 : (e.deltaY * unit) / 100, -4, 4);
+    if (!notch) {
+      stop();
+      return setCamera(around(camera, clamp(camera.zoom * 1.25 ** -notches, MIN_ZOOM, MAX_ZOOM), px, py));
+    }
+    const from = gliding?.kind === "zoom" ? gliding.zoom : camera.zoom;
     const zoom = clamp(from * 1.25 ** -notches, MIN_ZOOM, MAX_ZOOM);
     // Restarting from the current camera: a pan in flight lands where it is.
     return start({ kind: "zoom", zoom, px, py });
