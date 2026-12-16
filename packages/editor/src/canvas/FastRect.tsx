@@ -1,11 +1,13 @@
 /**
- * A rectangle that follows the pointer (a marquee, a shape being drawn, the minimap's view): its fill and
- * edges are 1px boxes on their own compositor layers, placed and sized with transforms. Moving it changes
- * no layout and paints nothing; on a big design every repaint walks every layer in view.
+ * A rectangle that follows the pointer (a marquee, a shape being drawn, the minimap's view). It sits on its
+ * own compositor layer, placed with a transform and sized in a contained box: a move or resize lays out and
+ * repaints only the rectangle, never the design under it (on a big design every repaint walks every layer
+ * in view).
+ *
+ * Not 1px boxes stretched with scale(): with a fractional device pixel ratio (an interface scale like 110%)
+ * Chromium draws those away from where they are, the edges drifting off the fill.
  */
 import type { Rect } from "../state/store";
-
-const PART = "absolute top-0 left-0 size-px origin-top-left will-change-transform";
 
 /** Whole device pixels: a compositor layer between pixels is resampled (soft edges). */
 const snap = (v: number) => {
@@ -34,14 +36,17 @@ export function FastRect({
   const w = Math.max(0, snap(r.x + r.w) - x);
   const h = Math.max(0, snap(r.y + r.h) - y);
   const t = Math.min(width, w / 2, h / 2);
-  const at = (px: number, py: number, sx: number, sy: number) => ({ transform: `translate(${px}px, ${py}px) scale(${sx}, ${sy})` });
   return (
-    <div className={`${className} pointer-events-none absolute inset-0`} aria-hidden>
-      <div className={`${PART} ${fill}`} style={at(x, y, w, h)} />
-      <div className={`${PART} ${edge}`} style={at(x, y, w, t)} />
-      <div className={`${PART} ${edge}`} style={at(x, y + h - t, w, t)} />
-      <div className={`${PART} ${edge}`} style={at(x, y, t, h)} />
-      <div className={`${PART} ${edge}`} style={at(x + w - t, y, t, h)} />
+    <div className={`${className} pointer-events-none absolute inset-0 overflow-hidden`} aria-hidden>
+      <div
+        className={`absolute top-0 left-0 contain-strict will-change-transform ${fill}`}
+        style={{ transform: `translate(${x}px, ${y}px)`, width: w, height: h }}
+      >
+        <div className={`absolute inset-x-0 top-0 ${edge}`} style={{ height: t }} />
+        <div className={`absolute inset-x-0 bottom-0 ${edge}`} style={{ height: t }} />
+        <div className={`absolute inset-y-0 left-0 ${edge}`} style={{ width: t }} />
+        <div className={`absolute inset-y-0 right-0 ${edge}`} style={{ width: t }} />
+      </div>
     </div>
   );
 }
