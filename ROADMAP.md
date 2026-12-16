@@ -70,7 +70,10 @@ An agent designs on the canvas, you watch it live, you edit by hand, and the age
 - [x] Shape tools: live boolean groups with a hover preview, flatten, outline stroke, outline text (fontkit glyphs), divide, the shape builder, masks (alpha, vector, luminance), live corner radius (per point), offset and simplify; one `shape` tool for agents (`core/geometry/`, Skia PathOps via pathkit-wasm, path-bool, fit-curve)
 - [x] A breakpoint and a state together (Phone · Hover, `data-style-phone-hover`), and URL capture that brings a page's tablet and phone layouts and its hover, pressed and focus looks as overrides (`server/capture.ts`: width passes, and states forced through the DevTools protocol)
 - [x] Touch and pen on the canvas: pinch to zoom, one finger on empty canvas pans, long press for the menu, double tap to edit, bigger handles for fingers (`editor/canvas/touch.ts`)
-- [x] No top bar: tools float at the bottom of the canvas, the main menu and status head the left panel, people, Undo AI, comments, chat, preview, share and zoom head the right panel, and agent status floats over the canvas; with a panel hidden, its header floats in the corner
+- [x] No top bar: tools, comments and the AI toggle float at the bottom of the canvas, the main menu and status head the left panel, people, Undo AI, preview, share and zoom head the right panel, and agent status floats over the canvas; with a panel hidden, its header floats in the corner
+- [x] The AI and comments share one side column (AI | Comments tabs) beside the Design panel, and a quick ask under the selection (Mod+Enter) sends to the AI without opening it (`editor/canvas/QuickAsk.tsx`)
+- [x] Free layers: text, shapes, lines and pictures right on the canvas, outside any frame (`data-free`)
+- [x] Forma: the app's name and mark; the desktop app has its own title bar, theme and interface scale, and the start window renames, duplicates and trashes designs
 
 ## Next
 
