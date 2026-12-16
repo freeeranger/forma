@@ -1,5 +1,5 @@
-/** All comments on the current page (or the whole design), open or resolved. */
-import { SideTabs } from "../SideTabs";
+/** Comment mode's list, in the right panel: all comments on the current page (or the whole design), open or resolved. */
+import { ZoomMenu } from "../../app/PanelActions";
 import { useState } from "react";
 import { X } from "@/ui/icons";
 import { listComments, listPages, needsAI } from "@forma/core";
@@ -32,28 +32,26 @@ export function CommentsPanel() {
   const pageName = (id: string | null) => listPages(doc).find((p) => p.id === id)?.name ?? "";
 
   return (
-    <aside className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-l bg-background" aria-label="Comments">
-      <header className="flex h-11 flex-none items-center gap-3 border-b pr-1.5 pl-1.5">
-        <SideTabs />
-        <label className="flex cursor-pointer items-center gap-1.5 text-xs select-none">
-          <Checkbox checked={allPages} onCheckedChange={(on) => setAllPages(on)} />
-          All pages
-        </label>
+    <aside className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" aria-label="Comments">
+      <header className="flex h-10 flex-none items-center gap-0.5 border-b pr-1.5 pl-4">
+        <h2 className="mr-auto truncate text-xs font-medium">Comments</h2>
+        <ZoomMenu />
         <Button
           variant="ghost"
           size="icon-sm"
           className="[&_svg:not([class*='size-'])]:size-3.5"
           aria-label="Close comments"
-          title="Close"
+          title="Close comments (Esc)"
           onClick={() => useEditor.getState().set({ commentsOpen: false, draftComment: null })}
         >
           <X />
         </Button>
       </header>
-      <div className="flex-none px-3 pt-3 pb-2">
+      <div className="flex flex-none flex-col items-start gap-2.5 px-3 pt-3 pb-2">
         <Segmented<Filter>
           label="Show"
           size="sm"
+          className="w-full"
           value={filter}
           options={[
             { value: "open", label: "Open" },
@@ -62,9 +60,13 @@ export function CommentsPanel() {
           ]}
           onChange={setFilter}
         />
+        <label className="flex flex-none cursor-pointer items-center gap-1.5 text-xs select-none">
+          <Checkbox checked={allPages} onCheckedChange={(on) => setAllPages(on)} />
+          All pages
+        </label>
       </div>
       <p className="flex-none px-3 pb-3 text-2xs text-muted-foreground">
-        Press C and click the canvas to comment. Mention <Mention /> to ask an agent.
+        Click the canvas to comment. Mention <Mention /> to ask an agent.
       </p>
       {unreadCount > 0 && (
         <div

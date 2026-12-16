@@ -183,7 +183,7 @@ import { canTryVariations, tryVariations } from "../canvas/Variations";
 import { revealExport } from "../panels/properties/export";
 import { currentFrames } from "../state/page";
 import { openPreview } from "../panels/preview/PreviewDialog";
-import { canEdit, setFollowAI, setPanels, useEditor, type Tool } from "../state/store";
+import { canEdit, rightShown, setFollowAI, setPanels, useEditor, type Tool } from "../state/store";
 import type { MenuItem } from "../ui/Menu";
 
 export type ActionGroup = "Tools" | "Insert" | "Edit" | "Arrange" | "Shape" | "Components" | "View" | "File";
@@ -205,8 +205,7 @@ export type Action = {
 const st = () => useEditor.getState();
 const sel = () => st().selection.filter((id) => getNode(doc, id));
 const hasSel = () => sel().length > 0;
-// The comment tool opens the comments in the side column (state/store.ts); chosen again, it brings them back.
-const tool = (t: Tool) => () => st().set(t === "comment" && st().tool === "comment" ? { commentsOpen: true } : { tool: t });
+const tool = (t: Tool) => () => st().set({ tool: t });
 const instanceOf = (id: string) => (instanceMain(doc, id) !== undefined ? id : instanceRootOf(doc, id));
 const selectionFrame = () => {
   const s = sel()[0];
@@ -297,7 +296,7 @@ export const ACTIONS: Action[] = [
     edit: true,
     aliases: "picture photo upload",
   },
-  { id: "tool.comment", label: "Comment", group: "Tools", keys: "C", icon: MessageSquare, run: tool("comment"), edit: true },
+  { id: "tool.comment", label: "Comment", group: "Tools", keys: "C", icon: MessageSquare, run: () => toggleComments(), edit: true },
 
   // Insert: form controls and video
   ...(
@@ -1002,7 +1001,7 @@ export const ACTIONS: Action[] = [
     label: "Right panel",
     group: "View",
     icon: PanelRight,
-    run: () => setPanels({ right: !st().panels.right }),
+    run: () => showRightPanel(!rightShown(st())),
     aliases: "properties sidebar",
   },
   {
@@ -1035,7 +1034,7 @@ export const ACTIONS: Action[] = [
     label: "Comments",
     group: "View",
     icon: MessageSquare,
-    run: () => st().set({ commentsOpen: !st().commentsOpen, draftComment: null }),
+    run: () => toggleComments(),
   },
   {
     id: "view.leftRail",
@@ -1176,8 +1175,15 @@ export function runAction(id: string) {
 /** Mod+\: hide both side panels for a bigger canvas, or bring them back. */
 export function togglePanels() {
   const { left, right } = st().panels;
-  const show = !left && !right;
-  setPanels({ left: show, right: show });
+  const show = !left && !rightShown(st());
+  setPanels({ left: show });
+  showRightPanel(show);
+}
+
+/** Show or hide the right panel. In comment mode it holds the comments, so hiding it ends comment mode. */
+export function showRightPanel(on: boolean) {
+  setPanels({ right: on });
+  if (!on && st().commentsOpen) st().set({ commentsOpen: false });
 }
 
 /** The left panel as a narrow icon rail, or back to full width. The person's choice: auto-collapse leaves it alone from now on. */
@@ -1188,6 +1194,11 @@ export function toggleLeftRail() {
 /** Open the AI chat if needed and put the cursor in its message box (the chat panel watches `chatFocusRequest`). */
 export function focusChat() {
   st().set({ chatOpen: true, chatFocusRequest: st().chatFocusRequest + 1 });
+}
+
+/** Comment mode (state/store.ts): the comment tool, with the comments in the right panel. On or off. */
+export function toggleComments() {
+  st().set(st().commentsOpen ? { commentsOpen: false } : { commentsOpen: true });
 }
 
 export function toggleChat() {

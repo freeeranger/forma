@@ -88,7 +88,8 @@ export function NewComment({ draft }: { draft: DraftComment }) {
         onSubmit={(text) => {
           const page = useEditor.getState().page;
           const id = addComment(doc, { ...draft, page, author: author(), text }, LOCAL);
-          useEditor.getState().set({ draftComment: null, activeComment: id, tool: "move" });
+          // Still in comment mode (Esc or V leaves it): the new thread shows in the list and on the canvas.
+          useEditor.getState().set({ draftComment: null, activeComment: id });
           if (mentionsAI(text)) sentToAI(id, text);
         }}
       />

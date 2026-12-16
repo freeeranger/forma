@@ -7,7 +7,7 @@
  */
 import { useEffect } from "react";
 import { getNode, isFrame, parentOf } from "@forma/core";
-import { ACTIONS, available, preview, runAction, togglePanels } from "../commands/actions";
+import { ACTIONS, available, preview, runAction, toggleComments, togglePanels } from "../commands/actions";
 import { align, distribute } from "../canvas/align";
 import { isTextEditable } from "../canvas/selection";
 import { startTextEdit } from "../canvas/textEdit";
@@ -188,7 +188,7 @@ export const BINDINGS: Binding[] = [
   { combo: "Shift+L", when: canEdit, run: () => st().setTool("arrow") },
   { combo: "Shift+G", run: () => toggleGuides() },
 
-  { combo: "C", when: canEdit, run: () => st().set(st().tool === "comment" ? { commentsOpen: true } : { tool: "comment" }), keep: true },
+  { combo: "C", when: canEdit, run: () => toggleComments(), keep: true },
   tool("move", false),
   tool("scale"),
   tool("hand", false),

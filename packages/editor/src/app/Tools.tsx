@@ -1,16 +1,16 @@
 /**
  * The toolbar, floating at the bottom of the canvas (like Figma): tools, the shape tools button
- * and menu, boolean operations, the Insert menu, and at the end what you talk in: the comment tool
- * and the AI chat. Its menus open upward, tooltips above.
+ * and menu, boolean operations, the Insert menu, and the comment tool: what a click on the canvas does.
+ * (Panels, the AI chat among them, open from the right panel's header.) Menus open upward, tooltips above.
  */
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { SquarePlus, ChevronDown, Sparkle } from "@/ui/icons";
+import { SquarePlus, ChevronDown } from "@/ui/icons";
 import { attrsOf, getNode, type BoolOp } from "@forma/core";
 import { canBoolean, booleanSelection } from "../commands/shapes";
 import { setBooleanPreview } from "../canvas/shapeBuilder";
 import { isBoolean } from "../canvas/selection";
 import { doc } from "../state/doc";
-import { ACTIONS, item, toggleChat } from "../commands/actions";
+import { ACTIONS, item } from "../commands/actions";
 import { useUnreadCount } from "../panels/comments/unread";
 import { withKeys } from "../commands/keys";
 import { useEditor, type Tool } from "../state/store";
@@ -188,12 +188,10 @@ function InsertMenu() {
 export function Tools() {
   const tool = useEditor((s) => s.tool);
   const unread = useUnreadCount();
-  const chatOpen = useEditor((s) => s.chatOpen);
-  const chatUnseen = useEditor((s) => s.chatUnseen);
-  const chat = useEditor((s) => s.features.chat);
   const toolButton = (t: Tool) => {
     const a = toolAction(t);
     const Icon = a.icon!;
+    // The comment tool says how many threads are unread.
     const badge = t === "comment" && unread > 0;
     return (
       <Button
@@ -258,34 +256,6 @@ export function Tools() {
                 <Fragment key="image">
                   {toolButton(t)}
                   {editable && <InsertMenu />}
-                </Fragment>
-              );
-            if (t === "comment")
-              return (
-                <Fragment key="comment">
-                  {toolButton(t)}
-                  {chat && editable && (
-                    // The AI chat in the side column (Mod+L): a toggle, soft when on, not a tool.
-                    <Button
-                      variant="ghost"
-                      size="icon-lg"
-                      className="relative aria-pressed:bg-ai-soft aria-pressed:text-ai"
-                      data-tip-side="top"
-                      aria-pressed={chatOpen}
-                      aria-label={chatUnseen ? "AI chat, new reply" : "AI chat"}
-                      title={withKeys("AI chat", "Mod+L")}
-                      tabIndex={-1}
-                      onClick={toggleChat}
-                    >
-                      <Sparkle className={ICON} />
-                      {chatUnseen && (
-                        <span
-                          className="pointer-events-none absolute top-1 right-1 size-2 rounded-full bg-ai ring-2 ring-popover"
-                          aria-hidden
-                        />
-                      )}
-                    </Button>
-                  )}
                 </Fragment>
               );
             return toolButton(t);

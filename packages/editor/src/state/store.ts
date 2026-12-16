@@ -148,7 +148,7 @@ type EditorState = {
   chatFocusRequest: number;
   /** The one-line AI prompt under the selection (Mod+Enter, or the "Ask AI" pill) is open. */
   quickAsk: boolean;
-  /** A chat reply finished while the side column was closed (after a quick ask): a dot on the toolbar's AI button. */
+  /** A chat reply finished while the AI chat was closed (after a quick ask): a dot on its button. */
   chatUnseen: boolean;
   /** Follow AI: the view follows the layers agents change (canvas/follow.ts). Remembered per browser. */
   followAI: boolean;
@@ -259,29 +259,26 @@ export const useEditor = create<EditorState>((set) => ({
   setLoaded: () => set((s) => (s.loaded ? s : { loaded: true })),
   setServerInfo: (server) => set({ server }),
   notify: (text, action) => set({ toast: { text, at: Date.now(), action } }),
-  // The AI chat and the comments list share the side column: opening one closes the other.
-  set: (p) => set(p.commentsOpen ? { ...p, chatOpen: false } : p.chatOpen ? { ...p, commentsOpen: false, chatUnseen: false } : p),
+  // Opening the AI chat counts as seeing its reply.
+  set: (p) => set(p.chatOpen ? { ...p, chatUnseen: false } : p),
 }));
 
+/** The right panel is on screen: turned on, or showing the comments in comment mode (even if it's turned off). */
+export const rightShown = (s: Pick<EditorState, "panels" | "commentsOpen">) => s.panels.right || s.commentsOpen;
+
 /**
- * The comment tool shows the comments in the side column while it's on (as Figma does), and puts back
- * what was there (the AI chat, or nothing) when you're done. Opening the comments yourself keeps them.
+ * Comment mode, as in Figma: the comment tool (a click on the canvas places a comment) and the
+ * comments list (it takes the right panel's place) are one state. Turning on either turns on the
+ * other; picking another tool or closing the list ends both. The AI chat is separate and stays as it is.
  */
-let commentsByTool: { chat: boolean } | null = null;
 useEditor.subscribe((s, prev) => {
-  if (s.tool === prev.tool) {
-    // Opened, closed or switched by hand while commenting: that's the column now.
-    if (commentsByTool && (s.commentsOpen !== prev.commentsOpen || s.chatOpen !== prev.chatOpen)) commentsByTool = null;
-    return;
-  }
-  if (s.tool === "comment" && !s.commentsOpen) {
-    const chat = s.chatOpen;
-    s.set({ commentsOpen: true });
-    commentsByTool = { chat };
-  } else if (prev.tool === "comment" && commentsByTool) {
-    const { chat } = commentsByTool;
-    commentsByTool = null;
-    s.set(chat ? { chatOpen: true } : { commentsOpen: false });
+  const commenting = s.tool === "comment";
+  if (commenting && prev.tool !== "comment" && !s.commentsOpen) s.set({ commentsOpen: true });
+  else if (s.commentsOpen && !prev.commentsOpen && !commenting) s.setTool("comment");
+  else if (!commenting && prev.tool === "comment" && s.commentsOpen) s.set({ commentsOpen: false, draftComment: null });
+  else if (!s.commentsOpen && prev.commentsOpen && commenting) {
+    s.set({ draftComment: null });
+    s.setTool("move");
   }
 });
 

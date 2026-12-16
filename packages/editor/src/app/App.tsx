@@ -20,12 +20,11 @@ import { ShortcutsDialog } from "../dialogs/ShortcutsDialog";
 import { VersionsDialog } from "../dialogs/VersionsDialog";
 import { doc, LOCAL, sendPresence, sendSelection, undoManager } from "../state/doc";
 import { CommentNotifier } from "../panels/comments/CommentNotifier";
-import { CommentsPanel } from "../panels/comments/CommentsPanel";
 import { LeftPanel, LeftRail } from "../panels/LeftPanel";
 import { PreviewDialog } from "../panels/preview/PreviewDialog";
 import { RightPanel } from "../panels/RightPanel";
 import { PluginPanel } from "../plugins/PluginPanel";
-import { setPanels, useEditor, type Panels } from "../state/store";
+import { rightShown, setPanels, useEditor, type Panels } from "../state/store";
 import { Toast } from "./Toast";
 import { TooltipHost } from "../ui/Tooltip";
 import { clampToLimits, Dock } from "../ui/Dock";
@@ -91,6 +90,7 @@ function Dialogs() {
 /** With a side panel hidden, its top row floats over the canvas: the file menu, or the actions. */
 function FloatingChrome() {
   const panels = useEditor((s) => s.panels);
+  const right = useEditor(rightShown);
   return (
     <>
       {!panels.left && !ownTitleBar && (
@@ -98,7 +98,7 @@ function FloatingChrome() {
           <FileHeader floating />
         </div>
       )}
-      {!panels.right && (
+      {!right && (
         <div className="absolute top-2.5 right-2.5 z-30 max-w-[calc(50%-1rem)]">
           <PanelActions floating />
         </div>
@@ -116,7 +116,7 @@ const EXPAND_FROM = 560;
 function canvasWithLeftOpen(s: ReturnType<typeof useEditor.getState>) {
   const p = s.panels;
   const w = (which: "left" | "right" | "chat", open: boolean) => (open ? clampToLimits(which, p[`${which}Width`]) : 0);
-  return innerWidth - w("left", p.left) - w("right", p.right) - w("chat", s.chatOpen || s.commentsOpen);
+  return innerWidth - w("left", p.left) - w("right", rightShown(s)) - w("chat", s.chatOpen);
 }
 
 /**
@@ -190,7 +190,7 @@ export function App() {
   useRoomForCanvas();
   const chatOpen = useEditor((s) => s.chatOpen);
   const panels = useEditor((s) => s.panels);
-  const comments = useEditor((s) => s.commentsOpen);
+  const right = useEditor(rightShown);
 
   // Tell the server (and so connected AI agents and collaborators) what's selected and which page is shown.
   useEffect(
@@ -256,21 +256,16 @@ export function App() {
           <PluginPanel />
           <ContextMenuHost />
         </main>
-        {panels.right && (
+        {right && (
           <Dock which="right">
             <RightPanel />
           </Dock>
         )}
-        {/* The side column: what you talk in, the AI or the comments (their headers switch between them). */}
-        {(chatOpen || comments) && (
+        {chatOpen && (
           <Dock which="chat">
-            {comments ? (
-              <CommentsPanel />
-            ) : (
-              <Suspense fallback={<aside className="chat-panel flex-1 border-l bg-background" aria-label="AI chat" aria-busy />}>
-                <ChatPanel />
-              </Suspense>
-            )}
+            <Suspense fallback={<aside className="chat-panel flex-1 border-l bg-background" aria-label="AI chat" aria-busy />}>
+              <ChatPanel />
+            </Suspense>
           </Dock>
         )}
       </div>

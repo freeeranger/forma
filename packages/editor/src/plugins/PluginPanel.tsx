@@ -4,14 +4,14 @@ import { X } from "@/ui/icons";
 import { apiUrl } from "../lib/api";
 import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
-import { useEditor } from "../state/store";
+import { rightShown, useEditor } from "../state/store";
 import { handlePluginMessage } from "./bridge";
 
 export function PluginPanel() {
   const plugin = useEditor((s) => s.plugin);
   const frame = useRef<HTMLIFrameElement>(null);
   const [size, setSize] = useState({ w: 320, h: 420 });
-  const revealShown = useEditor((s) => !s.panels.right);
+  const revealShown = useEditor((s) => !rightShown(s));
 
   useEffect(() => {
     if (plugin) setSize({ w: plugin.width ?? 320, h: plugin.height ?? 420 });

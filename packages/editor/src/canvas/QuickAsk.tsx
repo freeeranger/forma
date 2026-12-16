@@ -1,8 +1,8 @@
 /**
  * Quick ask: a one-line AI prompt under the selection (Mod+Enter, or the "Ask AI" pill). What you type
- * goes to the AI chat without opening the side column; the agent bar shows the work, and the toolbar's
- * AI button gets a dot when the reply is in. When the chat still needs setting up, the column opens
- * with the prompt waiting.
+ * goes to the AI chat without opening it; the agent bar shows the work, and the AI button (right panel
+ * header) gets a dot when the reply is in. When the chat still needs setting up, it opens with the
+ * prompt waiting.
  */
 import { useEffect, useRef, useState } from "react";
 import { attrsOf, getNode } from "@forma/core";

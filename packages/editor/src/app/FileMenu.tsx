@@ -58,7 +58,7 @@ function viewItems(): MenuEntry[] {
     "separator",
     item("view.left", { checked: panels.left }),
     panels.left && item("view.leftRail", { checked: panels.leftRail }),
-    item("view.right", { checked: panels.right }),
+    item("view.right", { checked: panels.right || commentsOpen }),
     item("view.minimap", { checked: panels.minimap }),
     item("view.followAI", { checked: useEditor.getState().followAI }),
     item("view.panels"),

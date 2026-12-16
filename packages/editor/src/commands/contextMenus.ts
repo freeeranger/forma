@@ -11,7 +11,7 @@ import { ALIGN_ACTIONS, BOOL_ACTIONS, item as anyItem, preview, togglePanels } f
 import { moveSelectionToPage, zoomToFit } from "./editing";
 import { doc } from "../state/doc";
 import { chainOf, hasAttr } from "../canvas/selection";
-import { canEdit, useEditor } from "../state/store";
+import { canEdit, rightShown, useEditor } from "../state/store";
 import { tidy, type MenuEntry, type MenuItem } from "../ui/Menu";
 import { clientToViewport, toWorld } from "../canvas/geometry";
 
@@ -186,7 +186,8 @@ export function selectionMenu(opts: { at?: { x: number; y: number }; hit?: strin
 
 /** Right-click on empty canvas. */
 export function canvasMenu(at: { x: number; y: number }): MenuEntry[] {
-  const { left, right } = st().panels;
+  const left = st().panels.left;
+  const right = rightShown(st());
   return tidy([
     st().features.chat && item("view.chat", { label: "Ask AI…" }),
     "separator",

@@ -205,7 +205,7 @@ test("chat beside properties, the left rail and Follow AI @browsers", async ({ c
       async () => await quick.evaluate((el) => el === document.activeElement),
       "…which opens a quick ask under the selection",
     );
-    check((await page.locator(".chat-panel").count()) === chatBefore, "…and leaves the side column as it was");
+    check((await page.locator(".chat-panel").count()) === chatBefore, "…and leaves the AI chat as it was");
     await page.keyboard.press("Escape");
     await eventually(async () => (await quick.count()) === 0, "Escape puts the quick ask away");
     await page.keyboard.press("ControlOrMeta+Enter");

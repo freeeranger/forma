@@ -2,7 +2,7 @@
 import { Sparkle } from "@/ui/icons";
 import { FollowPill } from "../canvas/FollowAI";
 import { cn } from "../lib/utils";
-import { useEditor } from "../state/store";
+import { rightShown, useEditor } from "../state/store";
 
 function AgentStatus() {
   const statuses = useEditor((s) => s.agentStatus);
@@ -29,7 +29,7 @@ export function AgentBar() {
   const working = useEditor((s) => s.agentStatus.length > 0);
   const following = useEditor((s) => s.followAI);
   // With a panel hidden, its header floats in a top corner of the canvas: stay between them, or under them when narrow.
-  const corners = useEditor((s) => !s.panels.left || !s.panels.right);
+  const corners = useEditor((s) => !s.panels.left || !rightShown(s));
   if (!working) return null;
   return (
     <div

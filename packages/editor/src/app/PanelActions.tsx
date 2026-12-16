@@ -1,17 +1,17 @@
 /**
- * The top of the right panel (like Figma): who's here on the left; the AI's undo, preview, share and
- * the panel toggle on the right. Comments and the AI chat are at the end of the toolbar. Zoom sits at
+ * The top of the right panel (like Figma): who's here on the left; the AI's undo, preview, share, and
+ * the panels (the AI chat, this panel) on the right. The toolbar has the tools, the comment tool too. Zoom sits at
  * the end of the tab row below; with the right panel hidden, this row floats at the canvas's top right
  * and has it too.
  */
 import { ChevronDown, Minus, PanelRight, Play, Plus, Redo2, Share2, Sparkle, Undo2 } from "@/ui/icons";
-import { item, preview } from "../commands/actions";
+import { item, preview, showRightPanel, toggleChat } from "../commands/actions";
 import { fileId } from "../lib/api";
 import { agentUndo, sendPresence } from "../state/doc";
 import { withKeys } from "../commands/keys";
 import { goToPage } from "../state/page";
 import { chatOwnsUndo, useChat } from "../panels/chat/store";
-import { setPanels, useEditor } from "../state/store";
+import { useEditor } from "../state/store";
 import { Button, buttonVariants } from "../ui/button";
 import { cn } from "../lib/utils";
 import { MenuButton, tidy, type MenuEntry } from "../ui/Menu";
@@ -195,6 +195,30 @@ function AgentUndo() {
   );
 }
 
+/** The AI chat (Mod+L), a column of its own: opened with the panels, beside the panel toggle. */
+function AiToggle() {
+  const show = useEditor((s) => s.features.chat && s.me?.role !== "view");
+  const open = useEditor((s) => s.chatOpen);
+  const unseen = useEditor((s) => s.chatUnseen);
+  if (!show) return null;
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="relative aria-pressed:bg-ai-soft aria-pressed:text-ai"
+      aria-pressed={open}
+      aria-label={unseen ? "AI chat, new reply" : "AI chat"}
+      title={withKeys("AI chat", "Mod+L")}
+      onClick={toggleChat}
+    >
+      <Sparkle />
+      {unseen && (
+        <span className="pointer-events-none absolute top-1 right-1 size-2 rounded-full bg-ai ring-2 ring-background" aria-hidden />
+      )}
+    </Button>
+  );
+}
+
 /** The actions row: on top of the right panel, or floating when it's hidden (`floating`). */
 export function PanelActions({ floating = false }: { floating?: boolean }) {
   const hosted = useEditor((s) => s.hosted);
@@ -220,12 +244,13 @@ export function PanelActions({ floating = false }: { floating?: boolean }) {
         </Button>
       )}
       {floating && <ZoomMenu />}
+      <AiToggle />
       <Button
         variant="ghost"
         size="icon"
         aria-label={floating ? "Show right panel" : "Hide right panel"}
         title={withKeys(floating ? "Show right panel" : "Hide right panel", "Mod+\\")}
-        onClick={() => setPanels({ right: floating })}
+        onClick={() => showRightPanel(floating)}
       >
         <PanelRight />
       </Button>

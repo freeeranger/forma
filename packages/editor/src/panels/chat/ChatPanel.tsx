@@ -1,5 +1,4 @@
 /** The built-in AI chat: talks to the model of your choice with your own key, and edits the design live. */
-import { SideTabs } from "../SideTabs";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUp,
@@ -530,8 +529,11 @@ export function ChatPanel() {
           </span>
         </div>
       )}
-      <header className="chat-head flex h-11 flex-none items-center gap-0.5 border-b pr-1.5 pl-1.5">
-        <SideTabs />
+      <header className="chat-head flex h-11 flex-none items-center gap-0.5 border-b pr-1.5 pl-3">
+        <h2 className="mr-auto flex min-w-0 items-center gap-1.5 text-xs font-medium">
+          <Sparkle className="size-3.5 text-ai" aria-hidden />
+          AI
+        </h2>
         <FollowToggle className="size-6 [&_svg]:size-3.5" />
         <ChatHistory disabled={busy} onOpen={clearComposer} />
         <Button

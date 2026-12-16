@@ -159,7 +159,7 @@ test("accessibility of the editor chrome (axe), light and dark", async ({ mcp, b
           await audit(page, s(item));
           await esc();
         }
-        // The comment tool shows the comments in the side column; leaving it puts them away.
+        // The comment tool shows the comments in the right panel; leaving it brings Design back.
         await page.keyboard.press("c");
         await page.getByRole("complementary", { name: "Comments" }).waitFor();
         await audit(page, s("comments"));
