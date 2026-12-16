@@ -311,8 +311,11 @@ test("title bar: its menus, the theme and the interface scale", async () => {
 
   // View › Theme › Light: the editor turns light, and stays light.
   await bar.getByRole("menuitem", { name: "View" }).click();
-  await page.getByRole("menuitem", { name: /^Theme/ }).click();
-  await page.getByRole("menuitemcheckbox", { name: "Light" }).click();
+  // Pointing at Theme opens its submenu (a click as well could close it again).
+  await page.getByRole("menuitem", { name: /^Theme/ }).hover();
+  const light = page.getByRole("menuitemcheckbox", { name: "Light" });
+  await light.waitFor();
+  await light.click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
   // Settings › Appearance: one step up the scale slider is 110%, in every window.
