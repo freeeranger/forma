@@ -24,11 +24,21 @@ const MOVES: Tool[] = ["move", "scale"];
 const toolAction = (t: Tool) => ACTIONS.find((a) => a.id === `tool.${t}`)!;
 /** Toolbar buttons: 32px, 16px icons. */
 const ICON = "size-4";
-/** The menu half of a split button. */
-const SPLIT =
-  "grid h-8 w-4 place-items-center rounded-r-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 /** The active tool is solid, like a pressed key; toggles elsewhere use the soft look. */
 const PRESSED = "aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary-hover";
+/**
+ * A split button is one pill: solid as a whole when its tool is active, with a hairline between the
+ * halves; each half lights up on its own when pointed at. (No border on the halves, so they're flush.)
+ */
+const SPLIT_GROUP = "flex items-center rounded-md";
+const SPLIT_ON = "bg-primary text-primary-foreground";
+const MAIN_HALF = "rounded-r-none border-0 active:not-aria-[haspopup]:translate-y-0";
+const MENU_HALF =
+  "relative grid h-8 w-4 place-items-center rounded-r-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+/** The halves of an active split button: clear on the pill, a shade darker when pointed at or open. */
+const HALF_ON =
+  "bg-transparent text-primary-foreground aria-pressed:bg-transparent aria-pressed:text-primary-foreground hover:bg-primary-hover hover:text-primary-foreground aria-pressed:hover:bg-primary-hover aria-expanded:bg-primary-hover aria-expanded:text-primary-foreground";
+const DIVIDER = "before:absolute before:inset-y-0 before:left-0 before:w-px before:bg-primary-foreground/25";
 
 /** One button for the last tool of a set used, and a menu for the others (shapes; move and scale). */
 function SplitTools({ tools, label }: { tools: Tool[]; label: string }) {
@@ -41,11 +51,11 @@ function SplitTools({ tools, label }: { tools: Tool[]; label: string }) {
   const Icon = a.icon!;
   const active = tools.includes(tool);
   return (
-    <div className="flex items-center">
+    <div className={cn(SPLIT_GROUP, active && SPLIT_ON)}>
       <Button
         variant="ghost"
         size="icon-lg"
-        className={cn("rounded-r-none", PRESSED)}
+        className={cn(MAIN_HALF, active && HALF_ON)}
         data-tip-side="top"
         aria-pressed={active}
         aria-label={a.label}
@@ -58,7 +68,7 @@ function SplitTools({ tools, label }: { tools: Tool[]; label: string }) {
       <MenuButton
         label={label}
         side="top"
-        className={cn(SPLIT, active && "bg-primary text-primary-foreground hover:bg-primary-hover hover:text-primary-foreground")}
+        className={cn(MENU_HALF, active && cn(HALF_ON, DIVIDER))}
         items={() =>
           tools.map((t) => {
             const s = toolAction(t);
@@ -96,11 +106,11 @@ function BooleanTools() {
     void booleanSelection(op);
   };
   return (
-    <div className="boolean-tools flex items-center" role="group" aria-label="Boolean operations">
+    <div className={cn("boolean-tools", SPLIT_GROUP)} role="group" aria-label="Boolean operations">
       <Button
         variant="ghost"
         size="icon-lg"
-        className="rounded-r-none"
+        className={MAIN_HALF}
         data-tip-side="top"
         disabled={!usable}
         aria-label={group ? `Boolean operation: ${a.label}` : a.label}
@@ -120,7 +130,7 @@ function BooleanTools() {
       <MenuButton
         label="More boolean and path operations"
         side="top"
-        className={SPLIT}
+        className={MENU_HALF}
         onClose={() => setBooleanPreview(null)}
         items={() =>
           tidy([
