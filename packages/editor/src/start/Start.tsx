@@ -33,6 +33,7 @@ import { Thumb } from "../dashboard/Thumb";
 import { AskHost, confirmDialog, promptDialog } from "../dialogs/ask";
 import { desktop, type Library, type LibraryItem } from "../lib/desktop";
 import { ContextMenuHost, type MenuEntry, MenuButton, openContextMenu, tidy } from "../ui/Menu";
+import { BRAND, Mark, Wordmark } from "../ui/brand";
 import { TooltipHost } from "../ui/Tooltip";
 
 type View = { kind: "recent" | "pinned" | "examples" } | { kind: "folder"; folder: string };
@@ -90,7 +91,7 @@ export function Start() {
   const search = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    document.title = "Design";
+    document.title = BRAND;
     const load = () => void desktop?.library().then((l) => l && setLib(l));
     load();
     void desktop?.version().then(setVersion);
@@ -177,13 +178,8 @@ export function Start() {
       <div className="window-corner window-drag" aria-hidden />
       <aside className="flex w-56 flex-none flex-col border-r" aria-label="Designs">
         <div className="window-drag flex h-12 flex-none items-center gap-2 px-4 [html[data-desktop=darwin]:not([data-fullscreen])_&]:pl-[86px]">
-          <span className="grid size-6 flex-none place-items-center rounded-md bg-primary text-primary-foreground" aria-hidden>
-            <svg viewBox="0 0 20 20" className="size-4 fill-none stroke-current stroke-[2.6] [stroke-linecap:round]" aria-hidden>
-              <circle cx="8.4" cy="11.6" r="3.7" />
-              <path d="M12.1 4.6v10.6" />
-            </svg>
-          </span>
-          <span className="text-sm font-semibold">Design</span>
+          <Mark className="size-6 rounded-md" />
+          <Wordmark className="h-3 w-auto" />
         </div>
         <div className="px-2 pb-2">
           <div className="relative">

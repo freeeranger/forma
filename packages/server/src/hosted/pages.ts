@@ -33,7 +33,9 @@ main {
   width: min(360px, 100%); display: flex; flex-direction: column; gap: 16px; padding: 24px;
   background: var(--bg); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow);
 }
-.brand { font-size: 14px; line-height: 20px; font-weight: 700; letter-spacing: -0.01em; }
+.brand { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.brand svg { flex: none; width: 24px; height: 24px; }
+.brand svg + svg { width: auto; height: 12px; fill: currentColor; }
 .head { display: flex; flex-direction: column; gap: 4px; }
 h1 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 p, ul { margin: 0; color: var(--muted); }
@@ -74,9 +76,14 @@ a { color: var(--accent-text); text-underline-offset: 2px; border-radius: 4px; }
 .alt { text-align: center; }
 `;
 
+/** Forma's mark on its tile (packages/editor/src/ui/brand.tsx). */
+const MARK = `<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="brand-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3391f5"/><stop offset="1" stop-color="#0a5fcb"/></linearGradient></defs><rect width="24" height="24" rx="6" fill="url(#brand-fill)"/><path fill="#fff" fill-rule="evenodd" transform="translate(6.4 5.4) scale(0.0717)" d="M0 0H168V62H68V184H0ZM20 62A48 48 0 1 1 116 62A48 48 0 1 1 20 62Z"/></svg>`;
+
+const WORDMARK = `<svg viewBox="0 0 498 137" role="img" aria-label="Forma"><path d="M0 0H20V136H0Z"/><path d="M0 0H74V20H0Z"/><path d="M0 62H62V82H0Z"/><path fill-rule="evenodd" d="M77 86A51.5 51.5 0 1 1 180 86A51.5 51.5 0 1 1 77 86ZM97.5 86A31 31 0 1 0 159.5 86A31 31 0 1 0 97.5 86Z"/><path d="M193 36H213V136H193Z"/><path d="M193 74A38 38 0 0 1 231 36V56A18 18 0 0 0 213 74Z"/><path d="M230 36H243V56H230Z"/><path d="M254 36H274V136H254Z"/><path d="M254 73.5A37.5 37.5 0 0 1 329 73.5H309A17.5 17.5 0 0 0 274 73.5Z"/><path d="M309 72.5H329V136H309Z"/><path d="M309 73.5A37.5 37.5 0 0 1 384 73.5H364A17.5 17.5 0 0 0 329 73.5Z"/><path d="M364 72.5H384V136H364Z"/><path fill-rule="evenodd" d="M397 86A50.5 50.5 0 1 1 498 86A50.5 50.5 0 1 1 397 86ZM417.5 86A30 30 0 1 0 477.5 86A30 30 0 1 0 417.5 86Z"/><path d="M478 35.5H498V136H478Z"/></svg>`;
+
 export function page(title: string, body: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(title)}</title><style>${CSS}</style></head><body><main><span class="brand">design</span>${body}</main></body></html>`;
+<title>${esc(title)}</title><style>${CSS}</style></head><body><main><span class="brand">${MARK}${WORDMARK}</span>${body}</main></body></html>`;
 }
 
 const head = (title: string, text?: string) => `<div class="head"><h1>${title}</h1>${text ? `<p>${text}</p>` : ""}</div>`;

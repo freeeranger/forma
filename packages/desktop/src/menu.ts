@@ -43,7 +43,7 @@ export function buildMenu(d: MenuDeps): Menu {
   });
 
   const updateItem: MenuItemConstructorOptions = d.update
-    ? { label: `Download Design ${d.update.version}…`, click: () => void shell.openExternal(d.update!.url) }
+    ? { label: `Download Forma ${d.update.version}…`, click: () => void shell.openExternal(d.update!.url) }
     : { label: "Check for Updates…", click: () => d.checkForUpdates() };
 
   const recent: MenuItemConstructorOptions[] = d.recent.length
@@ -160,7 +160,7 @@ export function buildMenu(d: MenuDeps): Menu {
 /** About panel details (macOS shows them; Windows and Linux show a small dialog). */
 export function aboutPanel() {
   app.setAboutPanelOptions({
-    applicationName: "Design",
+    applicationName: "Forma",
     applicationVersion: app.getVersion(),
     copyright: "MIT License",
     website: REPO_URL,

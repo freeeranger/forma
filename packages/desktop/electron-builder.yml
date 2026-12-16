@@ -2,7 +2,7 @@
 # certificate behind this project. macOS gets an ad-hoc signature (Apple Silicon won't run an app with
 # none), and the first launch has to be allowed once; see the README.
 appId: io.github.freeeranger.design
-productName: Design
+productName: Forma
 copyright: MIT License
 directories:
   output: release
@@ -32,7 +32,7 @@ mac:
   # folder can't be given an app: designs open from the app, or `design-desktop <folder>` on Linux.)
   fileAssociations:
     - ext: design
-      name: Design
+      name: Forma design
       role: Editor
       isPackage: true
   identity: "-"
@@ -40,16 +40,16 @@ mac:
   target:
     - dmg
     - zip
-  artifactName: Design-${version}-mac-${arch}.${ext}
+  artifactName: Forma-${version}-mac-${arch}.${ext}
 dmg:
-  artifactName: Design-${version}-mac-${arch}.${ext}
+  artifactName: Forma-${version}-mac-${arch}.${ext}
 
 win:
   target:
     - nsis
-  artifactName: Design-${version}-windows-${arch}.${ext}
+  artifactName: Forma-${version}-windows-${arch}.${ext}
 nsis:
-  artifactName: Design-${version}-windows-${arch}-setup.${ext}
+  artifactName: Forma-${version}-windows-${arch}-setup.${ext}
 
 linux:
   executableName: design-desktop
@@ -61,7 +61,7 @@ linux:
   target:
     - AppImage
     - deb
-  artifactName: Design-${version}-linux-${arch}.${ext}
+  artifactName: Forma-${version}-linux-${arch}.${ext}
 
 deb:
   packageName: design-desktop

@@ -20,6 +20,7 @@ import {
 } from "@design/core";
 import { wsUrl } from "../lib/api";
 import { confirmDialog } from "../dialogs/ask";
+import { BRAND } from "../ui/brand";
 import { useEditor, type AgentActivity, type AgentStatus } from "./store";
 
 export const doc = new Y.Doc();
@@ -140,7 +141,7 @@ export function connect() {
           ws.send(Y.encodeStateAsUpdate(doc) as Uint8Array<ArrayBuffer>);
           unsent = false;
         }
-        document.title = `${msg.name} · design`;
+        document.title = `${msg.name} · ${BRAND}`;
       } else if (msg.type === "peers") {
         st.set({ peers: msg.peers.filter((p) => p.client !== st.me?.client) });
       } else if (msg.type === "agent-activity") {

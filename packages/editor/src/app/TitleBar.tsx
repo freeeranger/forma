@@ -15,7 +15,8 @@ import { cn } from "../lib/utils";
 import { useEditor } from "../state/store";
 import { buttonVariants } from "../ui/button";
 import { BarMenu, MenuButton } from "../ui/Menu";
-import { Mark, Status, useMenus } from "./FileMenu";
+import { Mark } from "../ui/brand";
+import { Status, useMenus } from "./FileMenu";
 
 const TRIGGER =
   "h-7 cursor-default rounded-md px-2.5 text-[13px] text-foreground/85 outline-none select-none " +

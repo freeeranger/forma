@@ -10,6 +10,7 @@ import { SettingsDialog } from "../dialogs/SettingsDialog";
 import { ShareDialog } from "../dialogs/ShareDialog";
 import { useEditor } from "../state/store";
 import { Toast } from "../app/Toast";
+import { BRAND, Mark, Wordmark } from "../ui/brand";
 import { TooltipHost } from "../ui/Tooltip";
 import { Thumb } from "./Thumb";
 
@@ -54,7 +55,7 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: loads the files once, on mount
   useEffect(() => {
-    document.title = "Files · design";
+    document.title = `Files · ${BRAND}`;
     load();
   }, []);
 
@@ -173,7 +174,8 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
   return (
     <div className="h-full overflow-y-auto bg-background">
       <header className="sticky top-0 z-5 flex h-12 items-center gap-2 border-b bg-background pr-3 pl-4">
-        <span className="text-base font-bold tracking-tight">design</span>
+        <Mark className="size-6 rounded-md" />
+        <Wordmark className="h-3 w-auto" />
         <span className="flex-1" />
         <Button variant="ghost" onClick={() => useEditor.getState().set({ dialog: "settings", settingsSection: null })}>
           Settings

@@ -41,6 +41,7 @@ import { canEdit, setPanels, useEditor } from "../state/store";
 import { Badge } from "../ui/badge";
 import { Button, buttonVariants } from "../ui/button";
 import { cn } from "../lib/utils";
+import { BRAND, Mark } from "../ui/brand";
 import { MenuButton, tidy, type MenuEntry } from "../ui/Menu";
 
 type PluginInfo = { id: string; name: string; description: string; main: string; builtin: boolean; width?: number; height?: number };
@@ -260,7 +261,7 @@ export function useMenus() {
       { label: "Report an issue", icon: MessageSquare, run: () => void window.open(`${REPO}/issues`, "_blank") },
       "separator",
       app && { label: "Check for updates…", icon: RefreshCw, run: () => app.checkForUpdates() },
-      app && { label: "About Design", icon: Info, run: () => app.about() },
+      app && { label: `About ${BRAND}`, icon: Info, run: () => app.about() },
     ]);
   };
 
@@ -327,31 +328,6 @@ export function Status({ className }: { className?: string }) {
         aria-hidden
       />
       <span className="sr-only">{connected ? "Live" : "Reconnecting…"}</span>
-    </span>
-  );
-}
-
-/** The app mark: a geometric "d" (drawn, so it isn't read as part of the button's name). */
-export function Mark({ className }: { className?: string }) {
-  return (
-    <span
-      className={cn(
-        "grid size-5.5 flex-none place-items-center rounded-[7px] bg-primary text-primary-foreground shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12),0_1px_2px_rgb(0_0_0/0.25)]",
-        className,
-      )}
-      aria-hidden
-    >
-      <svg
-        viewBox="0 0 20 20"
-        className="size-3.5 stroke-primary-foreground"
-        aria-hidden
-        fill="none"
-        strokeWidth={2.6}
-        strokeLinecap="round"
-      >
-        <circle cx="8.4" cy="11.6" r="3.7" />
-        <path d="M12.1 4.6v10.6" />
-      </svg>
     </span>
   );
 }

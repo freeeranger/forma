@@ -455,7 +455,7 @@ export class Desk {
       minHeight: 420,
       fullscreenable: false,
       show: false,
-      title: "Design",
+      title: "Forma",
       backgroundColor: panelColor(this.dark),
       ...frame("start", this.dark, this.state.scale),
       webPreferences: { ...secure, zoomFactor: this.state.scale },

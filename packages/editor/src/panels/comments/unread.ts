@@ -168,7 +168,7 @@ function onComments() {
   updateTitle();
 }
 
-/** "(2) Name · design" while the tab is hidden and there's something unread. */
+/** "(2) Name · Forma" while the tab is hidden and there's something unread. */
 function updateTitle() {
   const current = document.title;
   const base = titlePrefix && current.startsWith(titlePrefix) ? current.slice(titlePrefix.length) : current;

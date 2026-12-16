@@ -1,4 +1,4 @@
-# design
+# Forma
 
 An open-source, local-first design canvas, like Figma, built on HTML. Design by hand, or let an AI agent design through MCP **using your own AI subscription**: Claude Code, Claude Desktop, claude.ai, ChatGPT, Codex, Cursor or any MCP client. Or use the built-in chat, on your Claude plan through Claude Code or with your own API key.
 
@@ -26,9 +26,9 @@ The same editor as an app for macOS, Windows and Linux: each design in its own w
 
 The builds aren't signed (that takes paid certificates), so each system asks once before the first launch:
 
-- **macOS**: open the `.dmg` and drag Design to Applications. When macOS says it can't check the app, open System Settings → Privacy & Security and click **Open Anyway**. Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Design.app`.
+- **macOS**: open the `.dmg` and drag Forma to Applications. When macOS says it can't check the app, open System Settings → Privacy & Security and click **Open Anyway**. Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Forma.app`.
 - **Windows**: when SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**.
-- **Linux**: install the `.deb` (`sudo apt install ./Design-*.deb`, then run `design-desktop` or find Design in your apps), or run the `.AppImage` (`chmod +x` it first; it needs FUSE 2: `sudo apt install libfuse2t64` on Ubuntu 24.04 and later).
+- **Linux**: install the `.deb` (`sudo apt install ./Forma-*.deb`, then run `design-desktop` or find Forma in your apps), or run the `.AppImage` (`chmod +x` it first; it needs FUSE 2: `sudo apt install libfuse2t64` on Ubuntu 24.04 and later).
 
 Agents connect to each design at its own address, shown in the editor (on the empty canvas, and in the Design tab when nothing is selected). It stays the same every time you open that design, e.g. `claude mcp add --transport http landing http://localhost:7777/d/3f9a1c20b7e4/mcp`. The built-in chat uses the `claude` from your shell, as in the terminal. The app checks GitHub for a new version once a day and tells you; it doesn't update itself.
 

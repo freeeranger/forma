@@ -1,10 +1,10 @@
 {
   "name": "@design/desktop",
-  "productName": "Design",
+  "productName": "Forma",
   "desktopName": "design-desktop.desktop",
   "version": "0.2.0",
   "private": true,
-  "description": "The design canvas as a desktop app: your design folders, the editor, MCP for your own agents.",
+  "description": "Forma, the design canvas as a desktop app: your design folders, the editor, MCP for your own agents.",
   "author": "freeeranger",
   "license": "MIT",
   "homepage": "https://github.com/freeeranger/design",

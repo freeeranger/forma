@@ -80,13 +80,13 @@ export class Updates {
         void dialog.showMessageBox({
           type: "info",
           message: "You're up to date",
-          detail: `Design ${app.getVersion()} is the latest version.`,
+          detail: `Forma ${app.getVersion()} is the latest version.`,
         });
         return;
       }
       const { response } = await dialog.showMessageBox({
         type: "info",
-        message: `Design ${update.version} is available`,
+        message: `Forma ${update.version} is available`,
         detail: `You have ${app.getVersion()}. Download the new version and install it over this one.`,
         buttons: ["Download", "Later"],
         defaultId: 0,
@@ -97,7 +97,7 @@ export class Updates {
     }
     if (update && this.opts.notified() !== update.version && Notification.isSupported()) {
       this.opts.setNotified(update.version);
-      const note = new Notification({ title: `Design ${update.version} is available`, body: "Click to download it." });
+      const note = new Notification({ title: `Forma ${update.version} is available`, body: "Click to download it." });
       note.on("click", () => void shell.openExternal(update.url));
       note.show();
     }
