@@ -52,6 +52,8 @@ nsis:
   artifactName: Forma-${version}-windows-${arch}-setup.${ext}
 
 linux:
+  # Every size the icon theme has a folder for (scripts/icon.ts); a lone 1024px icon isn't found.
+  icon: icons
   executableName: design-desktop
   # Windows belong to the launcher entry (WM_CLASS / Wayland app id), as package.json desktopName says.
   syncDesktopName: true
