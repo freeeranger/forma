@@ -1174,7 +1174,7 @@ export function runAction(id: string) {
 
 /** Mod+\: hide both side panels for a bigger canvas, or bring them back. */
 export function togglePanels() {
-  const { left, right } = st().panels;
+  const { left } = st().panels;
   const show = !left && !rightShown(st());
   setPanels({ left: show });
   showRightPanel(show);
