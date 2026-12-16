@@ -8,7 +8,7 @@
  *  - turning a layer on the canvas: drag just outside a corner (Shift: steps of 15°).
  */
 import type { PointerEvent as ReactPointerEvent } from "react";
-import { childrenOf, frameInfo, getNode, isFrame, setStyles, styleOf, updateFrame, type YNode } from "@design/core";
+import { childrenOf, frameInfo, getNode, isFrame, setStyles, styleOf, updateFrame, type YNode, isBoard } from "@design/core";
 import { doc, LOCAL } from "../state/doc";
 import { useEditor, useOverlay, type Rect } from "../state/store";
 import { effectiveStyle, writeGeometry } from "../state/styleTarget";
@@ -228,7 +228,7 @@ const degOf = (v: string | undefined) => {
 /** Turn a layer around its center by dragging outside a corner. */
 export function startRotate(e: ReactPointerEvent, id: string) {
   const el = elementFor(id);
-  if (!el || isFrame(getNode(doc, id)) || isLocked(id)) return;
+  if (!el || isBoard(getNode(doc, id)) || isLocked(id)) return;
   const b = el.getBoundingClientRect();
   const cx = b.left + b.width / 2;
   const cy = b.top + b.height / 2;

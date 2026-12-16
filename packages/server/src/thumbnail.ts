@@ -14,6 +14,8 @@ import {
   exportFramePage,
   frameInfo,
   framesOnPage,
+  getNode,
+  isFree,
   loadFrame,
   mediaToContainer,
   FRAME_CONTAINER,
@@ -46,10 +48,11 @@ export const THUMBNAIL_CSP = [
   "frame-ancestors 'self'",
 ].join("; ");
 
-/** The first frame on the first page, or null when there is none. */
+/** The first frame on the first page (a free layer only when there's no frame), or null when there is none. */
 export function firstFrame(doc: Y.Doc): string | null {
   const page = pagesOf(doc).get(0)?.get("id");
-  return (page ? framesOnPage(doc, page)[0] : undefined) ?? null;
+  const roots = page ? framesOnPage(doc, page) : [];
+  return roots.find((id) => !isFree(getNode(doc, id))) ?? roots[0] ?? null;
 }
 
 type FrameEntry = { file?: unknown; page?: unknown };
@@ -70,18 +73,26 @@ export async function readFirstFrame(dir: string): Promise<{ doc: Y.Doc; frameId
   const pages = Array.isArray(meta.pages) ? meta.pages.map((p) => p?.id).filter((id): id is string => typeof id === "string") : [];
   const frames = Array.isArray(meta.frames) ? meta.frames : [];
   // Frames without a known page belong to the first page (as in core's pageOf).
-  const entry = frames.find((f) => !pages.length || f.page === pages[0] || !pages.includes(String(f.page)));
-  if (!entry || typeof entry.file !== "string") return null;
   const framesDir = resolve(dir, "frames");
-  const path = resolve(dir, entry.file);
-  if (!isInside(framesDir, path)) return null;
-  const doc = new Y.Doc();
-  setTokensCss(doc, await readFile(join(dir, "tokens.css"), "utf8").catch(() => ""), READ);
-  // loadFrame parses (and so sanitizes) the file like any other load.
-  const {
-    ids: [frameId],
-  } = loadFrame(doc, await readFile(path, "utf8"), { x: 0, y: 0 }, READ);
-  return { doc, frameId };
+  const files = frames
+    .filter((f) => !pages.length || f.page === pages[0] || !pages.includes(String(f.page)))
+    .map((f) => (typeof f.file === "string" ? resolve(dir, f.file) : ""))
+    .filter((path) => path && isInside(framesDir, path));
+  if (!files.length) return null;
+  const tokens = await readFile(join(dir, "tokens.css"), "utf8").catch(() => "");
+  // The first frame proper: free layers (a lone text or shape on the canvas) only when there's nothing else.
+  let fallback: { doc: Y.Doc; frameId: string } | null = null;
+  for (const path of files) {
+    const doc = new Y.Doc();
+    setTokensCss(doc, tokens, READ);
+    // loadFrame parses (and so sanitizes) the file like any other load.
+    const {
+      ids: [frameId],
+    } = loadFrame(doc, await readFile(path, "utf8"), { x: 0, y: 0 }, READ);
+    if (!isFree(getNode(doc, frameId))) return { doc, frameId };
+    fallback ??= { doc, frameId };
+  }
+  return fallback;
 }
 
 /** A page with nothing to show; the dashboard draws its own placeholder for it. */

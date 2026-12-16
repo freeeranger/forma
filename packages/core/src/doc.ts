@@ -8,6 +8,10 @@
  *     text:    { type: "text", text, parent }
  *     frame roots also have: { frame: true, x, y, css }
  *   frames: Y.Array<id>       frame order on the canvas
+ *
+ * Everything on the canvas itself is a root ("frame" in the storage sense: its own file, x/y, page).
+ * Most are frames; a root carrying data-free is a free layer instead: a text, shape, line or picture
+ * placed straight on the canvas, without a frame's name label, background or clipping.
  */
 import type * as Y from "yjs";
 import type { NodeView, Reader } from "./html";
@@ -33,6 +37,10 @@ export const styleOf = (n: YNode) => n.get("style") as Y.Map<string> | undefined
 export const childrenOf = (n: YNode) => n.get("children") as Y.Array<string> | undefined;
 export const parentOf = (n: YNode) => (n.get("parent") as string | null | undefined) ?? null;
 export const isFrame = (n: YNode | undefined) => n?.get("frame") === true;
+/** A free layer: on the canvas itself, outside any frame (a root that isn't a frame to the person). */
+export const isFree = (n: YNode | undefined) => isFrame(n) && !!attrsOf(n!)?.has("data-free");
+/** A frame proper: a root that is not a free layer. */
+export const isBoard = (n: YNode | undefined) => isFrame(n) && !attrsOf(n!)?.has("data-free");
 
 export function reader(doc: Y.Doc): Reader {
   const nodes = nodesOf(doc);

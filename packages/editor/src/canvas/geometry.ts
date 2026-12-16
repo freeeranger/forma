@@ -1,5 +1,5 @@
 import { guideShapes } from "./guides";
-import { childrenOf, frameOf, getNode, isFrame, pageGuides, parentOf } from "@design/core";
+import { childrenOf, frameOf, getNode, isFrame, pageGuides, parentOf, isBoard } from "@design/core";
 import { doc } from "../state/doc";
 import { useEditor, type Rect } from "../state/store";
 import { elementFor } from "./renderer";
@@ -187,7 +187,7 @@ export function dropAt(cx: number, cy: number, moving: Set<string>, isMoving: (i
   const underNode = getNode(doc, underId)!;
   const parent = parentOf(underNode);
   let container: string;
-  if (isFrame(underNode)) container = underId;
+  if (isBoard(underNode)) container = underId;
   else if (!isContainer(underId)) {
     if (!parent) return null;
     container = parent;

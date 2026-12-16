@@ -34,6 +34,7 @@ import {
   exportCode,
   tokensCss,
   moveFramesToPage,
+  isBoard,
 } from "@design/core";
 import { apiUrl, framesBase } from "../lib/api";
 import { doc, LOCAL, undoManager } from "../state/doc";
@@ -138,7 +139,7 @@ function pasteTarget(): { parentId: string; index?: number } | null {
   const sel = selectionInOrder();
   const last = sel[sel.length - 1];
   if (!last) return null;
-  if (isFrame(getNode(doc, last))) return { parentId: last };
+  if (isBoard(getNode(doc, last))) return { parentId: last };
   const parent = parentOf(getNode(doc, last)!)!;
   return { parentId: parent, index: childrenOf(getNode(doc, parent)!)!.toArray().indexOf(last) + 1 };
 }

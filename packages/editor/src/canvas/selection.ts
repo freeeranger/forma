@@ -23,6 +23,7 @@ import {
   pointInShape,
   styleOf,
   type Pt,
+  isBoard,
 } from "@design/core";
 import { doc } from "../state/doc";
 import { elementFor } from "./renderer";
@@ -276,7 +277,7 @@ function insideSvg(id: string): boolean {
 export function isContainer(id: string): boolean {
   const n = getNode(doc, id);
   if (n?.get("type") !== "element") return false;
-  if (isFrame(n)) return true;
+  if (isBoard(n)) return true;
   if (NOT_CONTAINERS.has(tagOf(id)) || insideSvg(id) || isDrawnShape(id) || attrsOf(n)?.get("data-shape") === "ellipse") return false;
   const kids = childrenOf(n)?.toArray() ?? [];
   if (kids.some((k) => isText(k) || isParagraph(k))) return false;
@@ -286,7 +287,7 @@ export function isContainer(id: string): boolean {
 /** Can this layer's text be edited in place? */
 export function isTextEditable(id: string): boolean {
   const n = getNode(doc, id);
-  if (n?.get("type") !== "element" || isFrame(n)) return false;
+  if (n?.get("type") !== "element" || isBoard(n)) return false;
   if (NOT_CONTAINERS.has(tagOf(id)) || insideSvg(id)) return false;
   const kids = childrenOf(n)?.toArray() ?? [];
   if (kids.length === 0) return TEXT_TAGS.has(tagOf(id));
@@ -295,7 +296,7 @@ export function isTextEditable(id: string): boolean {
 
 export function isTextLayer(id: string): boolean {
   const n = getNode(doc, id);
-  if (!n || isFrame(n)) return false;
+  if (!n || isBoard(n)) return false;
   const kids = childrenOf(n)?.toArray() ?? [];
   return (kids.length > 0 && kids.some((k) => isText(k) || isParagraph(k))) || (kids.length === 0 && TEXT_TAGS.has(tagOf(id)));
 }

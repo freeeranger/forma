@@ -91,6 +91,8 @@ export type DrawResult = OpResult & {
  * Draw HTML. Without parent/replace, each top-level element becomes a frame:
  * its data-name names it, style width/height size it (default 1440 wide,
  * growing with its content), and it gets a white background unless it sets one.
+ * A top-level element with data-free goes on the canvas by itself instead (a free
+ * layer: a lone text, shape or line, no frame around it), as it is.
  */
 export function draw(doc: Y.Doc, html: string, target: DrawTarget, origin: unknown): DrawResult {
   const parsed = parseHTML(html);
@@ -118,13 +120,19 @@ export function draw(doc: Y.Doc, html: string, target: DrawTarget, origin: unkno
         warnings.push("Text outside an element was left out: each top-level element is a frame.");
       const page = targetPage(doc, target.page, origin);
       elementsOf(parsed.nodes).forEach((el, i) => {
+        const pos =
+          i === 0 && target.x !== undefined && target.y !== undefined ? { x: target.x, y: target.y } : nextFramePosition(doc, page);
+        if (el.attrs.some(([k]) => k === "data-free")) {
+          // Where it sat in an imagined parent means nothing on the canvas.
+          el.style = el.style.filter(([k]) => !["position", "left", "top", "right", "bottom", "inset", "margin"].includes(k));
+          roots.push(addFrame(doc, el, pos, parsed.css, page));
+          return;
+        }
         if (!getAttr(el, "data-name")) el.attrs.push(["data-name", "Frame"]);
         if (!hasStyle(el, "position")) el.style.unshift(["position", "relative"]);
         if (!hasStyle(el, "overflow")) el.style.push(["overflow", "hidden"]);
         if (!hasStyle(el, "width")) el.style.push(["width", "1440px"]);
         if (!hasStyle(el, "background") && !hasStyle(el, "background-color")) el.style.push(["background", "#ffffff"]);
-        const pos =
-          i === 0 && target.x !== undefined && target.y !== undefined ? { x: target.x, y: target.y } : nextFramePosition(doc, page);
         roots.push(addFrame(doc, el, pos, parsed.css, page));
       });
       if (!roots.length) throw new Error("Nothing to draw: give at least one element (each top-level element becomes a frame).");

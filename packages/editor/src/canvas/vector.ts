@@ -18,14 +18,12 @@
  */
 import type { PointerEvent as ReactPointerEvent } from "react";
 import {
-  createFrame,
+  createFree,
   frameInfo,
   getNode,
-  isFrame,
   isVectorShape,
   mapPath,
   nearestOnPath,
-  parentOf,
   parsePath,
   pasteHTML,
   pathBounds,
@@ -47,13 +45,14 @@ import {
   type Pt,
   type VNode,
   type VPath,
+  isBoard,
 } from "@design/core";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { isTyping, useEditor, useOverlay } from "../state/store";
 import { elementFor } from "./renderer";
 import { constraintsOf, placeStyles, type Constraints } from "./constraints";
 import { clientToViewport, containerOf, viewportEl } from "./geometry";
-import { track } from "./gestures";
+import { canvasInk, track } from "./gestures";
 import { elementChildren } from "./selection";
 
 // ---------- the box ----------
@@ -210,7 +209,7 @@ const setSel = (sel: string[]) => {
 export function startVectorEdit(id: string): boolean {
   const n = getNode(doc, id);
   const el = elementFor(id);
-  if (!n || !el || isFrame(n)) return false;
+  if (!n || !el || isBoard(n)) return false;
   const shape = attrsOf(n)?.get("data-shape");
   if (shape !== "vector") {
     if (!toVector(doc, id, { w: el.offsetWidth, h: el.offsetHeight }, LOCAL)) return false;
@@ -229,7 +228,7 @@ export function stopVectorEdit() {
 /** Can this layer's points be edited (a vector, polygon or star; a plain box or ellipse once converted)? */
 export function canEditPoints(id: string): boolean {
   const n = getNode(doc, id);
-  if (!n || isFrame(n) || n.get("type") !== "element") return false;
+  if (!n || isBoard(n) || n.get("type") !== "element") return false;
   const shape = attrsOf(n)?.get("data-shape");
   if (isVectorShape(shape) || shape === "ellipse") return true;
   return n.get("tag") === "div" && elementChildren(id).length === 0 && !(n.get("children") as { length: number } | undefined)?.length;
@@ -557,8 +556,8 @@ useEditor.subscribe((s, prev) => {
 
 // ---------- the pen ----------
 
-/** Frames the pen made on the empty canvas: they shrink to fit the drawing when it's done. */
-const penFrames = new Set<string>();
+/** Drawings the pen started on the empty canvas (free layers): placed from their corner when done. */
+const penFree = new Set<string>();
 
 /**
  * The out handle you dragged on the pen's last point. Path data can't hold it until a segment
@@ -696,25 +695,18 @@ export function penPointerDown(e: ReactPointerEvent, hitId: string | null) {
     const vp = clientToViewport(e.clientX, e.clientY);
     const cam = useEditor.getState().camera;
     const w = { x: (vp.x - cam.x) / cam.zoom, y: (vp.y - cam.y) / cam.zoom };
-    const {
-      ids: [frame],
-    } = createFrame(
-      doc,
-      {
-        name: "Vector",
-        html: vectorHTML({ d: "M0 0", w: 1, h: 1, x: 0, y: 0, style: PEN_STYLE }),
-        x: Math.round(w.x),
-        y: Math.round(w.y),
-        width: 1,
-        height: 1,
-        background: "transparent",
-        page: useEditor.getState().page ?? undefined,
-      },
-      LOCAL,
-    );
-    setStyles(doc, [frame], { position: "relative" }, LOCAL);
-    penFrames.add(frame);
-    id = elementChildren(frame)[0] ?? null;
+    id =
+      createFree(
+        doc,
+        {
+          html: vectorHTML({ d: "M0 0", w: 1, h: 1, x: 0, y: 0, style: inked(PEN_STYLE) }),
+          x: Math.round(w.x),
+          y: Math.round(w.y),
+          page: useEditor.getState().page ?? undefined,
+        },
+        LOCAL,
+      ).ids[0] ?? null;
+    if (id) penFree.add(id);
   }
   if (!id) return;
   st.set({ selection: [id], vectorEdit: { id, sel: [key(0, 0)] }, pen: { id, si: 0 } });
@@ -739,6 +731,11 @@ function penDragFirst(e: ReactPointerEvent, id: string, si: number) {
 
 /** New pen drawings: no fill until closed, a visible stroke. */
 const PEN_STYLE = "fill: none; stroke: #1e1e1e; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round";
+/** On the canvas itself the stroke contrasts with the canvas (see canvasInk). */
+const inked = (style: string) => {
+  const ink = canvasInk();
+  return ink ? style.replace("#1e1e1e", ink) : style;
+};
 
 /** Done drawing: single stray points go, a closed path gets a fill, a pen frame fits the drawing. */
 export function finishPen() {
@@ -750,10 +747,10 @@ export function finishPen() {
   if (!getNode(doc, pen.id)) return;
   const f = captureFrame(pen.id);
   let path = pathOf(pen.id).filter((sp) => sp.nodes.length > 1);
-  const frame = parentOf(getNode(doc, pen.id)!);
   if (!path.length || !f) {
     st.set({ vectorEdit: null, selection: [] });
-    deleteNodes(doc, [frame && penFrames.has(frame) ? frame : pen.id], LOCAL);
+    penFree.delete(pen.id);
+    deleteNodes(doc, [pen.id], LOCAL);
     undoManager.stopCapturing();
     return;
   }
@@ -764,25 +761,21 @@ export function finishPen() {
     const style = getNode(doc, pen.id)!.get("style") as { get(k: string): string | undefined };
     if (style.get("fill") === "none") setStyles(doc, [pen.id], { fill: "#d9d9d9" }, LOCAL);
   }
-  if (frame && penFrames.has(frame)) fitPenFrame(frame, pen.id);
+  if (penFree.has(pen.id)) placeFromCorner(pen.id);
   st.set({ vectorEdit: { id: pen.id, sel: [] }, selection: [pen.id] });
   undoManager.stopCapturing();
 }
 
-/** A frame made by the pen shrinks (or grows) to the drawing, which moves to its corner. */
-function fitPenFrame(frame: string, id: string) {
+/** A drawing on the canvas itself: its spot on the canvas moves to the drawing's corner. */
+function placeFromCorner(id: string) {
+  penFree.delete(id);
   const el = elementFor(id);
   if (!el) return;
-  const info = frameInfo(doc, frame);
-  const x = el.offsetLeft,
-    y = el.offsetTop,
-    w = el.offsetWidth,
-    h = el.offsetHeight;
+  const info = frameInfo(doc, id);
   doc.transact(() => {
-    updateFrame(doc, frame, { x: info.x + x, y: info.y + y, width: Math.max(1, Math.ceil(w)), height: Math.max(1, Math.ceil(h)) }, LOCAL);
+    updateFrame(doc, id, { x: info.x + el.offsetLeft, y: info.y + el.offsetTop }, LOCAL);
     setStyles(doc, [id], { left: "0px", top: "0px", right: null, bottom: null }, LOCAL);
   }, LOCAL);
-  penFrames.delete(frame);
 }
 
 /** The point the pen would add, and whether it would close the path (for the preview). */

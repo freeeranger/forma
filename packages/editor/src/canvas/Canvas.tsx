@@ -9,7 +9,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { PixelGrid } from "./PixelGrid";
-import { frameInfo, frameOf, getNode, globalFrameCss, isFrame } from "@design/core";
+import { frameInfo, frameOf, getNode, globalFrameCss, isBoard } from "@design/core";
 import { insertImageFile, zoomToFit } from "../commands/editing";
 import { doc, sendPresence } from "../state/doc";
 import { currentFrames } from "../state/page";
@@ -243,7 +243,7 @@ export function Canvas() {
     }
     const target = hit.label ? hit.id : e.metaKey || e.ctrlKey ? hit.id : resolveClick(hit.id, st.selection);
     // Dragging on a frame's empty background selects layers inside it.
-    if (!hit.label && target === hit.id && isFrame(getNode(doc, target)) && !st.selection.includes(target) && !e.shiftKey) {
+    if (!hit.label && target === hit.id && isBoard(getNode(doc, target)) && !st.selection.includes(target) && !e.shiftKey) {
       if (touch) return startPan(e, () => st.select(target));
       return startMarquee(e, target, false);
     }

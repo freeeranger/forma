@@ -53,6 +53,7 @@ function siblings(doc: Y.Doc, ids: string[], what: string): { parent: string; so
   if (!uniq.length) throw new Error(`Select layers to ${what}.`);
   for (const id of uniq) {
     const n = requireElement(doc, id);
+    if (isFrame(n) && attrsOf(n)?.has("data-free")) throw new Error(`To ${what}, put the layers in a frame first.`);
     if (isFrame(n)) throw new Error(`Frames can't be used to ${what}: pick layers inside one.`);
     if (isResultSvg(n)) throw new Error("That's a boolean group's result; pick the group or a shape inside it.");
   }

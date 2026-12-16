@@ -1,7 +1,19 @@
 /** The Design tab: the selected layers' properties, section by section (layout, appearance, text, attributes, raw CSS). */
 import { useRef, type ReactNode } from "react";
 import { Upload, X } from "@/ui/icons";
-import { attrsOf, getNode, isFrame, isOverrideAttr, layerName, overrideLabel, setAttributes, setTag, updateFrame } from "@design/core";
+import {
+  attrsOf,
+  getNode,
+  isBoard,
+  isFrame,
+  isFree,
+  isOverrideAttr,
+  layerName,
+  overrideLabel,
+  setAttributes,
+  setTag,
+  updateFrame,
+} from "@design/core";
 import { doc, LOCAL, undoManager } from "../../state/doc";
 import { useEditor } from "../../state/store";
 import { isTextLayer, tagOf } from "../../canvas/selection";
@@ -11,7 +23,15 @@ import { IconButton, Row, Section, SelectField, TextField } from "./controls";
 import { cn } from "@/lib/utils";
 import { AppearanceSection, EffectsSection, StrokeSection, styleProps } from "./appearance";
 import { FillSection } from "./fill";
-import { AutoLayoutSection, FrameSection, GuidesSection, LayoutItemSection, PositionSection, SizeSection } from "./layout";
+import {
+  AutoLayoutSection,
+  CanvasPositionSection,
+  FrameSection,
+  GuidesSection,
+  LayoutItemSection,
+  PositionSection,
+  SizeSection,
+} from "./layout";
 import { TargetBar } from "./target";
 import { LineSection, VectorSection } from "./shape";
 import { FIELD_ATTRS, FieldSection, VideoSection } from "./media";
@@ -288,9 +308,11 @@ export function DesignTab() {
     return <BriefSection />;
   }
 
-  const frames = ids.filter((id) => isFrame(getNode(doc, id)));
+  // Frames proper; free layers (a text or shape on the canvas itself) get a layer's sections.
+  const frames = ids.filter((id) => isBoard(getNode(doc, id)));
   const allFrames = frames.length === ids.length;
   const noFrames = frames.length === 0;
+  const free = ids.filter((id) => isFree(getNode(doc, id)));
   const allImages = ids.every((id) => tagOf(id) === "img");
   const text = noFrames && ids.every(isTextLayer);
   const lines = noFrames && ids.every(isLine);
@@ -309,9 +331,10 @@ export function DesignTab() {
         {ids.length === 1 && <ComponentSection id={ids[0]} />}
         {allFrames && <FrameSection ids={ids} />}
         {allFrames && ids.length === 1 && <GuidesSection id={ids[0]} />}
-        {noFrames && <PositionSection ids={ids} />}
+        {free.length === ids.length && <CanvasPositionSection ids={ids} />}
+        {noFrames && !free.length && <PositionSection ids={ids} />}
         {noFrames && <SizeSection ids={ids} lengthOnly={lines} />}
-        {noFrames && <LayoutItemSection ids={ids} />}
+        {noFrames && !free.length && <LayoutItemSection ids={ids} />}
         {(allFrames || noFrames) && !allImages && !text && !drawn && <AutoLayoutSection ids={ids} />}
         {lines && <LineSection ids={ids} />}
         {booleans && <BooleanSection ids={ids} />}

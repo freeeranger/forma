@@ -147,6 +147,32 @@ export function FrameSection({ ids }: { ids: string[] }) {
   );
 }
 
+// ---------- free layers ----------
+
+/** Where free layers (on the canvas itself, outside frames) are: canvas X and Y. Their size is the Size section's. */
+export function CanvasPositionSection({ ids }: { ids: string[] }) {
+  const infos = ids.map((id) => frameInfo(doc, id));
+  const toNum = (v: string | null) => (v === null ? null : (num(v) ?? null));
+  const each = (key: "x" | "y", v: string | null, final: boolean) => {
+    if (!isRelative(v) && toNum(v) === null) return;
+    doc.transact(() => {
+      ids.forEach((id, i) => {
+        const value = isRelative(v) ? resolveRelative(v, infos[i][key])! : toNum(v)!;
+        updateFrame(doc, id, { [key]: value }, LOCAL);
+      });
+    }, LOCAL);
+    if (final) undoManager.stopCapturing();
+  };
+  return (
+    <Section title="Position">
+      <Row>
+        <NumberField label="X" value={str(same(infos.map((f) => f.x)))} onChange={(v, f) => each("x", v, f)} unit="" />
+        <NumberField label="Y" value={str(same(infos.map((f) => f.y)))} onChange={(v, f) => each("y", v, f)} unit="" />
+      </Row>
+    </Section>
+  );
+}
+
 // ---------- layout guides ----------
 
 const GUIDE_KINDS = [

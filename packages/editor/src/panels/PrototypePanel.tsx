@@ -1,7 +1,7 @@
 /** Prototype tab: link layers to frames ("on click, go to…") and play the result. */
 import { Link2, Play, X } from "@/ui/icons";
 import { Button } from "@/ui/button";
-import { attrsOf, frameInfo, frameOf, framesOnPage, getNode, isFrame, layerName, listPages, nodesOf, setAttributes } from "@design/core";
+import { attrsOf, frameInfo, frameOf, framesOnPage, getNode, layerName, listPages, nodesOf, setAttributes, isBoard } from "@design/core";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { canEdit, useEditor } from "../state/store";
 import { IconButton, Note, Row, Section, SelectField } from "./properties/controls";
@@ -58,7 +58,7 @@ export function PrototypePanel() {
           <span className="truncate">Preview {startFrame ? `“${frameInfo(doc, startFrame).name}”` : ""}</span>
         </Button>
       </Section>
-      {n && n.get("type") === "element" && !isFrame(n) && (
+      {n && n.get("type") === "element" && !isBoard(n) && (
         <Section title="Interaction">
           <Row cols={1}>
             <SelectField
@@ -81,7 +81,7 @@ export function PrototypePanel() {
           )}
         </Section>
       )}
-      {id && isFrame(n) && (
+      {id && isBoard(n) && (
         <Section title="Links to this frame">
           {incomingLinks(id).length === 0 && <Note>No links yet.</Note>}
           <ul className="-mx-1 flex flex-col">

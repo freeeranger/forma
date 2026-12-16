@@ -80,7 +80,11 @@ export function outline(doc: Y.Doc, rootId?: string, maxDepth = 6, opts: Outline
   const walk = (id: string, depth: number) => {
     const n = getNode(doc, id);
     if (!n || n.get("type") === "text") return;
-    if (isFrame(n)) {
+    if (isFrame(n) && attrsOf(n)?.has("data-free")) {
+      // On the canvas by itself (no frame): the layer, and where it is.
+      const f = frameInfo(doc, id);
+      push(`${"  ".repeat(depth)}${describe(id)} on the canvas at (${f.x}, ${f.y})`);
+    } else if (isFrame(n)) {
       const f = frameInfo(doc, id);
       const b = opts.boxes?.get(id);
       const dims = `${f.width ?? b?.w ?? "auto"}×${f.height ?? (b ? `${b.h} (grows)` : "auto")}`;

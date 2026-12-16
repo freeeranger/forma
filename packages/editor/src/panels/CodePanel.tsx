@@ -7,10 +7,10 @@ import {
   exportTailwind,
   frameInfo,
   getNode,
-  isFrame,
   loadTailwind,
   tokensCss,
   type TailwindEngine,
+  isBoard,
 } from "@design/core";
 import { framesBase } from "../lib/api";
 import { doc } from "../state/doc";
@@ -124,7 +124,7 @@ export function CodePanel() {
         </>
       )}
       {!code && tailwind.failed && <p className="text-xs text-muted-foreground">Couldn't load Tailwind.</p>}
-      {isFrame(getNode(doc, id)) && (
+      {isBoard(getNode(doc, id)) && (
         <Button variant="outline" className="w-full" onClick={() => downloadFrame(id)}>
           <Download aria-hidden /> Download as HTML page
         </Button>

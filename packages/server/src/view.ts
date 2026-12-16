@@ -14,6 +14,7 @@ import {
   getNode,
   globalFrameCss,
   isFrame,
+  isFree,
   measureTextLayer,
   safeCssText,
   type Box,
@@ -116,7 +117,8 @@ export class View {
       ...new Set(ids.map((id) => (isFrame(getNode(src.doc, id)) ? id : frameOf(src.doc, id))).filter((f): f is string => !!f)),
     ];
     if (!frames.length) throw new Error("Nothing to render: no such frame or layer.");
-    const widest = opts.width ?? Math.max(...frames.map((f) => frameInfo(src.doc, f).width ?? 1440));
+    // A free layer (a text or shape on the canvas itself) is as wide as it is: no 1440px screen around it.
+    const widest = opts.width ?? Math.max(...frames.map((f) => frameInfo(src.doc, f).width ?? (isFree(getNode(src.doc, f)) ? 320 : 1440)));
     const scale = opts.scale ?? (opts.pictureWidth ? Math.min(1, opts.pictureWidth / widest) : 1);
     const ctx = await newContext(src, Math.max(widest, 320), scale);
     try {

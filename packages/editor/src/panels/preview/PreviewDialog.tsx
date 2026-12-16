@@ -9,7 +9,7 @@ import { Button } from "@/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/ui/native-select";
 import { Segmented } from "@/ui/segmented";
 import { Dialog } from "../../dialogs/Dialog";
-import { exportFramePage, frameInfo, framesOnPage, getNode, isFrame, listPages, tokensCss } from "@design/core";
+import { exportFramePage, frameInfo, framesOnPage, getNode, listPages, tokensCss, isBoard } from "@design/core";
 import { framesBase } from "../../lib/api";
 import { doc } from "../../state/doc";
 import { useEditor } from "../../state/store";
@@ -65,9 +65,9 @@ export function PreviewDialog() {
     return () => ro.disconnect();
   }, []);
 
-  const valid = frame && isFrame(getNode(doc, frame)) ? frame : null;
+  const valid = frame && isBoard(getNode(doc, frame)) ? frame : null;
   const navigate = (to: string, transition: string) => {
-    if (!isFrame(getNode(doc, to)) || !valid) return;
+    if (!isBoard(getNode(doc, to)) || !valid) return;
     setHistory((h) => [...h, valid]);
     setAnim(TRANSITIONS[transition] ?? "");
     setFrame(to);

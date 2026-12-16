@@ -17,6 +17,7 @@ import {
   styleOf,
   tokensCss,
   updateFrame,
+  isBoard,
 } from "@design/core";
 import { constraintsOf, measure, placeStyles } from "../canvas/constraints";
 import { isAbsoluteEl, rectOf, scaleOf, unionRect, viewportEl } from "../canvas/geometry";
@@ -243,7 +244,7 @@ function signature(id: string, by: Match): string {
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([p, v]) => `${p}:${v}`)
         .join(";");
-      return `${isFrame(n) ? "frame" : el.tagName}|${el.getAttribute("data-shape") ?? ""}|${instanceMain(doc, id) ?? ""}|${look}`;
+      return `${isBoard(n) ? "frame" : el.tagName}|${el.getAttribute("data-shape") ?? ""}|${instanceMain(doc, id) ?? ""}|${look}`;
     }
   }
 }
@@ -255,8 +256,8 @@ export function selectMatching(by: Match = "layers") {
   const want = new Set(ids.map((id) => signature(id, by)).filter(Boolean));
   if (!want.size) return state().notify(by === "layers" ? "Nothing else matches." : `The selection has no ${by} to match.`);
   // Frames match frames, layers match layers (at any depth).
-  const frames = ids.every((id) => isFrame(getNode(doc, id)));
-  const hits = allLayers().filter((id) => isFrame(getNode(doc, id)) === frames && !isHidden(id) && want.has(signature(id, by)));
+  const frames = ids.every((id) => isBoard(getNode(doc, id)));
+  const hits = allLayers().filter((id) => isBoard(getNode(doc, id)) === frames && !isHidden(id) && want.has(signature(id, by)));
   state().select(topLevelOnly(hits.length ? hits : ids));
   const extra = hits.length - ids.length;
   state().notify(extra > 0 ? `Selected ${hits.length} matching layers` : "Nothing else matches.");

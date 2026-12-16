@@ -287,12 +287,13 @@ test("vector editing and the pen @browsers", async ({ call, editor: page, out })
     await page.keyboard.press("Enter");
     await settle(page);
     const frames = await page.locator(".frame-label").allTextContents();
-    check(frames.includes("Vector"), "the pen on the empty canvas draws in a new frame");
-    const frameEl = await info(page, '[data-frame][data-name="Vector"]');
+    const drawn = await info(page, '[data-frame][data-free][data-shape="vector"]');
+    check(!!drawn && !frames.includes("Vector"), "the pen on the empty canvas draws on the canvas itself, in no frame");
     check(
-      !!frameEl && Math.abs(frameEl.w / zoom - 100) < 2 && Math.abs(frameEl.h / zoom - 100) < 2,
-      `…that fits the drawing (${frameEl && [frameEl.w / zoom, frameEl.h / zoom]})`,
+      !!drawn && Math.abs(drawn.w / zoom - 100) < 2 && Math.abs(drawn.h / zoom - 100) < 2,
+      `…the size of the drawing (${drawn && [drawn.w / zoom, drawn.h / zoom]})`,
     );
+    check(!!drawn && /left: 0px; top: 0px/.test(drawn.style), "…placed from its corner");
     await page.keyboard.press("Escape");
     await settle(page);
   });

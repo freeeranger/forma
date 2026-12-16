@@ -2,12 +2,12 @@
  * Form controls and video, inserted from the toolbar's Insert menu. They're the real HTML
  * elements (input, textarea, select, checkbox, radio, range, button, video), styled inline, so
  * they work in preview and come out as working code. They go into the selected container (or
- * the selected layer's parent), else the frame in the middle of the view, else a new frame.
+ * the selected layer's parent), else the frame in the middle of the view, else on the canvas by themselves.
  */
-import { createFrame, getNode, parentOf, pasteHTML, setStyles } from "@design/core";
+import { createFree, getNode, parentOf, pasteHTML } from "@design/core";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { useEditor } from "../state/store";
-import { elementChildren, hitAtPoint, isContainer } from "../canvas/selection";
+import { hitAtPoint, isContainer } from "../canvas/selection";
 import { spotIn } from "../canvas/gestures";
 import { toWorld, viewportEl } from "../canvas/geometry";
 
@@ -102,24 +102,7 @@ export function insertElement(kind: ElementKind, html = ELEMENTS.find((e) => e.k
   } else {
     const vr = viewportEl().getBoundingClientRect();
     const w = toWorld(vr.width / 2 - 200 * st.camera.zoom, vr.height / 2 - 100 * st.camera.zoom);
-    const {
-      ids: [frame],
-    } = createFrame(
-      doc,
-      {
-        name: ELEMENTS.find((e) => e.kind === kind)!.label,
-        html,
-        x: Math.round(w.x),
-        y: Math.round(w.y),
-        width: kind === "video" ? 528 : 400,
-        background: "#ffffff",
-        page: st.page ?? undefined,
-      },
-      LOCAL,
-    );
-    // A new frame gets some room around its element.
-    setStyles(doc, [frame], { padding: "24px" }, LOCAL);
-    id = elementChildren(frame)[0] ?? frame;
+    id = createFree(doc, { html, x: Math.round(w.x), y: Math.round(w.y), page: st.page ?? undefined }, LOCAL).ids[0] ?? null;
   }
   if (id) st.select(id);
   undoManager.stopCapturing();

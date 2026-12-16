@@ -44,7 +44,7 @@ tool({
   title: "Draw",
   description:
     "Create from HTML with inline styles. Each top-level element becomes a frame (data-name names it, style width sizes it: 1440 by default; " +
-    "leave out height so it grows with its content). With parent, the HTML goes inside that layer (at index); with replace, it takes that " +
+    "leave out height so it grows with its content); one with data-free goes on the canvas by itself, no frame (a lone note, arrow or shape). With parent, the HTML goes inside that layer (at index); with replace, it takes that " +
     'layer\'s place (keeping its id). Placeholders: <span data-icon="lucide:star"></span> icons, <div data-instance="<component id>"></div>, ' +
     '<div data-copy="<id>"></div>, <div data-move="<id>"></div>. Google fonts load by name. Answers with ids of named layers, a picture and problems.',
   input: {

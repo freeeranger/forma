@@ -67,6 +67,8 @@ import {
   setAttributes,
   styleOf,
   textContent,
+  isBoard,
+  isFree,
 } from "@design/core";
 import { toggleAttr } from "../commands/editing";
 import { Blend, Contrast, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite } from "@/ui/icons";
@@ -126,7 +128,7 @@ function iconFor(id: string) {
   if (isComponent(doc, id)) return Component;
   if (isComponentSet(doc, id)) return Shapes;
   if (instanceMain(doc, id) !== undefined) return Diamond;
-  if (isFrame(getNode(doc, id))) return Frame;
+  if (isBoard(getNode(doc, id))) return Frame;
   const tag = tagOf(id);
   if (tag === "video") return Video;
   if (tag === "img" || tag === "picture") return Image;
@@ -209,7 +211,9 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
   }, [renameRequested]);
 
   if (n?.get("type") !== "element") return null;
-  const frame = isFrame(n);
+  // On the canvas itself: a frame, or a free layer (a text or shape outside any frame).
+  const root = isFrame(n);
+  const frame = isBoard(n);
   const kids = elementChildren(id);
   const open = kids.length > 0 && ctx.open(id, depth);
   const name = attrsOf(n)?.get("data-name");
@@ -246,11 +250,16 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
   const zoneAt = (e: DragEvent): Zone | null => {
     const dragged = ctx.dragging.current;
     if (!dragged.length || dragged.some((d) => isInside(doc, id, d))) return null;
-    const draggingFrames = dragged.every((d) => isFrame(getNode(doc, d)));
+    const draggingRoots = dragged.every((d) => isFrame(getNode(doc, d)));
     const r = row.current!.getBoundingClientRect();
     const t = (e.clientY - r.top) / r.height;
-    if (draggingFrames) return frame ? (t < 0.5 ? "before" : "after") : null;
+    if (draggingRoots) {
+      // Free layers can also go into a frame (the middle of its row).
+      if (frame && dragged.every((d) => isFree(getNode(doc, d))) && t > 0.3 && t < 0.7) return "inside";
+      return root ? (t < 0.5 ? "before" : "after") : null;
+    }
     if (frame) return "inside";
+    if (root) return null;
     if (isContainer(id) && t > 0.3 && t < 0.7) return "inside";
     return t < 0.5 ? "before" : "after";
   };
@@ -271,7 +280,7 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
     ctx.dragging.current = [];
     if (!zone || !ids.length) return;
     try {
-      if (ids.every((d) => isFrame(getNode(doc, d)))) {
+      if (zone !== "inside" && ids.every((d) => isFrame(getNode(doc, d)))) {
         const frames = framesOf(doc).toArray();
         let index = frames.indexOf(id) + (zone === "after" ? 1 : 0);
         for (const f of ids) {

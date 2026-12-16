@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { frameOf, getNode, isFrame } from "@design/core";
+import { frameOf, getNode, isBoard } from "@design/core";
 import { doc } from "../state/doc";
 import { changeCount } from "../state/changes";
 import { currentFrames } from "../state/page";
@@ -424,7 +424,7 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
         measure: distances,
         cells,
         line,
-        rotatable: !!el && !isFrame(getNode(doc, selection[0])),
+        rotatable: !!el && !isBoard(getNode(doc, selection[0])),
         guides: layoutGuides,
       };
       const key = JSON.stringify(next);

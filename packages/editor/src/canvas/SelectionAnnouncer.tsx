@@ -1,6 +1,6 @@
 /** Tells screen readers what got selected (the canvas itself is visual only). */
 import { useEffect, useState } from "react";
-import { frameOf, getNode, isFrame, layerName } from "@design/core";
+import { frameOf, getNode, layerName, isBoard } from "@design/core";
 import { doc } from "../state/doc";
 import { useEditor } from "../state/store";
 import { tagOf } from "./selection";
@@ -10,7 +10,7 @@ function describe(ids: string[]): string {
   if (!alive.length) return "";
   if (alive.length > 1) return `${alive.length} layers selected`;
   const id = alive[0];
-  if (isFrame(getNode(doc, id))) return `Frame ${layerName(doc, id)} selected`;
+  if (isBoard(getNode(doc, id))) return `Frame ${layerName(doc, id)} selected`;
   const frame = frameOf(doc, id);
   return `${layerName(doc, id)}, ${tagOf(id)}, selected${frame ? ` in ${layerName(doc, frame)}` : ""}`;
 }

@@ -12,7 +12,7 @@
  * a 390px frame gets its mobile styles. Exports keep the original @media.
  */
 import type * as Y from "yjs";
-import { frameInfo, reader } from "./doc";
+import { frameInfo, getNode, isFree, reader } from "./doc";
 import { tokensCss } from "./tokens";
 import { safeCssText, serialize } from "./html";
 import { canvasOverrideCss } from "./overrides";
@@ -125,6 +125,9 @@ export function frameStyleText(doc: Y.Doc, frameId: string, opts: FrameViewOptio
   const scoped = splitFrameCss(info.css).scoped;
   const tokens = scopedTokens(tokensCss(doc));
   const overrides = canvasOverrideCss(reader(doc), frameId);
+  // A free layer is no breakpoint container (it's a text or a shape, not a screen), and it's as wide as it
+  // is: nothing around it to fill or wrap in.
+  if (isFree(getNode(doc, frameId))) return `${FRAME_BASE_CSS}\n:host { width: max-content; }\n${tokens}\n${scoped}\n${overrides}`;
   const width = opts.width ?? info.width;
   if (width === undefined) return `${FRAME_BASE_CSS}\n${tokens}\n${scoped}\n${overrides}`;
   // The host is the frame's container, so it needs the frame's width (containment ignores content size).

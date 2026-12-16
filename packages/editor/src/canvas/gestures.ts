@@ -7,13 +7,18 @@
  *             into other containers (drop indicator)
  *  - resize:  handles; Shift keeps the aspect ratio; snapping on moving edges
  *  - marquee: drag on empty canvas selects frames; inside a frame, its layers
- *  - create:  frame / rectangle / text / image tools
+ *  - create:  frame / rectangle / text / image tools. On the empty canvas only the frame tool makes a
+ *             frame: a text, shape, line or picture goes straight on the canvas (a free layer)
  */
 import type { PointerEvent as ReactPointerEvent } from "react";
 import {
   attrsOf,
   createFrame,
+  createFree,
   createInstance,
+  freeLayers,
+  isBoard,
+  isFree,
   frameInfo,
   getNode,
   instanceRootOf,
@@ -228,9 +233,11 @@ function startFreeMove(e: ReactPointerEvent, ids0: string[], copy: boolean) {
     const m = measure(id);
     return { id, frame: false, x0: m?.box.x ?? 0, y0: m?.box.y ?? 0, m, c: constraintsOf(id), scale: scaleOf(elementFor(id)!) };
   });
-  // Free layers (not frames) can leave their container: into another one, or out onto the canvas.
-  const layers = starts.every((s) => !s.frame);
-  const from = layers ? parentOf(getNode(doc, ids[0])!) : null;
+  // Layers placed freely can leave their container: into another one, or out onto the canvas. Layers on
+  // the canvas itself (free layers, not frames) can go into a frame.
+  const onCanvas = starts.every((s) => s.frame && isFree(getNode(doc, s.id)));
+  const layers = onCanvas || starts.every((s) => !s.frame);
+  const from = layers && !onCanvas ? parentOf(getNode(doc, ids[0])!) : null;
   let into: string | null | undefined;
 
   track(
@@ -272,7 +279,8 @@ function startFreeMove(e: ReactPointerEvent, ids0: string[], copy: boolean) {
       }
     },
     () => {
-      if (!layers || into === undefined) return;
+      // Free layers dropped on the empty canvas just moved.
+      if (!layers || into === undefined || (onCanvas && into === null)) return;
       try {
         reparentFree(ids, into);
       } catch (err) {
@@ -314,10 +322,11 @@ function newParentAt(cx: number, cy: number, ids: string[], from: string | null)
 
 const holdsLayers = (id: string) => {
   const n = getNode(doc, id)!;
-  return isFrame(n) || elementChildren(id).length > 0 || /^frame\b/i.test(attrsOf(n)?.get("data-name") ?? "");
+  if (isFree(n)) return false;
+  return isBoard(n) || elementChildren(id).length > 0 || /^frame\b/i.test(attrsOf(n)?.get("data-name") ?? "");
 };
 
-/** Move free layers into `parent` (null: a new frame on the canvas) without moving them on screen. */
+/** Move layers placed freely into `parent` (null: onto the canvas itself) without moving them on screen. */
 function reparentFree(ids: string[], parent: string | null) {
   const vr = viewportEl().getBoundingClientRect();
   const boxes = ids.map((id) => {
@@ -336,44 +345,22 @@ function reparentFree(ids: string[], parent: string | null) {
     };
   });
   doc.transact(() => {
-    let target = parent;
+    const target = parent;
     if (!target) {
-      // Out on the canvas: in a new frame around them (only frames sit on the canvas).
-      const u = unionRect(boxes.map((b) => ({ x: b.x, y: b.y, w: b.W, h: b.H })))!;
-      const zoom = useEditor.getState().camera.zoom;
-      const tl = toWorld(u.x, u.y);
-      const right = Math.max(...boxes.map((b) => b.x + b.W * zoom));
-      const bottom = Math.max(...boxes.map((b) => b.y + b.H * zoom));
-      target = createFrame(
+      // Out on the canvas: each one by itself, where it is now, the size it is now.
+      freeLayers(
         doc,
-        {
-          name: ids.length === 1 ? layerName(doc, ids[0]) : "Frame",
-          html: "",
-          x: Math.round(tl.x),
-          y: Math.round(tl.y),
-          width: Math.max(1, Math.round((right - u.x) / zoom)),
-          height: Math.max(1, Math.round((bottom - u.y) / zoom)),
-          background: "transparent",
-          page: useEditor.getState().page ?? undefined,
-        },
+        boxes.map((b) => {
+          const w = toWorld(b.x, b.y);
+          return { id: b.id, x: w.x, y: w.y };
+        }),
+        useEditor.getState().page ?? undefined,
         LOCAL,
-      ).ids[0];
-      moveNodes(doc, ids, target, undefined, LOCAL);
-      for (const b of boxes)
-        setStyles(
-          doc,
-          [b.id],
-          {
-            position: "absolute",
-            left: px((b.x - u.x) / zoom),
-            top: px((b.y - u.y) / zoom),
-            right: null,
-            bottom: null,
-            width: px(b.W),
-            height: px(b.H),
-          },
-          LOCAL,
-        );
+      );
+      for (const b of boxes) {
+        const sized = !!styleOf(getNode(doc, b.id)!)?.get("height");
+        setStyles(doc, [b.id], { width: px(b.W), ...(sized ? { height: px(b.H) } : {}) }, LOCAL);
+      }
       return;
     }
     moveNodes(doc, ids, target, undefined, LOCAL);
@@ -620,15 +607,10 @@ export function startDrawShape(e: ReactPointerEvent, kind: "frame" | "rect" | "e
         screen,
         container,
         (size) => `<div data-name="${d.name}"${d.extra} style="${size}; ${style}; flex-shrink: 0"></div>`,
-        // An ellipse on the empty canvas goes in a frame of its size (a frame is a rectangle).
-        kind === "ellipse"
-          ? {
-              name: d.name,
-              background: "transparent",
-              width: W,
-              html: `<div data-name="${d.name}"${d.extra} style="width: ${W}px; height: ${H}px; ${style}"></div>`,
-            }
-          : { name: d.name, background: d.background },
+        // On the empty canvas the frame tool makes a frame; a rectangle or an ellipse is itself.
+        kind === "frame"
+          ? { frame: { name: d.name, background: d.background } }
+          : { free: `<div data-name="${d.name}"${d.extra} style="width: ${W}px; height: ${H}px; ${style}"></div>` },
       );
       finishCreate(id);
     },
@@ -659,12 +641,7 @@ export function startDrawPolygon(e: ReactPointerEvent, kind: "polygon" | "star",
         const pos = /position: absolute; left: (-?[\d.]+)px; top: (-?[\d.]+)px/.exec(size);
         return vectorHTML({ kind, d: serializePath(path), w: W, h: H, attrs, ...(pos ? { x: Number(pos[1]), y: Number(pos[2]) } : {}) });
       };
-      const id = placeLayer(screen, container, html, {
-        name: kind === "polygon" ? "Polygon" : "Star",
-        background: "transparent",
-        width: W,
-        html: vectorHTML({ kind, d: serializePath(path), w: W, h: H, attrs }),
-      });
+      const id = placeLayer(screen, container, html, { free: vectorHTML({ kind, d: serializePath(path), w: W, h: H, attrs }) });
       finishCreate(id);
     },
   );
@@ -695,30 +672,22 @@ export function startDrawLine(e: ReactPointerEvent, kind: "line" | "arrow", hit:
       const vr = viewportEl().getBoundingClientRect();
       let id: string | null = null;
       if (!container) {
-        // On the empty canvas: a see-through frame around the line.
+        // On the empty canvas: the line by itself, placed from its top-left corner.
         const a = toWorld(start.x, start.y);
         const b = toWorld(end.x, end.y);
-        const pad = 8;
-        const x0 = Math.min(a.x, b.x) - pad;
-        const y0 = Math.min(a.y, b.y) - pad;
-        const {
-          ids: [frame],
-        } = createFrame(
-          doc,
-          {
-            name: kind === "arrow" ? "Arrow" : "Line",
-            html: lineHTML({ heads, a: { x: a.x - x0, y: a.y - y0 }, b: { x: b.x - x0, y: b.y - y0 } }),
-            x: Math.round(x0),
-            y: Math.round(y0),
-            width: Math.max(1, Math.round(Math.abs(b.x - a.x) + pad * 2)),
-            height: Math.max(1, Math.round(Math.abs(b.y - a.y) + pad * 2)),
-            background: "transparent",
-            page: useEditor.getState().page ?? undefined,
-          },
-          LOCAL,
-        );
-        setStyles(doc, [frame], { position: "relative" }, LOCAL);
-        id = elementChildren(frame)[0] ?? frame;
+        const x0 = Math.round(Math.min(a.x, b.x));
+        const y0 = Math.round(Math.min(a.y, b.y));
+        id =
+          createFree(
+            doc,
+            {
+              html: lineHTML({ heads, a: { x: a.x - x0, y: a.y - y0 }, b: { x: b.x - x0, y: b.y - y0 }, color: canvasInk() }),
+              x: x0,
+              y: y0,
+              page: useEditor.getState().page ?? undefined,
+            },
+            LOCAL,
+          ).ids[0] ?? null;
       } else {
         const spot = spotIn(container, start);
         if (spot.index !== undefined) {
@@ -780,6 +749,20 @@ export function startEndpointDrag(e: ReactPointerEvent, id: string, which: "star
   });
 }
 
+/**
+ * Ink for a new text, line or drawing straight on the canvas: nothing sits behind it there, so it
+ * contrasts with the canvas (light on a dark canvas). Undefined on a light canvas: the usual dark ink.
+ */
+export function canvasInk(): string | undefined {
+  for (let el: Element | null = viewportEl(); el; el = el.parentElement) {
+    const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/.exec(getComputedStyle(el).backgroundColor);
+    if (!m || (m[4] !== undefined && Number(m[4]) === 0)) continue;
+    const [r, g, b] = [m[1], m[2], m[3]].map(Number);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128 ? "#f5f5f5" : undefined;
+  }
+  return undefined;
+}
+
 /** Click with the text tool. */
 export function createTextAt(e: ReactPointerEvent, hit: string | null) {
   const p = clientToViewport(e.clientX, e.clientY);
@@ -787,13 +770,13 @@ export function createTextAt(e: ReactPointerEvent, hit: string | null) {
     { x: p.x, y: p.y, w: 0, h: 0 },
     containerOf(hit),
     (pos) => `<p data-name="Text" style="${pos ? `${pos}; ` : ""}font-size: 16px">Text</p>`,
-    { name: "Text", background: "transparent", width: 240, html: `<p data-name="Text" style="font-size: 16px; padding: 4px 0">Text</p>` },
+    { free: `<p data-name="Text" style="font-size: 16px${canvasInk() ? `; color: ${canvasInk()}` : ""}">Text</p>` },
     { sized: false },
   );
   finishCreate(id, true);
 }
 
-/** Insert an uploaded image at a screen point (inside the layer under it, or as a new frame). */
+/** Insert an uploaded image at a screen point (inside the layer under it, or on the canvas by itself). */
 export function placeImage(
   src: string,
   natural: { w: number; h: number },
@@ -809,7 +792,7 @@ export function placeImage(
     { x: p.x, y: p.y, w: w * zoom, h: h * zoom },
     containerOf(hit),
     (size) => `<img data-name="${name}" src="${src}" alt="" style="${size}; object-fit: cover; flex-shrink: 0">`,
-    { name, background: "transparent", html: `<img data-name="${name}" src="${src}" alt="" style="width: 100%; height: auto">` },
+    { free: `<img data-name="${name}" src="${src}" alt="" style="width: ${w}px; height: ${h}px; object-fit: cover">` },
   );
   finishCreate(id);
 }
@@ -824,39 +807,37 @@ function finishCreate(id: string | null, edit = false) {
 }
 
 /**
- * Put a new layer at a screen rect: into `container` (in flow for auto
- * layout, absolutely positioned otherwise), or as a new frame on the canvas.
+ * Put a new layer at a screen rect: into `container` (in flow for auto layout, absolutely positioned
+ * otherwise), or on the empty canvas: the layer by itself (`free`), or a new frame (`frame`, the frame tool).
  * Returns the id of the layer to select.
  */
 function placeLayer(
   screen: Rect,
   container: string | null,
   html: (size: string) => string,
-  asFrame: { name: string; background: string; width?: number; html?: string },
+  onCanvas: { free: string } | { frame: { name: string; background: string } },
   opts: { sized?: boolean } = {},
 ): string | null {
   const sized = opts.sized !== false;
   if (!container) {
     const w = toWorld(screen.x, screen.y);
+    const page = useEditor.getState().page ?? undefined;
+    if ("free" in onCanvas) return createFree(doc, { html: onCanvas.free, x: w.x, y: w.y, page }, LOCAL).ids[0] ?? null;
     const zoom = useEditor.getState().camera.zoom;
-    const {
-      ids: [frame],
-    } = createFrame(
+    return createFrame(
       doc,
       {
-        name: asFrame.name,
-        html: asFrame.html ?? "",
+        name: onCanvas.frame.name,
+        html: "",
         x: w.x,
         y: w.y,
-        width: Math.max(1, Math.round(asFrame.width ?? screen.w / zoom)),
-        ...(sized && !asFrame.html ? { height: Math.max(1, Math.round(screen.h / zoom)) } : {}),
-        background: asFrame.background,
-        page: useEditor.getState().page ?? undefined,
+        width: Math.max(1, Math.round(screen.w / zoom)),
+        ...(sized ? { height: Math.max(1, Math.round(screen.h / zoom)) } : {}),
+        background: onCanvas.frame.background,
+        page,
       },
       LOCAL,
-    );
-    if (!asFrame.html) return frame;
-    return elementChildren(frame)[0] ?? frame;
+    ).ids[0];
   }
 
   const spot = spotIn(container, screen);
@@ -1025,13 +1006,15 @@ export function placeHTMLAt(html: string, client: { x: number; y: number }, hit:
       : /^<\w+[^>]*\sstyle="/.test(html)
         ? html.replace(/(^<\w+[^>]*\sstyle=")/, `$1${pos}; `)
         : html.replace(/^<(\w+)/, `<$1 style="${pos}"`);
-  const id = placeLayer(
-    { x: p.x, y: p.y, w: 0, h: 0 },
-    containerOf(hit),
-    place,
-    { name, background: "transparent", width: 240, html },
-    { sized: false },
-  );
+  // On the canvas by itself it goes by the name it was picked by.
+  const named = /^<\w+[^>]*\sdata-name=/.test(html) ? html : html.replace(/^<(\w+)/, `<$1 data-name="${name.replace(/[&"<]/g, "")}"`);
+  const ink = canvasInk();
+  const free = !ink
+    ? named
+    : /^<\w+[^>]*\sstyle="/.test(named)
+      ? named.replace(/(^<\w+[^>]*\sstyle=")/, `$1color: ${ink}; `)
+      : named.replace(/^<(\w+)/, `<$1 style="color: ${ink}"`);
+  const id = placeLayer({ x: p.x, y: p.y, w: 0, h: 0 }, containerOf(hit), place, { free }, { sized: false });
   finishCreate(id);
 }
 

@@ -1,5 +1,5 @@
 import { memo, useLayoutEffect, useRef, type CSSProperties } from "react";
-import { frameInfo, getNode } from "@design/core";
+import { frameInfo, getNode, isFree } from "@design/core";
 import { doc } from "../state/doc";
 import { useEditor } from "../state/store";
 import { attachFrame, detachFrame } from "./renderer";
@@ -11,7 +11,8 @@ import { drawnZoomNow } from "./motion";
 import { LABEL_PX, trackLabel } from "./labels";
 
 /**
- * One frame on the canvas: a positioned host whose shadow root the renderer fills.
+ * One frame on the canvas: a positioned host whose shadow root the renderer fills. A free layer (a text or
+ * shape on the canvas itself) has the same host, without the frame's name label and shadow.
  * It re-renders only when its own place, name or selection changes (not on every doc
  * change or camera move: a design can have hundreds of frames).
  */
@@ -33,7 +34,8 @@ export const FrameHost = memo(function FrameHost({ id }: { id: string }) {
   }, [id]);
 
   const info = getNode(doc, id) ? frameInfo(doc, id) : undefined;
-  const name = info?.name;
+  const free = isFree(getNode(doc, id));
+  const name = free ? undefined : info?.name;
   const max = breakpoint ? undefined : (info?.width ?? 400);
   useLayoutEffect(() => {
     if (name !== undefined && label.current) return trackLabel(label.current, name, max);
@@ -42,41 +44,45 @@ export const FrameHost = memo(function FrameHost({ id }: { id: string }) {
   if (!info) return null;
   return (
     <>
-      <div
-        ref={label}
-        className={
-          "frame-label absolute cursor-default leading-[1.2] whitespace-nowrap select-none" +
-          (selected ? " is-selected text-primary-text" : " text-muted-foreground") +
-          (isHidden(id) ? " is-hidden opacity-45" : "")
-        }
-        data-frame-label={id}
-        // Screen-size text for the drawn zoom (motion.ts). labels.ts updates --zoom and shortens long names, without re-rendering every frame's label.
-        style={
-          {
-            // Above the frame: its bottom at the frame's top (the world has no height). Not with a transform
-            // (translate -100%): 200 frames' worth of transforms are updated whenever the canvas moves.
-            left: info.x,
-            bottom: -info.y,
-            fontSize: `calc(${LABEL_PX}px / var(--zoom))`,
-            paddingBottom: "calc(6px / var(--zoom))",
-            maxWidth: max,
-            "--zoom": drawnZoomNow(),
-          } as CSSProperties
-        }
-      >
-        {/* Not clipped: a long name is shortened by labels.ts, see there. */}
-        <span className="frame-name">
-          {info.name}
-          {breakpoint && (
-            <span className="frame-breakpoint ml-[0.6em] rounded-[0.3em] bg-primary px-[0.45em] py-[0.1em] text-primary-foreground">
-              {breakpoint.label} · {breakpoint.preview}
-            </span>
-          )}
-        </span>
-      </div>
+      {!free && (
+        <div
+          ref={label}
+          className={
+            "frame-label absolute cursor-default leading-[1.2] whitespace-nowrap select-none" +
+            (selected ? " is-selected text-primary-text" : " text-muted-foreground") +
+            (isHidden(id) ? " is-hidden opacity-45" : "")
+          }
+          data-frame-label={id}
+          // Screen-size text for the drawn zoom (motion.ts). labels.ts updates --zoom and shortens long names, without re-rendering every frame's label.
+          style={
+            {
+              // Above the frame: its bottom at the frame's top (the world has no height). Not with a transform
+              // (translate -100%): 200 frames' worth of transforms are updated whenever the canvas moves.
+              left: info.x,
+              bottom: -info.y,
+              fontSize: `calc(${LABEL_PX}px / var(--zoom))`,
+              paddingBottom: "calc(6px / var(--zoom))",
+              maxWidth: max,
+              "--zoom": drawnZoomNow(),
+            } as CSSProperties
+          }
+        >
+          {/* Not clipped: a long name is shortened by labels.ts, see there. */}
+          <span className="frame-name">
+            {info.name}
+            {breakpoint && (
+              <span className="frame-breakpoint ml-[0.6em] rounded-[0.3em] bg-primary px-[0.45em] py-[0.1em] text-primary-foreground">
+                {breakpoint.label} · {breakpoint.preview}
+              </span>
+            )}
+          </span>
+        </div>
+      )}
       <div
         ref={ref}
-        className="frame-host absolute shadow-[0_0_0_1px_rgb(0_0_0/0.06),0_2px_12px_rgb(0_0_0/0.06)]"
+        className={
+          free ? "frame-host is-free absolute" : "frame-host absolute shadow-[0_0_0_1px_rgb(0_0_0/0.06),0_2px_12px_rgb(0_0_0/0.06)]"
+        }
         style={{ left: info.x, top: info.y }}
       />
     </>

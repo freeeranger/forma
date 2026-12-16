@@ -24,6 +24,8 @@ import {
   requireNode,
   styleOf,
   type YNode,
+  isFree,
+  isBoard,
 } from "./doc";
 import { uniqueSvgIds } from "./svgids";
 
@@ -142,7 +144,8 @@ export function addFrame(
   index?: number,
 ): string {
   root.frame = true;
-  if (!root.attrs.some(([k]) => k === "data-name")) root.attrs.push(["data-name", "Frame"]);
+  const free = root.attrs.some(([k]) => k === "data-free");
+  if (!free && !root.attrs.some(([k]) => k === "data-name")) root.attrs.push(["data-name", "Frame"]);
   const id = insertParsed(doc, root, null);
   const f = getNode(doc, id)!;
   f.set("frame", true);
@@ -153,6 +156,62 @@ export function addFrame(
   const frames = framesOf(doc);
   frames.insert(Math.min(index ?? frames.length, frames.length), [id]);
   return id;
+}
+
+export type CreateFreeInput = {
+  /** One element (more top-level elements become more free layers, all at x/y). */
+  html: string;
+  x: number;
+  y: number;
+  page?: string;
+};
+
+/** Put layers straight on the canvas, outside any frame (free layers). */
+export function createFree(doc: Y.Doc, input: CreateFreeInput, origin: unknown): OpResult {
+  const parsed = parseHTML(input.html);
+  const ids: string[] = [];
+  doc.transact(() => {
+    const page = targetPage(doc, input.page, origin);
+    for (const p of parsed.nodes) {
+      if (p.type !== "element") continue;
+      if (!p.attrs.some(([k]) => k === "data-free")) p.attrs.push(["data-free", ""]);
+      ids.push(addFrame(doc, p, { x: input.x, y: input.y }, parsed.css, page));
+    }
+  }, origin);
+  if (!ids.length) throw new Error("Nothing to place: give one element.");
+  return { ids, warnings: parsed.warnings };
+}
+
+/**
+ * Take layers out of their frames onto the canvas as free layers, each at its own spot (world x/y).
+ * They keep their styles, minus the placement inside their old parent; their frame's CSS comes along.
+ */
+export function freeLayers(doc: Y.Doc, items: { id: string; x: number; y: number }[], page: string | undefined, origin: unknown): OpResult {
+  for (const { id } of items) {
+    const n = requireElement(doc, id);
+    if (isFrame(n)) throw new Error("That's already on the canvas.");
+  }
+  doc.transact(() => {
+    const pageId = targetPage(doc, page, origin);
+    const frames = framesOf(doc);
+    for (const { id, x, y } of items) {
+      const n = requireNode(doc, id);
+      const from = frameOf(doc, id);
+      const css = from ? String(getNode(doc, from)?.get("css") ?? "") : "";
+      detach(doc, id);
+      n.set("parent", null);
+      n.set("frame", true);
+      n.set("page", pageId);
+      n.set("x", Math.round(x));
+      n.set("y", Math.round(y));
+      n.set("css", css);
+      attrsOf(n)!.set("data-free", "");
+      const style = styleOf(n)!;
+      for (const k of PLACEMENT) style.delete(k);
+      frames.push([id]);
+    }
+  }, origin);
+  return { ids: items.map((i) => i.id), warnings: [] };
 }
 
 /** Default spot for a new frame: to the right of everything else on its page. */
@@ -517,10 +576,19 @@ export function moveNodes(
   const target = requireElement(doc, parentId);
   for (const id of ids) {
     const n = requireElement(doc, id);
-    if (isFrame(n)) throw new Error("Frames can't be moved into other layers; move a frame with x/y or page (edit).");
+    if (isBoard(n)) throw new Error("Frames can't be moved into other layers; move a frame with x/y or page (edit).");
     if (isInside(doc, parentId, id)) throw new Error("Can't move a layer into itself.");
   }
   doc.transact(() => {
+    // Free layers join the frame: their CSS goes to it, and they stop being on the canvas.
+    for (const id of ids) {
+      const n = requireNode(doc, id);
+      if (!isFree(n)) continue;
+      appendCss(doc, frameOf(doc, parentId), String(n.get("css") ?? ""));
+      detach(doc, id);
+      for (const k of ["frame", "x", "y", "page", "css"]) n.delete(k);
+      attrsOf(n)!.delete("data-free");
+    }
     const children = childrenOf(target)!;
     let at = index ?? children.length;
     if (opts.insertionPoint) {
@@ -572,6 +640,37 @@ export function serializeForClipboard(doc: Y.Doc, ids: string[]): string {
     .join("\n");
 }
 
+/** Where a layer sat inside its parent: not part of it once it's on the canvas by itself. */
+const PLACEMENT = new Set([
+  "position",
+  "left",
+  "top",
+  "right",
+  "bottom",
+  "inset",
+  "margin",
+  "flex-shrink",
+  "flex-grow",
+  "flex",
+  "align-self",
+  "justify-self",
+  "order",
+  "grid-column",
+  "grid-row",
+]);
+const styleNum = (e: ParsedElement, k: string) => {
+  const v = e.style.find(([key]) => key === k)?.[1];
+  const n = v ? Number.parseFloat(v) : 0;
+  return Number.isFinite(n) ? n : 0;
+};
+/** Pasted without a target, these go on the canvas as free layers: one element, or several placed freely. */
+const looseAreFree = (loose: ParsedNode[]) => {
+  if (loose.some((p) => p.type === "text" && p.text.trim())) return false;
+  const els = loose.filter((p): p is ParsedElement => p.type === "element");
+  if (!els.length) return false;
+  return els.length === 1 || els.every((e) => /^(absolute|fixed)$/.test(e.style.find(([k]) => k === "position")?.[1] ?? ""));
+};
+
 /**
  * Paste HTML. Frames in the HTML become new frames; everything else goes into
  * `target` (or into a new frame when there is no target). Ids already in use
@@ -603,6 +702,19 @@ export function pasteHTML(
       children.insert(at, newIds);
       ids.push(...newIds);
       appendCss(doc, frameOf(doc, target.parentId), parsed.css);
+    } else if (looseAreFree(loose)) {
+      // Layers on their own (one, or placed freely in their old frame): free layers on the canvas, in the
+      // same places relative to each other.
+      const base = opts.framePosition ?? nextFramePosition(doc, page);
+      const els = loose.filter((p): p is ParsedElement => p.type === "element");
+      const at = els.map((e) => ({ left: styleNum(e, "left"), top: styleNum(e, "top") }));
+      const minL = Math.min(...at.map((a) => a.left));
+      const minT = Math.min(...at.map((a) => a.top));
+      els.forEach((e, i) => {
+        e.style = e.style.filter(([k]) => !PLACEMENT.has(k));
+        if (!e.attrs.some(([k]) => k === "data-free")) e.attrs.push(["data-free", ""]);
+        ids.push(addFrame(doc, e, { x: base.x + at[i].left - minL, y: base.y + at[i].top - minT }, parsed.css, page));
+      });
     } else {
       ids.push(
         addFrame(

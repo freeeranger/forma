@@ -13,7 +13,6 @@ import {
   deleteNodes,
   getNode,
   insertHTML,
-  isFrame,
   layerName,
   listComponents,
   outline,
@@ -28,6 +27,7 @@ import {
   styleOf,
   tokensCss,
   type CreateFrameInput,
+  isBoard,
 } from "@design/core";
 import { elementFor } from "../canvas/renderer";
 import { doc, LOCAL, undoManager } from "../state/doc";
@@ -56,7 +56,7 @@ function nodeInfo(id: string) {
     type: "element",
     tag: String(n.get("tag")),
     name: layerName(doc, id),
-    frame: isFrame(n),
+    frame: isBoard(n),
     attributes: Object.fromEntries(attrsOf(n)?.entries() ?? []),
     style: Object.fromEntries(styleOf(n)?.entries() ?? []),
     children: childrenOf(n)?.toArray() ?? [],
