@@ -79,8 +79,9 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Electron's libraries come with Chromium's; xdotool presses real keys in the keyboard test.
-      - run: npx playwright install --with-deps chromium && sudo apt-get install -y xvfb xdotool
+      # Electron's libraries come with Chromium's; xdotool presses real keys in the keyboard test, xclip sets
+      # the primary selection in the middle-click test.
+      - run: npx playwright install --with-deps chromium && sudo apt-get install -y xvfb xdotool xclip
       - run: npm run build -w @design/desktop
       - name: End to end (the built app)
         run: xvfb-run -a npm run test:e2e -w @design/desktop

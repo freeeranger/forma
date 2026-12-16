@@ -280,7 +280,6 @@ test("designs: back to the start window, rename, duplicate, move to the trash, c
   await app.close();
 });
 
-// Real key presses (not the ones Playwright sends to the page): they go through the app's menu too.
 test("title bar: its menus, the theme and the interface scale", async () => {
   test.skip(process.platform === "darwin", "a Mac keeps its own title bar");
   const data = scratch("look");
@@ -326,6 +325,7 @@ test("title bar: its menus, the theme and the interface scale", async () => {
   await app.close();
 });
 
+// Real key presses (not the ones Playwright sends to the page): they go through the app's menu too.
 const xdotool =
   process.platform === "linux" &&
   !!process.env.DISPLAY &&

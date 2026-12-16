@@ -54,7 +54,7 @@ jobs:
       - run: npm ci
       - name: Linux test tools
         if: runner.os == 'Linux'
-        run: npx playwright install-deps chromium && sudo apt-get install -y xvfb xdotool
+        run: npx playwright install-deps chromium && sudo apt-get install -y xvfb xdotool xclip
       - name: Build the installers
         run: npm run dist -w @design/desktop
       - name: Test the packaged app
