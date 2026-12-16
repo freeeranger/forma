@@ -5,7 +5,7 @@
  * the changes are already in sight. Moving the view yourself pauses following
  * for a few seconds, so it never fights you.
  */
-import { frameOf, getNode, pageOf } from "@design/core";
+import { frameOf, getNode, pageOf } from "@forma/core";
 import { doc } from "../state/doc";
 import { goToPage } from "../state/page";
 import { useEditor, type Rect } from "../state/store";

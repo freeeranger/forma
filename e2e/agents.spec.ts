@@ -2,7 +2,7 @@
  * How agents and people work together: an MCP agent's task shows in the editor while it works
  * and ends with done; a task's edits are one "Undo AI" step; show brings layers into view; the
  * brief round-trips between agent, editor and design.md; token modes and themes; search, inspect
- * and duplicate; prompts; gap reports (report_gap writes to the server's DESIGN_CONFIG_DIR).
+ * and duplicate; prompts; gap reports (report_gap writes to the server's FORMA_CONFIG_DIR).
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -51,7 +51,7 @@ it("agents and people working together", async ({ server, agent, editor: page, o
     }
   };
   const readFramesText = () => {
-    const meta = JSON.parse(read("design.json") || '{"frames":[]}') as { frames: { file: string }[] };
+    const meta = JSON.parse(read("forma.json") || '{"frames":[]}') as { frames: { file: string }[] };
     return meta.frames.map((f) => read(f.file)).join("\n");
   };
   const wait = (pred: () => unknown, what: string) => eventually(pred, what, 6000);
@@ -112,7 +112,7 @@ it("agents and people working together", async ({ server, agent, editor: page, o
     );
     await page.locator(".agent-undo button").first().click();
     await wait(
-      () => !/Pricing that grows/.test(JSON.stringify(read("design.json")) + readFramesText()),
+      () => !/Pricing that grows/.test(JSON.stringify(read("forma.json")) + readFramesText()),
       "one Undo AI undoes the whole task (edits and duplicates)",
     );
     await page.getByRole("button", { name: "Redo AI change" }).click();

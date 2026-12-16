@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
 
-const server = `http://127.0.0.1:${process.env.DESIGN_PORT ?? 7777}`;
+const server = `http://127.0.0.1:${process.env.FORMA_PORT ?? 7777}`;
 // Everything except the editor's own files belongs to the design server (local or hosted mode).
 const proxied = [
   "/api",

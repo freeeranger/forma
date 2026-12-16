@@ -42,9 +42,9 @@ test("align, distribute and export @browsers", async ({ call, page, server, out 
   /** A frame's canvas position on disk. */
   function frameOnDisk(name: string): { x: number; y: number } {
     const id = new RegExp(`data-id="(\\w+)" data-frame data-name="${name}"`).exec(framesHtml())?.[1];
-    const f = (
-      JSON.parse(readFileSync(join(dir, "design.json"), "utf8")) as { frames: { id: string; x: number; y: number }[] }
-    ).frames.find((x) => x.id === id);
+    const f = (JSON.parse(readFileSync(join(dir, "forma.json"), "utf8")) as { frames: { id: string; x: number; y: number }[] }).frames.find(
+      (x) => x.id === id,
+    );
     return { x: f?.x ?? NaN, y: f?.y ?? NaN };
   }
   const pos = (name: string) => {

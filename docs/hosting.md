@@ -1,6 +1,6 @@
 # Hosting for a team
 
-`design serve` turns the local tool into a small multi-user server:
+`forma serve` turns the local tool into a small multi-user server:
 
 - **Accounts**: email and password (scrypt-hashed), sign-in sessions in HttpOnly cookies.
 - **Files**: each person's files and the ones shared with them, on a dashboard.
@@ -12,15 +12,15 @@
 ## Running it
 
 ```sh
-design serve --data /var/lib/design --port 7777 --public-url https://design.example.com
+forma serve --data /var/lib/forma --port 7777 --public-url https://forma.example.com
 ```
 
-| Option                                         |                                                                                     |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `--data <dir>` (or `$DESIGN_DATA`)             | where accounts, files and settings live                                             |
-| `--public-url <url>` (or `$DESIGN_PUBLIC_URL`) | the address people use; it's the OAuth issuer and goes into connector URLs          |
-| `--port`, `--host`                             | listening address (default `0.0.0.0:7777`)                                          |
-| `--no-signup`                                  | only existing accounts can sign in (create them first, then restart with this flag) |
+| Option                                        |                                                                                     |
+| --------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `--data <dir>` (or `$FORMA_DATA`)             | where accounts, files and settings live                                             |
+| `--public-url <url>` (or `$FORMA_PUBLIC_URL`) | the address people use; it's the OAuth issuer and goes into connector URLs          |
+| `--port`, `--host`                            | listening address (default `0.0.0.0:7777`)                                          |
+| `--no-signup`                                 | only existing accounts can sign in (create them first, then restart with this flag) |
 
 Run it behind HTTPS. With an `https://` public URL, cookies are marked `Secure`, and OAuth requires an HTTPS issuer (only `localhost` is exempt, for testing). The server trusts `X-Forwarded-*` headers from a proxy on the same machine.
 
@@ -42,11 +42,11 @@ data/
   sessions.json         sign-in sessions (token hashes)
   files.json            files, members, share links
   oauth.json            OAuth clients, and codes and tokens (hashes only)
-  files/<id>.design/    each file: the same folder format as local designs
+  files/<id>.forma/    each file: the same folder format as local designs
   users/<id>/settings.json   each person's AI and Figma keys (mode 600)
 ```
 
-Back up the data directory. Each file folder can be copied out and opened locally with `design <folder>`.
+Back up the data directory. Each file folder can be copied out and opened locally with `forma <folder>`.
 
 ## Security notes
 

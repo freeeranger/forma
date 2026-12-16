@@ -15,7 +15,7 @@
 <body>
 <p>Select text layers, then pick what to fill them with. Each layer gets a different value.</p>
 <div class="grid" id="kinds"></div>
-<script src="design-plugin.js"></script>
+<script src="forma-plugin.js"></script>
 <script>
   const pick = (list) => list[Math.floor(Math.random() * list.length)];
   const first = ["Ava", "Liam", "Maya", "Noah", "Zoe", "Ethan", "Iris", "Leo", "Nora", "Omar", "Sofia", "Kai"];
@@ -42,22 +42,22 @@
     const b = document.createElement("button");
     b.textContent = label;
     b.onclick = async () => {
-      const ids = await design.getSelection();
-      if (!ids.length) return design.notify("Select text layers first.");
+      const ids = await forma.getSelection();
+      if (!ids.length) return forma.notify("Select text layers first.");
       let done = 0;
       let skipped = 0;
       for (const id of ids) {
         // Only text layers: filling a container would replace everything inside it.
-        const n = await design.getNode(id);
-        const kids = await Promise.all((n.children || []).map((c) => design.getNode(c)));
+        const n = await forma.getNode(id);
+        const kids = await Promise.all((n.children || []).map((c) => forma.getNode(c)));
         if (n.type !== "element" || kids.some((k) => k.type === "element")) {
           skipped++;
           continue;
         }
-        await design.setText(id, make());
+        await forma.setText(id, make());
         done++;
       }
-      design.notify(`Filled ${done} layer${done === 1 ? "" : "s"}${skipped ? `; skipped ${skipped} that aren't text` : ""}.`);
+      forma.notify(`Filled ${done} layer${done === 1 ? "" : "s"}${skipped ? `; skipped ${skipped} that aren't text` : ""}.`);
     };
     box.append(b);
   }

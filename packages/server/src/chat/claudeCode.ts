@@ -31,7 +31,7 @@ import { ChatError, steerText, type ChatImage, type SteerMessage, type Steering 
 import { claudeToolStep, describeStep, permissionQuestion, type Step } from "./steps";
 
 export const TURN_HEADER = "x-design-chat-turn";
-const PREFIX = "mcp__design__";
+const PREFIX = "mcp__forma__";
 
 // ---------- turn attribution ----------
 
@@ -203,13 +203,13 @@ function accessArgs(access: Access): string[] {
   switch (access) {
     case "design":
       // Only the design's tools: no shell, no file access, no web, none of the person's MCP servers.
-      return ["--strict-mcp-config", "--tools", "", "--allowedTools", "mcp__design"];
+      return ["--strict-mcp-config", "--tools", "", "--allowedTools", "mcp__forma"];
     case "ask":
-      return ["--allowedTools", "mcp__design", "--permission-mode", "default", ...asks];
+      return ["--allowedTools", "mcp__forma", "--permission-mode", "default", ...asks];
     case "edits":
-      return ["--allowedTools", "mcp__design", "--permission-mode", "acceptEdits", ...asks];
+      return ["--allowedTools", "mcp__forma", "--permission-mode", "acceptEdits", ...asks];
     case "all":
-      return ["--allowedTools", "mcp__design", "--dangerously-skip-permissions"];
+      return ["--allowedTools", "mcp__forma", "--dangerously-skip-permissions"];
   }
 }
 
@@ -241,7 +241,7 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
   const cwd = full ? dirname(t.designDir) : join(configDir(), "claude-code");
   await mkdir(cwd, { recursive: true });
 
-  const mcpConfig = { mcpServers: { design: { type: "http", url: t.mcpUrl, headers: { [TURN_HEADER]: token } } } };
+  const mcpConfig = { mcpServers: { forma: { type: "http", url: t.mcpUrl, headers: { [TURN_HEADER]: token } } } };
   // The message goes in as a stream-json user message, and the input stays open for messages the person
   // sends while it works (steering), until the turn's result. Claude Code echoes each one back as it reads it.
   const images = t.images ?? [];
@@ -320,7 +320,7 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
         switch (line.type) {
           case "system":
             if (line.subtype === "init") {
-              const design = line.mcp_servers?.find((s) => s.name === "design");
+              const design = line.mcp_servers?.find((s) => s.name === "forma");
               if (design && design.status !== "connected") {
                 child.kill("SIGTERM");
                 finish(() => reject(new Error(`Claude Code couldn't connect to this design (${design.status}).`)));

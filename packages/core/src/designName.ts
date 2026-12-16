@@ -1,5 +1,5 @@
 /**
- * A design's name is its folder's name ("Landing page.design" is "Landing page"), so a new name has to
+ * A design's name is its folder's name ("Landing page.forma" is "Landing page"), so a new name has to
  * work as a folder name on every system the design might be copied to, not only this one.
  */
 

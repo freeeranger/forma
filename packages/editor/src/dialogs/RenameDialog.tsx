@@ -4,7 +4,7 @@
  * are numbered in layer order (top to bottom), up or down.
  */
 import { useState } from "react";
-import { attrsOf, getNode, setAttributes } from "@design/core";
+import { attrsOf, getNode, setAttributes } from "@forma/core";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { useEditor } from "../state/store";
 import { elementChildren, tagOf } from "../canvas/selection";

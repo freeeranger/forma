@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import * as Y from "yjs";
-import { createFrame, parseHTML } from "@design/core";
+import { createFrame, parseHTML } from "@forma/core";
 import { captureUrl } from "../packages/server/src/capture";
 import { isPrivateAddress as isPrivateIp } from "../packages/server/src/net";
 import { closeRenderer, getBrowser, renderLayer } from "../packages/server/src/render";

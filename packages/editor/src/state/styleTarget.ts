@@ -23,7 +23,7 @@ import {
   type BreakpointKey,
   type OverrideKey,
   type StateKey,
-} from "@design/core";
+} from "@forma/core";
 import { doc, LOCAL } from "./doc";
 import { useEditor, type StyleTarget } from "./store";
 import { isRelative, resolveRelative } from "../lib/math";

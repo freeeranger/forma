@@ -5,7 +5,7 @@
  */
 import express, { type Request, type RequestHandler, type Router } from "express";
 import { randomBytes } from "node:crypto";
-import { createFrame, hasPage, insertFigmaImport } from "@design/core";
+import { createFrame, hasPage, insertFigmaImport } from "@forma/core";
 import { AgentOrigin } from "./agent";
 import { captureUrl } from "./capture";
 import { fetchFigmaImport } from "./figma";

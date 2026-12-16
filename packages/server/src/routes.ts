@@ -3,7 +3,7 @@
  * "/d/<file id>" in hosted mode. Who may do what is decided by `access`.
  */
 import { extname } from "node:path";
-import { getNode } from "@design/core";
+import { getNode } from "@forma/core";
 import { fontFilesFor } from "./textoutline";
 import express, { type Request, type Response, type NextFunction, type Router } from "express";
 import { exportHandler } from "./export";

@@ -4,7 +4,7 @@
  * they work in preview and come out as working code. They go into the selected container (or
  * the selected layer's parent), else the frame in the middle of the view, else on the canvas by themselves.
  */
-import { createFree, getNode, parentOf, pasteHTML } from "@design/core";
+import { createFree, getNode, parentOf, pasteHTML } from "@forma/core";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { useEditor } from "../state/store";
 import { hitAtPoint, isContainer } from "../canvas/selection";

@@ -166,14 +166,14 @@ test("comments: threads, @ai detection, resolve, json round-trip", () => {
 });
 
 test("media queries become container queries on the canvas", () => {
-  assert.equal(mediaToContainer("@media (max-width: 600px) { a{} }"), "@container design-frame (max-width: 600px) { a{} }");
+  assert.equal(mediaToContainer("@media (max-width: 600px) { a{} }"), "@container forma-frame (max-width: 600px) { a{} }");
   assert.equal(
     mediaToContainer("@media screen and (min-width: 600px) and (max-width: 900px) {"),
-    "@container design-frame (min-width: 600px) and (max-width: 900px) {",
+    "@container forma-frame (min-width: 600px) and (max-width: 900px) {",
   );
   assert.equal(
     mediaToContainer("@media (width >= 40rem), (max-width: 200px) {"),
-    "@container design-frame (width >= 40rem) or (max-width: 200px) {",
+    "@container forma-frame (width >= 40rem) or (max-width: 200px) {",
   );
   assert.equal(mediaToContainer("@media (prefers-color-scheme: dark) {"), "@media (prefers-color-scheme: dark) {");
   assert.equal(mediaToContainer("@media print {"), "@media print {");
@@ -183,8 +183,8 @@ test("media queries become container queries on the canvas", () => {
     ids: [f],
   } = createFrame(doc, { name: "M", width: 390, html: "<style>@media (max-width: 500px) { p { color: red } }</style><p>x</p>" }, "t");
   const css = frameStyleText(doc, f);
-  assert.match(css, /:host \{ container: design-frame \/ inline-size; width: 390px; \}/);
-  assert.match(css, /@container design-frame \(max-width: 500px\)/);
+  assert.match(css, /:host \{ container: forma-frame \/ inline-size; width: 390px; \}/);
+  assert.match(css, /@container forma-frame \(max-width: 500px\)/);
 });
 
 test("export: standalone page keeps @media; code export inline and as classes", () => {

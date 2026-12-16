@@ -9,7 +9,7 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { HexAlphaColorPicker } from "react-colorful";
 import { Image as ImageIcon, Upload } from "@/ui/icons";
-import { leadingUrl, parseFunction, tokensCss } from "@design/core";
+import { leadingUrl, parseFunction, tokensCss } from "@forma/core";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { doc, undoManager } from "../../state/doc";

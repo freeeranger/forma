@@ -18,7 +18,7 @@ import {
   tokensCss,
   updateFrame,
   isBoard,
-} from "@design/core";
+} from "@forma/core";
 import { constraintsOf, measure, placeStyles } from "../canvas/constraints";
 import { isAbsoluteEl, rectOf, scaleOf, unionRect, viewportEl } from "../canvas/geometry";
 import { elementFor } from "../canvas/renderer";

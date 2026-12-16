@@ -6,7 +6,7 @@
  */
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { bezierAt, parsePath, pathBounds, segmentsOf } from "@design/core";
+import { bezierAt, parsePath, pathBounds, segmentsOf } from "@forma/core";
 import { check, eventually, settle, test, titled } from "./support/fixtures";
 
 type Info = {

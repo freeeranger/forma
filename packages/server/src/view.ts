@@ -19,7 +19,7 @@ import {
   safeCssText,
   type Box,
   type TextMeasure,
-} from "@design/core";
+} from "@forma/core";
 import { INSPECT_SOURCE } from "./inspector";
 import { isPublicHost } from "./net";
 import { getBrowser } from "./render";

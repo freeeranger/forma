@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { addFrameCss, attrsOf, childrenOf, createFrame, getNode, parsePath, readVector, setText, styleOf } from "@design/core";
+import { addFrameCss, attrsOf, childrenOf, createFrame, getNode, parsePath, readVector, setText, styleOf } from "@forma/core";
 import { AgentOrigin } from "./agent";
 import { closeRenderer } from "./render";
 import { callTool } from "./tools";
@@ -15,7 +15,7 @@ const text = (r: { content: unknown[] }) => (r.content[0] as { text: string }).t
 const kids = (ws: Workspace, id: string) => childrenOf(getNode(ws.doc, id)!)!.toArray();
 
 async function open() {
-  const dir = join(mkdtempSync(join(tmpdir(), "design-shape-")), "d.design");
+  const dir = join(mkdtempSync(join(tmpdir(), "forma-shape-")), "d.forma");
   const ws = new Workspace(dir, { mcpUrl: "http://localhost:7999/mcp", features: { chat: false, hosted: false, figma: false } });
   await ws.open();
   return ws;

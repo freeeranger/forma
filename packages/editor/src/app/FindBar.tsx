@@ -4,7 +4,7 @@
  * every match on the page.
  */
 import { useEffect, useRef, useState } from "react";
-import { childrenOf, getNode, parentOf, type YNode } from "@design/core";
+import { childrenOf, getNode, parentOf, type YNode } from "@forma/core";
 import { ChevronDown, ChevronUp, Search, X } from "@/ui/icons";
 import { Button } from "@/ui/button";
 import { cn } from "@/lib/utils";

@@ -2,13 +2,13 @@ node_modules
 dist
 *.log
 .DS_Store
-examples/*.design
+examples/*.forma
 .impeccable
-/*.design/
+/*.forma/
 # copied in by the server build for the npm package
 packages/server/README.md
 packages/server/LICENSE
-.design-lock.json
+.forma-lock.json
 test-results*/
 playwright-report/
 # desktop app: installers, and the Chromium bundled into them

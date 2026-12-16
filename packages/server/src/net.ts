@@ -106,7 +106,7 @@ export async function fetchPublic(
         url,
         {
           // Referer: some sites serve fonts and images only to their own pages.
-          headers: { accept: opts.accept ?? "*/*", "user-agent": "design-canvas", ...(opts.referer ? { referer: opts.referer } : {}) },
+          headers: { accept: opts.accept ?? "*/*", "user-agent": "forma-canvas", ...(opts.referer ? { referer: opts.referer } : {}) },
           lookup: guardedLookup(allowPrivate),
           timeout: opts.timeoutMs ?? 20_000,
         },

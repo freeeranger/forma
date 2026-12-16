@@ -46,10 +46,10 @@ export async function freePortPair(): Promise<number> {
   throw new Error("no free port pair");
 }
 
-export const scratchDir = (name = "design-e2e") => mkdtempSync(join(tmpdir(), `${name}-`));
+export const scratchDir = (name = "forma-e2e") => mkdtempSync(join(tmpdir(), `${name}-`));
 
 export type ServerOptions = {
-  /** Folder to open (created if missing). Default: a fresh d.design in a scratch folder. */
+  /** Folder to open (created if missing). Default: a fresh d.forma in a scratch folder. */
   design?: string;
   port?: number;
   fromSource?: boolean;
@@ -63,7 +63,7 @@ export type DesignServer = {
   url: string;
   /** The design folder (local mode). */
   design: string;
-  /** DESIGN_CONFIG_DIR of this server. */
+  /** FORMA_CONFIG_DIR of this server. */
   config: string;
   /** Everything the server printed (for debugging failures). */
   log: () => string;
@@ -72,15 +72,15 @@ export type DesignServer = {
 
 export async function startServer(opts: ServerOptions = {}): Promise<DesignServer> {
   const scratch = scratchDir();
-  const design = opts.design ?? join(scratch, "d.design");
-  const config = opts.env?.DESIGN_CONFIG_DIR ?? join(scratch, "cfg");
+  const design = opts.design ?? join(scratch, "d.forma");
+  const config = opts.env?.FORMA_CONFIG_DIR ?? join(scratch, "cfg");
   mkdirSync(config, { recursive: true });
   const port = opts.port ?? (await freePort());
   const cli = opts.fromSource ? [tsx, join(SERVER_PKG, "src/cli.ts")] : [join(SERVER_PKG, "dist/cli.js")];
   const args = opts.args ?? [design];
   let output = "";
   const child: ChildProcess = spawn(process.execPath, [...cli, ...args, "--port", String(port)], {
-    env: { ...process.env, DESIGN_CONFIG_DIR: config, DESIGN_CLAUDE_BIN: FAKE_CLAUDE, ...opts.env },
+    env: { ...process.env, FORMA_CONFIG_DIR: config, FORMA_CLAUDE_BIN: FAKE_CLAUDE, ...opts.env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   child.stdout?.on("data", (d) => (output += String(d)));

@@ -4,7 +4,7 @@
  * does goes through the app's bridge (lib/desktop.ts); thumbnails come from /start/<key>/thumbnail.
  */
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { designNameProblem } from "@design/core";
+import { designNameProblem } from "@forma/core";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/ui/button";
 import {
@@ -46,7 +46,7 @@ import { useEditor } from "../state/store";
 type View = { kind: "recent" | "pinned" | "examples" } | { kind: "folder"; folder: string };
 type Prefs = { sort: "opened" | "name"; layout: "grid" | "list" };
 
-const PREFS = "design-start";
+const PREFS = "forma-start";
 function loadPrefs(): Prefs {
   try {
     const p = JSON.parse(localStorage.getItem(PREFS) ?? "{}") as Partial<Prefs>;

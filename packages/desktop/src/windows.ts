@@ -18,9 +18,10 @@ import {
   type OpenDialogOptions,
   type WebContents,
 } from "electron";
-import { designNameProblem } from "@design/core";
-import { designId, type DesignHost, type OpenDesign } from "designhtml/src/host";
-import { LOCK_FILE, LockedError } from "designhtml/src/lock";
+import { designNameProblem } from "@forma/core";
+import { designId, type DesignHost, type OpenDesign } from "@freeeranger/forma/src/host";
+import { upgradeFolder } from "@freeeranger/forma/src/format";
+import { LOCK_FILE, LockedError } from "@freeeranger/forma/src/lock";
 import { copyExample } from "./library";
 import { type Bounds, designName, isDesign, type State } from "./state";
 
@@ -106,14 +107,20 @@ export class Desk {
 
   /** Open a design folder in a window (or bring its window forward). False if it couldn't be opened. */
   open(dir: string): Promise<boolean> {
-    const path = resolve(dir);
-    const id = designId(path);
-    const open = this.designs.get(id);
+    const from = resolve(dir);
+    const open = this.designs.get(designId(from));
     if (open) {
       if (open.win.isMinimized()) open.win.restore();
       open.win.focus();
       return Promise.resolve(true);
     }
+    // A folder from before Forma (Name.design) becomes Name.forma, and keeps its place in the lists.
+    const path = upgradeFolder(from);
+    if (path !== from) {
+      this.state.moved(from, path);
+      return this.moveBrowserData(designId(from), designId(path), designName(from), designName(path)).then(() => this.open(path));
+    }
+    const id = designId(path);
     const pending = this.opening.get(id);
     if (pending) return pending;
     const opening = this.openNew(path).finally(() => this.opening.delete(id));
@@ -238,14 +245,14 @@ export class Desk {
   async newDesign(parent?: BrowserWindow | null): Promise<void> {
     const options = {
       title: "New design",
-      defaultPath: join(app.getPath("documents"), "Untitled.design"),
+      defaultPath: join(app.getPath("documents"), "Untitled.forma"),
       buttonLabel: "Create",
       nameFieldLabel: "Name:",
       properties: ["createDirectory" as const, "showOverwriteConfirmation" as const],
     };
     const { canceled, filePath } = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options);
     if (canceled || !filePath) return;
-    const dir = /\.design$/i.test(filePath) ? filePath : `${filePath}.design`;
+    const dir = /\.forma$/i.test(filePath) ? filePath : `${filePath}.forma`;
     if (existsSync(dir)) {
       // Never replace a folder: open the design that's there, or say why not.
       if (isDesign(dir)) {
@@ -273,24 +280,24 @@ export class Desk {
     const options: OpenDialogOptions = {
       title: "Open design",
       buttonLabel: "Open",
-      // A Mac shows .design folders as documents (the app registers them); elsewhere they're folders.
+      // A Mac shows .forma folders as documents (the app registers them); elsewhere they're folders.
       properties: mac ? ["openFile", "openDirectory", "createDirectory"] : ["openDirectory"],
-      ...(mac ? { filters: [{ name: "Designs", extensions: ["design"] }] } : {}),
+      ...(mac ? { filters: [{ name: "Designs", extensions: ["forma", "design"] }] } : {}),
     };
     const { canceled, filePaths } = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
     if (canceled || !filePaths[0]) return;
     await this.openChecked(filePaths[0]);
   }
 
-  /** Open a folder someone picked or passed in: a design, an empty folder (a new design), or a new name ending in .design. */
+  /** Open a folder someone picked or passed in: a design, an empty folder (a new design), or a new name ending in .forma. */
   async openChecked(dir: string): Promise<boolean> {
     const path = resolve(dir);
-    const fresh = !existsSync(path) ? /\.design$/i.test(path) : statSync(path).isDirectory() && readdirSync(path).length === 0;
+    const fresh = !existsSync(path) ? /\.forma$/i.test(path) : statSync(path).isDirectory() && readdirSync(path).length === 0;
     if (isDesign(path) || fresh) return this.open(path);
     await dialog.showMessageBox({
       type: "error",
       message: `“${basename(path)}” isn't a design`,
-      detail: "Open a design folder (it has a design.json in it), or an empty folder to start a new design.",
+      detail: "Open a design folder (it has a forma.json in it), or an empty folder to start a new design.",
     });
     return false;
   }
@@ -321,7 +328,7 @@ export class Desk {
   }
 
   /**
-   * Rename a design, which renames its folder ("Old.design" → "New.design", next to it). An open design
+   * Rename a design, which renames its folder ("Old.forma" → "New.forma", next to it). An open design
    * moves along: its folder is let go, renamed, and opened again in the same window. False if it wasn't renamed.
    */
   async rename(dir: string, name: string, parent?: BrowserWindow | null): Promise<boolean> {
@@ -332,7 +339,7 @@ export class Desk {
       await this.alert(parent, `Couldn't rename “${designName(from)}”`, problem);
       return false;
     }
-    const suffix = /\.design$/i.test(from) ? from.slice(-".design".length) : "";
+    const suffix = /\.forma$/i.test(from) ? from.slice(-".forma".length) : "";
     const to = join(dirname(from), clean + suffix);
     if (to === from) return true;
     // Only the case changes: on a Mac or Windows that's the same folder, and still a rename.
@@ -387,10 +394,10 @@ export class Desk {
     void win.loadURL(design.url);
   }
 
-  /** Copy a design next to itself ("Name copy.design", "Name copy 2.design", …); it goes first in the recent list. */
+  /** Copy a design next to itself ("Name copy.forma", "Name copy 2.forma", …); it goes first in the recent list. */
   async duplicate(dir: string): Promise<void> {
     const from = resolve(dir);
-    const suffix = /\.design$/i.test(from) ? from.slice(-".design".length) : "";
+    const suffix = /\.forma$/i.test(from) ? from.slice(-".forma".length) : "";
     const base = `${designName(from)} copy`;
     let to = join(dirname(from), base + suffix);
     for (let n = 2; existsSync(to); n++) to = join(dirname(from), `${base} ${n}${suffix}`);

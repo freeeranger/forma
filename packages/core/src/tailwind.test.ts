@@ -20,7 +20,7 @@ function frame(html: string, width = 1200) {
 const classesOf = (html: string, tag: string, n = 0) =>
   [...html.matchAll(new RegExp(`<${tag}\\b[^>]*class="([^"]*)"`, "g"))][n]?.[1].split(" ") ?? [];
 
-test("the Tailwind theme copy matches the installed tailwindcss (npm run gen:tailwind-theme -w @design/core)", () => {
+test("the Tailwind theme copy matches the installed tailwindcss (npm run gen:tailwind-theme -w @forma/core)", () => {
   const pkg = dirname(createRequire(import.meta.url).resolve("tailwindcss/package.json"));
   assert.equal(TAILWIND_THEME, readFileSync(join(pkg, "theme.css"), "utf8"));
 });

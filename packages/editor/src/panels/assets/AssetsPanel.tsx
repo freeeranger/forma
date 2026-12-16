@@ -1,13 +1,13 @@
 /** Components, icons (Iconify search) and images (the design's assets folder). Drag onto the canvas or click to insert. */
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Component, Search, Upload } from "@/ui/icons";
-import { frameOf, listComponents, listComponentSets } from "@design/core";
+import { frameOf, listComponents, listComponentSets } from "@forma/core";
 import { api, apiUrl } from "../../lib/api";
 import { uploadImage } from "../../commands/editing";
 import { doc } from "../../state/doc";
 import { goToPage } from "../../state/page";
 import { canEdit, useEditor } from "../../state/store";
-import { pageOf } from "@design/core";
+import { pageOf } from "@forma/core";
 import { cn } from "@/lib/utils";
 import { ASSET_TYPE, insertAsset, type Asset } from "./drag";
 import { Button } from "../../ui/button";

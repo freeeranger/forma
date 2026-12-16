@@ -5,7 +5,7 @@
  */
 import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronRight, FileText, Layers, PanelLeft, Pin, Plus, Search, Shapes, SwatchBook, Trash2, X } from "@/ui/icons";
-import { createPage, deletePage, framesOnPage, listPages, movePage, renamePage } from "@design/core";
+import { createPage, deletePage, framesOnPage, listPages, movePage, renamePage } from "@forma/core";
 import { cn } from "@/lib/utils";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { goToPage } from "../state/page";

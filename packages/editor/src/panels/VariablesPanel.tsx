@@ -16,7 +16,7 @@ import {
   tokenUsage,
   type Token,
   type TokenKind,
-} from "@design/core";
+} from "@forma/core";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { canEdit, useEditor } from "../state/store";
 import { confirmDialog, promptDialog } from "../dialogs/ask";

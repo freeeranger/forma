@@ -1,5 +1,5 @@
 /** Edit a text layer in place (double-click, Enter, or the text tool). */
-import { setText } from "@design/core";
+import { setText } from "@forma/core";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { useEditor } from "../state/store";
 import { elementFor, onFullRender } from "./renderer";

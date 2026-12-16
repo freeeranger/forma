@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { frameOf, getNode, isBoard } from "@design/core";
+import { frameOf, getNode, isBoard } from "@forma/core";
 import { doc } from "../state/doc";
 import { changeCount } from "../state/changes";
 import { currentFrames } from "../state/page";

@@ -1,7 +1,7 @@
-# Packaging (npm run dist -w @design/desktop). Builds are unsigned: there's no paid Apple or Windows
+# Packaging (npm run dist -w @forma/desktop). Builds are unsigned: there's no paid Apple or Windows
 # certificate behind this project. macOS gets an ad-hoc signature (Apple Silicon won't run an app with
 # none), and the first launch has to be allowed once; see the README.
-appId: io.github.freeeranger.design
+appId: io.github.freeeranger.forma
 productName: Forma
 copyright: MIT License
 directories:
@@ -28,9 +28,14 @@ publish: null
 
 mac:
   category: public.app-category.graphics-design
-  # A .design folder shows as one document in Finder, and double-clicking it opens the app. (Elsewhere a
-  # folder can't be given an app: designs open from the app, or `design-desktop <folder>` on Linux.)
+  # A .forma folder shows as one document in Finder, and double-clicking it opens the app. (Elsewhere a
+  # folder can't be given an app: designs open from the app, or `forma-desktop <folder>` on Linux.)
   fileAssociations:
+    - ext: forma
+      name: Forma design
+      role: Editor
+      isPackage: true
+    # Older designs: they open, and become .forma folders.
     - ext: design
       name: Forma design
       role: Editor
@@ -54,7 +59,7 @@ nsis:
 linux:
   # Every size the icon theme has a folder for (scripts/icon.ts); a lone 1024px icon isn't found.
   icon: icons
-  executableName: design-desktop
+  executableName: forma-desktop
   # Windows belong to the launcher entry (WM_CLASS / Wayland app id), as package.json desktopName says.
   syncDesktopName: true
   category: Graphics
@@ -66,4 +71,8 @@ linux:
   artifactName: Forma-${version}-linux-${arch}.${ext}
 
 deb:
-  packageName: design-desktop
+  packageName: forma-desktop
+  # The package was design-desktop before the app was called Forma: this one takes its place.
+  fpm:
+    - --replaces=design-desktop
+    - --conflicts=design-desktop

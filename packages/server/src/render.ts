@@ -4,7 +4,7 @@
  */
 import type { Browser } from "playwright";
 import type * as Y from "yjs";
-import { getNode } from "@design/core";
+import { getNode } from "@forma/core";
 import { withView } from "./view";
 
 const MAX_SIDE = 2400;

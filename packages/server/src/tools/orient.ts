@@ -28,7 +28,7 @@ import {
   isVectorShape,
   parsePath,
   readVector,
-} from "@design/core";
+} from "@forma/core";
 import { withView } from "../view";
 import { lines, text, tool, type ToolContent, type ToolContext } from "./registry";
 import { cacheFor, defaultPage, formatProblems, layoutOf, PICTURE_WIDTH, requireLayer, viewSource } from "./shared";

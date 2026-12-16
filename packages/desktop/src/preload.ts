@@ -1,5 +1,5 @@
 /**
- * What the editor and the start window may ask of the app (window.designDesktop). Pages stay sandboxed
+ * What the editor and the start window may ask of the app (window.formaDesktop). Pages stay sandboxed
  * with no Node: they get these calls only, and the main process checks who's asking (ipc.ts).
  * The editor's side is packages/editor/src/lib/desktop.ts.
  */
@@ -28,23 +28,23 @@ if (process.platform === "linux") {
   );
 }
 
-contextBridge.exposeInMainWorld("designDesktop", {
+contextBridge.exposeInMainWorld("formaDesktop", {
   platform: process.platform,
-  newDesign: () => ipcRenderer.send("design:new"),
-  openDesign: () => ipcRenderer.send("design:open"),
-  openRecent: (dir: string) => ipcRenderer.send("design:open-recent", String(dir)),
-  forgetRecent: (dir: string) => ipcRenderer.send("design:forget-recent", String(dir)),
-  recent: () => ipcRenderer.invoke("design:recent"),
-  library: () => ipcRenderer.invoke("design:library"),
-  pin: (dir: string, on: boolean) => ipcRenderer.send("design:pin", String(dir), on === true),
-  revealDir: (dir: string) => ipcRenderer.send("design:reveal-dir", String(dir)),
-  openExample: (key: string) => ipcRenderer.send("design:open-example", String(key)),
-  reveal: () => ipcRenderer.send("design:reveal"),
-  rename: (dir: string | null, name: string) => ipcRenderer.invoke("design:rename", dir === null ? null : String(dir), String(name)),
-  duplicate: (dir: string) => ipcRenderer.send("design:duplicate", String(dir)),
-  trash: (dir: string) => ipcRenderer.send("design:trash", String(dir)),
-  close: () => ipcRenderer.send("design:close"),
-  showStart: () => ipcRenderer.send("design:start"),
+  newDesign: () => ipcRenderer.send("forma:new"),
+  openDesign: () => ipcRenderer.send("forma:open"),
+  openRecent: (dir: string) => ipcRenderer.send("forma:open-recent", String(dir)),
+  forgetRecent: (dir: string) => ipcRenderer.send("forma:forget-recent", String(dir)),
+  recent: () => ipcRenderer.invoke("forma:recent"),
+  library: () => ipcRenderer.invoke("forma:library"),
+  pin: (dir: string, on: boolean) => ipcRenderer.send("forma:pin", String(dir), on === true),
+  revealDir: (dir: string) => ipcRenderer.send("forma:reveal-dir", String(dir)),
+  openExample: (key: string) => ipcRenderer.send("forma:open-example", String(key)),
+  reveal: () => ipcRenderer.send("forma:reveal"),
+  rename: (dir: string | null, name: string) => ipcRenderer.invoke("forma:rename", dir === null ? null : String(dir), String(name)),
+  duplicate: (dir: string) => ipcRenderer.send("forma:duplicate", String(dir)),
+  trash: (dir: string) => ipcRenderer.send("forma:trash", String(dir)),
+  close: () => ipcRenderer.send("forma:close"),
+  showStart: () => ipcRenderer.send("forma:start"),
   setDark: (dark: boolean) => ipcRenderer.send("app:dark", dark === true),
   scale: () => ipcRenderer.invoke("app:scale"),
   setScale: (factor: number) => ipcRenderer.send("app:set-scale", Number(factor)),
@@ -58,5 +58,5 @@ contextBridge.exposeInMainWorld("designDesktop", {
   native: (command: TextCommand) => ipcRenderer.send("edit:native", command),
   onCommand: (fn: (id: string, viaKey: boolean) => void) => listen("menu:command", fn),
   onFullScreen: (fn: (on: boolean) => void) => listen("window:fullscreen", fn),
-  onRecentChanged: (fn: () => void) => listen("design:recent-changed", fn),
+  onRecentChanged: (fn: () => void) => listen("forma:recent-changed", fn),
 });

@@ -3,7 +3,7 @@
  * download its image fills and SVG exports of its vectors, and hand
  * everything to the pure converter in core (convertFigma).
  */
-import { convertFigma, figmaNeeds, parseFigmaUrl, type FigmaFile, type FigmaImport } from "@design/core";
+import { convertFigma, figmaNeeds, parseFigmaUrl, type FigmaFile, type FigmaImport } from "@forma/core";
 
 const API = "https://api.figma.com";
 /** Node ids per SVG export request. */

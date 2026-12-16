@@ -1,13 +1,13 @@
 /**
  * What the start window lists: recent and pinned designs (state.ts) and the example designs that ship
  * with the app (dist/examples). Each has a key the design server serves its thumbnail under
- * (/start/<key>/thumbnail, designhtml's host.ts); only these folders are served.
+ * (/start/<key>/thumbnail, @freeeranger/forma's host.ts); only these folders are served.
  */
 import { cpSync, existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { designId } from "designhtml/src/host";
+import { designId } from "@freeeranger/forma/src/host";
 import { designName, type State } from "./state";
 
 const EXAMPLES = join(dirname(fileURLToPath(import.meta.url)), "examples");
@@ -29,11 +29,11 @@ const home = homedir();
 const tilde = (path: string) =>
   path === home || path.startsWith(`${home}/`) || path.startsWith(`${home}\\`) ? `~${path.slice(home.length)}` : path;
 
-/** The example designs, in name order ("1 Dashboard.design" sorts first and shows as "Dashboard"). */
+/** The example designs, in name order ("1 Dashboard.forma" sorts first and shows as "Dashboard"). */
 function examples(): { key: string; dir: string; name: string }[] {
   if (!existsSync(EXAMPLES)) return [];
   return readdirSync(EXAMPLES, { withFileTypes: true })
-    .filter((e) => e.isDirectory() && e.name.endsWith(".design"))
+    .filter((e) => e.isDirectory() && e.name.endsWith(".forma"))
     .map((e) => e.name)
     .sort()
     .map((file) => {
@@ -67,12 +67,12 @@ export function listedDir(state: State, key: string): string | undefined {
   return [...state.recent, ...state.pinned].find((r) => designId(r.dir) === key)?.dir;
 }
 
-/** Copy an example into `parent` under a name that's free ("Dashboard.design", "Dashboard 2.design", …). */
+/** Copy an example into `parent` under a name that's free ("Dashboard.forma", "Dashboard 2.forma", …). */
 export function copyExample(key: string, parent: string): string | null {
   const example = examples().find((e) => e.key === key);
   if (!example) return null;
-  let dir = join(parent, `${example.name}.design`);
-  for (let n = 2; existsSync(dir); n++) dir = join(parent, `${example.name} ${n}.design`);
+  let dir = join(parent, `${example.name}.forma`);
+  for (let n = 2; existsSync(dir); n++) dir = join(parent, `${example.name} ${n}.forma`);
   cpSync(example.dir, dir, { recursive: true });
   return dir;
 }

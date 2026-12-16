@@ -4,7 +4,7 @@
  * steers every agent that works on the file.
  */
 import { useEffect, useState } from "react";
-import { briefText, setBrief } from "@design/core";
+import { briefText, setBrief } from "@forma/core";
 import { doc, LOCAL } from "../state/doc";
 import { canEdit, useEditor } from "../state/store";
 import { Button } from "@/ui/button";

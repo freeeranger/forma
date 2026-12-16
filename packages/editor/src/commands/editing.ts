@@ -35,7 +35,7 @@ import {
   tokensCss,
   moveFramesToPage,
   isBoard,
-} from "@design/core";
+} from "@forma/core";
 import { apiUrl, framesBase } from "../lib/api";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { formatKeys } from "./keys";

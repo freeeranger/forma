@@ -1,7 +1,7 @@
 /** The Field section (inputs, text areas, dropdowns) and the Video section of the properties panel. */
 import { useRef } from "react";
 import { Upload } from "@/ui/icons";
-import { attrsOf, childrenOf, getNode, insertHTML, setAttributes, setText, deleteNodes } from "@design/core";
+import { attrsOf, childrenOf, getNode, insertHTML, setAttributes, setText, deleteNodes } from "@forma/core";
 import { doc, LOCAL, undoManager } from "../../state/doc";
 import { useEditor } from "../../state/store";
 import { uploadImage } from "../../commands/editing";

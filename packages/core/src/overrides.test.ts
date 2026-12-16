@@ -69,10 +69,10 @@ test("on the canvas: !important rules by data-id, breakpoints as container queri
   assert.match(css, new RegExp(`\\[data-id="${row}"\\] \\{\\s*flex-direction: column !important;`));
   assert.match(css, new RegExp(`\\[data-id="${buy}"\\]\\[data-show-state="hover"\\] \\{\\s*background: #1d4ed8 !important;`));
   // A fixed-width frame runs width media queries as container queries.
-  assert.match(frameStyleText(doc, frame), /@container design-frame \(max-width: 767px\)/);
+  assert.match(frameStyleText(doc, frame), /@container forma-frame \(max-width: 767px\)/);
   // Drawn at a breakpoint's width: the container and the frame take that width.
   const narrow = frameStyleText(doc, frame, { width: 390 });
-  assert.match(narrow, /:host \{ container: design-frame \/ inline-size; width: 390px; \}/);
+  assert.match(narrow, /:host \{ container: forma-frame \/ inline-size; width: 390px; \}/);
   assert.match(narrow, /\[data-frame\] \{ width: 390px !important;/);
   assert.match(frameShadowHTML(doc, frame), /data-style-phone="flex-direction: column"/);
 });

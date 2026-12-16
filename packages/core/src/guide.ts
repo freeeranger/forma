@@ -140,7 +140,7 @@ export const GUIDE_TOPICS: Record<string, string> = {
 
   handoff: `# Handoff to code
 - export_code gives clean HTML and CSS for a frame or layer, without editor ids: mode classes (styles moved into named classes), inline (as designed) or tailwind (Tailwind CSS v4 classes, with an @theme for the tokens), with the tokens it uses. Use the mode that matches the codebase.
-- Frames are also MCP resources (design://frames/<id>.html) and tokens are design://tokens.css, for coding agents.
+- Frames are also MCP resources (forma://frames/<id>.html) and tokens are forma://tokens.css, for coding agents.
 - Name layers well before handoff: names become class names.`,
 };
 

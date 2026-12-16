@@ -2,7 +2,7 @@
  * Copies Tailwind's default theme (tailwindcss/theme.css) into src/tailwind-theme.ts, so the
  * Tailwind export works the same in the browser, on the server and in the desktop bundle
  * without reading files at run time. Run after upgrading tailwindcss (a test checks they match):
- *   npm run gen:tailwind-theme -w @design/core
+ *   npm run gen:tailwind-theme -w @forma/core
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";

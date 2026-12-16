@@ -3,8 +3,9 @@
  * designs that were open when it quit (opened again next time), the last window size, and which update
  * it already told you about. Written a moment after a change, and right away when the app quits.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { isDesignFolder } from "@freeeranger/forma/src/format";
+import { basename, dirname } from "node:path";
 
 export type Recent = { dir: string; name: string; openedAt: number };
 export type Pinned = { dir: string; name: string };
@@ -23,8 +24,8 @@ type Data = {
 
 const MAX_RECENT = 12;
 
-/** A design's name from its folder: "Landing page.design" → "Landing page". */
-export const designName = (dir: string) => basename(dir).replace(/\.design$/i, "") || basename(dir);
+/** A design's name from its folder: "Landing page.forma" → "Landing page". */
+export const designName = (dir: string) => basename(dir).replace(/\.(forma|design)$/i, "") || basename(dir);
 
 export class State {
   private data: Data = { recent: [], pinned: [], session: [] };
@@ -170,5 +171,5 @@ export class State {
   }
 }
 
-/** Is this folder a design (it has design.json)? */
-export const isDesign = (dir: string) => existsSync(join(dir, "design.json"));
+/** Is this folder a design (it has forma.json, or design.json from before)? */
+export const isDesign = isDesignFolder;

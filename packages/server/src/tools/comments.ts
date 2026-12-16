@@ -1,6 +1,6 @@
 /** Comments: read, reply, comment. */
 import { z } from "zod";
-import { addComment, getNode, isFrame, layerName, listComments, replyToComment, resolveComment, type Comment } from "@design/core";
+import { addComment, getNode, isFrame, layerName, listComments, replyToComment, resolveComment, type Comment } from "@forma/core";
 import { text, tool, type ToolContext } from "./registry";
 import { requireLayer } from "./shared";
 

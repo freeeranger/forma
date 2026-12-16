@@ -69,7 +69,7 @@ import {
   textContent,
   isBoard,
   isFree,
-} from "@design/core";
+} from "@forma/core";
 import { toggleAttr } from "../commands/editing";
 import { Blend, Contrast, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite } from "@/ui/icons";
 import { isMaskLayer } from "../commands/shapes";

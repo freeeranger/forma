@@ -8,7 +8,7 @@ import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 
-const MARK = "__DESIGN_PATH__";
+const MARK = "__FORMA_PATH__";
 
 function loginShellPath(): Promise<string | null> {
   const shell = process.env.SHELL || (process.platform === "darwin" ? "/bin/zsh" : "/bin/bash");

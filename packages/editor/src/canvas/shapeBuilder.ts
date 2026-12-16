@@ -21,7 +21,7 @@ import {
   type Arrangement,
   type BoolOp,
   type Pt,
-} from "@design/core";
+} from "@forma/core";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { canEdit, useEditor } from "../state/store";
 import { canDivide, rectsFor } from "../commands/shapes";

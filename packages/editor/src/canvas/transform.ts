@@ -8,7 +8,7 @@
  *  - turning a layer on the canvas: drag just outside a corner (Shift: steps of 15°).
  */
 import type { PointerEvent as ReactPointerEvent } from "react";
-import { childrenOf, frameInfo, getNode, isFrame, setStyles, styleOf, updateFrame, type YNode, isBoard } from "@design/core";
+import { childrenOf, frameInfo, getNode, isFrame, setStyles, styleOf, updateFrame, type YNode, isBoard } from "@forma/core";
 import { doc, LOCAL } from "../state/doc";
 import { useEditor, useOverlay, type Rect } from "../state/store";
 import { effectiveStyle, writeGeometry } from "../state/styleTarget";

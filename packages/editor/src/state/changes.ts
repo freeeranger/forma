@@ -16,7 +16,7 @@
  */
 import { useSyncExternalStore } from "react";
 import type * as Y from "yjs";
-import { briefOf, childrenOf, commentsOf, framesOf, getNode, nodesOf, pagesOf, parentOf, tokensOf, type YNode } from "@design/core";
+import { briefOf, childrenOf, commentsOf, framesOf, getNode, nodesOf, pagesOf, parentOf, tokensOf, type YNode } from "@forma/core";
 import { doc } from "./doc";
 
 /** Attributes the structure depends on (what the Layers panel, assets and pages show). */

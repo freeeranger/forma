@@ -33,10 +33,10 @@ jobs:
             exe: release/win-unpacked/Design.exe
           - name: Linux (x64)
             os: ubuntu-latest
-            exe: release/linux-unpacked/design-desktop
+            exe: release/linux-unpacked/forma-desktop
           - name: Linux (arm64)
             os: ubuntu-24.04-arm
-            exe: release/linux-arm64-unpacked/design-desktop
+            exe: release/linux-arm64-unpacked/forma-desktop
     defaults:
       run:
         shell: bash
@@ -56,12 +56,12 @@ jobs:
         if: runner.os == 'Linux'
         run: npx playwright install-deps chromium && sudo apt-get install -y xvfb xdotool xclip
       - name: Build the installers
-        run: npm run dist -w @design/desktop
+        run: npm run dist -w @forma/desktop
       - name: Test the packaged app
         working-directory: packages/desktop
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run test:e2e
         env:
-          DESIGN_DESKTOP_EXE: ${{ github.workspace }}/packages/desktop/${{ matrix.exe }}
+          FORMA_DESKTOP_EXE: ${{ github.workspace }}/packages/desktop/${{ matrix.exe }}
       - uses: actions/upload-artifact@v7
         with:
           name: Design-${{ runner.os }}-${{ runner.arch }}

@@ -25,7 +25,7 @@ import {
   type LayerChange,
   type OpResult,
   OVERRIDE_KEYS,
-} from "@design/core";
+} from "@forma/core";
 import { importUsedFonts } from "../fonts";
 import { resolveIcons } from "../media";
 import { lines, text, tool, type ToolContext } from "./registry";

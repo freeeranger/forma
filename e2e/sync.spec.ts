@@ -16,12 +16,12 @@ import { FAKE_CLAUDE, freePortPair, scratchDir, SERVER_PKG, startServer, type De
 
 test("disk edits merge live, restarts keep unsent edits", async ({ browser, out }, testInfo) => {
   const port = await freePortPair();
-  const scratch = scratchDir("design-e2e-sync");
-  const dir = join(scratch, "d.design");
+  const scratch = scratchDir("forma-e2e-sync");
+  const dir = join(scratch, "d.forma");
   const cfg = join(scratch, "cfg");
   mkdirSync(cfg, { recursive: true });
   // The same folder, config and port every time, so a restart is the same server coming back.
-  const start = () => startServer({ fromSource: true, design: dir, port, env: { DESIGN_CONFIG_DIR: cfg } });
+  const start = () => startServer({ fromSource: true, design: dir, port, env: { FORMA_CONFIG_DIR: cfg } });
   const frames = () =>
     readdirSync(join(dir, "frames"))
       .map((f) => readFileSync(join(dir, "frames", f), "utf8"))
@@ -52,12 +52,12 @@ test("disk edits merge live, restarts keep unsent edits", async ({ browser, out 
     await test.step("one server per folder", async () => {
       const tsx = createRequire(join(SERVER_PKG, "package.json")).resolve("tsx/cli");
       const second = spawnSync(process.execPath, [tsx, join(SERVER_PKG, "src/cli.ts"), dir, "--port", String(port + 1)], {
-        env: { ...process.env, DESIGN_CONFIG_DIR: cfg, DESIGN_CLAUDE_BIN: FAKE_CLAUDE },
+        env: { ...process.env, FORMA_CONFIG_DIR: cfg, FORMA_CLAUDE_BIN: FAKE_CLAUDE },
         encoding: "utf8",
         timeout: 30_000,
       });
       check(
-        second.status === 1 && /already open in another design server: http:\/\/localhost:\d+/.test(second.stderr),
+        second.status === 1 && /already open in another Forma server: http:\/\/localhost:\d+/.test(second.stderr),
         "a second server on the same folder refuses to start and says where the first one is",
       );
     });
@@ -122,7 +122,7 @@ test("disk edits merge live, restarts keep unsent edits", async ({ browser, out 
       await eventually(async () => (await page.locator(".status.is-on").count()) === 0, "the editor notices the server is gone", 8000);
       await editText("Title", "Edited while offline");
       server = await start();
-      const dialog = page.getByRole("alertdialog", { name: "The design server restarted" });
+      const dialog = page.getByRole("alertdialog", { name: "The Forma server restarted" });
       await eventually(() => dialog.isVisible(), "edits made while the server was down aren't silently dropped: the editor asks", 20_000);
       await page.screenshot({ path: join(out, "sync-restart-dialog.png") });
       check(!/Edited while offline/.test(frames()), "(they never reached the server)");

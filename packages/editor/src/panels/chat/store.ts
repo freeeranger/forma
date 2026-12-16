@@ -121,9 +121,9 @@ type ChatState = {
 type Saved = { id: string; chatId: string | null; items: Item[]; at: number };
 type Stored = { current: string; chats: Saved[] };
 
-const KEY = `design-chats:${location.pathname}`;
+const KEY = `forma-chats:${location.pathname}`;
 /** Before History: one conversation per design. */
-const OLD_KEY = `design-chat:${location.pathname}`;
+const OLD_KEY = `forma-chat:${location.pathname}`;
 const MAX_CHATS = 20;
 const MAX_ITEMS = 200;
 const uid = () => Math.random().toString(36).slice(2, 10);

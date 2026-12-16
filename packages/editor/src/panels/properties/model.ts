@@ -1,5 +1,5 @@
 /** Reading and writing styles for the properties panel (one or many layers). */
-import { getNode, isFrame, parentOf } from "@design/core";
+import { getNode, isFrame, parentOf } from "@forma/core";
 import { doc, undoManager } from "../../state/doc";
 import { elementFor } from "../../canvas/renderer";
 import { effectiveStyle, writeStyles } from "../../state/styleTarget";
@@ -63,7 +63,7 @@ export const num = (v: string | undefined) => {
 export const round = (n: number, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
 
 /** Split a CSS value at top-level commas or spaces, parts as written (core/css.ts, on css-tree). */
-export { splitTop } from "@design/core";
+export { splitTop } from "@forma/core";
 
 export const isColorToken = (t: string) =>
   /^(#|rgb|hsl|hwb|lab|lch|oklab|oklch|color\(|var\()/i.test(t) ||

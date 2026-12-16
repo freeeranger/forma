@@ -249,7 +249,7 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
         "the message shows its images as thumbnails; the composer is empty again",
       );
       await idle();
-      const stored = await page.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith("design-chats:"))?.[1] ?? "");
+      const stored = await page.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith("forma-chats:"))?.[1] ?? "");
       check(
         stored.includes("data:image/webp") && stored.length < 60_000,
         `only small thumbnails are kept in the transcript (${stored.length} characters stored)`,
@@ -384,7 +384,7 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
       await setAccess("Full, ask first");
       args = await reply("SHOW-ARGS");
       check(
-        /mode=default/.test(args) && /ask=mcp__design__permission/.test(args) && /strict=false/.test(args) && /tools=all/.test(args),
+        /mode=default/.test(args) && /ask=mcp__forma__permission/.test(args) && /strict=false/.test(args) && /tools=all/.test(args),
         `full access: all of Claude Code's tools, asking through the design server (${args})`,
       );
       check(args.includes(`cwd=${dirname(a.design)}`), "…working in the folder the design is in");

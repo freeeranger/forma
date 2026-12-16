@@ -22,7 +22,7 @@ import {
   type GlyphFont,
   type PathKitModule,
   type TextMeasure,
-} from "@design/core";
+} from "@forma/core";
 import { api } from "../lib/api";
 import { elementFor } from "../canvas/renderer";
 import { doc } from "./doc";

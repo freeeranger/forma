@@ -3,7 +3,7 @@
  * steers the AI most (agents and the chat read it first), so it stays in sight
  * and one click from editing.
  */
-import { briefText } from "@design/core";
+import { briefText } from "@forma/core";
 import { Pencil, Plus } from "@/ui/icons";
 import { doc } from "../../state/doc";
 import { canEdit, useEditor } from "../../state/store";

@@ -25,7 +25,7 @@ import {
   type CssFontFace,
   type GlyphFont,
   type TextMeasure,
-} from "@design/core";
+} from "@forma/core";
 import { googleFonts, importUrl } from "./fonts";
 import { fetchPublic } from "./net";
 import { withView, type ViewSource } from "./view";

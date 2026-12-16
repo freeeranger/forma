@@ -1,6 +1,6 @@
 /** Gaps, code export, imports (web pages, Figma), and files. */
 import { z } from "zod";
-import { exportCode, exportTailwind, layerName, loadTailwind, tokensCss } from "@design/core";
+import { exportCode, exportTailwind, layerName, loadTailwind, tokensCss } from "@forma/core";
 import { captureToFrame, importFigma } from "../imports";
 import { lines, text, tool } from "./registry";
 import { defaultPage, feedback, requireLayer } from "./shared";

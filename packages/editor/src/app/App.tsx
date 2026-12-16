@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { Rulers } from "../canvas/Rulers";
 import { FindBar } from "./FindBar";
 import { RenameDialog } from "../dialogs/RenameDialog";
-import { getNode, pasteHTML } from "@design/core";
+import { getNode, pasteHTML } from "@forma/core";
 import { api, fileId } from "../lib/api";
 import { ownTitleBar } from "../lib/desktop";
 import { Canvas } from "../canvas/Canvas";
@@ -208,8 +208,8 @@ export function App() {
     if (!loaded) return;
     let html: string | null = null;
     try {
-      html = sessionStorage.getItem("design-recovered");
-      sessionStorage.removeItem("design-recovered");
+      html = sessionStorage.getItem("forma-recovered");
+      sessionStorage.removeItem("forma-recovered");
     } catch {
       return;
     }

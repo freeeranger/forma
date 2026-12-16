@@ -82,15 +82,15 @@ jobs:
       # Electron's libraries come with Chromium's; xdotool presses real keys in the keyboard test, xclip sets
       # the primary selection in the middle-click test.
       - run: npx playwright install --with-deps chromium && sudo apt-get install -y xvfb xdotool xclip
-      - run: npm run build -w @design/desktop
+      - run: npm run build -w @forma/desktop
       - name: End to end (the built app)
-        run: xvfb-run -a npm run test:e2e -w @design/desktop
+        run: xvfb-run -a npm run test:e2e -w @forma/desktop
       - name: Package (unpacked)
-        run: npm run browsers -w @design/desktop && npx -w @design/desktop electron-builder --linux --dir --publish never
+        run: npm run browsers -w @forma/desktop && npx -w @forma/desktop electron-builder --linux --dir --publish never
       - name: End to end (the packaged app)
-        run: xvfb-run -a npm run test:e2e -w @design/desktop
+        run: xvfb-run -a npm run test:e2e -w @forma/desktop
         env:
-          DESIGN_DESKTOP_EXE: ${{ github.workspace }}/packages/desktop/release/linux-unpacked/design-desktop
+          FORMA_DESKTOP_EXE: ${{ github.workspace }}/packages/desktop/release/linux-unpacked/forma-desktop
       - name: Upload the report
         if: failure()
         uses: actions/upload-artifact@v7

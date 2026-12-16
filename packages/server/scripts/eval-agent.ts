@@ -13,7 +13,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { createFrame, framesOf, frameInfo } from "@design/core";
+import { createFrame, framesOf, frameInfo } from "@forma/core";
 import { DesignStore } from "../src/store";
 import { closeRenderer } from "../src/render";
 import { withView } from "../src/view";
@@ -219,12 +219,12 @@ async function runTask(task: Task, port: number): Promise<Result> {
   const dir = join(out, label, task.id);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(join(dir, "cfg"), { recursive: true });
-  const design = join(dir, "design.design");
+  const design = join(dir, "design.forma");
   await seed(design, task.seed);
 
   const tsx = createRequire(import.meta.url).resolve("tsx/cli");
   const server: ChildProcess = spawn(process.execPath, [tsx, join(import.meta.dirname, "../src/cli.ts"), design, "--port", String(port)], {
-    env: { ...process.env, DESIGN_CONFIG_DIR: join(dir, "cfg") },
+    env: { ...process.env, FORMA_CONFIG_DIR: join(dir, "cfg") },
     stdio: ["ignore", "ignore", "inherit"],
   });
   for (let i = 0; i < 80; i++) {
@@ -241,7 +241,7 @@ async function runTask(task: Task, port: number): Promise<Result> {
   const env = { ...process.env };
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
-  const mcp = { mcpServers: { design: { type: "http", url: `http://127.0.0.1:${port}/mcp` } } };
+  const mcp = { mcpServers: { forma: { type: "http", url: `http://127.0.0.1:${port}/mcp` } } };
   const args = [
     "-p",
     "--output-format",
@@ -255,7 +255,7 @@ async function runTask(task: Task, port: number): Promise<Result> {
     "--tools",
     "",
     "--allowedTools",
-    "mcp__design",
+    "mcp__forma",
     "--append-system-prompt",
     "You're working in a design tool through its MCP tools. The person isn't available for questions: make good decisions and finish the task completely.",
     "--max-turns",
@@ -300,7 +300,7 @@ async function runTask(task: Task, port: number): Promise<Result> {
         if (m.type === "assistant") {
           for (const b of m.message?.content ?? []) {
             if (b.type !== "tool_use") continue;
-            const name = String(b.name).replace(/^mcp__design__/, "");
+            const name = String(b.name).replace(/^mcp__forma__/, "");
             r.calls++;
             r.byTool[name] = (r.byTool[name] ?? 0) + 1;
           }
@@ -339,7 +339,7 @@ async function runTask(task: Task, port: number): Promise<Result> {
 if (process.env.EVAL_RESCORE) {
   for (const t of TASKS.filter((t) => !only.length || only.includes(t.id))) {
     const dir = join(out, label, t.id);
-    const p = await score(join(dir, "design.design"), dir);
+    const p = await score(join(dir, "design.forma"), dir);
     console.log(`${t.id}: ${p.errors} errors, ${p.warnings} warnings${p.samples.length ? `\n  ${p.samples.join("\n  ")}` : ""}`);
   }
   await closeRenderer();

@@ -9,7 +9,7 @@ import { Button } from "@/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/ui/native-select";
 import { Segmented } from "@/ui/segmented";
 import { Dialog } from "../../dialogs/Dialog";
-import { exportFramePage, frameInfo, framesOnPage, getNode, listPages, tokensCss, isBoard } from "@design/core";
+import { exportFramePage, frameInfo, framesOnPage, getNode, listPages, tokensCss, isBoard } from "@forma/core";
 import { framesBase } from "../../lib/api";
 import { doc } from "../../state/doc";
 import { useEditor } from "../../state/store";

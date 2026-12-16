@@ -1,5 +1,5 @@
 /**
- * Local mode: `design my-app.design` serves one design on 127.0.0.1 with the
+ * Local mode: `forma my-app.forma` serves one design on 127.0.0.1 with the
  * editor, live sync, the MCP endpoint and the built-in chat. The desktop app
  * serves several the same way (host.ts), each under /d/<id>.
  *
@@ -170,7 +170,7 @@ export async function startLocal(opts: LocalOptions) {
 
   await new Promise<void>((resolveListen, reject) => {
     server.once("error", (e: NodeJS.ErrnoException) => {
-      if (e.code === "EADDRINUSE") reject(new Error(`Port ${port} is already in use (another design server?). Try --port ${port + 1}.`));
+      if (e.code === "EADDRINUSE") reject(new Error(`Port ${port} is already in use (another Forma server?). Try --port ${port + 1}.`));
       else reject(e);
     });
     server.listen(port, opts.host ?? "127.0.0.1", () => resolveListen());
@@ -184,7 +184,7 @@ export async function startLocal(opts: LocalOptions) {
   MCP      ${mcpUrl}
 
   Connect Claude Code:
-    claude mcp add --transport http design ${mcpUrl}
+    claude mcp add --transport http forma ${mcpUrl}
 `);
 
   const shutdown = async () => {

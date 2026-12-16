@@ -11,7 +11,7 @@ import { delimiter, dirname, join } from "node:path";
 export type Command = { file: string; args: string[] };
 
 export function claudeCommand(): Command {
-  const custom = process.env.DESIGN_CLAUDE_BIN;
+  const custom = process.env.FORMA_CLAUDE_BIN;
   if (custom) return { file: custom, args: [] };
   if (process.platform !== "win32") return { file: "claude", args: [] };
   return windowsCommand() ?? { file: "claude", args: [] };

@@ -11,7 +11,7 @@ import {
   parentOf,
   styleOf,
   childrenOf,
-} from "@design/core";
+} from "@forma/core";
 import { inScope } from "../chat/scope";
 import { type View, withView, type Inspection, type Problem } from "../view";
 import type { Workspace } from "../workspace";

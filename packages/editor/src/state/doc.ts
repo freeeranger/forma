@@ -17,7 +17,7 @@ import {
   pagesOf,
   serializeForClipboard,
   tokensOf,
-} from "@design/core";
+} from "@forma/core";
 import { wsUrl } from "../lib/api";
 import { confirmDialog } from "../dialogs/ask";
 import { BRAND } from "../ui/brand";
@@ -112,7 +112,7 @@ async function settled(): Promise<void> {
   }
   await frame();
 }
-(window as unknown as { __designSettled: () => Promise<void> }).__designSettled = settled;
+(window as unknown as { __formaSettled: () => Promise<void> }).__formaSettled = settled;
 
 export function connect() {
   const ws = new WebSocket(wsUrl());
@@ -215,7 +215,7 @@ async function recoverAfterRestart() {
   const page = useEditor.getState().page;
   const frames = page ? framesOnPage(doc, page) : framesOf(doc).toArray();
   const keep = await confirmDialog({
-    title: "The design server restarted",
+    title: "The Forma server restarted",
     message:
       "It reloaded the design from its files, without the changes you made while it was unreachable. " +
       "Copy your version of this page's frames, reload, then paste (Ctrl/Cmd+V) to bring them back as new frames.",
@@ -234,7 +234,7 @@ async function recoverAfterRestart() {
     } catch {
       // No clipboard access: keep a copy the reloaded page offers to paste.
       try {
-        sessionStorage.setItem("design-recovered", html);
+        sessionStorage.setItem("forma-recovered", html);
       } catch {
         // nothing more we can do
       }

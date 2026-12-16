@@ -4,7 +4,7 @@
  * would add a point, and the pen's next segment as you move.
  */
 import { useEffect, useState } from "react";
-import { getNode, nearestOnPath, segmentsOf } from "@design/core";
+import { getNode, nearestOnPath, segmentsOf } from "@forma/core";
 import { doc } from "../state/doc";
 import { useEditor } from "../state/store";
 import { captureFrame, key, pathOf, pendingPenHandle, penPreview, toScreen, toLocal, type VFrame } from "./vector";

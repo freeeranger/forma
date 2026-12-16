@@ -4,7 +4,7 @@
  * left panel hidden, floats at the canvas's top left.
  */
 import { useEffect, useState } from "react";
-import { designNameProblem } from "@design/core";
+import { designNameProblem } from "@forma/core";
 import {
   BookOpen,
   ChevronDown,

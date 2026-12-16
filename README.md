@@ -7,28 +7,28 @@ An open-source, local-first design canvas, like Figma, built on HTML. Design by 
 ```sh
 npm install
 npx playwright install chromium   # once: powers the render tool agents use to see their work
-npm start -- my-app.design        # builds, then opens (or creates) the design folder
+npm start -- my-app.forma        # builds, then opens (or creates) the design folder
 ```
 
-The package is ready for npm as `designhtml` (`npm publish -w designhtml`); once published, `npx designhtml my-app.design` does the same without a clone.
+The package is ready for npm as `@freeeranger/forma` (`npm publish -w @freeeranger/forma`); once published, `npx @freeeranger/forma my-app.forma` does the same without a clone.
 
 Open http://localhost:7777, then connect your agent:
 
 ```sh
-claude mcp add --transport http design http://localhost:7777/mcp
+claude mcp add --transport http forma http://localhost:7777/mcp
 ```
 
 Ask it to design something ("design a pricing page for a note-taking app") and watch the frames appear. Then change anything by hand. The agent sees what you've selected (`get_selection`), so "make this bolder" works.
 
 ## Desktop app
 
-The same editor as an app for macOS, Windows and Linux: each design in its own window, a start window with your recent and pinned designs (with thumbnails) and a few examples to start from, the menus you'd expect, and `.design` folders that open with a double-click. Get it from [Releases](https://github.com/freeeranger/design/releases), or build it yourself (below).
+The same editor as an app for macOS, Windows and Linux: each design in its own window, a start window with your recent and pinned designs (with thumbnails) and a few examples to start from, the menus you'd expect, and `.forma` folders that open with a double-click. Get it from [Releases](https://github.com/freeeranger/design/releases), or build it yourself (below).
 
 The builds aren't signed (that takes paid certificates), so each system asks once before the first launch:
 
 - **macOS**: open the `.dmg` and drag Forma to Applications. When macOS says it can't check the app, open System Settings → Privacy & Security and click **Open Anyway**. Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Forma.app`.
 - **Windows**: when SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**.
-- **Linux**: install the `.deb` (`sudo apt install ./Forma-*.deb`, then run `design-desktop` or find Forma in your apps), or run the `.AppImage` (`chmod +x` it first; it needs FUSE 2: `sudo apt install libfuse2t64` on Ubuntu 24.04 and later).
+- **Linux**: install the `.deb` (`sudo apt install ./Forma-*.deb`, then run `forma-desktop` or find Forma in your apps), or run the `.AppImage` (`chmod +x` it first; it needs FUSE 2: `sudo apt install libfuse2t64` on Ubuntu 24.04 and later).
 
 Agents connect to each design at its own address, shown in the editor (on the empty canvas, and in the Design tab when nothing is selected). It stays the same every time you open that design, e.g. `claude mcp add --transport http landing http://localhost:7777/d/3f9a1c20b7e4/mcp`. The built-in chat uses the `claude` from your shell, as in the terminal. The app checks GitHub for a new version once a day and tells you; it doesn't update itself.
 
@@ -60,20 +60,20 @@ Installers for every system come from the **Desktop** workflow: run it from the 
   - **Comments addressed to the AI**: comment on the canvas with `@ai tighten this spacing`; agents pick it up with `comments`, make the change and reply.
   - **You see what agents do**: their edits are highlighted, a pill over the canvas shows what each agent is working on, and **Undo AI** undoes an agent's whole task (or a chat turn) in one step without touching your edits. Write a **design brief** (`design.md`) and every agent follows it.
 - **Prototypes and preview**: link layers to frames; preview frames in a real browser frame at device widths, where `@media` rules apply. On the canvas, a frame's `@media (max-width)` rules respond to the frame's own width.
-- **Developer handoff**: the Code tab gives clean HTML with CSS classes, inline styles or **Tailwind CSS v4** classes (the design's tokens as `@theme`, so `var(--color-primary)` reads `bg-primary`); download a frame as an HTML page. Coding agents get the same through `export_code` and MCP resources (`design://frames/<id>.html`).
+- **Developer handoff**: the Code tab gives clean HTML with CSS classes, inline styles or **Tailwind CSS v4** classes (the design's tokens as `@theme`, so `var(--color-primary)` reads `bg-primary`); download a frame as an HTML page. Coding agents get the same through `export_code` and MCP resources (`forma://frames/<id>.html`).
 - **Import**: capture a live web page into editable layers, with its tablet and phone layouts and its hover, pressed and focus looks (its web fonts are copied into the design, so they keep working), or import a Figma file (pages, auto layout, text, images, vectors, components).
 - **Version history**: named versions and autosaves; restore any of them.
 - **Plugins**: small web apps that extend the editor through a sandboxed API. Two come built in (contrast checker, placeholder content); see [docs/plugins.md](docs/plugins.md).
-- **Hosting for teams (optional)**: `design serve` adds accounts, shared files, share links, live cursors and selections, and a remote MCP endpoint with OAuth so claude.ai and ChatGPT can connect as connectors. See [docs/hosting.md](docs/hosting.md).
+- **Hosting for teams (optional)**: `forma serve` adds accounts, shared files, share links, live cursors and selections, and a remote MCP endpoint with OAuth so claude.ai and ChatGPT can connect as connectors. See [docs/hosting.md](docs/hosting.md).
 
 ## Connecting agents
 
-| Client                                   | How                                                                                                                |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Claude Code                              | `claude mcp add --transport http design http://localhost:7777/mcp`                                                 |
-| Codex, Cursor, other HTTP MCP clients    | Add `http://localhost:7777/mcp` as a Streamable HTTP server                                                        |
-| Claude Desktop, other stdio-only clients | Command `npx`, args `["designhtml", "mcp-stdio", "http://localhost:7777/mcp"]` (the design server must be running) |
-| claude.ai, ChatGPT                       | Host it (`design serve`), then add `https://<your-server>/mcp` as a custom connector and sign in                   |
+| Client                                   | How                                                                                                                       |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code                              | `claude mcp add --transport http forma http://localhost:7777/mcp`                                                         |
+| Codex, Cursor, other HTTP MCP clients    | Add `http://localhost:7777/mcp` as a Streamable HTTP server                                                               |
+| Claude Desktop, other stdio-only clients | Command `npx`, args `["@freeeranger/forma", "mcp-stdio", "http://localhost:7777/mcp"]` (the Forma server must be running) |
+| claude.ai, ChatGPT                       | Host it (`forma serve`), then add `https://<your-server>/mcp` as a custom connector and sign in                           |
 
 ### How agents work
 
@@ -84,14 +84,14 @@ The tools are a few big verbs over HTML, designed so an agent can design and ite
 - **Every change answers with a picture and a design review**: text cut off or spilling out, layers outside the frame or their parent, overlapping text, low contrast, small text and click targets, broken images, fonts that don't load. `inspect` gives the same for any frame, with real layer sizes; `outline` and `search` find what's there.
 - **Variations**: asked for options, `variations` copies a frame (or a layer) side by side as a set; the agent makes each one different, and the person compares them with a bar above the set and keeps one (it takes the original's place) or discards them. "Try 3 variations" in the right-click menu asks the chat for them.
 - **Tasks**: calls carry `context` (what the person asked for) and `done`. The editor shows what the agent is working on, a task is one Undo AI step, and `show` brings the result into view.
-- **Everything else**: the design brief, tokens with modes, components, pages, comments, photo/icon/font search, versions, export, web and Figma import, and a `guide` with topics (layout, typography, color, components, responsive…). Claude Code also gets prompts: `/mcp__design__design_screen`, `/mcp__design__review`, `/mcp__design__responsive`.
+- **Everything else**: the design brief, tokens with modes, components, pages, comments, photo/icon/font search, versions, export, web and Figma import, and a `guide` with topics (layout, typography, color, components, responsive…). Claude Code also gets prompts: `/mcp__forma__design_screen`, `/mcp__forma__review`, `/mcp__forma__responsive`.
 
 `packages/server/scripts/eval-agent.ts` measures it: real Claude Code does realistic tasks (a landing page, a premium redesign, a mobile version, fixing a broken screen, componentizing, variations, dark mode, a re-brand) and the results are counted and reviewed.
 
-Claude Desktop's `claude_desktop_config.json` (from a clone, use `"command": "node", "args": ["<clone>/packages/server/bin/design.js", "mcp-stdio", …]` until the package is published):
+Claude Desktop's `claude_desktop_config.json` (from a clone, use `"command": "node", "args": ["<clone>/packages/server/bin/forma.js", "mcp-stdio", …]` until the package is published):
 
 ```json
-{ "mcpServers": { "design": { "command": "npx", "args": ["designhtml", "mcp-stdio", "http://localhost:7777/mcp"] } } }
+{ "mcpServers": { "forma": { "command": "npx", "args": ["@freeeranger/forma", "mcp-stdio", "http://localhost:7777/mcp"] } } }
 ```
 
 ## Editing
@@ -146,7 +146,7 @@ Drag a number field's label to scrub its value. Images you paste, drop or upload
 ┌─ Server (one per machine, or hosted) ─┴──────────────────────────┐
 │ Yjs doc ◄── tools (MCP endpoint, built-in chat, imports)         │
 │   │  └── component sync, agent history, versions                 │
-│   └── save / watch ──► my-app.design/ (plain HTML files)         │
+│   └── save / watch ──► my-app.forma/ (plain HTML files)         │
 │ render tool: headless Chromium, same shadow-DOM setup             │
 └──────────────────────────────────────────────────────────────────┘
 ```
@@ -159,23 +159,25 @@ Drag a number field's label to scrub its value. Images you paste, drop or upload
 ### Files on disk
 
 ```
-my-app.design/
-  design.json        pages, frame order and canvas positions
+my-app.forma/
+  forma.json         pages, frame order and canvas positions
   tokens.css         design tokens (CSS variables), available in every frame
   comments.json      canvas comments
   frames/home.html   one clean HTML file per frame
   assets/            images, referenced as ../assets/<hash>.png
   plugins/           the design's own plugins (optional)
   .history/          version history (gzipped snapshots)
-  .design-lock.json  while a server has it open (add it to .gitignore)
+  .forma-lock.json   while a server has it open (add it to .gitignore)
 ```
 
-Commit it, diff it, branch it. Edit a frame file in your text editor (or let a coding agent do it) and the canvas updates: only what changed in the file is merged in, so edits people are making in the editor at the same time are kept. One server at a time per design: a second `design` on the same folder refuses to start and points to the one that's running, because two servers would overwrite each other's changes. API keys are never stored in a design: they live in `~/.config/design/settings.json` (owner-only permissions).
+Designs from before the app was called Forma (`Name.design/` with `design.json`) open as they are and become `Name.forma/` with `forma.json`.
+
+Commit it, diff it, branch it. Edit a frame file in your text editor (or let a coding agent do it) and the canvas updates: only what changed in the file is merged in, so edits people are making in the editor at the same time are kept. One server at a time per design: a second `forma` on the same folder refuses to start and points to the one that's running, because two servers would overwrite each other's changes. API keys are never stored in a design: they live in `~/.config/forma/settings.json` (owner-only permissions).
 
 ## Development
 
 ```sh
-npm run dev        # server (auto-restart) + Vite editor at http://localhost:5173, using examples/demo.design
+npm run dev        # server (auto-restart) + Vite editor at http://localhost:5173, using examples/demo.forma
 npm run check      # lint, types, unit tests, build, end-to-end tests in Chromium (what CI runs)
 npm run lint       # Biome (npm run fix applies safe fixes)
 npm test           # unit tests (core + server)
@@ -187,12 +189,12 @@ npx tsx packages/server/scripts/eval-agent.ts <out-dir> [task …]   # real Clau
 
 ## Packages
 
-| Package                                 | What                                                                                                                                                                                               |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/core`                         | Document model, HTML ⇄ layers, edit operations, pages, tokens, components, comments, code export, Figma conversion, agent guide                                                                    |
-| `packages/server` (`designhtml` on npm) | CLI, file store and watcher, live sync and presence, tools, MCP server, built-in chat, renderer, URL capture, versions, plugins, hosted mode                                                       |
-| `packages/editor`                       | The canvas editor and hosted dashboard (React + Vite): `app/` (shell, floating toolbar, main menu, shortcuts), `canvas/`, `panels/`, `state/` (store, doc sync, change topics), `commands/`, `ui/` |
-| `packages/desktop`                      | The desktop app (Electron): one design server for every open design, a window per design, the start window, menus, recent designs, installers                                                      |
-| `e2e`                                   | End-to-end tests (Playwright Test), each against a fresh design server                                                                                                                             |
+| Package                                         | What                                                                                                                                                                                               |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/core`                                 | Document model, HTML ⇄ layers, edit operations, pages, tokens, components, comments, code export, Figma conversion, agent guide                                                                    |
+| `packages/server` (`@freeeranger/forma` on npm) | CLI, file store and watcher, live sync and presence, tools, MCP server, built-in chat, renderer, URL capture, versions, plugins, hosted mode                                                       |
+| `packages/editor`                               | The canvas editor and hosted dashboard (React + Vite): `app/` (shell, floating toolbar, main menu, shortcuts), `canvas/`, `panels/`, `state/` (store, doc sync, change topics), `commands/`, `ui/` |
+| `packages/desktop`                              | The desktop app (Electron): one Forma server for every open design, a window per design, the start window, menus, recent designs, installers                                                       |
+| `e2e`                                           | End-to-end tests (Playwright Test), each against a fresh Forma server                                                                                                                              |
 
 See [ROADMAP.md](ROADMAP.md) for what's done. MIT licensed.

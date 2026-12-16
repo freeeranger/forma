@@ -20,7 +20,7 @@ import {
   SquarePen,
   X,
 } from "@/ui/icons";
-import { getNode, layerName, listPages } from "@design/core";
+import { getNode, layerName, listPages } from "@forma/core";
 import { Button } from "@/ui/button";
 import { cn } from "@/lib/utils";
 import { FollowToggle } from "../../canvas/FollowAI";

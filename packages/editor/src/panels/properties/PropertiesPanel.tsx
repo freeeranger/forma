@@ -13,7 +13,7 @@ import {
   setAttributes,
   setTag,
   updateFrame,
-} from "@design/core";
+} from "@forma/core";
 import { doc, LOCAL, undoManager } from "../../state/doc";
 import { useEditor } from "../../state/store";
 import { isTextLayer, tagOf } from "../../canvas/selection";

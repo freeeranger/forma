@@ -204,8 +204,8 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
           <CopyRow code={info.mcpUrl} onCopy={() => void copy(info.mcpUrl)} />
           <p className="m-0 mt-1.5 text-muted-foreground">Claude Code</p>
           <CopyRow
-            code={`claude mcp add --transport http design ${info.mcpUrl}`}
-            onCopy={() => void copy(`claude mcp add --transport http design ${info.mcpUrl}`)}
+            code={`claude mcp add --transport http forma ${info.mcpUrl}`}
+            onCopy={() => void copy(`claude mcp add --transport http forma ${info.mcpUrl}`)}
           />
           {connections.length > 0 && (
             <>

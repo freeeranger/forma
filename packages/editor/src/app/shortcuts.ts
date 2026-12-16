@@ -6,7 +6,7 @@
  * unless marked `anywhere`.
  */
 import { useEffect } from "react";
-import { getNode, isFrame, parentOf } from "@design/core";
+import { getNode, isFrame, parentOf } from "@forma/core";
 import { ACTIONS, available, preview, runAction, togglePanels } from "../commands/actions";
 import { align, distribute } from "../canvas/align";
 import { isTextEditable } from "../canvas/selection";

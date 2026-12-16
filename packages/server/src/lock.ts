@@ -11,7 +11,7 @@ import { mkdir } from "node:fs/promises";
 import { hostname } from "node:os";
 import { join } from "node:path";
 
-export const LOCK_FILE = ".design-lock.json";
+export const LOCK_FILE = ".forma-lock.json";
 type LockInfo = { pid: number; host: string; url: string; at: string };
 
 export class LockedError extends Error {}
@@ -66,7 +66,7 @@ export async function acquireLock(dir: string, url: string): Promise<() => void>
       if (other && (!sameHost || alive(other.pid))) {
         const where = sameHost ? `${other.url} (process ${other.pid})` : `${other.url} on ${other.host}`;
         throw new LockedError(
-          `This design is already open in another design server: ${where}. Use that one, or stop it first. ` +
+          `This design is already open in another Forma server: ${where}. Use that one, or stop it first. ` +
             `(Two servers on the same folder overwrite each other's changes.) If no such server is running, delete ${file}.`,
         );
       }

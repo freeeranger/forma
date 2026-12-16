@@ -1,7 +1,7 @@
 /** Typography section of the properties panel (font, size, spacing, color, alignment, decoration, case). */
 import { Pilcrow, WrapText } from "@/ui/icons";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Italic, Strikethrough, Underline } from "@/ui/icons";
-import { addFrameCss, frameOf } from "@design/core";
+import { addFrameCss, frameOf } from "@forma/core";
 import { doc, LOCAL } from "../../state/doc";
 import { ColorField, IconButton, NumberField, Row, Section, Segmented, SelectField, TextField } from "./controls";
 import { apply, computedVal, MIXED, round, splitTop, styleVal } from "./model";
@@ -80,11 +80,11 @@ export function TypographySection({ ids }: { ids: string[] }) {
         <TextField
           value={family === undefined || family === MIXED ? family : firstFamily(family)}
           placeholder={computedFamily === MIXED ? "Mixed" : firstFamily(computedFamily)}
-          list="design-font-list"
+          list="forma-font-list"
           title="Font family"
           onCommit={(v) => setFamily(ids, v)}
         />
-        <datalist id="design-font-list">
+        <datalist id="forma-font-list">
           {Object.keys(FONTS).map((f) => (
             <option key={f} value={f} />
           ))}

@@ -41,7 +41,7 @@ test("capture copies the page's web fonts", async ({ browser, out }, testInfo) =
   const siteServer = createServer((req, res) => {
     const path = req.url ?? "/";
     // Count the server's own downloads (the capture browser requests these too).
-    if (req.headers["user-agent"] === "design-canvas") fetched[path] = (fetched[path] ?? 0) + 1;
+    if (req.headers["user-agent"] === "forma-canvas") fetched[path] = (fetched[path] ?? 0) + 1;
     // No access-control-allow-origin anywhere: other origins can't load these fonts.
     if (path === "/") return void res.writeHead(200, { "content-type": "text/html" }).end(PAGE);
     if (path.startsWith("/fonts/box.woff2") || path === "/fonts/cyrillic.woff2")

@@ -70,7 +70,7 @@ export function Thumb({
           onLoad={(e) => {
             let page: string | null | undefined;
             try {
-              page = e.currentTarget.contentDocument?.querySelector('meta[name="design-thumbnail"]')?.getAttribute("content");
+              page = e.currentTarget.contentDocument?.querySelector('meta[name="forma-thumbnail"]')?.getAttribute("content");
             } catch {
               // not readable: show the bare canvas
             }

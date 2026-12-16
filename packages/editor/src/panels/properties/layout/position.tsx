@@ -1,6 +1,6 @@
 import { MoveHorizontal, MoveVertical, RotateCw } from "@/ui/icons";
 import { isRelative, resolveRelative } from "../../../lib/math";
-import { getNode, parentOf, setStyles } from "@design/core";
+import { getNode, parentOf, setStyles } from "@forma/core";
 import { doc, LOCAL, undoManager } from "../../../state/doc";
 import { elementFor } from "../../../canvas/renderer";
 import {

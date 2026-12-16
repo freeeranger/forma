@@ -5,7 +5,7 @@
  */
 import { useState, type KeyboardEvent } from "react";
 import { ArrowUp, FileText } from "@/ui/icons";
-import { briefText } from "@design/core";
+import { briefText } from "@forma/core";
 import { doc } from "../state/doc";
 import { canEdit, useEditor } from "../state/store";
 import { useChanges } from "../state/changes";

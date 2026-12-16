@@ -1,6 +1,6 @@
 /**
  * The desktop app, end to end: Playwright starts Electron (the built app in dist/, or a packaged one
- * with DESIGN_DESKTOP_EXE) and drives its windows. Build first: npm run build -w @design/desktop.
+ * with FORMA_DESKTOP_EXE) and drives its windows. Build first: npm run build -w @forma/desktop.
  */
 import { defineConfig } from "@playwright/test";
 

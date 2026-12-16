@@ -18,7 +18,7 @@ import {
   TextField,
 } from "./controls";
 import { apply, computedVal, isColorToken, MIXED, round, splitTop, styleVal, type Val } from "./model";
-import { getNode, overrideOf, styleOf } from "@design/core";
+import { getNode, overrideOf, styleOf } from "@forma/core";
 import type { StyleTarget } from "../../state/store";
 import { doc } from "../../state/doc";
 

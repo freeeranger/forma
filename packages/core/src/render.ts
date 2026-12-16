@@ -56,7 +56,7 @@ body {
 }
 ${RESET_CSS}`;
 
-export const FRAME_CONTAINER = "design-frame";
+export const FRAME_CONTAINER = "forma-frame";
 
 /** Hosts whose stylesheets only declare web fonts: safe to load at page level. */
 const FONT_HOSTS =
@@ -89,7 +89,7 @@ export function scopedTokens(tokens: string): string {
 const WIDTH_FEATURE = /^\(\s*(min-width|max-width|width)\s*:[^()]*\)$|^\(\s*[^()]*\bwidth\b\s*[<>=]{1,2}[^()]*\)$/i;
 
 /**
- * `@media (max-width: 600px) {` → `@container design-frame (max-width: 600px) {`
+ * `@media (max-width: 600px) {` → `@container forma-frame (max-width: 600px) {`
  * for media queries that only test the viewport width. Others are left alone.
  */
 export function mediaToContainer(css: string, name = FRAME_CONTAINER): string {

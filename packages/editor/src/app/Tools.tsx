@@ -5,7 +5,7 @@
  */
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SquarePlus, ChevronDown, Sparkle } from "@/ui/icons";
-import { attrsOf, getNode, type BoolOp } from "@design/core";
+import { attrsOf, getNode, type BoolOp } from "@forma/core";
 import { canBoolean, booleanSelection } from "../commands/shapes";
 import { setBooleanPreview } from "../canvas/shapeBuilder";
 import { isBoolean } from "../canvas/selection";

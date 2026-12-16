@@ -9,7 +9,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { AGENT_GUIDE, exportFramePage, frameInfo, framesOf, getNode, isFrame, tokensCss } from "@design/core";
+import { AGENT_GUIDE, exportFramePage, frameInfo, framesOf, getNode, isFrame, tokensCss } from "@forma/core";
 import { z } from "zod";
 import { allTools, callTool, type ToolContext } from "./tools";
 
@@ -17,11 +17,11 @@ const prompt = (text: string) => ({ messages: [{ role: "user" as const, content:
 
 const VERSION = "0.3.0"; // keep in step with packages/server/package.json
 
-/** The tool Claude Code asks permission through, as mcp__design__permission. */
+/** The tool Claude Code asks permission through, as mcp__forma__permission. */
 export const PERMISSION_TOOL = "permission";
 
 function buildServer(ctx: ToolContext) {
-  const server = new McpServer({ name: "design", version: VERSION }, { instructions: AGENT_GUIDE });
+  const server = new McpServer({ name: "forma", version: VERSION }, { instructions: AGENT_GUIDE });
   // File tools (hosted) work on the account, not the open file, so view-only access keeps them.
   for (const def of allTools().filter((t) => (!t.hostedOnly || ctx.files) && (!ctx.readOnly || t.readOnly || t.hostedOnly))) {
     server.registerTool(
@@ -61,7 +61,7 @@ function buildServer(ctx: ToolContext) {
     );
   }
 
-  // Task starters: in Claude Code they show up as /mcp__design__<name>.
+  // Task starters: in Claude Code they show up as /mcp__forma__<name>.
   if (!ctx.readOnly) {
     server.registerPrompt(
       "design_screen",
@@ -114,7 +114,7 @@ function buildServer(ctx: ToolContext) {
   const doc = ctx.ws.doc;
   server.registerResource(
     "tokens",
-    "design://tokens.css",
+    "forma://tokens.css",
     {
       title: "Design tokens",
       description: "CSS variables shared by every frame",
@@ -125,12 +125,12 @@ function buildServer(ctx: ToolContext) {
 
   server.registerResource(
     "frame",
-    new ResourceTemplate("design://frames/{id}.html", {
+    new ResourceTemplate("forma://frames/{id}.html", {
       list: () => ({
         resources: framesOf(doc)
           .toArray()
           .map((id) => ({
-            uri: `design://frames/${id}.html`,
+            uri: `forma://frames/${id}.html`,
             name: frameInfo(doc, id).name,
             mimeType: "text/html",
             description: "Standalone HTML page of this frame (clean markup, tokens and CSS included)",

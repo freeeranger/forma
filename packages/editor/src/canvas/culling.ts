@@ -9,7 +9,7 @@
  * frameGeometry, ink included: a frame whose layers overflow into view is drawn. Frames not measured
  * yet, and the frame whose text is being edited (it has the focus), are never culled.
  */
-import { frameOf } from "@design/core";
+import { frameOf } from "@forma/core";
 import { doc } from "../state/doc";
 import { useEditor, type Rect } from "../state/store";
 import { framesIn, inkKnown, onFrameGeometry } from "./frameGeometry";

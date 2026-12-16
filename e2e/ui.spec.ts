@@ -242,7 +242,7 @@ test("menus, panels, keyboard and in-app dialogs @browsers", async ({ mcp, page,
     await menuItem("Move to page").hover();
     await page.getByRole("menuitem", { name: "Archive" }).click();
     await eventually(() => {
-      const d = JSON.parse(read("design.json") || "{}");
+      const d = JSON.parse(read("forma.json") || "{}");
       const archive = d.pages?.find((p: { name: string }) => p.name === "Archive");
       return !!archive && d.frames?.some((f: { page: string }) => f.page === archive.id);
     }, "“Move to page” moves the frame (saved)");
@@ -260,7 +260,7 @@ test("menus, panels, keyboard and in-app dialogs @browsers", async ({ mcp, page,
     await shot("confirm");
     await alert.getByRole("button", { name: "Cancel" }).click();
     await settle(page);
-    check(read("design.json").includes('"Archive"'), "Cancel keeps the page");
+    check(read("forma.json").includes('"Archive"'), "Cancel keeps the page");
     // Move it back: the frame's menu.
     await homeLabel.click({ button: "right" });
     await menuItem("Move to page").hover();

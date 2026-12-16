@@ -9,7 +9,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { AGENT_GUIDE, getNode, layerName, listPages } from "@design/core";
+import { AGENT_GUIDE, getNode, layerName, listPages } from "@forma/core";
 import { AgentOrigin } from "../agent";
 import type { Provider, Settings } from "../settings";
 import { allTools, callTool, type ToolContext, type ToolOutput } from "../tools";

@@ -3,7 +3,7 @@ import { isRelative, resolveRelative } from "../../../lib/math";
 import { GUIDE_COLORS, guidesOf, newGuide, setGuides, toggleGuides, type LayoutGuide } from "../../../canvas/guides";
 import { useEditor } from "../../../state/store";
 import { Columns2, Rows2 } from "@/ui/icons";
-import { attrsOf, frameInfo, getNode, parseTokenModes, setAttributes, tokensCss, updateFrame } from "@design/core";
+import { attrsOf, frameInfo, getNode, parseTokenModes, setAttributes, tokensCss, updateFrame } from "@forma/core";
 import { doc, LOCAL, undoManager } from "../../../state/doc";
 import { elementFor } from "../../../canvas/renderer";
 import { AddMenu, Checkbox, ColorField, IconButton, NumberField, RemoveButton, Row, Section, SelectField } from "../controls";

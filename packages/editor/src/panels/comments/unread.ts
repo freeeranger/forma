@@ -5,7 +5,7 @@
  * the server and agents can't hide a reply. Your own messages never count.
  */
 import { create } from "zustand";
-import { commentsOf, listComments, listPages, readComment, type Comment } from "@design/core";
+import { commentsOf, listComments, listPages, readComment, type Comment } from "@forma/core";
 import { fileId } from "../../lib/api";
 import { zoomToSelection } from "../../commands/editing";
 import { doc } from "../../state/doc";

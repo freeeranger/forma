@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as Y from "yjs";
-import { draw } from "@design/core";
+import { draw } from "@forma/core";
 import { describeStep, topLevelNames } from "./chat/steps";
 import { parseImages, Steering, steerText } from "./chat/shared";
 import { userMessage } from "./chat/claudeCode";

@@ -5,7 +5,7 @@
  * page (saved with it) and layers snap to them.
  */
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { pageGuides, setPageGuides, type PageGuides } from "@design/core";
+import { pageGuides, setPageGuides, type PageGuides } from "@forma/core";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { useChanges } from "../state/changes";
 import { canEdit, useEditor, type Rect } from "../state/store";

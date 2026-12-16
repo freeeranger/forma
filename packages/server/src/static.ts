@@ -5,9 +5,9 @@ import { fileURLToPath } from "node:url";
 import express, { type Express } from "express";
 
 const here = dirname(fileURLToPath(import.meta.url));
-// DESIGN_EDITOR_DIST: serve another editor build (tests building into their own folder).
+// FORMA_EDITOR_DIST: serve another editor build (tests building into their own folder).
 export const editorDist =
-  [process.env.DESIGN_EDITOR_DIST, resolve(here, "editor"), resolve(here, "../../editor/dist")].find(
+  [process.env.FORMA_EDITOR_DIST, resolve(here, "editor"), resolve(here, "../../editor/dist")].find(
     (d): d is string => !!d && existsSync(join(d, "index.html")),
   ) ?? resolve(here, "../../editor/dist");
 

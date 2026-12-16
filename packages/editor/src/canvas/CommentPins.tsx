@@ -1,6 +1,6 @@
 /** Comment pins on the canvas (a dot marks unread ones) and the thread popover next to the open one. */
 import type { PointerEvent } from "react";
-import { frameInfo, getNode, listComments, type Comment } from "@design/core";
+import { frameInfo, getNode, listComments, type Comment } from "@forma/core";
 import { doc } from "../state/doc";
 import { CommentThread, NewComment } from "../panels/comments/Thread";
 import { isUnread, useUnreadCount } from "../panels/comments/unread";

@@ -1,6 +1,6 @@
 /** Versions, undo, and the task: show, finish. */
 import { z } from "zod";
-import { layerName } from "@design/core";
+import { layerName } from "@forma/core";
 import { text, tool } from "./registry";
 import { requireLayer } from "./shared";
 

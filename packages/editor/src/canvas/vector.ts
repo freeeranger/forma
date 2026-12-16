@@ -46,7 +46,7 @@ import {
   type VNode,
   type VPath,
   isBoard,
-} from "@design/core";
+} from "@forma/core";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { isTyping, useEditor, useOverlay } from "../state/store";
 import { elementFor } from "./renderer";

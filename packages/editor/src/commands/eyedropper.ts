@@ -6,7 +6,7 @@
  * the desktop app). Elsewhere it takes the color of the layer you click (its fill, or a text
  * layer's text color).
  */
-import { getNode, nodesOf, setStyles, styleOf } from "@design/core";
+import { getNode, nodesOf, setStyles, styleOf } from "@forma/core";
 import { changeCount } from "../state/changes";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { canEdit, useEditor } from "../state/store";
@@ -119,7 +119,7 @@ export const canSampleScreen = () => !!native();
 
 // ---------- recent and document colors ----------
 
-const RECENT_KEY = "design-recent-colors";
+const RECENT_KEY = "forma-recent-colors";
 const MAX_RECENT = 10;
 
 export function recentColors(): string[] {

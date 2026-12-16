@@ -2,7 +2,7 @@
 import { SideTabs } from "../SideTabs";
 import { useState } from "react";
 import { X } from "@/ui/icons";
-import { listComments, listPages, needsAI } from "@design/core";
+import { listComments, listPages, needsAI } from "@forma/core";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";

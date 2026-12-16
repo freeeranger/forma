@@ -6,7 +6,7 @@
  * or changed the design.
  */
 import type * as Y from "yjs";
-import { attrsOf, getNode, listPages, textContent } from "@design/core";
+import { attrsOf, getNode, listPages, textContent } from "@forma/core";
 import { findTool } from "../tools";
 
 export type Step = {

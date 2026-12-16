@@ -1,10 +1,10 @@
 /*
- * design plugin SDK. Load it with <script src="design-plugin.js"></script>
- * (served to every plugin), then use the global `design`:
+ * Forma plugin SDK. Load it with <script src="forma-plugin.js"></script>
+ * (served to every plugin), then use the global `forma`:
  *
- *   const ids = await design.getSelection();
- *   await design.call("setStyles", { ids, styles: { color: "red" } });
- *   design.on("selectionchange", refresh);
+ *   const ids = await forma.getSelection();
+ *   await forma.call("setStyles", { ids, styles: { color: "red" } });
+ *   forma.on("selectionchange", refresh);
  *
  * See docs/plugins.md for every method.
  */
@@ -15,7 +15,7 @@
   window.addEventListener("message", (e) => {
     if (e.source !== window.parent) return;
     const m = e.data;
-    if (m?.source !== "design") return;
+    if (m?.source !== "forma") return;
     if (m.event)
       return (listeners[m.event] || []).forEach((fn) => {
         fn();
@@ -30,9 +30,9 @@
     new Promise((resolve, reject) => {
       const id = nextId++;
       pending.set(id, { resolve, reject });
-      window.parent.postMessage({ source: "design-plugin", id, method, params }, "*");
+      window.parent.postMessage({ source: "forma-plugin", id, method, params }, "*");
     });
-  window.design = {
+  window.forma = {
     call,
     on(event, fn) {
       listeners[event] ??= [];

@@ -7,7 +7,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { parsePath, pathBounds } from "@design/core";
+import { parsePath, pathBounds } from "@forma/core";
 import { check, eventually, inFrames, settle, test, titled } from "./support/fixtures";
 import { ROOT } from "./support/server";
 

@@ -1,7 +1,7 @@
 /** Prototype tab: link layers to frames ("on click, go to…") and play the result. */
 import { Link2, Play, X } from "@/ui/icons";
 import { Button } from "@/ui/button";
-import { attrsOf, frameInfo, frameOf, framesOnPage, getNode, layerName, listPages, nodesOf, setAttributes, isBoard } from "@design/core";
+import { attrsOf, frameInfo, frameOf, framesOnPage, getNode, layerName, listPages, nodesOf, setAttributes, isBoard } from "@forma/core";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { canEdit, useEditor } from "../state/store";
 import { IconButton, Note, Row, Section, SelectField } from "./properties/controls";

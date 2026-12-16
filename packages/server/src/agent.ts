@@ -10,7 +10,7 @@
  */
 import { EventEmitter } from "node:events";
 import * as Y from "yjs";
-import { framesOf, nodesOf, pagesOf, tokensOf, type YNode } from "@design/core";
+import { framesOf, nodesOf, pagesOf, tokensOf, type YNode } from "@forma/core";
 
 export class AgentOrigin {
   constructor(

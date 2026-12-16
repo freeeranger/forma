@@ -1,10 +1,10 @@
 import { memo, useLayoutEffect, useRef, type CSSProperties } from "react";
-import { frameInfo, getNode, isFree } from "@design/core";
+import { frameInfo, getNode, isFree } from "@forma/core";
 import { doc } from "../state/doc";
 import { useEditor } from "../state/store";
 import { attachFrame, detachFrame } from "./renderer";
 import { isHidden } from "./selection";
-import { breakpointOf } from "@design/core";
+import { breakpointOf } from "@forma/core";
 import { breakpointPart, previewWidth } from "../state/styleTarget";
 import { useChanges } from "../state/changes";
 import { drawnZoomNow } from "./motion";

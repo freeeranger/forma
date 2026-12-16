@@ -19,7 +19,7 @@ import {
   styleOf,
   ungroupBoolean,
   type Rects,
-} from "@design/core";
+} from "@forma/core";
 import { storeTextOutlines } from "../textoutline";
 import { tool } from "./registry";
 import { feedback, layoutOf, requireLayer, viewSource } from "./shared";

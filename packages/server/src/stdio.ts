@@ -1,7 +1,7 @@
 /**
- * `design mcp-stdio [url]`: a bridge for MCP clients that only launch stdio
+ * `forma mcp-stdio [url]`: a bridge for MCP clients that only launch stdio
  * servers (e.g. Claude Desktop's config file). It relays JSON-RPC between
- * stdin/stdout and a running design server's HTTP endpoint, unchanged.
+ * stdin/stdout and a running Forma server's HTTP endpoint, unchanged.
  * Everything human-readable goes to stderr: stdout belongs to the protocol.
  */
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -17,13 +17,13 @@ export async function runStdioBridge(url: string, opts: { token?: string } = {})
 
   stdio.onmessage = (message) => {
     http.send(message).catch((e: Error) => {
-      log(`can't reach ${target.href}: ${e.message}. Is the design server running?`);
+      log(`can't reach ${target.href}: ${e.message}. Is the Forma server running?`);
       // Answer requests so the client doesn't hang waiting.
       if ("id" in message && "method" in message) {
         void stdio.send({
           jsonrpc: "2.0",
           id: message.id,
-          error: { code: -32000, message: `design server unreachable at ${target.href}` },
+          error: { code: -32000, message: `Forma server unreachable at ${target.href}` },
         });
       }
     });

@@ -2,7 +2,7 @@
   "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
-    "includes": ["**", "!**/dist", "!**/node_modules", "!**/*.design", "!examples", "!e2e/fixtures"]
+    "includes": ["**", "!**/dist", "!**/node_modules", "!**/*.forma", "!examples", "!e2e/fixtures"]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 140 },
   "javascript": {

@@ -1,7 +1,7 @@
 /**
  * The desktop app's server: one local server, on one port, for every design the app has open. Each
  * design lives under /d/<id>/ (the editor already knows that layout from hosted mode), with the same
- * routes and the same local-only rules as `design <folder>` (local.ts).
+ * routes and the same local-only rules as `forma <folder>` (local.ts).
  *
  * One origin for all of them on purpose: the editor's own preferences (panels, export settings) are
  * per origin, and a design's chat history is per path. A design's id comes from its folder, so its

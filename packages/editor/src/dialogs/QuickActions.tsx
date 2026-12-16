@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { FileText, Frame } from "@/ui/icons";
-import { framesOnPage, layerName, listPages } from "@design/core";
+import { framesOnPage, layerName, listPages } from "@forma/core";
 import { ACTIONS, available } from "../commands/actions";
 import { zoomToSelection } from "../commands/editing";
 import { doc } from "../state/doc";

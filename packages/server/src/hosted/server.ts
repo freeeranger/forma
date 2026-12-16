@@ -1,5 +1,5 @@
 /**
- * Hosted mode: `design serve --data <dir>` runs a multi-user server.
+ * Hosted mode: `forma serve --data <dir>` runs a multi-user server.
  *
  * - Accounts (email + password) and sign-in sessions (HttpOnly cookies).
  * - Files with an owner, members (edit/view) and share links. View links
@@ -281,7 +281,7 @@ export async function startHosted(opts: HostedOptions) {
       resource: `${publicUrl}/d/${req.params.id}/mcp`,
       authorization_servers: [base.href],
       scopes_supported: [SCOPE],
-      resource_name: "design",
+      resource_name: "forma",
     });
   });
 

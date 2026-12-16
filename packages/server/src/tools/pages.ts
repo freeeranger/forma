@@ -1,6 +1,6 @@
 /** Pages: list and edit. */
 import { z } from "zod";
-import { createPage, deletePage, framesOnPage, listPages, renamePage } from "@design/core";
+import { createPage, deletePage, framesOnPage, listPages, renamePage } from "@forma/core";
 import { lines, text, tool } from "./registry";
 import { defaultPage } from "./shared";
 

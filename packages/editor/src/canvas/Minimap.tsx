@@ -9,7 +9,7 @@
  */
 import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { X } from "@/ui/icons";
-import { frameInfo, getNode, layerName, styleOf } from "@design/core";
+import { frameInfo, getNode, layerName, styleOf } from "@forma/core";
 import { zoomToRects } from "../commands/editing";
 import { doc } from "../state/doc";
 import { currentFrames } from "../state/page";

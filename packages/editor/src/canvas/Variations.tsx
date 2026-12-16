@@ -7,7 +7,7 @@
  */
 import { useEffect, useRef, useState, type SyntheticEvent } from "react";
 import { Check, Layers2, X } from "@/ui/icons";
-import { frameInfo, frameOf, getNode, keepVariation, discardVariations, layerName, variationSets, type VariationSet } from "@design/core";
+import { frameInfo, frameOf, getNode, keepVariation, discardVariations, layerName, variationSets, type VariationSet } from "@forma/core";
 import { cn } from "@/lib/utils";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { askChat } from "../panels/chat/store";

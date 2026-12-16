@@ -10,7 +10,7 @@ import { HexAlphaColorPicker } from "react-colorful";
 import { ChevronDown, Minus, Pipette, Plus } from "@/ui/icons";
 import { canSampleScreen, documentColors, eyedropper, recentColors, remember } from "../../commands/eyedropper";
 import { withKeys } from "../../commands/keys";
-import { tokensCss } from "@design/core";
+import { tokensCss } from "@forma/core";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Checkbox as CheckboxBox } from "@/ui/checkbox";

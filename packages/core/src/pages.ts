@@ -40,7 +40,7 @@ function readGuides(p: YPage): PageGuides | null {
   }
 }
 
-/** A page entry for the pages list (loading design.json, restoring a version). */
+/** A page entry for the pages list (loading forma.json, restoring a version). */
 export function pageEntry(p: PageInfo): YPage {
   const m = new Y.Map<string>();
   m.set("id", p.id);

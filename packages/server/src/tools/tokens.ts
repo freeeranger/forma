@@ -1,6 +1,6 @@
 /** Design tokens and the design brief. */
 import { z } from "zod";
-import { briefText, deleteToken, parseTokenModes, setBrief, setToken, setTokensCss, tokensCss } from "@design/core";
+import { briefText, deleteToken, parseTokenModes, setBrief, setToken, setTokensCss, tokensCss } from "@forma/core";
 import { lines, text, tool } from "./registry";
 import { feedback, framesUsing } from "./shared";
 

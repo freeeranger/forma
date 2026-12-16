@@ -11,7 +11,7 @@ import {
   tokensCss,
   type TailwindEngine,
   isBoard,
-} from "@design/core";
+} from "@forma/core";
 import { framesBase } from "../lib/api";
 import { doc } from "../state/doc";
 import { useEditor } from "../state/store";

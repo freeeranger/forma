@@ -1,5 +1,5 @@
 /**
- * The desktop app (packages/desktop): its preload script gives the editor `window.designDesktop`.
+ * The desktop app (packages/desktop): its preload script gives the editor `window.formaDesktop`.
  * In a browser there's no bridge and none of this runs.
  *
  * Its menus run editor commands by id. A key press goes to the page first and reaches the menu only if
@@ -72,7 +72,7 @@ type Bridge = {
   onFullScreen(fn: (on: boolean) => void): () => void;
 };
 
-export const desktop: Bridge | undefined = (window as unknown as { designDesktop?: Bridge }).designDesktop;
+export const desktop: Bridge | undefined = (window as unknown as { formaDesktop?: Bridge }).formaDesktop;
 
 /** On Windows and Linux the desktop app's windows have no title bar of the system's: the editor draws one (TitleBar.tsx). */
 export const ownTitleBar = !!desktop && desktop.platform !== "darwin";

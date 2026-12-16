@@ -5,7 +5,7 @@
  * with the prompt waiting.
  */
 import { useEffect, useRef, useState } from "react";
-import { attrsOf, getNode } from "@design/core";
+import { attrsOf, getNode } from "@forma/core";
 import { ArrowUp, Sparkle } from "@/ui/icons";
 import { doc } from "../state/doc";
 import { useEditor, type Rect } from "../state/store";

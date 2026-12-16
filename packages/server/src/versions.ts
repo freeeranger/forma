@@ -30,7 +30,7 @@ import {
   type PageInfo,
   briefText,
   setBrief,
-} from "@design/core";
+} from "@forma/core";
 
 const gz = promisify(gzip);
 const gunz = promisify(gunzip);

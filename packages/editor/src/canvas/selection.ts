@@ -24,7 +24,7 @@ import {
   styleOf,
   type Pt,
   isBoard,
-} from "@design/core";
+} from "@forma/core";
 import { doc } from "../state/doc";
 import { elementFor } from "./renderer";
 import { hostsAt } from "./frameGeometry";

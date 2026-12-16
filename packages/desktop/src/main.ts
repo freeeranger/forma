@@ -1,6 +1,6 @@
 /**
- * The desktop app's main process. One design server (designhtml's DesignHost) serves every open
- * design to its window, on 127.0.0.1 only, exactly as `design <folder>` would (same editor, same MCP
+ * The desktop app's main process. One Forma server (@freeeranger/forma's DesignHost) serves every open
+ * design to its window, on 127.0.0.1 only, exactly as `forma <folder>` would (same editor, same MCP
  * endpoint for your own agents, same built-in chat, same settings). Designs are plain folders on disk.
  *
  * Opening: folders passed on the command line or from Finder / Explorer, else the designs that were
@@ -10,7 +10,7 @@ import { existsSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, type WebContents } from "electron";
-import { DesignHost } from "designhtml/src/host";
+import { DesignHost } from "@freeeranger/forma/src/host";
 import { library, listedDir } from "./library";
 import { aboutPanel, buildMenu } from "./menu";
 import { fixPath } from "./shellPath";
@@ -19,7 +19,7 @@ import { Updates } from "./updates";
 import { Desk } from "./windows";
 
 // Tests run the app with their own data folder (and so their own single-instance lock).
-if (process.env.DESIGN_DESKTOP_DATA) app.setPath("userData", resolve(process.env.DESIGN_DESKTOP_DATA));
+if (process.env.FORMA_DESKTOP_DATA) app.setPath("userData", resolve(process.env.FORMA_DESKTOP_DATA));
 else movePreviousData();
 // The headless Chromium for renders ships inside the app (scripts/browsers.ts).
 if (app.isPackaged) process.env.PLAYWRIGHT_BROWSERS_PATH ??= join(process.resourcesPath, "ms-playwright");
@@ -49,7 +49,7 @@ function foldersIn(argv: string[], cwd: string): string[] {
     .filter((p) => !own.has(p));
 }
 
-// macOS hands over documents (a .design double-clicked in Finder) with open-file, maybe before ready.
+// macOS hands over documents (a .forma double-clicked in Finder) with open-file, maybe before ready.
 const queued: string[] = [];
 let desk: Desk | null = null;
 app.on("open-file", (event, path) => {
@@ -81,7 +81,7 @@ async function start() {
   const refreshMenu = () => Menu.setApplicationMenu(menu());
   const recentChanged = () => {
     refreshMenu();
-    for (const win of d.all()) win.webContents.send("design:recent-changed");
+    for (const win of d.all()) win.webContents.send("forma:recent-changed");
   };
   const d = new Desk(host, state, recentChanged);
   desk = d;
@@ -166,38 +166,38 @@ function ipc(d: Desk, state: State, updates: Updates) {
   const from = (contents: WebContents) => d.kindOf(contents);
   const window = (contents: WebContents) => BrowserWindow.fromWebContents(contents);
 
-  ipcMain.on("design:new", (e) => {
+  ipcMain.on("forma:new", (e) => {
     if (from(e.sender)) void d.newDesign(window(e.sender));
   });
-  ipcMain.on("design:open", (e) => {
+  ipcMain.on("forma:open", (e) => {
     if (from(e.sender)) void d.openDialog(window(e.sender));
   });
   // Only folders already in the recent list: a page can't make the app open arbitrary paths.
-  ipcMain.on("design:open-recent", (e, dir: unknown) => {
+  ipcMain.on("forma:open-recent", (e, dir: unknown) => {
     if (from(e.sender) && typeof dir === "string") void d.openRecent(dir);
   });
   const listChanged = () => {
-    for (const win of d.all()) win.webContents.send("design:recent-changed");
+    for (const win of d.all()) win.webContents.send("forma:recent-changed");
   };
-  ipcMain.on("design:forget-recent", (e, dir: unknown) => {
+  ipcMain.on("forma:forget-recent", (e, dir: unknown) => {
     if (from(e.sender) !== "start" || typeof dir !== "string") return;
     state.forget(dir);
     listChanged();
   });
   // The start window's lists, and what it can do with them.
-  ipcMain.handle("design:library", (e) => (from(e.sender) === "start" ? library(state) : null));
-  ipcMain.on("design:pin", (e, dir: unknown, on: unknown) => {
+  ipcMain.handle("forma:library", (e) => (from(e.sender) === "start" ? library(state) : null));
+  ipcMain.on("forma:pin", (e, dir: unknown, on: unknown) => {
     if (from(e.sender) !== "start" || typeof dir !== "string" || !(state.isRecent(dir) || state.isPinned(dir))) return;
     state.pin(dir, on === true);
     listChanged();
   });
-  ipcMain.on("design:reveal-dir", (e, dir: unknown) => {
+  ipcMain.on("forma:reveal-dir", (e, dir: unknown) => {
     if (from(e.sender) === "start" && typeof dir === "string" && (state.isRecent(dir) || state.isPinned(dir))) shell.showItemInFolder(dir);
   });
-  ipcMain.on("design:open-example", (e, key: unknown) => {
+  ipcMain.on("forma:open-example", (e, key: unknown) => {
     if (from(e.sender) === "start" && typeof key === "string") void d.openExample(key);
   });
-  ipcMain.handle("design:recent", (e) => {
+  ipcMain.handle("forma:recent", (e) => {
     if (!from(e.sender)) return [];
     const own = d.designOf(e.sender)?.dir;
     const home = homedir();
@@ -213,25 +213,25 @@ function ipc(d: Desk, state: State, updates: Updates) {
   });
   // The start window lists designs; it acts only on those. A design window acts only on its own design.
   const listed = (dir: unknown): dir is string => typeof dir === "string" && (state.isRecent(dir) || state.isPinned(dir));
-  ipcMain.handle("design:rename", async (e, dir: unknown, name: unknown) => {
+  ipcMain.handle("forma:rename", async (e, dir: unknown, name: unknown) => {
     if (typeof name !== "string") return false;
     const kind = from(e.sender);
     const target = kind === "design" ? d.designOf(e.sender)?.dir : kind === "start" && listed(dir) ? dir : undefined;
     return target ? d.rename(target, name, window(e.sender)) : false;
   });
-  ipcMain.on("design:duplicate", (e, dir: unknown) => {
+  ipcMain.on("forma:duplicate", (e, dir: unknown) => {
     if (from(e.sender) === "start" && listed(dir)) void d.duplicate(dir);
   });
-  ipcMain.on("design:trash", (e, dir: unknown) => {
+  ipcMain.on("forma:trash", (e, dir: unknown) => {
     if (from(e.sender) === "start" && listed(dir)) void d.trash(dir);
   });
-  ipcMain.on("design:close", (e) => {
+  ipcMain.on("forma:close", (e) => {
     if (from(e.sender) === "design") window(e.sender)?.close();
   });
-  ipcMain.on("design:start", (e) => {
+  ipcMain.on("forma:start", (e) => {
     if (from(e.sender)) d.showStart();
   });
-  ipcMain.on("design:reveal", (e) => {
+  ipcMain.on("forma:reveal", (e) => {
     if (from(e.sender) === "design") d.reveal(e.sender);
   });
   ipcMain.handle("app:version", () => app.getVersion());

@@ -88,7 +88,7 @@ import {
   ZoomToArea,
   Panels,
 } from "@/ui/icons";
-import { frameOf, getNode, instanceMain, instanceRootOf, isComponent, isDirectInstance } from "@design/core";
+import { frameOf, getNode, instanceMain, instanceRootOf, isComponent, isDirectInstance } from "@forma/core";
 import {
   addAutoLayout,
   copyAsCode,

@@ -1,6 +1,6 @@
 /**
  * Writes a large design folder for performance work (perf-large.ts):
- *   npx tsx packages/server/scripts/gen-large.ts <out.design> [--frames 200] [--layers 10000] [--pages 1]
+ *   npx tsx packages/server/scripts/gen-large.ts <out.forma> [--frames 200] [--layers 10000] [--pages 1]
  * Realistic content: screens in nested auto layout with text, images as colored boxes, tokens,
  * a Button and a Card component with instances in every screen. Frames are spread over the pages.
  */
@@ -256,13 +256,13 @@ export function generateLarge(dir: string, opts: LargeOptions = {}): LargeDesign
     const onPage = f - Math.ceil((pageIndex * frameCount) / pageCount);
     entries.push({ id: fid, file, x: (onPage % COLS) * 1000, y: Math.floor(onPage / COLS) * 1400, page: pages[pageIndex].id });
   }
-  writeFileSync(join(dir, "design.json"), `${JSON.stringify({ version: 2, pages, frames: entries }, null, 2)}\n`);
+  writeFileSync(join(dir, "forma.json"), `${JSON.stringify({ version: 2, pages, frames: entries }, null, 2)}\n`);
   return { frames: frameCount, layers, pages: pageCount, firstFrame, textIds, cardIds };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [out, ...rest] = process.argv.slice(2);
-  if (!out) throw new Error("usage: gen-large.ts <out.design> [--frames N] [--layers N] [--pages N]");
+  if (!out) throw new Error("usage: gen-large.ts <out.forma> [--frames N] [--layers N] [--pages N]");
   const arg = (name: string) => {
     const i = rest.indexOf(`--${name}`);
     return i >= 0 ? Number(rest[i + 1]) : undefined;

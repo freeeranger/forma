@@ -22,7 +22,7 @@ import {
   serializeStyle,
   type StyleEntry,
   type YNode,
-} from "@design/core";
+} from "@forma/core";
 import { doc } from "../state/doc";
 import { useEditor } from "../state/store";
 import { previewWidth, statePart } from "../state/styleTarget";

@@ -3,7 +3,7 @@
  * exported). They live in the frame's data-guides attribute as JSON, so they're shared and
  * undoable; Shift+G shows or hides them. Moving and resizing layers snaps to column and row edges.
  */
-import { attrsOf, getNode, setAttributes } from "@design/core";
+import { attrsOf, getNode, setAttributes } from "@forma/core";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { useEditor, type Rect } from "../state/store";
 
@@ -73,7 +73,7 @@ export function guideShapes(el: HTMLElement, vr: DOMRect): GuideShapes {
   return guideShapesAt(id, { x: r.left - vr.left, y: r.top - vr.top, w: r.width, h: r.height }, k);
 }
 
-const KEY = "design-guides";
+const KEY = "forma-guides";
 let initial = true;
 try {
   initial = localStorage.getItem(KEY) !== "off";

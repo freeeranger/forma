@@ -1,8 +1,8 @@
 /**
  * The plugin API. A plugin's iframe sends
- *   { source: "design-plugin", id, method, params }
- * and gets back { source: "design", id, result } or { …, error }. The editor also
- * sends { source: "design", event: "selectionchange" | "documentchange" }.
+ *   { source: "forma-plugin", id, method, params }
+ * and gets back { source: "forma", id, result } or { …, error }. The editor also
+ * sends { source: "forma", event: "selectionchange" | "documentchange" }.
  * Edits run as your own (undoable) changes; view-only editors can only read.
  */
 import {
@@ -28,7 +28,7 @@ import {
   tokensCss,
   type CreateFrameInput,
   isBoard,
-} from "@design/core";
+} from "@forma/core";
 import { elementFor } from "../canvas/renderer";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { canEdit, useEditor } from "../state/store";
@@ -114,8 +114,8 @@ export type PluginHost = { resize: (w: number, h: number) => void; close: () => 
 /** Answer one message from a plugin frame. */
 export function handlePluginMessage(win: Window, data: unknown, host: PluginHost) {
   const msg = data as { source?: string; id?: unknown; method?: unknown; params?: unknown };
-  if (msg?.source !== "design-plugin" || typeof msg.method !== "string") return;
-  const reply = (body: object) => win.postMessage({ source: "design", id: msg.id, ...body }, "*");
+  if (msg?.source !== "forma-plugin" || typeof msg.method !== "string") return;
+  const reply = (body: object) => win.postMessage({ source: "forma", id: msg.id, ...body }, "*");
   const params = (msg.params && typeof msg.params === "object" ? msg.params : {}) as Params;
   try {
     let result: unknown;

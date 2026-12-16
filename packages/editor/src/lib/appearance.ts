@@ -12,7 +12,7 @@ import { create } from "zustand";
 import { desktop } from "./desktop";
 
 export type Theme = "system" | "light" | "dark";
-const KEY = "design-theme"; // public/theme.js reads the same key
+const KEY = "forma-theme"; // public/theme.js reads the same key
 
 /** The interface scales, in percent: the steps a browser zooms by. */
 export const SCALES = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200] as const;

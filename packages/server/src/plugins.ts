@@ -20,7 +20,7 @@ export type PluginInfo = { id: string; name: string; description: string; main: 
 const here = dirname(fileURLToPath(import.meta.url));
 /** Built-in plugins: dist/plugins in the package, packages/server/plugins in the repo. */
 const BUILTIN = [resolve(here, "plugins"), resolve(here, "../plugins")].find((d) => existsSync(d)) ?? resolve(here, "../plugins");
-const SDK = "design-plugin.js";
+const SDK = "forma-plugin.js";
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",

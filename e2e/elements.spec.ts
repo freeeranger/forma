@@ -4,7 +4,7 @@
  */
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { parsePath } from "@design/core";
+import { parsePath } from "@forma/core";
 import { check, settle, test, titled } from "./support/fixtures";
 
 /** A layer in a frame's shadow root, with its computed display and overflow. */

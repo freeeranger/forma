@@ -7,7 +7,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type * as Y from "yjs";
-import { addFrameCss, frameInfo, getNode, isFrame, styleOf, childrenOf, tokensCss } from "@design/core";
+import { addFrameCss, frameInfo, getNode, isFrame, styleOf, childrenOf, tokensCss } from "@forma/core";
 import { fetchPublic } from "./net";
 import { configDir } from "./settings";
 

@@ -4,7 +4,7 @@
  * the follow-ups worth offering next. The store snapshots the layers that
  * exist when a turn starts, so new layers can be told apart from edited ones.
  */
-import { attrsOf, frameOf, getNode, isFrame, layerName, nodesOf, parentOf, styleOf, textContent } from "@design/core";
+import { attrsOf, frameOf, getNode, isFrame, layerName, nodesOf, parentOf, styleOf, textContent } from "@forma/core";
 import { doc } from "../../state/doc";
 
 type Assistant = { changed?: string[]; made?: string[]; removed?: string[]; summary?: string; undone?: boolean };

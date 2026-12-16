@@ -22,7 +22,7 @@ import {
   pagesOf,
   setTokensCss,
   tokensCss,
-} from "@design/core";
+} from "@forma/core";
 
 const READ = "thumbnail";
 /** Frames that hug their content have no width; lay them out at a common desktop width. */
@@ -64,7 +64,7 @@ type FrameEntry = { file?: unknown; page?: unknown };
 export async function readFirstFrame(dir: string): Promise<{ doc: Y.Doc; frameId: string } | null> {
   let meta: { pages?: { id?: unknown }[]; frames?: FrameEntry[] };
   try {
-    meta = JSON.parse(await readFile(join(dir, "design.json"), "utf8"));
+    meta = JSON.parse(await readFile(join(dir, "forma.json"), "utf8"));
   } catch (e) {
     // A file nobody has opened yet has no folder: that's an empty file, not an error.
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
@@ -97,7 +97,7 @@ export async function readFirstFrame(dir: string): Promise<{ doc: Y.Doc; frameId
 
 /** A page with nothing to show; the dashboard draws its own placeholder for it. */
 export const EMPTY_THUMBNAIL = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="design-thumbnail" content="empty"><title>Empty</title></head><body></body></html>
+<html lang="en"><head><meta charset="utf-8"><meta name="forma-thumbnail" content="empty"><title>Empty</title></head><body></body></html>
 `;
 
 /**
@@ -117,7 +117,7 @@ export function thumbnailPage(doc: Y.Doc, frameId: string, opts: { width: number
   // Centered, or from the top when taller than the card. Percentages are of the unscaled body (the frame),
   // so this also works for frames whose height is only known after layout.
   const half = `${round(scale * 50)}%`;
-  const head = `<meta name="design-thumbnail" content="frame">
+  const head = `<meta name="forma-thumbnail" content="frame">
 <style>
 html { overflow: hidden; background: transparent; }
 body {

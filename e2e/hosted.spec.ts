@@ -1,5 +1,5 @@
 /**
- * Hosted mode (`design serve --data <dir>`), from source, on a fresh data folder: accounts,
+ * Hosted mode (`forma serve --data <dir>`), from source, on a fresh data folder: accounts,
  * files, share links (view/edit), live presence between two browsers, view-only enforcement,
  * request guards, the dashboard, and the remote MCP OAuth flow a connector (claude.ai, ChatGPT)
  * performs: discovery, dynamic client registration, PKCE authorization with consent, tokens,
@@ -21,14 +21,14 @@ import { FAKE_CLAUDE, freePort, scratchDir, SERVER_PKG } from "./support/server"
 /** A hosted server doesn't answer /api/info (that's per file, behind sign-in): ready once /login answers. */
 async function startHosted(data: string) {
   const port = await freePort();
-  const scratch = scratchDir("design-e2e-hosted");
+  const scratch = scratchDir("forma-e2e-hosted");
   const config = join(scratch, "cfg");
   mkdirSync(config, { recursive: true });
   const tsx = createRequire(join(SERVER_PKG, "package.json")).resolve("tsx/cli");
   const child = spawn(
     process.execPath,
     [tsx, join(SERVER_PKG, "src/cli.ts"), "serve", "--data", data, "--port", String(port), "--host", "127.0.0.1"],
-    { env: { ...process.env, DESIGN_CONFIG_DIR: config, DESIGN_CLAUDE_BIN: FAKE_CLAUDE }, stdio: ["ignore", "pipe", "pipe"] },
+    { env: { ...process.env, FORMA_CONFIG_DIR: config, FORMA_CLAUDE_BIN: FAKE_CLAUDE }, stdio: ["ignore", "pipe", "pipe"] },
   );
   let output = "";
   child.stdout.on("data", (d) => (output += String(d)));
@@ -62,7 +62,7 @@ async function startHosted(data: string) {
 }
 
 test("hosted mode: accounts, sharing, presence, OAuth MCP, dashboard", async ({ browser, out }, testInfo) => {
-  const data = join(scratchDir("design-e2e-hosted-data"), "data");
+  const data = join(scratchDir("forma-e2e-hosted-data"), "data");
   const server = await startHosted(data);
   const base = server.url;
   const port = server.port;
@@ -116,8 +116,8 @@ test("hosted mode: accounts, sharing, presence, OAuth MCP, dashboard", async ({ 
       const fileId = /\/d\/(\w+)/.exec(a.url())![1];
       await a.waitForSelector(".status.is-on");
       check(true, "a new file opens in the editor, live");
-      const fileDir = join(data, "files", `${fileId}.design`);
-      check(readdirSync(fileDir).includes("design.json"), "the file has its own design folder");
+      const fileDir = join(data, "files", `${fileId}.forma`);
+      check(readdirSync(fileDir).includes("forma.json"), "the file has its own design folder");
 
       // Wrong password is refused; bad origins are refused.
       const login = await fetch(`${base}/login`, {
@@ -167,7 +167,7 @@ test("hosted mode: accounts, sharing, presence, OAuth MCP, dashboard", async ({ 
         code_challenge: challenge,
         code_challenge_method: "S256",
         state: "xyz",
-        scope: "design",
+        scope: "forma",
         resource: `${base}/mcp`,
       })}`;
       let callback = "";

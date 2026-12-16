@@ -118,8 +118,8 @@ test("pages, variables, components, comments, chat, preview, versions, plugins @
     let phone = "";
     await test.step("pages", async () => {
       await page.getByRole("button", { name: "Add page" }).click();
-      await eventually(() => /"name": "Page 2"/.test(read("design.json")), "add page saves a second page to design.json");
-      pages = JSON.parse(read("design.json")).pages;
+      await eventually(() => /"name": "Page 2"/.test(read("forma.json")), "add page saves a second page to forma.json");
+      pages = JSON.parse(read("forma.json")).pages;
       const created = await tool("draw", {
         page: pages[1].id,
         html:
@@ -133,7 +133,7 @@ test("pages, variables, components, comments, chat, preview, versions, plugins @
         "frame created by an agent on the current page shows in layers",
       );
       await eventually(
-        () => read("design.json").includes(`"id": "${phone}"`) && read("design.json").includes(`"page": "${pages[1].id}"`),
+        () => read("forma.json").includes(`"id": "${phone}"`) && read("forma.json").includes(`"page": "${pages[1].id}"`),
         "frame entry records its page",
       );
       await page.locator(".page-btn", { hasText: "Page 1" }).click();
@@ -332,7 +332,7 @@ test("pages, variables, components, comments, chat, preview, versions, plugins @
     await test.step("built-in chat (fake model)", async () => {
       // Setup: with no key for the chosen provider, the panel asks for one instead of showing the composer.
       const aiKeys = ((await (await page.request.get(`${base}/api/settings`)).json()) as { ai: { keys: Record<string, boolean> } }).ai.keys;
-      check(!aiKeys.openai, "no OpenAI key saved yet (run the server with a scratch DESIGN_CONFIG_DIR)");
+      check(!aiKeys.openai, "no OpenAI key saved yet (run the server with a scratch FORMA_CONFIG_DIR)");
       await page.request.put(`${base}/api/settings`, { data: { ai: { provider: "openai" } } });
       await page.getByRole("button", { name: "AI chat" }).click();
       // The panel loads the settings first (and asks whether Claude Code is set up, which runs the fake `claude`).
@@ -598,10 +598,10 @@ test("pages, variables, components, comments, chat, preview, versions, plugins @
       check(/<p class="lead">Responsive<\/p>/.test(exported), "export_code gives agents the same clean code");
       const resources = await mcp.client.listResources();
       check(
-        resources.resources.some((r) => r.uri === `design://frames/${phone}.html`),
+        resources.resources.some((r) => r.uri === `forma://frames/${phone}.html`),
         "frames are listed as MCP resources",
       );
-      const res = await mcp.client.readResource({ uri: `design://frames/${phone}.html` });
+      const res = await mcp.client.readResource({ uri: `forma://frames/${phone}.html` });
       check(/<!doctype html>/.test(String((res.contents[0] as { text?: string }).text)), "a frame resource is a standalone HTML page");
     });
 

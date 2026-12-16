@@ -12,7 +12,7 @@
  */
 import { constraintsOf, measure, placeStyles } from "./constraints";
 import { writeGeometry } from "../state/styleTarget";
-import { frameInfo, getNode, isFrame, parentOf, updateFrame } from "@design/core";
+import { frameInfo, getNode, isFrame, parentOf, updateFrame } from "@forma/core";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { canEdit, useEditor, type Rect } from "../state/store";
 import { isAbsoluteEl, layerRect, scaleOf, unionRect, viewportEl } from "./geometry";

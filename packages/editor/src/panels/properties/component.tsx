@@ -31,7 +31,7 @@ import {
   PROP_VISIBLE_ATTR,
   type ComponentProp,
   type PropType,
-} from "@design/core";
+} from "@forma/core";
 import { addVariantToSelection, createComponentFromSelection, detachSelection, goToMain, resetSelection } from "../../commands/editing";
 import { doc, LOCAL, undoManager } from "../../state/doc";
 import { promptDialog } from "../../dialogs/ask";

@@ -1,6 +1,6 @@
 /**
  * Builds the desktop app into dist/ (what electron-builder packages, and what `electron .` runs):
- *   dist/main.js       the main process, with the design server (@design/core, designhtml) bundled in
+ *   dist/main.js       the main process, with the design server (@forma/core, @freeeranger/forma) bundled in
  *   dist/preload.cjs   the bridge the editor and its start page use
  *   dist/examples/     the example designs the start page offers
  *   dist/editor/       the editor build, served by the design server
@@ -22,7 +22,7 @@ const editor = resolve(root, "../editor");
 const dist = join(root, "dist");
 
 if (!process.argv.includes("--skip-editor")) execSync("npm run build", { cwd: editor, stdio: "inherit" });
-if (!existsSync(join(editor, "dist", "index.html"))) throw new Error("The editor isn't built (npm run build -w @design/editor).");
+if (!existsSync(join(editor, "dist", "index.html"))) throw new Error("The editor isn't built (npm run build -w @forma/editor).");
 
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
@@ -65,7 +65,7 @@ await build({
 // Preload scripts run sandboxed: one CommonJS file.
 await build({ ...common, entryPoints: [join(root, "src", "preload.ts")], outfile: join(dist, "preload.cjs"), format: "cjs" });
 
-for (const f of ["main.js", "data.trie", "preload.cjs", "editor/index.html", "plugins/design-plugin.js"]) {
+for (const f of ["main.js", "data.trie", "preload.cjs", "editor/index.html", "plugins/forma-plugin.js"]) {
   if (!existsSync(join(dist, f))) throw new Error(`Build is missing dist/${f}`);
 }
 console.log("desktop: built dist/");

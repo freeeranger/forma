@@ -9,7 +9,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { PixelGrid } from "./PixelGrid";
-import { frameInfo, frameOf, getNode, globalFrameCss, isBoard } from "@design/core";
+import { frameInfo, frameOf, getNode, globalFrameCss, isBoard } from "@forma/core";
 import { insertImageFile, zoomToFit } from "../commands/editing";
 import { doc, sendPresence } from "../state/doc";
 import { currentFrames } from "../state/page";
@@ -22,7 +22,7 @@ import { VectorOverlay } from "./VectorOverlay";
 import { ShapeOverlay } from "./ShapeOverlay";
 import { builderPointerDown } from "./shapeBuilder";
 import { penPointerDown, startVectorEdit, vectorDoubleClick, vectorPointerDown } from "./vector";
-import { attrsOf, isVectorShape } from "@design/core";
+import { attrsOf, isVectorShape } from "@forma/core";
 import {
   createTextAt,
   startDrawPolygon,

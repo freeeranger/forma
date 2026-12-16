@@ -1,5 +1,5 @@
 /** The page on screen and switching between pages (each page keeps its own camera). */
-import { framesOnPage } from "@design/core";
+import { framesOnPage } from "@forma/core";
 import { doc, sendPresence } from "./doc";
 import { useEditor, type Camera } from "./store";
 

@@ -26,7 +26,7 @@ import {
   type BoolOp,
   type MaskType,
   type Rects,
-} from "@design/core";
+} from "@forma/core";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { storeOutlines, systemFamilies } from "../state/geometry";
 import { canEdit, useEditor } from "../state/store";

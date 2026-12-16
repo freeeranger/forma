@@ -5,10 +5,10 @@
  * on Windows and Linux the title bar holds the menus, the theme and the interface scale. On Linux
  * with xdotool, real key presses check that a shortcut runs once and that typing isn't swallowed.
  *
- * Runs the built app (dist/) or a packaged one (DESIGN_DESKTOP_EXE=path to the executable).
+ * Runs the built app (dist/) or a packaged one (FORMA_DESKTOP_EXE=path to the executable).
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { _electron as electron, type ElectronApplication, expect, type Page, test } from "@playwright/test";
@@ -17,22 +17,22 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 const APP_DIR = resolve(import.meta.dirname, "..");
 const FAKE_CLAUDE = resolve(import.meta.dirname, "../../../e2e/fixtures/fake-claude.mjs");
-const scratch = (name: string) => mkdtempSync(join(tmpdir(), `design-desktop-${name}-`));
+const scratch = (name: string) => mkdtempSync(join(tmpdir(), `forma-desktop-${name}-`));
 
 function launch(data: string, args: string[] = [], extra: Record<string, string> = {}): Promise<ElectronApplication> {
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
     ...extra,
-    DESIGN_DESKTOP_DATA: data,
-    DESIGN_CONFIG_DIR: join(data, "config"),
-    DESIGN_NO_UPDATE_CHECK: "1",
-    DESIGN_CLAUDE_BIN: FAKE_CLAUDE,
+    FORMA_DESKTOP_DATA: data,
+    FORMA_CONFIG_DIR: join(data, "config"),
+    FORMA_NO_UPDATE_CHECK: "1",
+    FORMA_CLAUDE_BIN: FAKE_CLAUDE,
   };
   // CI machines and containers often block the user namespaces Chromium's sandbox needs.
   if (process.platform === "linux") env.ELECTRON_DISABLE_SANDBOX = "1";
   // On X, so xdotool and xclip reach the app (in a Wayland session it would open there instead).
   const flags = process.platform === "linux" && process.env.DISPLAY ? ["--ozone-platform=x11"] : [];
-  const exe = process.env.DESIGN_DESKTOP_EXE;
+  const exe = process.env.FORMA_DESKTOP_EXE;
   return electron.launch(exe ? { executablePath: exe, args: [...flags, ...args], env } : { args: [...flags, APP_DIR, ...args], env });
 }
 
@@ -77,14 +77,14 @@ const labels = (page: Page) => page.locator(".frame-label").allTextContents();
 
 test("a design in its window: MCP, pictures, menus, restart, the start window", async () => {
   const data = scratch("data");
-  const design = join(scratch("designs"), "Landing.design");
+  const design = join(scratch("designs"), "Landing.forma");
 
-  // A new folder name ending in .design: the app makes the design.
+  // A new folder name ending in .forma: the app makes the design.
   let app = await launch(data, [design]);
   let page = await designWindow(app);
   expect(await page.evaluate(() => document.documentElement.dataset.desktop)).toBe(process.platform);
-  expect(existsSync(join(design, "design.json"))).toBe(true);
-  expect(existsSync(join(design, ".design-lock.json"))).toBe(true);
+  expect(existsSync(join(design, "forma.json"))).toBe(true);
+  expect(existsSync(join(design, ".forma-lock.json"))).toBe(true);
 
   // An agent draws over the design's MCP endpoint, and gets a picture (the headless Chromium works).
   const client = await mcp(page);
@@ -114,7 +114,7 @@ test("a design in its window: MCP, pictures, menus, restart, the start window", 
   const url = page.url();
   await app.evaluate(({ app }) => app.quit());
   await app.close();
-  expect(existsSync(join(design, ".design-lock.json"))).toBe(false);
+  expect(existsSync(join(design, ".forma-lock.json"))).toBe(false);
 
   app = await launch(data);
   page = await designWindow(app);
@@ -124,7 +124,7 @@ test("a design in its window: MCP, pictures, menus, restart, the start window", 
   // Closing the last design's window closes the design and brings the start window back.
   await page.close();
   await expect.poll(() => app.windows().map((w) => new URL(w.url()).pathname)).toEqual(["/start"]);
-  await expect.poll(() => existsSync(join(design, ".design-lock.json"))).toBe(false);
+  await expect.poll(() => existsSync(join(design, ".forma-lock.json"))).toBe(false);
   // Closing that one quits (on Windows and Linux; a Mac app stays running).
   if (process.platform === "darwin") {
     await app.windows()[0].close();
@@ -216,10 +216,10 @@ test("designs: back to the start window, rename, duplicate, move to the trash, c
   const linux = process.platform === "linux";
   const home = linux ? join(homedir(), ".cache") : tmpdir();
   mkdirSync(home, { recursive: true });
-  const folder = mkdtempSync(join(home, "design-desktop-manage-"));
+  const folder = mkdtempSync(join(home, "forma-desktop-manage-"));
   leftovers.push(folder);
   const env: Record<string, string> = linux ? { XDG_DATA_HOME: join(folder, ".local") } : {};
-  const app = await launch(data, [join(folder, "Draft.design")], env);
+  const app = await launch(data, [join(folder, "Draft.forma")], env);
   let page = await designWindow(app);
   const client = await mcp(page);
   await call(client, "draw", {
@@ -229,7 +229,7 @@ test("designs: back to the start window, rename, duplicate, move to the trash, c
   await client.close();
   await expect.poll(() => labels(page)).toEqual(["Home"]);
   // Something the editor keeps per design in the browser, by its address.
-  await page.evaluate(() => localStorage.setItem(`design-chats:${location.pathname}`, "kept"));
+  await page.evaluate(() => localStorage.setItem(`forma-chats:${location.pathname}`, "kept"));
   const oldPath = new URL(page.url()).pathname;
 
   // All designs: the start window, with the design still open.
@@ -241,13 +241,13 @@ test("designs: back to the start window, rename, duplicate, move to the trash, c
   // Rename from the editor: the folder is renamed and the window opens it from there.
   await mainMenu(page, "Rename…");
   await answer(page, "Final");
-  await expect.poll(() => existsSync(join(folder, "Final.design", "design.json"))).toBe(true);
-  expect(existsSync(join(folder, "Draft.design"))).toBe(false);
+  await expect.poll(() => existsSync(join(folder, "Final.forma", "forma.json"))).toBe(true);
+  expect(existsSync(join(folder, "Draft.forma"))).toBe(false);
   page = await designWindow(app);
   expect(new URL(page.url()).pathname).not.toBe(oldPath);
   await expect.poll(() => labels(page)).toEqual(["Home"]);
   await expect(page.getByRole("button", { name: /, (main|design) menu$/ }).first()).toHaveAccessibleName(/^Final, /);
-  expect(await page.evaluate(() => localStorage.getItem(`design-chats:${location.pathname}`))).toBe("kept");
+  expect(await page.evaluate(() => localStorage.getItem(`forma-chats:${location.pathname}`))).toBe("kept");
   await expect(start.locator(".start-open")).toHaveText(["Final"]);
 
   // A name that can't be a folder name is caught in the dialog.
@@ -260,28 +260,28 @@ test("designs: back to the start window, rename, duplicate, move to the trash, c
   // Duplicate from the start window: a copy next to it, without the open design's lock.
   await startMenu(start, "Final", "Duplicate");
   await expect(start.locator(".start-open")).toHaveText(["Final copy", "Final"]);
-  expect(existsSync(join(folder, "Final copy.design", "design.json"))).toBe(true);
-  expect(existsSync(join(folder, "Final copy.design", ".design-lock.json"))).toBe(false);
+  expect(existsSync(join(folder, "Final copy.forma", "forma.json"))).toBe(true);
+  expect(existsSync(join(folder, "Final copy.forma", ".forma-lock.json"))).toBe(false);
 
   // Rename from the start window (F2 on a design), then move it to the trash.
   await start.locator(".start-open", { hasText: "Final copy" }).focus();
   await start.keyboard.press("F2");
   await answer(start, "Spare");
   await expect(start.locator(".start-open")).toHaveText(["Spare", "Final"]);
-  expect(existsSync(join(folder, "Spare.design", "design.json"))).toBe(true);
+  expect(existsSync(join(folder, "Spare.forma", "forma.json"))).toBe(true);
   await startMenu(start, "Spare", `Move to ${process.platform === "win32" ? "Recycle Bin" : "Trash"}`);
   await start
     .getByRole("alertdialog")
     .getByRole("button", { name: /^Move to/ })
     .click();
   await expect(start.locator(".start-open")).toHaveText(["Final"]);
-  expect(existsSync(join(folder, "Spare.design"))).toBe(false);
+  expect(existsSync(join(folder, "Spare.forma"))).toBe(false);
 
   // Close design: its window closes; the start window stays.
   await mainMenu(page, "Close design");
   await expect.poll(() => app.windows().map((w) => new URL(w.url()).pathname)).toEqual(["/start"]);
   // The design closes after its window does: pending writes finish, then its folder is unlocked.
-  await expect.poll(() => existsSync(join(folder, "Final.design", ".design-lock.json"))).toBe(false);
+  await expect.poll(() => existsSync(join(folder, "Final.forma", ".forma-lock.json"))).toBe(false);
   await app.evaluate(({ app }) => app.quit());
   await app.close();
 });
@@ -289,7 +289,7 @@ test("designs: back to the start window, rename, duplicate, move to the trash, c
 test("title bar: its menus, the theme and the interface scale", async () => {
   test.skip(process.platform === "darwin", "a Mac keeps its own title bar");
   const data = scratch("look");
-  const design = join(scratch("designs"), "Look.design");
+  const design = join(scratch("designs"), "Look.forma");
   let app = await launch(data, [design]);
   let page = await designWindow(app);
   const bar = page.locator("header.titlebar");
@@ -356,7 +356,7 @@ const xdotool =
 test("keys: a shortcut runs once, typing isn't swallowed, the menu's own shortcuts work", async () => {
   test.skip(!xdotool, "needs Linux with X and xdotool");
   const data = scratch("keys");
-  const design = join(scratch("designs"), "Keys.design");
+  const design = join(scratch("designs"), "Keys.forma");
   const app = await launch(data, [design]);
   const page = await designWindow(app);
   const client = await mcp(page);
@@ -400,7 +400,7 @@ test("a middle click doesn't paste the primary selection (the last text selected
   // xclip stays on to serve the selection, so it mustn't hold our pipes open.
   execFileSync("xclip", ["-selection", "primary"], { input: "pasted", stdio: ["pipe", "ignore", "ignore"] });
   const data = scratch("middle");
-  const app = await launch(data, [join(scratch("designs"), "Middle.design")]);
+  const app = await launch(data, [join(scratch("designs"), "Middle.forma")]);
   const page = await designWindow(app);
   await page.keyboard.press("Control+k");
   const field = page.getByPlaceholder("Search commands, pages and frames");
@@ -412,5 +412,20 @@ test("a middle click doesn't paste the primary selection (the last text selected
   await page.waitForTimeout(500);
   await expect(field).toHaveValue("");
   await app.evaluate(({ app }) => app.quit());
+  await app.close();
+});
+
+test("a design from before Forma (.design, design.json) opens and becomes .forma", async () => {
+  const data = scratch("old");
+  const folder = scratch("designs");
+  const old = join(folder, "Old.design");
+  cpSync(join(APP_DIR, "examples", "4 Pricing.forma"), old, { recursive: true });
+  renameSync(join(old, "forma.json"), join(old, "design.json"));
+  const app = await launch(data, [old]);
+  const page = await designWindow(app);
+  await expect.poll(() => labels(page).then((l) => l.length)).toBeGreaterThan(0);
+  expect(existsSync(old)).toBe(false);
+  expect(existsSync(join(folder, "Old.forma", "forma.json"))).toBe(true);
+  expect(existsSync(join(folder, "Old.forma", "design.json"))).toBe(false);
   await app.close();
 });

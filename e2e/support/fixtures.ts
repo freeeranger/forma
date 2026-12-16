@@ -36,10 +36,10 @@ export async function mcpClient(url: string, name = "claude-code") {
   return { client, call, raw };
 }
 
-/** Wait until the editor and server agree and the view is still (`window.__designSettled`, editor/src/doc.ts). */
+/** Wait until the editor and server agree and the view is still (`window.__formaSettled`, editor/src/doc.ts). */
 export async function settle(page: Page) {
   await page.evaluate(async () => {
-    const fn = (window as unknown as { __designSettled?: () => Promise<void> }).__designSettled;
+    const fn = (window as unknown as { __formaSettled?: () => Promise<void> }).__formaSettled;
     if (fn) await fn();
   });
 }

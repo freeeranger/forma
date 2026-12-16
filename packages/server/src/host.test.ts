@@ -7,14 +7,14 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { WebSocket } from "ws";
-import { createFrame } from "@design/core";
+import { createFrame } from "@forma/core";
 
-const tmp = () => mkdtempSync(join(tmpdir(), "design-host-test-"));
-process.env.DESIGN_CONFIG_DIR = tmp();
+const tmp = () => mkdtempSync(join(tmpdir(), "forma-host-test-"));
+process.env.FORMA_CONFIG_DIR = tmp();
 // A stand-in editor build, so these tests don't need the real one (unit tests run before the build).
 const editor = tmp();
 writeFileSync(join(editor, "index.html"), '<!doctype html><div id="root"></div>');
-process.env.DESIGN_EDITOR_DIST = editor;
+process.env.FORMA_EDITOR_DIST = editor;
 // Loaded after: the server reads where the editor is when it loads.
 const { shimTarget } = await import("./chat/claudeBin");
 const { DesignHost, designId } = await import("./host");
@@ -70,8 +70,8 @@ function hello(url: string): Promise<{ type: string; name: string; mcpUrl: strin
 
 test("desktop host: several designs on one port, each under /d/<id>, local pages only", async () => {
   const root = tmp();
-  const a = join(root, "Alpha.design");
-  const b = join(root, "Beta.design");
+  const a = join(root, "Alpha.forma");
+  const b = join(root, "Beta.forma");
   await seed(a, "Alpha home");
   await seed(b, "Beta home");
 
@@ -141,11 +141,11 @@ test("desktop host: a new design's id is the same before its folder exists and a
   const root = tmp();
   mkdirSync(join(root, "real"));
   symlinkSync(join(root, "real"), join(root, "link"), "dir");
-  const dir = join(root, "link", "New.design");
+  const dir = join(root, "link", "New.forma");
   const before = designId(dir);
   mkdirSync(dir);
   assert.equal(designId(dir), before);
-  assert.equal(designId(join(root, "real", "New.design")), before);
+  assert.equal(designId(join(root, "real", "New.forma")), before);
 });
 
 test("desktop host: the next port when the first is taken", async () => {
@@ -185,8 +185,8 @@ test("claude on Windows: an npm .cmd shim runs its script with node, or its .exe
 
 test("desktop host: start page thumbnails only for the folders the app lists", async () => {
   const root = tmp();
-  const a = join(root, "Alpha.design");
-  const empty = join(root, "Empty.design");
+  const a = join(root, "Alpha.forma");
+  const empty = join(root, "Empty.forma");
   await seed(a, "Alpha home");
   mkdirSync(join(a, "assets"), { recursive: true });
   writeFileSync(join(a, "assets", "dot.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
@@ -203,7 +203,7 @@ test("desktop host: start page thumbnails only for the folders the app lists", a
     assert.match(html, /<base href="\/start\/alpha\/frames\/">/);
     assert.match(await (await get("/start/empty/thumbnail")).text(), /content="empty"/);
     assert.equal((await get("/start/alpha/assets/dot.svg")).status, 200);
-    assert.equal((await get("/start/alpha/assets/..%2Fdesign.json")).status, 404);
+    assert.equal((await get("/start/alpha/assets/..%2Fforma.json")).status, 404);
     assert.equal((await get("/start/other/thumbnail")).status, 404);
     // An open design's thumbnail comes from its live doc.
     await host.openDesign(a);

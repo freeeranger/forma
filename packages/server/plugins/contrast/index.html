@@ -18,7 +18,7 @@
 <body>
 <p>Select text layers (or containers) to check their contrast.</p>
 <ul id="results"></ul>
-<script src="design-plugin.js"></script>
+<script src="forma-plugin.js"></script>
 <script>
   const parse = (c) => {
     const m = /rgba?\(([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:[ ,/]+([\d.]+%?))?\)/.exec(c || "");
@@ -42,8 +42,8 @@
   /** The background a layer sits on: the nearest opaque-ish ancestor background, composited. */
   async function backgroundOf(id) {
     const layers = [];
-    for (let cur = id; cur; cur = await design.getParent(cur)) {
-      const { "background-color": bg } = await design.getRendered(cur, ["background-color"]);
+    for (let cur = id; cur; cur = await forma.getParent(cur)) {
+      const { "background-color": bg } = await forma.getRendered(cur, ["background-color"]);
       const c = parse(bg);
       if (c && c[3] > 0) layers.push(c);
       if (c && c[3] >= 1) break;
@@ -54,9 +54,9 @@
   async function textLayers(ids) {
     const out = [];
     const walk = async (id, depth) => {
-      const n = await design.getNode(id);
+      const n = await forma.getNode(id);
       if (n.type !== "element") return;
-      const kids = await Promise.all(n.children.map((c) => design.getNode(c)));
+      const kids = await Promise.all(n.children.map((c) => forma.getNode(c)));
       if (kids.some((k) => k.type === "text")) out.push(n);
       if (depth < 6) for (const k of kids) if (k.type === "element") await walk(k.id, depth + 1);
     };
@@ -67,9 +67,9 @@
   async function refresh() {
     const list = document.getElementById("results");
     try {
-      const nodes = await textLayers(await design.getSelection());
+      const nodes = await textLayers(await forma.getSelection());
       const rows = await Promise.all(nodes.map(async (n) => {
-        const r = await design.getRendered(n.id, ["color", "font-size", "font-weight"]);
+        const r = await forma.getRendered(n.id, ["color", "font-size", "font-weight"]);
         const bg = await backgroundOf(n.id);
         const fg = over(parse(r.color) || [0, 0, 0, 1], bg);
         const size = parseFloat(r["font-size"]);
@@ -89,7 +89,7 @@
           <span class="${aaa ? "ok" : "bad"}">AAA ${aaa ? "pass" : "fail"}</span>${large ? " · large text" : ""}</div></div>`;
         const name = li.querySelector(".name");
         name.textContent = n.name;
-        name.onclick = () => design.setSelection([n.id]);
+        name.onclick = () => forma.setSelection([n.id]);
         list.append(li);
       }
       if (!rows.length) list.innerHTML = "";
@@ -97,8 +97,8 @@
       list.textContent = e.message;
     }
   }
-  design.on("selectionchange", refresh);
-  design.on("documentchange", () => {
+  forma.on("selectionchange", refresh);
+  forma.on("documentchange", () => {
     clearTimeout(window.t);
     window.t = setTimeout(refresh, 300);
   });

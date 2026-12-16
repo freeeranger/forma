@@ -1,11 +1,11 @@
 /**
  * Per-person settings: the AI provider for the built-in chat (with API keys)
  * and a Figma token for imports. Stored outside design folders so keys never
- * end up in a repository: ~/.config/design/settings.json in local mode, the
+ * end up in a repository: ~/.config/forma/settings.json in local mode, the
  * user's folder in hosted mode. Files are written readable by the owner only.
  * Keys never go back to the browser; the editor only learns which are set.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync } from "node:fs";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -69,7 +69,19 @@ export const DEFAULT_LOCAL_URL = "http://localhost:11434/v1";
 const defaults = (): Settings => ({ ai: { provider: "anthropic", models: {}, keys: {}, localUrl: DEFAULT_LOCAL_URL, access: "design" } });
 
 export function configDir(): string {
-  return process.env.DESIGN_CONFIG_DIR ?? join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "design");
+  if (process.env.FORMA_CONFIG_DIR) return process.env.FORMA_CONFIG_DIR;
+  const base = process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config");
+  const dir = join(base, "forma");
+  // Settings from before the app was called Forma move over once.
+  const old = join(base, "design");
+  if (!existsSync(dir) && existsSync(join(old, "settings.json"))) {
+    try {
+      renameSync(old, dir);
+    } catch {
+      return old;
+    }
+  }
+  return dir;
 }
 
 export class SettingsStore {

@@ -15,7 +15,7 @@ import {
   variantOf,
   variantProps,
   variantsOf,
-} from "@design/core";
+} from "@forma/core";
 import { lines, text, tool } from "./registry";
 import { requireLayer } from "./shared";
 

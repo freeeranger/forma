@@ -15,7 +15,7 @@ import {
   STATES,
   type OverrideKey,
   type StateKey,
-} from "@design/core";
+} from "@forma/core";
 import { doc, LOCAL, undoManager } from "../../state/doc";
 import { useEditor } from "../../state/store";
 import { breakpointPart, setStyleTarget, statePart, withParts } from "../../state/styleTarget";

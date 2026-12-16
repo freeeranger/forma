@@ -3,7 +3,7 @@
  * simplify) on vectors, polygons, stars and booleans, and a mask group's type.
  */
 import { Blend, CornerUpRight, Scan, Spline, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Waves } from "@/ui/icons";
-import { attrsOf, formatRadii, getNode, parseRadii, setAttributes, type BoolOp } from "@design/core";
+import { attrsOf, formatRadii, getNode, parseRadii, setAttributes, type BoolOp } from "@forma/core";
 import { doc, LOCAL, undoManager } from "../../state/doc";
 import { flattenSelection, isMaskLayer, releaseMaskSelection, setBooleanOp } from "../../commands/shapes";
 import { useEditor } from "../../state/store";

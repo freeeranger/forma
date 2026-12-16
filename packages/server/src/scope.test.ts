@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as Y from "yjs";
-import { draw, getNode, moveNodes, pasteHTML, deleteNodes, serializeForClipboard, setStyles, setText } from "@design/core";
+import { draw, getNode, moveNodes, pasteHTML, deleteNodes, serializeForClipboard, setStyles, setText } from "@forma/core";
 import { AgentOrigin } from "./agent";
 import { inScope, scopeContext, scopeOf, watchScope } from "./chat/scope";
 

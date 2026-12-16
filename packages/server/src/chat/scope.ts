@@ -22,7 +22,7 @@ import {
   reader,
   serialize,
   type YNode,
-} from "@design/core";
+} from "@forma/core";
 import { AgentOrigin } from "../agent";
 
 /** The selection's roots: layers that still exist, minus ones inside another selected layer. */

@@ -1,7 +1,7 @@
 /** A comment thread (popover on the canvas and the comments panel) and the composer for new comments. */
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Bot, Check, RotateCcw, Trash2 } from "@/ui/icons";
-import { addComment, deleteComment, layerName, getNode, mentionsAI, replyToComment, resolveComment, type Comment } from "@design/core";
+import { addComment, deleteComment, layerName, getNode, mentionsAI, replyToComment, resolveComment, type Comment } from "@forma/core";
 import { doc, LOCAL } from "../../state/doc";
 import { canEdit, useEditor, type DraftComment } from "../../state/store";
 import { askChat } from "../chat/store";

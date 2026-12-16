@@ -1,8 +1,8 @@
 /**
  * A design on disk: a folder of plain HTML/CSS files, git-friendly.
  *
- *   my-app.design/
- *     design.json      pages, frame order and canvas positions
+ *   my-app.forma/
+ *     forma.json      pages, frame order and canvas positions
  *     tokens.css       design tokens (CSS variables), shared by all frames
  *     comments.json    canvas comments (only once there are any)
  *     frames/*.html    one file per frame
@@ -15,6 +15,7 @@
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { upgradeManifest } from "./format";
 import { basename, dirname, join, relative } from "node:path";
 import { watch, type FSWatcher } from "chokidar";
 import * as Y from "yjs";
@@ -46,7 +47,7 @@ import {
   updateFrame,
   type Comment,
   type PageInfo,
-} from "@design/core";
+} from "@forma/core";
 
 export const DISK = "disk";
 
@@ -84,13 +85,14 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
   }
 
   get name() {
-    return basename(this.dir).replace(/\.design$/, "");
+    return basename(this.dir).replace(/\.forma$/, "");
   }
 
   async open(opts: { watch?: boolean } = {}) {
     await mkdir(join(this.dir, "frames"), { recursive: true });
+    upgradeManifest(this.dir);
     if (!existsSync(join(this.dir, "tokens.css"))) await this.write("tokens.css", DEFAULT_TOKENS);
-    if (!existsSync(join(this.dir, "design.json"))) await this.write("design.json", designJson({ version: 2, pages: [], frames: [] }));
+    if (!existsSync(join(this.dir, "forma.json"))) await this.write("forma.json", formaJson({ version: 2, pages: [], frames: [] }));
 
     const tokens = await readFile(join(this.dir, "tokens.css"), "utf8");
     this.lastWritten.set("tokens.css", tokens);
@@ -111,8 +113,8 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
   }
 
   private async readDesignJson(): Promise<DesignJson> {
-    const raw = await readFile(join(this.dir, "design.json"), "utf8");
-    this.lastWritten.set("design.json", raw);
+    const raw = await readFile(join(this.dir, "forma.json"), "utf8");
+    this.lastWritten.set("forma.json", raw);
     const json = JSON.parse(raw) as Partial<DesignJson> & { version?: number };
     return {
       version: 2,
@@ -121,7 +123,7 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
     };
   }
 
-  /** Make the doc's page list match design.json (ids and names, in order). */
+  /** Make the doc's page list match forma.json (ids and names, in order). */
   private applyPages(pages: PageInfo[]) {
     if (!pages.length) return;
     const current = listPages(this.doc);
@@ -248,7 +250,7 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
       this.lastWritten.delete(file);
       await unlink(join(this.dir, file)).catch(() => {});
     }
-    await this.write("design.json", designJson({ version: 2, pages: listPages(this.doc), frames: entries }));
+    await this.write("forma.json", formaJson({ version: 2, pages: listPages(this.doc), frames: entries }));
     await this.write("tokens.css", tokensCss(this.doc));
     if (briefText(this.doc) || this.lastWritten.has("design.md")) await this.write("design.md", briefText(this.doc));
     if (commentsOf(this.doc).size || this.lastWritten.has("comments.json")) {
@@ -257,7 +259,7 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
     this.emit("saved");
   }
 
-  /** Write each changed frame's file (and new frames' files); list every frame for design.json. */
+  /** Write each changed frame's file (and new frames' files); list every frame for forma.json. */
   private async writeFrames(frames: string[], entries: FrameEntry[], usedFiles: Set<string>, dirty: Set<string> | null) {
     for (const id of frames) {
       if (!getNode(this.doc, id)) continue;
@@ -354,11 +356,11 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
       } else if (rel === "design.md" && content !== null) {
         this.tookOutside(rel, content);
         setBrief(this.doc, content, DISK);
-      } else if (rel === "design.json" && content !== null) {
+      } else if (rel === "forma.json" && content !== null) {
         await this.reconcileDesignJson();
       } else if (rel.startsWith("frames/") && rel.endsWith(".html")) {
         const id = [...this.fileFor].find(([, f]) => f === rel)?.[0];
-        if (!id) return; // not referenced by design.json (yet)
+        if (!id) return; // not referenced by forma.json (yet)
         if (content === null) {
           deleteNodes(this.doc, [id], DISK);
           this.fileFor.delete(id);
@@ -414,4 +416,4 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
   }
 }
 
-const designJson = (d: DesignJson) => `${JSON.stringify(d, null, 2)}\n`;
+const formaJson = (d: DesignJson) => `${JSON.stringify(d, null, 2)}\n`;

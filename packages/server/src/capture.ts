@@ -23,7 +23,7 @@
  * `allowPrivate` is set.
  */
 import type { BrowserContext, Page, Response } from "playwright";
-import { BREAKPOINTS, FRAME_BASE_CSS, STATES } from "@design/core";
+import { BREAKPOINTS, FRAME_BASE_CSS, STATES } from "@forma/core";
 import { getBrowser } from "./render";
 import { copyFonts, type SaveFont } from "./fontcopy";
 import { assertPublicUrl, isPublicHost } from "./net";

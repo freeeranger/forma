@@ -29,7 +29,7 @@ export function PluginPanel() {
       handlePluginMessage(e.source as Window, e.data, host);
     };
     window.addEventListener("message", onMessage);
-    const post = (event: string) => frame.current?.contentWindow?.postMessage({ source: "design", event }, "*");
+    const post = (event: string) => frame.current?.contentWindow?.postMessage({ source: "forma", event }, "*");
     let last = useEditor.getState().selection;
     let lastVersion = useEditor.getState().version;
     const unsub = useEditor.subscribe((s) => {

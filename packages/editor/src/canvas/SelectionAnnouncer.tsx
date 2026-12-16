@@ -1,6 +1,6 @@
 /** Tells screen readers what got selected (the canvas itself is visual only). */
 import { useEffect, useState } from "react";
-import { frameOf, getNode, layerName, isBoard } from "@design/core";
+import { frameOf, getNode, layerName, isBoard } from "@forma/core";
 import { doc } from "../state/doc";
 import { useEditor } from "../state/store";
 import { tagOf } from "./selection";

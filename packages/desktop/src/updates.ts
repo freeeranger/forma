@@ -27,7 +27,7 @@ export function newer(candidate: string, current: string): boolean {
 
 async function latest(): Promise<Update | null> {
   const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
-    headers: { accept: "application/vnd.github+json", "user-agent": "design-desktop" },
+    headers: { accept: "application/vnd.github+json", "user-agent": "forma-desktop" },
     signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) return null;
@@ -53,7 +53,7 @@ export class Updates {
 
   /** Check now and then daily. */
   start() {
-    if (process.env.DESIGN_NO_UPDATE_CHECK) return;
+    if (process.env.FORMA_NO_UPDATE_CHECK) return;
     void this.check(false);
     this.timer = setInterval(() => void this.check(false), DAY);
     this.timer.unref();

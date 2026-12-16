@@ -22,7 +22,7 @@ const CODE_TTL = 10 * 60 * 1000;
 const ACCESS_TTL = 60 * 60 * 1000;
 const REFRESH_TTL = 60 * 86_400_000;
 const PENDING_TTL = 15 * 60 * 1000;
-export const SCOPE = "design";
+export const SCOPE = "forma";
 
 type Pending = { clientId: string; params: SerializedParams; expires: number };
 type SerializedParams = { state?: string; scopes?: string[]; codeChallenge: string; redirectUri: string; resource?: string };

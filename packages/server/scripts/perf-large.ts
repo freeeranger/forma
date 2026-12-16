@@ -1,7 +1,7 @@
 /**
  * Timings on a very large design (not a pass/fail e2e suite; budgets are generous so it only fails on big regressions):
  *   npx tsx packages/server/scripts/perf-large.ts <port> <scratch-dir> [out-dir] [--frames 200] [--layers 10000] [--pages 25] [--trace]
- * Generates designs with gen-large.ts and starts its own server (DESIGN_EDITOR_DIST picks the editor build).
+ * Generates designs with gen-large.ts and starts its own server (FORMA_EDITOR_DIST picks the editor build).
  * Part 1, one page with every frame: load, pan and zoom, selecting (canvas, Layers panel, marquee), moving,
  * property edits, typing, the Layers panel tree, an MCP agent editing 50 layers with Follow AI on, save,
  * outline and search, memory; then checks that the windowed Layers tree still behaves (keys, reveal, rename).
@@ -41,8 +41,8 @@ let server: ChildProcess | null = null;
 async function startServer(dir: string) {
   const env = {
     ...process.env,
-    DESIGN_CONFIG_DIR: join(scratch, "cfg"),
-    DESIGN_CLAUDE_BIN: join(import.meta.dirname, "../../../e2e/fixtures/fake-claude.mjs"), // never the real `claude`
+    FORMA_CONFIG_DIR: join(scratch, "cfg"),
+    FORMA_CLAUDE_BIN: join(import.meta.dirname, "../../../e2e/fixtures/fake-claude.mjs"), // never the real `claude`
   };
   const t0 = performance.now();
   server = spawn(process.execPath, [tsx, cli, dir, "--port", port], { env, stdio: ["ignore", "ignore", "inherit"] });
@@ -190,7 +190,7 @@ async function connectMcp() {
 }
 
 // ================= Part 1: one big page =================
-const dir1 = join(scratch, "big.design");
+const dir1 = join(scratch, "big.forma");
 const big: LargeDesign = generateLarge(dir1, { frames: FRAMES, layers: LAYERS });
 console.log(`\n# One page: ${big.frames} frames, ${big.layers} layers`);
 report({ name: "server start (load design)", ms: await startServer(dir1), budget: 15_000 });
@@ -427,7 +427,7 @@ console.log(`  server memory: ${rssMB()} MB`);
 await stopServer();
 
 // ================= Part 2: many pages =================
-const dir2 = join(scratch, "pages.design");
+const dir2 = join(scratch, "pages.forma");
 const paged = generateLarge(dir2, { frames: FRAMES, layers: LAYERS, pages: PAGES });
 console.log(`\n# ${paged.pages} pages: ${paged.frames} frames, ${paged.layers} layers`);
 report({ name: "server start (load design)", ms: await startServer(dir2), budget: 15_000 });

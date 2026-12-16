@@ -8,7 +8,7 @@
  */
 import { deflateRawSync } from "node:zlib";
 import type { Request, Response } from "express";
-import { getNode, layerName } from "@design/core";
+import { getNode, layerName } from "@forma/core";
 import { withView, type ViewSource } from "./view";
 
 export type ExportFormat = "png" | "jpg" | "pdf";

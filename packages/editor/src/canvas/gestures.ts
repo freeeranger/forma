@@ -31,7 +31,7 @@ import {
   setStyles,
   styleOf,
   updateFrame,
-} from "@design/core";
+} from "@forma/core";
 import { doc, LOCAL, sendPresence, undoManager } from "../state/doc";
 import { useEditor, useOverlay, type Rect } from "../state/store";
 import {
@@ -58,7 +58,7 @@ import { startTextEdit } from "./textEdit";
 import { currentFrames } from "../state/page";
 import { duplicateInPlace, revealSelection } from "../commands/editing";
 import { setGesture } from "./shield";
-import { lineGeometry, lineHTML, polygonPath, serializePath, starPath, vectorHTML } from "@design/core";
+import { lineGeometry, lineHTML, polygonPath, serializePath, starPath, vectorHTML } from "@forma/core";
 import { lineEndsOnScreen } from "./selection";
 import { constraintsOf, measure, placeStyles } from "./constraints";
 import { writeGeometry } from "../state/styleTarget";
@@ -397,7 +397,7 @@ function startReorder(e: ReactPointerEvent, ids0: string[], copy: boolean) {
       ids = copiesOf(ids);
       moving = new Set(ids);
     }
-    for (const id of ids) elementFor(id)?.classList.add("design-dragging");
+    for (const id of ids) elementFor(id)?.classList.add("forma-dragging");
   };
   track(
     e,
@@ -409,7 +409,7 @@ function startReorder(e: ReactPointerEvent, ids0: string[], copy: boolean) {
     },
     () => {
       setGesture("is-dragging", false);
-      for (const id of ids) elementFor(id)?.classList.remove("design-dragging");
+      for (const id of ids) elementFor(id)?.classList.remove("forma-dragging");
       if (!drop) return;
       try {
         moveNodes(doc, ids, drop.parent, drop.index, LOCAL, { insertionPoint: true });

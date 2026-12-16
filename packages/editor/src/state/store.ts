@@ -1,4 +1,4 @@
-import type { OverrideKey } from "@design/core";
+import type { OverrideKey } from "@forma/core";
 import type { SnapDraw } from "../canvas/snapping";
 import { create } from "zustand";
 import type { Features } from "../lib/api";
@@ -62,7 +62,7 @@ export const PANEL_DEFAULTS: Panels = {
 };
 export const PANEL_LIMITS = { left: [180, 480], right: [240, 480], chat: [280, 640] } as const;
 
-const FOLLOW_KEY = "design-follow-ai";
+const FOLLOW_KEY = "forma-follow-ai";
 function loadFollowAI(): boolean {
   try {
     // On unless turned off: while prompting you almost always want to watch (it pauses when you move the view).
@@ -81,7 +81,7 @@ export function setFollowAI(on: boolean) {
 }
 
 /** View toggles that outlast a reload (outline mode is a quick check, so it doesn't). */
-const VIEW_KEY = "design-view";
+const VIEW_KEY = "forma-view";
 type View = { rulers: boolean; pixelGrid: boolean };
 function loadView(): View {
   const view = { rulers: false, pixelGrid: true };
@@ -97,7 +97,7 @@ function loadView(): View {
   return view;
 }
 
-const PANELS_KEY = "design-panels";
+const PANELS_KEY = "forma-panels";
 function loadPanels(): Panels {
   try {
     const saved = JSON.parse(localStorage.getItem(PANELS_KEY) ?? "null") as Partial<Panels> | null;

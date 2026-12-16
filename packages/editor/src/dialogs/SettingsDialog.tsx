@@ -732,7 +732,7 @@ function AgentsPage({ hosted }: { hosted: boolean }) {
     };
   }, [hosted]);
 
-  const desktopConfig = JSON.stringify({ mcpServers: { design: { command: "npx", args: ["designhtml", "mcp-stdio", mcpUrl] } } });
+  const desktopConfig = JSON.stringify({ mcpServers: { forma: { command: "npx", args: ["@freeeranger/forma", "mcp-stdio", mcpUrl] } } });
   return (
     <>
       {!hosted &&
@@ -764,7 +764,7 @@ function AgentsPage({ hosted }: { hosted: boolean }) {
         ) : (
           <>
             <Row title="Claude Code" below>
-              <CopyBox code={`claude mcp add --transport http design ${mcpUrl}`} lang="shell" label="the command" />
+              <CopyBox code={`claude mcp add --transport http forma ${mcpUrl}`} lang="shell" label="the command" />
             </Row>
             <Row title="Other MCP clients" below>
               <CopyBox code={mcpUrl} lang="text" label="the address" />

@@ -1,5 +1,5 @@
 import { guideShapes } from "./guides";
-import { childrenOf, frameOf, getNode, isFrame, pageGuides, parentOf, isBoard } from "@design/core";
+import { childrenOf, frameOf, getNode, isFrame, pageGuides, parentOf, isBoard } from "@forma/core";
 import { doc } from "../state/doc";
 import { useEditor, type Rect } from "../state/store";
 import { elementFor } from "./renderer";

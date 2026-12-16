@@ -1,5 +1,5 @@
 /**
- * Compiles the server (with @design/core bundled in) to dist/cli.js and copies
+ * Compiles the server (with @forma/core bundled in) to dist/cli.js and copies
  * the editor build to dist/editor, so the published package runs on plain Node.
  *   npx tsx scripts/build.ts
  */
@@ -37,4 +37,4 @@ await build({
   logLevel: "info",
 });
 if (!existsSync(join(dist, "editor", "index.html"))) throw new Error("editor build missing");
-if (!existsSync(join(dist, "plugins", "design-plugin.js"))) throw new Error("plugins missing");
+if (!existsSync(join(dist, "plugins", "forma-plugin.js"))) throw new Error("plugins missing");

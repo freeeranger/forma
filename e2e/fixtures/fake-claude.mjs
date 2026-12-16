@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * A stand-in for the `claude` CLI in tests (DESIGN_CLAUDE_BIN). It answers
+ * A stand-in for the `claude` CLI in tests (FORMA_CLAUDE_BIN). It answers
  * --version and `auth status`, and for -p speaks Claude Code's stream-json:
  * it calls the design's MCP server from --mcp-config (with its headers, like
  * the real one) and streams text, a tool call and a result.
@@ -66,13 +66,13 @@ const retried = /discarded your previous reply/.test(prompt);
 const session = flag("--resume") ?? randomUUID();
 const base = { session_id: session, parent_tool_use_id: null };
 const config = JSON.parse(flag("--mcp-config"));
-const server = config.mcpServers.design;
+const server = config.mcpServers.forma;
 out({
   type: "system",
   subtype: "init",
   ...base,
   tools: [],
-  mcp_servers: [{ name: "design", status: "connected" }],
+  mcp_servers: [{ name: "forma", status: "connected" }],
   model: flag("--model") ?? "claude-fake",
 });
 
@@ -121,7 +121,7 @@ await client.connect(new StreamableHTTPClientTransport(new URL(server.url), { re
 let n = 0;
 const call = async (name, input) => {
   const id = `toolu_${++n}`;
-  out({ type: "assistant", ...base, message: { content: [{ type: "tool_use", id, name: `mcp__design__${name}`, input }] } });
+  out({ type: "assistant", ...base, message: { content: [{ type: "tool_use", id, name: `mcp__forma__${name}`, input }] } });
   const r = await client.callTool({ name, arguments: input });
   out({ type: "user", ...base, message: { content: [{ type: "tool_result", tool_use_id: id, is_error: !!r.isError, content: r.content }] } });
   return r.content.map((c) => c.text ?? "").join("\n");
@@ -133,7 +133,7 @@ if (prompt.includes("RUN-COMMAND")) {
   const tool = flag("--permission-prompt-tool");
   let allowed = args.includes("--dangerously-skip-permissions");
   if (tool) {
-    const r = await client.callTool({ name: tool.replace(/^mcp__design__/, ""), arguments: { tool_name: "Bash", input, tool_use_id: id } });
+    const r = await client.callTool({ name: tool.replace(/^mcp__forma__/, ""), arguments: { tool_name: "Bash", input, tool_use_id: id } });
     allowed = JSON.parse(r.content[0].text).behavior === "allow";
   }
   out({ type: "user", ...base, message: { content: [{ type: "tool_result", tool_use_id: id, is_error: !allowed, content: allowed ? "hi" : "denied" }] } });

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as Y from "yjs";
-import { createFrame, framesOf, listPages, setStyles, setTokensCss, tokensCss } from "@design/core";
+import { createFrame, framesOf, listPages, setStyles, setTokensCss, tokensCss } from "@forma/core";
 import { AgentHistory, AgentOrigin, AgentTasks } from "./agent";
 import { createServer } from "node:http";
 import { isPrivateAddress, assertPublicUrl, fetchPublic } from "./net";
@@ -19,16 +19,16 @@ import { applySnapshot, snapshotDoc, VersionStore } from "./versions";
 import { DesignOAuth } from "./hosted/oauth";
 import type { Workspace } from "./workspace";
 
-const tmp = () => mkdtempSync(join(tmpdir(), "design-test-"));
+const tmp = () => mkdtempSync(join(tmpdir(), "forma-test-"));
 
-test("store: saves pages, frames, tokens; reloads them; migrates v1 design.json", async () => {
+test("store: saves pages, frames, tokens; reloads them; migrates v1 forma.json", async () => {
   const dir = tmp();
   const store = new DesignStore(dir);
   await store.open({ watch: false });
   createFrame(store.doc, { name: "Home", html: "<p>Hi</p>" }, "t");
   setTokensCss(store.doc, ":root { --x: 1px; }\n", "t");
   await store.save();
-  const json = JSON.parse(readFileSync(join(dir, "design.json"), "utf8"));
+  const json = JSON.parse(readFileSync(join(dir, "forma.json"), "utf8"));
   assert.equal(json.version, 2);
   assert.equal(json.pages.length, 1);
   assert.equal(json.frames[0].page, json.pages[0].id);
@@ -45,7 +45,7 @@ test("store: saves pages, frames, tokens; reloads them; migrates v1 design.json"
   const { mkdirSync, writeFileSync } = await import("node:fs");
   mkdirSync(join(old, "frames"));
   writeFileSync(join(old, "frames", "a.html"), `<div data-id="fold1" data-frame data-name="Old" style="width: 100px"><p>x</p></div>`);
-  writeFileSync(join(old, "design.json"), JSON.stringify({ version: 1, frames: [{ id: "fold1", file: "frames/a.html", x: 5, y: 6 }] }));
+  writeFileSync(join(old, "forma.json"), JSON.stringify({ version: 1, frames: [{ id: "fold1", file: "frames/a.html", x: 5, y: 6 }] }));
   const migrated = new DesignStore(old);
   await migrated.open({ watch: false });
   assert.deepEqual(
@@ -54,7 +54,7 @@ test("store: saves pages, frames, tokens; reloads them; migrates v1 design.json"
   );
   assert.deepEqual(framesOf(migrated.doc).toArray(), ["fold1"]);
   await migrated.save();
-  assert.equal(JSON.parse(readFileSync(join(old, "design.json"), "utf8")).frames[0].page, listPages(migrated.doc)[0].id);
+  assert.equal(JSON.parse(readFileSync(join(old, "forma.json"), "utf8")).frames[0].page, listPages(migrated.doc)[0].id);
 });
 
 test("store: a save writes only the frames that changed; others keep their files", async () => {
@@ -238,7 +238,7 @@ test("lock: a second server can't open a design that's already open; a crashed o
   const { Workspace } = await import("./workspace");
   const { LOCK_FILE } = await import("./lock");
   const { writeFileSync } = await import("node:fs");
-  const dir = join(tmp(), "d.design");
+  const dir = join(tmp(), "d.forma");
   const opts = { mcpUrl: "http://localhost:7001/mcp", features: { chat: false, hosted: false, figma: false } };
   const a = new Workspace(dir, opts);
   await a.open();
@@ -248,7 +248,7 @@ test("lock: a second server can't open a design that's already open; a crashed o
     join(dir, LOCK_FILE),
     JSON.stringify({ pid: 1, host: (await import("node:os")).hostname(), url: "http://localhost:7001", at: "" }),
   );
-  await assert.rejects(new Workspace(dir, opts).open(), /already open in another design server: http:\/\/localhost:7001 \(process 1\)/);
+  await assert.rejects(new Workspace(dir, opts).open(), /already open in another Forma server: http:\/\/localhost:7001 \(process 1\)/);
   // A lock whose process is gone is stale.
   writeFileSync(
     join(dir, LOCK_FILE),
@@ -263,7 +263,7 @@ test("lock: a second server can't open a design that's already open; a crashed o
 
 test("store: a frame file edited outside the app is merged in place; edits to other layers survive", async () => {
   const { writeFileSync } = await import("node:fs");
-  const { childrenOf, getNode, setText, textContent } = await import("@design/core");
+  const { childrenOf, getNode, setText, textContent } = await import("@forma/core");
   const dir = tmp();
   const store = new DesignStore(dir);
   await store.open();
@@ -292,7 +292,7 @@ test("store: a frame file edited outside the app is merged in place; edits to ot
 });
 
 test("duplicate copies layers next to the original and frames beside the page's frames", async () => {
-  const { childrenOf, getNode, frameInfo } = await import("@design/core");
+  const { childrenOf, getNode, frameInfo } = await import("@forma/core");
   const doc = new Y.Doc();
   const {
     ids: [f],
@@ -319,7 +319,7 @@ test("duplicate copies layers next to the original and frames beside the page's 
 });
 
 test("variations: options side by side as a set; keep one in the original's place; discard; layer options", async () => {
-  const { childrenOf, getNode, frameInfo, layerName, attrsOf, styleOf, variationSets, pageOf, textContent } = await import("@design/core");
+  const { childrenOf, getNode, frameInfo, layerName, attrsOf, styleOf, variationSets, pageOf, textContent } = await import("@forma/core");
   const doc = new Y.Doc();
   const {
     ids: [f],
@@ -407,7 +407,7 @@ test("variations: options side by side as a set; keep one in the original's plac
 });
 
 test("components: sets, variants and properties through the tools; saved as plain attributes", async () => {
-  const { childrenOf, getNode, ComponentSync, instanceMain, componentProps } = await import("@design/core");
+  const { childrenOf, getNode, ComponentSync, instanceMain, componentProps } = await import("@forma/core");
   const dir = tmp();
   const store = new DesignStore(dir);
   await store.open();
