@@ -52,18 +52,31 @@ const ITEM =
   "flex min-h-7 w-full cursor-default items-center gap-2 rounded-md px-2 py-1 text-left whitespace-nowrap outline-none select-none " +
   "data-highlighted:bg-muted data-popup-open:bg-muted data-disabled:opacity-50";
 
-/** Icon column, label, shortcut and submenu arrow: the same columns in every row. */
+/**
+ * Does this menu have a column at the right end for checks? Yes when a check item has its own icon: the
+ * icon stays at the left (every item has one) and the check goes at the right, where submenu arrows are.
+ */
+const TrailingChecks = createContext(false);
+const trailingChecks = (items: MenuEntry[]) => items.some((e) => isItem(e) && e.checked !== undefined && !!e.icon);
+
+/** Icon column, label, shortcut, and check or submenu arrow: the same columns in every row. */
 function Row({ entry }: { entry: MenuItem }) {
   const Icon = entry.icon;
   const check = entry.checked !== undefined;
+  const trailing = use(TrailingChecks);
+  const checkRight = check && !!Icon;
   return (
     <>
       <span className={cn("grid w-4 flex-none place-items-center", entry.danger ? "text-current" : "text-muted-foreground")} aria-hidden>
-        {check ? entry.checked && <Check size={14} /> : Icon && <Icon size={14} />}
+        {Icon ? <Icon size={14} /> : check && entry.checked && <Check size={14} />}
       </span>
       <span className="min-w-0 flex-1 truncate">{entry.label}</span>
       {entry.keys && <span className="ml-4 flex-none text-2xs text-muted-foreground tabular-nums">{formatKeys(entry.keys)}</span>}
-      {entry.submenu && <ChevronRight size={12} className="flex-none text-muted-foreground" aria-hidden />}
+      {(trailing || entry.submenu) && (
+        <span className="grid w-3.5 flex-none place-items-center text-muted-foreground" aria-hidden>
+          {entry.submenu ? <ChevronRight size={12} /> : checkRight && entry.checked && <Check size={14} className="text-foreground" />}
+        </span>
+      )}
     </>
   );
 }
@@ -217,7 +230,9 @@ function Popup({
           aria-label={label}
           onContextMenu={(e) => e.preventDefault()}
         >
-          <Entries items={items} />
+          <TrailingChecks value={trailingChecks(items)}>
+            <Entries items={items} />
+          </TrailingChecks>
         </M.Popup>
       </M.Positioner>
     </M.Portal>
@@ -286,16 +301,23 @@ export function BarMenu({
   items,
   className,
   children,
+  triggerRef,
+  keyShortcut,
 }: {
   label: string;
   items: () => MenuEntry[];
   className?: string;
   children?: ReactNode;
+  triggerRef?: Ref<HTMLButtonElement>;
+  /** Its access key, for assistive tech ("Alt+F"). */
+  keyShortcut?: string;
 }) {
   const [list, setList] = useState<MenuEntry[]>([]);
   return (
     <M.Root onOpenChange={(next) => next && setList(items())}>
-      <M.Trigger className={className}>{children ?? label}</M.Trigger>
+      <M.Trigger ref={triggerRef} className={className} aria-keyshortcuts={keyShortcut}>
+        {children ?? label}
+      </M.Trigger>
       <Popup label={label} items={list} align="start" sideOffset={4} />
     </M.Root>
   );

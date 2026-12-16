@@ -19,13 +19,22 @@ import {
   Puzzle,
   RefreshCw,
   X,
-  ZoomIn,
+  Copy,
+  History,
+  Info,
+  LogOut,
+  Monitor,
+  Moon,
+  SelectMatching,
+  Sun,
+  Design,
+  InterfaceScale,
 } from "@/ui/icons";
 import { setTheme, useAppearance } from "../lib/appearance";
 import { promptDialog } from "../dialogs/ask";
 import { item, toggleChat } from "../commands/actions";
 import { api } from "../lib/api";
-import { desktop, ownTitleBar, type RecentDesign } from "../lib/desktop";
+import { desktop, type RecentDesign } from "../lib/desktop";
 import { alignSubmenu, booleanSubmenu, shapeItems } from "../commands/contextMenus";
 import { withKeys } from "../commands/keys";
 import { canEdit, setPanels, useEditor } from "../state/store";
@@ -90,9 +99,9 @@ const openAppearance = () => useEditor.getState().set({ dialog: "settings", sett
 export function themeItems(): MenuEntry[] {
   const { theme } = useAppearance.getState();
   return [
-    { label: "System", checked: theme === "system", run: () => setTheme("system") },
-    { label: "Light", checked: theme === "light", run: () => setTheme("light") },
-    { label: "Dark", checked: theme === "dark", run: () => setTheme("dark") },
+    { label: "System", icon: Monitor, checked: theme === "system", run: () => setTheme("system") },
+    { label: "Light", icon: Sun, checked: theme === "light", run: () => setTheme("light") },
+    { label: "Dark", icon: Moon, checked: theme === "dark", run: () => setTheme("dark") },
   ];
 }
 
@@ -129,6 +138,7 @@ export function useMenus() {
       item("edit.pasteReplace"),
       {
         label: "Copy as",
+        icon: Copy,
         submenu: tidy([item("edit.copyCode"), item("edit.copyPNG"), item("edit.copySVG")]),
       },
       item("edit.copyProperties"),
@@ -139,6 +149,7 @@ export function useMenus() {
       item("edit.selectAll"),
       {
         label: "Select matching",
+        icon: SelectMatching,
         submenu: tidy([
           item("edit.selectMatching", { label: "Matching layers" }),
           "separator",
@@ -160,7 +171,7 @@ export function useMenus() {
       ...viewItems(true),
       "separator",
       { label: "Theme", icon: Contrast, submenu: themeItems() },
-      desktop && { label: "Interface scale…", icon: ZoomIn, run: openAppearance },
+      desktop && { label: "Interface scale…", icon: InterfaceScale, run: openAppearance },
     ]);
 
   const object = (): MenuEntry[] =>
@@ -199,6 +210,7 @@ export function useMenus() {
     plugins?.length
       ? plugins.map((p) => ({
           label: p.name,
+          icon: Puzzle,
           title: p.description,
           run: () => useEditor.getState().set({ plugin: { id: p.id, name: p.name, main: p.main, width: p.width, height: p.height } }),
         }))
@@ -211,8 +223,8 @@ export function useMenus() {
     const name = useEditor.getState().server?.name ?? "This design";
     return tidy([
       { heading: "Designs" },
-      { label: name, checked: true },
-      ...(recent ?? []).slice(0, 6).map((r) => ({ label: r.name, title: r.dir, run: () => app?.openRecent(r.dir) })),
+      { label: name, icon: Design, checked: true },
+      ...(recent ?? []).slice(0, 6).map((r) => ({ label: r.name, icon: Design, title: r.dir, run: () => app?.openRecent(r.dir) })),
       app && { label: "All designs…", icon: LayoutDashboard, run: () => app.showStart() },
       "separator",
       app && { label: "Rename…", icon: Pencil, run: () => void renameDesign(app) },
@@ -234,7 +246,7 @@ export function useMenus() {
       "separator",
       item("file.settings"),
       "separator",
-      app && { label: "Quit", keys: "Mod+Q", run: () => app.quit() },
+      app && { label: "Quit", icon: LogOut, keys: "Mod+Q", run: () => app.quit() },
     ]);
   };
 
@@ -248,7 +260,7 @@ export function useMenus() {
       { label: "Report an issue", icon: MessageSquare, run: () => void window.open(`${REPO}/issues`, "_blank") },
       "separator",
       app && { label: "Check for updates…", icon: RefreshCw, run: () => app.checkForUpdates() },
-      app && { label: "About Design", run: () => app.about() },
+      app && { label: "About Design", icon: Info, run: () => app.about() },
     ]);
   };
 
@@ -264,8 +276,9 @@ export function useMenus() {
       app && { label: "Open…", icon: FolderOpen, keys: "Mod+O", run: () => app.openDesign() },
       app && {
         label: "Open recent",
+        icon: History,
         submenu: recent?.length
-          ? recent.map((r) => ({ label: r.name, title: r.dir, run: () => app.openRecent(r.dir) }))
+          ? recent.map((r) => ({ label: r.name, icon: Design, title: r.dir, run: () => app.openRecent(r.dir) }))
           : [{ note: recent ? "No other designs yet." : "Loading…" }],
       },
       "separator",

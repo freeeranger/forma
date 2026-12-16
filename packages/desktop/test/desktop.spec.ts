@@ -294,6 +294,15 @@ test("title bar: its menus, the theme and the interface scale", async () => {
   await expect(page.getByRole("menuitem", { name: /^Settings…/ })).toBeVisible();
   await page.keyboard.press("Escape");
 
+  // Holding Alt underlines each menu's access key; Alt+letter opens that menu, as on Windows.
+  await page.keyboard.down("Alt");
+  await expect(bar.getByRole("menuitem", { name: "View" }).locator("span.underline")).toHaveText("i");
+  await page.keyboard.press("o");
+  await page.keyboard.up("Alt");
+  await expect(page.getByRole("menuitem", { name: /^Flip horizontal/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(bar.locator("span.underline")).toHaveCount(0);
+
   // View › Theme › Light: the editor turns light, and stays light.
   await bar.getByRole("menuitem", { name: "View" }).click();
   await page.getByRole("menuitem", { name: /^Theme/ }).click();

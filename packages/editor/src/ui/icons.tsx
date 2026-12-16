@@ -109,7 +109,6 @@ import {
   PanelLeftIcon,
   PanelRightIcon,
   PenTool03Icon,
-  PencilIcon,
   PilcrowIcon,
   PinIcon,
   PinOffIcon,
@@ -176,6 +175,23 @@ import {
   XIcon,
   ZoomInIcon,
   ZoomOutIcon,
+  PaintBucketIcon,
+  BorderFullIcon,
+  TextFontIcon,
+  ArrowDownRight01Icon,
+  ArrowUpLeft01Icon,
+  ArrowUpDownIcon,
+  ArrowAllDirectionIcon,
+  ZoomInAreaIcon,
+  PercentSquareIcon,
+  MouseScroll01Icon,
+  Sun01Icon,
+  Moon02Icon,
+  InformationCircleIcon,
+  PaintBoardIcon,
+  Layout01Icon,
+  Resize02Icon,
+  PencilEdit02Icon,
 } from "@hugeicons/core-free-icons";
 
 export type IconProps = Omit<HugeiconsProps, "icon" | "ref">;
@@ -294,7 +310,7 @@ export const MoveVertical = make(MoveVerticalIcon, "MoveVertical");
 export const PanelLeft = make(PanelLeftIcon, "PanelLeft");
 export const PanelRight = make(PanelRightIcon, "PanelRight");
 export const PenTool = make(PenTool03Icon, "PenTool");
-export const Pencil = make(PencilIcon, "Pencil");
+export const Pencil = make(PencilEdit02Icon, "Pencil");
 export const Pilcrow = make(PilcrowIcon, "Pilcrow");
 export const Pin = make(PinIcon, "Pin");
 export const PinOff = make(PinOffIcon, "PinOff");
@@ -365,3 +381,20 @@ export const CollapseAll = make(UnfoldLessIcon, "CollapseAll");
 export const FileCode = make(FileCodeIcon, "FileCode");
 export const Tidy = make(DashboardSquare02Icon, "Tidy");
 export const ChevronUp = make(ChevronUpIcon, "ChevronUp");
+export const SelectAll = make(SquareDashedIcon, "SelectAll");
+export const PaintBucket = make(PaintBucketIcon, "PaintBucket");
+export const StrokeSquare = make(BorderFullIcon, "StrokeSquare");
+export const TextFont = make(TextFontIcon, "TextFont");
+export const ArrowDownRight = make(ArrowDownRight01Icon, "ArrowDownRight");
+export const ArrowUpLeft = make(ArrowUpLeft01Icon, "ArrowUpLeft");
+export const ArrowUpDown = make(ArrowUpDownIcon, "ArrowUpDown");
+export const Move = make(ArrowAllDirectionIcon, "Move");
+export const ZoomToArea = make(ZoomInAreaIcon, "ZoomToArea");
+export const ZoomActual = make(PercentSquareIcon, "ZoomActual");
+export const MouseScroll = make(MouseScroll01Icon, "MouseScroll");
+export const Sun = make(Sun01Icon, "Sun");
+export const Moon = make(Moon02Icon, "Moon");
+export const Info = make(InformationCircleIcon, "Info");
+export const Design = make(PaintBoardIcon, "Design");
+export const Panels = make(Layout01Icon, "Panels");
+export const InterfaceScale = make(Resize02Icon, "InterfaceScale");
