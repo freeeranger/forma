@@ -1,8 +1,10 @@
 /**
  * Windows: one per open design (the editor, from the app's design server), and the start window
- * (recent designs, new, open) when no design is open. Also the New and Open dialogs.
+ * (recent designs, new, open) when no design is open or when asked for. Also the New and Open dialogs,
+ * and what you can do to a design as a whole: rename, duplicate, move to the trash.
  */
-import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { rename } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -16,8 +18,9 @@ import {
   type OpenDialogOptions,
   type WebContents,
 } from "electron";
+import { designNameProblem } from "@design/core";
 import { designId, type DesignHost, type OpenDesign } from "designhtml/src/host";
-import { LockedError } from "designhtml/src/lock";
+import { LOCK_FILE, LockedError } from "designhtml/src/lock";
 import { copyExample } from "./library";
 import { type Bounds, designName, isDesign, type State } from "./state";
 
@@ -72,6 +75,11 @@ export class Desk {
   focusedDesign(): BrowserWindow | null {
     const win = BrowserWindow.getFocusedWindow();
     return win && this.kindOf(win.webContents) === "design" ? win : null;
+  }
+
+  private idOf(win: BrowserWindow): string | undefined {
+    for (const [id, d] of this.designs) if (d.win === win) return id;
+    return undefined;
   }
 
   openDirs(): string[] {
@@ -159,9 +167,17 @@ export class Desk {
     win.on("close", () => this.rememberBounds(win));
     win.on("closed", () => {
       if (timer) clearTimeout(timer);
-      this.designs.delete(design.id);
-      void this.host.closeDesign(design.id);
-      if (!this.quitting) this.rememberSession();
+      // Looked up, not remembered: a renamed design moves to another id in the same window.
+      const id = this.idOf(win);
+      if (id) {
+        this.designs.delete(id);
+        void this.host.closeDesign(id);
+      }
+      if (!this.quitting) {
+        this.rememberSession();
+        // Closing the last design goes back to the start window (closing that one quits).
+        if (!this.hasWindows) this.showStart();
+      }
       this.changed();
     });
     void win.loadURL(design.url);
@@ -284,6 +300,118 @@ export class Desk {
     await this.open(dir);
   }
 
+  // ---------- rename, duplicate, trash ----------
+
+  private async alert(parent: BrowserWindow | null | undefined, message: string, detail?: string) {
+    const options = { type: "error" as const, message, detail };
+    if (parent) await dialog.showMessageBox(parent, options);
+    else await dialog.showMessageBox(options);
+  }
+
+  /**
+   * Rename a design, which renames its folder ("Old.design" → "New.design", next to it). An open design
+   * moves along: its folder is let go, renamed, and opened again in the same window. False if it wasn't renamed.
+   */
+  async rename(dir: string, name: string, parent?: BrowserWindow | null): Promise<boolean> {
+    const from = resolve(dir);
+    const clean = name.trim();
+    const problem = designNameProblem(clean);
+    if (problem) {
+      await this.alert(parent, `Couldn't rename “${designName(from)}”`, problem);
+      return false;
+    }
+    const suffix = /\.design$/i.test(from) ? from.slice(-".design".length) : "";
+    const to = join(dirname(from), clean + suffix);
+    if (to === from) return true;
+    // Only the case changes: on a Mac or Windows that's the same folder, and still a rename.
+    if (existsSync(to) && !sameFolder(from, to)) {
+      await this.alert(parent, `“${clean}” already exists`, `There's already a ${basename(to)} in ${dirname(to)}. Pick another name.`);
+      return false;
+    }
+    const fromId = designId(from);
+    const open = this.designs.get(fromId);
+    if (open) {
+      this.designs.delete(fromId);
+      await this.host.closeDesign(fromId);
+    }
+    let moved = false;
+    try {
+      await renameFolder(from, to);
+      moved = true;
+    } catch (e) {
+      await this.alert(parent, `Couldn't rename “${designName(from)}”`, (e as Error).message);
+    }
+    if (moved) {
+      this.state.moved(from, to);
+      app.addRecentDocument(to);
+      await this.moveBrowserData(fromId, designId(to), designName(from), designName(to));
+    }
+    if (open) await this.reopen(open.win, moved ? to : from);
+    this.changed();
+    return moved;
+  }
+
+  /** The editor keeps a few things per design in the browser (the chat history): they follow it to its new id. */
+  private async moveBrowserData(fromId: string, toId: string, fromName: string, toName: string) {
+    const page = this.all().find((w) => !w.isDestroyed())?.webContents;
+    const args = JSON.stringify([`/d/${fromId}/`, `/d/${toId}/`, fromName, toName]);
+    await page?.executeJavaScript(`window.designMoved?.(...${args})`).catch(() => {});
+  }
+
+  /** Open a design again in a window it was in (after its folder was renamed). */
+  private async reopen(win: BrowserWindow, dir: string) {
+    if (win.isDestroyed()) return;
+    let design: OpenDesign;
+    try {
+      design = await this.host.openDesign(dir);
+    } catch (e) {
+      win.destroy();
+      await this.alert(null, `Couldn't open “${designName(dir)}” again`, (e as Error).message);
+      return;
+    }
+    this.designs.set(design.id, { win, design });
+    this.rememberSession();
+    win.setTitle(design.name);
+    void win.loadURL(design.url);
+  }
+
+  /** Copy a design next to itself ("Name copy.design", "Name copy 2.design", …); it goes first in the recent list. */
+  async duplicate(dir: string): Promise<void> {
+    const from = resolve(dir);
+    const suffix = /\.design$/i.test(from) ? from.slice(-".design".length) : "";
+    const base = `${designName(from)} copy`;
+    let to = join(dirname(from), base + suffix);
+    for (let n = 2; existsSync(to); n++) to = join(dirname(from), `${base} ${n}${suffix}`);
+    try {
+      cpSync(from, to, { recursive: true, filter: (src) => basename(src) !== LOCK_FILE });
+    } catch (e) {
+      await this.alert(this.start, `Couldn't duplicate “${designName(from)}”`, (e as Error).message);
+      return;
+    }
+    this.state.opened(to);
+    this.changed();
+  }
+
+  /** Move a design's folder to the system's trash (closing it first if it's open); it leaves every list. */
+  async trash(dir: string): Promise<void> {
+    const path = resolve(dir);
+    const id = designId(path);
+    const open = this.designs.get(id);
+    if (open) {
+      this.designs.delete(id);
+      open.win.destroy();
+      await this.host.closeDesign(id);
+    }
+    try {
+      await shell.trashItem(path);
+    } catch (e) {
+      await this.alert(this.start, `Couldn't move “${designName(path)}” to the trash`, (e as Error).message);
+      return;
+    }
+    this.state.removed(path);
+    this.changed();
+  }
+
   /** Open your own copy of an example design (in Documents), leaving the app's copy as it is. */
   async openExample(key: string): Promise<void> {
     let dir: string | null;
@@ -334,5 +462,31 @@ export class Desk {
   /** Every window this app made (for telling pages about changes). */
   all(): BrowserWindow[] {
     return [...this.designs.values()].map((d) => d.win).concat(this.start ? [this.start] : []);
+  }
+}
+
+/** Do two paths name the same folder (one differing only in case, on a system that ignores case)? */
+function sameFolder(a: string, b: string): boolean {
+  try {
+    const x = statSync(a);
+    const y = statSync(b);
+    return x.ino === y.ino && x.dev === y.dev;
+  } catch {
+    return false;
+  }
+}
+
+/** Rename a folder. On Windows a file in it can stay busy a moment after it's closed (an indexer, a virus scan): try again. */
+async function renameFolder(from: string, to: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rename(from, to);
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      const busy = process.platform === "win32" && (code === "EPERM" || code === "EBUSY" || code === "EACCES");
+      if (!busy || attempt >= 5) throw e;
+      await new Promise((done) => setTimeout(done, 200 * (attempt + 1)));
+    }
   }
 }

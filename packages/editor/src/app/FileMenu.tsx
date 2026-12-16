@@ -4,7 +4,9 @@
  * left panel hidden, floats at the canvas's top left.
  */
 import { useEffect, useState } from "react";
-import { ChevronDown, FilePlus, Folder, FolderOpen, LayoutDashboard, PanelLeft, Puzzle } from "@/ui/icons";
+import { designNameProblem } from "@design/core";
+import { ChevronDown, FilePlus, Folder, FolderOpen, LayoutDashboard, PanelLeft, Pencil, Puzzle, X } from "@/ui/icons";
+import { promptDialog } from "../dialogs/ask";
 import { item, toggleChat } from "../commands/actions";
 import { api } from "../lib/api";
 import { desktop, type RecentDesign } from "../lib/desktop";
@@ -52,11 +54,26 @@ export function viewItems(withIcons: boolean): MenuEntry[] {
 /** "Show in Finder", in the words of each system's file manager. */
 const REVEAL = { darwin: "Show in Finder", win32: "Show in Explorer", linux: "Show in Files" } as const;
 
-/** In the desktop app: new, open, recent designs and the design's folder. */
+/** Rename this design (its folder): the window reloads it from the new folder. */
+async function renameDesign(app: NonNullable<typeof desktop>) {
+  const current = useEditor.getState().server?.name ?? "";
+  const name = await promptDialog({
+    title: "Rename design",
+    label: "Name",
+    value: current,
+    confirm: "Rename",
+    validate: designNameProblem,
+  });
+  if (name !== null && name !== current) await app.rename(null, name);
+}
+
+/** In the desktop app: all designs, new, open, recent designs, and this design's folder, name and window. */
 function desktopItems(recent: RecentDesign[] | null): MenuEntry[] {
   if (!desktop) return [];
   const app = desktop;
   return [
+    { label: "All designs", icon: LayoutDashboard, run: () => app.showStart() },
+    "separator",
     { label: "New design…", icon: FilePlus, keys: "Mod+N", run: () => app.newDesign() },
     { label: "Open…", icon: FolderOpen, keys: "Mod+O", run: () => app.openDesign() },
     {
@@ -65,7 +82,10 @@ function desktopItems(recent: RecentDesign[] | null): MenuEntry[] {
         ? recent.map((r) => ({ label: r.name, title: r.dir, run: () => app.openRecent(r.dir) }))
         : [{ note: recent ? "No other designs yet." : "Loading…" }],
     },
+    "separator",
+    { label: "Rename…", icon: Pencil, run: () => void renameDesign(app) },
     { label: REVEAL[app.platform], icon: Folder, run: () => app.reveal() },
+    { label: "Close design", icon: X, keys: "Mod+W", run: () => app.close() },
     "separator",
   ];
 }

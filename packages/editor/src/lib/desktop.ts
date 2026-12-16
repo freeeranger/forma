@@ -44,6 +44,15 @@ type Bridge = {
   onRecentChanged(fn: () => void): () => void;
   /** Show this design's folder in Finder / Explorer / the file manager. */
   reveal(): void;
+  /** Rename a design (its folder): this one with `dir` null, else one the start page lists. False if it wasn't renamed. */
+  rename(dir: string | null, name: string): Promise<boolean>;
+  duplicate(dir: string): void;
+  /** Move a design the start page lists to the system's trash. */
+  trash(dir: string): void;
+  /** Close this design's window (the last one closed shows the start window). */
+  close(): void;
+  /** Show the start window (recent, pinned and example designs). */
+  showStart(): void;
   /** Undo, redo or select all in whatever has the focus (a text field, a plugin's frame). */
   native(command: TextCommand): void;
   onCommand(fn: (id: string, viaKey: boolean) => void): () => void;
@@ -68,9 +77,30 @@ function typing(): boolean {
   return !!el && (el.tagName === "IFRAME" || !!el.closest("input, textarea, select, [contenteditable]"));
 }
 
+/**
+ * A design was renamed, so its folder and its id changed (the app calls this in any of its pages: they share
+ * one origin). What the editor keeps per design in the browser moves along: keys with its path (the chat
+ * history), and the comments read, kept by name.
+ */
+function designMoved(fromPath: string, toPath: string, fromName: string, toName: string) {
+  const byName = `design.comments-read:local:${fromName}:`;
+  for (const key of Object.keys(localStorage)) {
+    const next = key.includes(fromPath)
+      ? key.replace(fromPath, toPath)
+      : key.startsWith(byName)
+        ? `design.comments-read:local:${toName}:${key.slice(byName.length)}`
+        : null;
+    const value = localStorage.getItem(key);
+    if (next === null || value === null) continue;
+    localStorage.setItem(next, value);
+    localStorage.removeItem(key);
+  }
+}
+
 /** Set up the editor for the desktop app (once, at startup). */
 export function installDesktop() {
   if (!desktop) return;
+  (window as unknown as { designMoved: typeof designMoved }).designMoved = designMoved;
   const root = document.documentElement;
   root.dataset.desktop = desktop.platform;
   desktop.onFullScreen((on) => {

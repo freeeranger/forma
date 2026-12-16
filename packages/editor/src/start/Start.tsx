@@ -4,10 +4,12 @@
  * does goes through the app's bridge (lib/desktop.ts); thumbnails come from /start/<key>/thumbnail.
  */
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { designNameProblem } from "@design/core";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/ui/button";
 import {
   BookOpen,
+  ClipboardCopy,
   ExternalLink,
   Folder,
   FolderOpen,
@@ -15,10 +17,12 @@ import {
   LayoutGrid,
   List,
   MoreHorizontal,
+  Pencil,
   Pin,
   PinOff,
   Plus,
   Search,
+  Trash2,
   X,
 } from "@/ui/icons";
 import { Input } from "@/ui/input";
@@ -26,6 +30,7 @@ import { NativeSelect, NativeSelectOption } from "@/ui/native-select";
 import { Segmented } from "@/ui/segmented";
 import { formatKeys } from "../commands/keys";
 import { Thumb } from "../dashboard/Thumb";
+import { AskHost, confirmDialog, promptDialog } from "../dialogs/ask";
 import { desktop, type Library, type LibraryItem } from "../lib/desktop";
 import { ContextMenuHost, type MenuEntry, MenuButton, openContextMenu, tidy } from "../ui/Menu";
 import { TooltipHost } from "../ui/Tooltip";
@@ -59,6 +64,7 @@ function ago(at: number): string {
 }
 
 const SHOW_IN = desktop?.platform === "darwin" ? "Show in Finder" : desktop?.platform === "win32" ? "Show in Explorer" : "Show in folder";
+const TRASH = desktop?.platform === "win32" ? "Recycle Bin" : "Trash";
 /** A path's folder names (without the ~ that stands for the home folder). */
 const segments = (path: string) => path.split(/[\\/]/).filter((p) => p && p !== "~");
 
@@ -273,6 +279,7 @@ export function Start() {
       </main>
       <ContextMenuHost />
       <TooltipHost />
+      <AskHost />
     </div>
   );
 }
@@ -329,6 +336,27 @@ function open(item: LibraryItem, example: boolean) {
   else desktop?.openRecent(item.dir);
 }
 
+async function rename(item: LibraryItem) {
+  const name = await promptDialog({
+    title: "Rename design",
+    label: "Name",
+    value: item.name,
+    confirm: "Rename",
+    validate: designNameProblem,
+  });
+  if (name !== null && name !== item.name) await desktop?.rename(item.dir, name);
+}
+
+async function trash(item: LibraryItem) {
+  const ok = await confirmDialog({
+    title: `Move “${item.name}” to the ${TRASH}?`,
+    message: `Its folder goes to the ${TRASH}, where you can get it back.`,
+    confirm: `Move to ${TRASH}`,
+    danger: true,
+  });
+  if (ok) desktop?.trash(item.dir);
+}
+
 function menuFor(item: LibraryItem, example: boolean): MenuEntry[] {
   if (example) return [{ label: "Open a copy", icon: ExternalLink, run: () => open(item, true) }];
   const recent = item.openedAt !== null;
@@ -337,9 +365,13 @@ function menuFor(item: LibraryItem, example: boolean): MenuEntry[] {
     item.pinned
       ? { label: "Unpin", icon: PinOff, run: () => desktop?.pin(item.dir, false) }
       : item.exists && { label: "Pin", icon: Pin, run: () => desktop?.pin(item.dir, true) },
+    "separator",
+    item.exists && { label: "Rename…", icon: Pencil, run: () => void rename(item) },
+    item.exists && { label: "Duplicate", icon: ClipboardCopy, run: () => desktop?.duplicate(item.dir) },
     item.exists && { label: SHOW_IN, icon: FolderOpen, run: () => desktop?.revealDir(item.dir) },
-    recent && "separator",
+    "separator",
     recent && { label: "Remove from recent", icon: X, run: () => desktop?.forgetRecent(item.dir) },
+    item.exists && { label: `Move to ${TRASH}`, icon: Trash2, danger: true, run: () => void trash(item) },
   ]);
 }
 
@@ -349,11 +381,16 @@ function meta(item: LibraryItem, example: boolean): string {
   return item.openedAt !== null ? `Opened ${ago(item.openedAt)}` : item.folder;
 }
 
-/** Arrow keys move between designs (up and down by a row of the grid); Delete takes one off the recent list. */
-function onListKeys(e: KeyboardEvent<HTMLUListElement>, items: LibraryItem[]) {
+/** Arrow keys move between designs (up and down by a row of the grid); Delete takes one off the recent list; F2 renames. */
+function onListKeys(e: KeyboardEvent<HTMLUListElement>, items: LibraryItem[], examples: boolean) {
   const links = [...e.currentTarget.querySelectorAll<HTMLButtonElement>(".start-open")];
   const i = links.indexOf(document.activeElement as HTMLButtonElement);
   if (i < 0) return;
+  if (e.key === "F2" && !examples && items[i]?.exists) {
+    e.preventDefault();
+    void rename(items[i]);
+    return;
+  }
   if (e.key === "Delete" || e.key === "Backspace") {
     const item = items[i];
     if (item?.openedAt != null) {
@@ -430,7 +467,7 @@ function Designs({ items, layout, examples }: { items: LibraryItem[]; layout: Pr
           {!examples && <span>Folder</span>}
           {!examples && <span>Opened</span>}
         </div>
-        <ul className="m-0 flex list-none flex-col p-0" aria-label="Designs" onKeyDown={(e) => onListKeys(e, items)}>
+        <ul className="m-0 flex list-none flex-col p-0" aria-label="Designs" onKeyDown={(e) => onListKeys(e, items, examples)}>
           {items.map((item) => (
             <li
               key={item.key}
@@ -465,7 +502,7 @@ function Designs({ items, layout, examples }: { items: LibraryItem[]; layout: Pr
     <ul
       className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-x-4 gap-y-5 p-0"
       aria-label="Designs"
-      onKeyDown={(e) => onListKeys(e, items)}
+      onKeyDown={(e) => onListKeys(e, items, examples)}
     >
       {items.map((item) => (
         <li key={item.key} className="start-item group/card relative flex min-w-0 flex-col gap-2 text-sm" onContextMenu={contextMenu(item)}>

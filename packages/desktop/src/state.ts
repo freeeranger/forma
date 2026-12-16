@@ -9,7 +9,13 @@ import { basename, dirname, join } from "node:path";
 export type Recent = { dir: string; name: string; openedAt: number };
 export type Pinned = { dir: string; name: string };
 export type Bounds = { x: number; y: number; width: number; height: number; maximized?: boolean };
-type Data = { recent: Recent[]; pinned: Pinned[]; session: string[]; bounds?: Bounds; notifiedVersion?: string };
+type Data = {
+  recent: Recent[];
+  pinned: Pinned[];
+  session: string[];
+  bounds?: Bounds;
+  notifiedVersion?: string;
+};
 
 const MAX_RECENT = 12;
 
@@ -58,6 +64,23 @@ export class State {
 
   isRecent(dir: string): boolean {
     return this.data.recent.some((r) => r.dir === dir);
+  }
+
+  /** A design's folder was renamed: it keeps its place in every list. */
+  moved(from: string, to: string) {
+    const name = designName(to);
+    this.data.recent = this.data.recent.map((r) => (r.dir === from ? { ...r, dir: to, name } : r));
+    this.data.pinned = this.data.pinned.map((p) => (p.dir === from ? { dir: to, name } : p));
+    this.data.session = this.data.session.map((d) => (d === from ? to : d));
+    this.save();
+  }
+
+  /** A design is gone (moved to the trash): off every list. */
+  removed(dir: string) {
+    this.data.recent = this.data.recent.filter((r) => r.dir !== dir);
+    this.data.pinned = this.data.pinned.filter((p) => p.dir !== dir);
+    this.data.session = this.data.session.filter((d) => d !== dir);
+    this.save();
   }
 
   /** Pinned designs stay on the start page however long ago they were opened. */

@@ -111,8 +111,9 @@ async function start() {
   app.on("activate", () => {
     if (!d.hasWindows) d.showStart();
   });
+  // Closing the last design shows the start window; closing that one quits (except on a Mac).
   app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") app.quit();
+    if (process.platform !== "darwin" && !d.hasWindows) app.quit();
   });
 
   let stopped = false;
@@ -193,6 +194,26 @@ function ipc(d: Desk, state: State) {
         path: r.dir.startsWith(home) ? `~${r.dir.slice(home.length)}` : r.dir,
         exists: existsSync(r.dir),
       }));
+  });
+  // The start window lists designs; it acts only on those. A design window acts only on its own design.
+  const listed = (dir: unknown): dir is string => typeof dir === "string" && (state.isRecent(dir) || state.isPinned(dir));
+  ipcMain.handle("design:rename", async (e, dir: unknown, name: unknown) => {
+    if (typeof name !== "string") return false;
+    const kind = from(e.sender);
+    const target = kind === "design" ? d.designOf(e.sender)?.dir : kind === "start" && listed(dir) ? dir : undefined;
+    return target ? d.rename(target, name, window(e.sender)) : false;
+  });
+  ipcMain.on("design:duplicate", (e, dir: unknown) => {
+    if (from(e.sender) === "start" && listed(dir)) void d.duplicate(dir);
+  });
+  ipcMain.on("design:trash", (e, dir: unknown) => {
+    if (from(e.sender) === "start" && listed(dir)) void d.trash(dir);
+  });
+  ipcMain.on("design:close", (e) => {
+    if (from(e.sender) === "design") window(e.sender)?.close();
+  });
+  ipcMain.on("design:start", (e) => {
+    if (from(e.sender)) d.showStart();
   });
   ipcMain.on("design:reveal", (e) => {
     if (from(e.sender) === "design") d.reveal(e.sender);

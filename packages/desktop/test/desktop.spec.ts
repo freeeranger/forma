@@ -7,8 +7,8 @@
  * Runs the built app (dist/) or a packaged one (DESIGN_DESKTOP_EXE=path to the executable).
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { _electron as electron, type ElectronApplication, expect, type Page, test } from "@playwright/test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -18,9 +18,10 @@ const APP_DIR = resolve(import.meta.dirname, "..");
 const FAKE_CLAUDE = resolve(import.meta.dirname, "../../../e2e/fixtures/fake-claude.mjs");
 const scratch = (name: string) => mkdtempSync(join(tmpdir(), `design-desktop-${name}-`));
 
-function launch(data: string, args: string[] = []): Promise<ElectronApplication> {
+function launch(data: string, args: string[] = [], extra: Record<string, string> = {}): Promise<ElectronApplication> {
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
+    ...extra,
     DESIGN_DESKTOP_DATA: data,
     DESIGN_CONFIG_DIR: join(data, "config"),
     DESIGN_NO_UPDATE_CHECK: "1",
@@ -119,15 +120,18 @@ test("a design in its window: MCP, pictures, menus, restart, the start window", 
   expect(page.url().replace(/:\d+\//, ":PORT/")).toBe(url.replace(/:\d+\//, ":PORT/"));
   await expect.poll(() => labels(page)).toEqual(["Home"]);
 
-  // Closing the design's window closes the design (and on Windows and Linux, the app).
+  // Closing the last design's window closes the design and brings the start window back.
+  await page.close();
+  await expect.poll(() => app.windows().map((w) => new URL(w.url()).pathname)).toEqual(["/start"]);
+  await expect.poll(() => existsSync(join(design, ".design-lock.json"))).toBe(false);
+  // Closing that one quits (on Windows and Linux; a Mac app stays running).
   if (process.platform === "darwin") {
-    await page.close();
+    await app.windows()[0].close();
     await app.evaluate(({ app }) => app.quit());
   } else {
-    await Promise.all([app.waitForEvent("close"), page.close()]);
+    await Promise.all([app.waitForEvent("close"), app.windows()[0].close()]);
   }
   await app.close();
-  expect(existsSync(join(design, ".design-lock.json"))).toBe(false);
 
   // Nothing open last time: the start window, with the design in its recent list and its thumbnail.
   app = await launch(data);
@@ -151,6 +155,126 @@ test("a design in its window: MCP, pictures, menus, restart, the start window", 
   await expect.poll(() => labels(page)).toEqual(["Home"]);
   // Opening a design closes the start window.
   await expect.poll(() => app.windows().length).toBe(1);
+  await app.evaluate(({ app }) => app.quit());
+  await app.close();
+});
+
+/** The start window, once it lists its designs. */
+async function startWindow(app: ElectronApplication): Promise<Page> {
+  let page: Page | undefined;
+  await expect
+    .poll(() => {
+      page = app.windows().find((w) => w.url().endsWith("/start"));
+      return !!page;
+    })
+    .toBe(true);
+  await page!.waitForSelector(".start-nav");
+  return page!;
+}
+
+/** Pick an item from the editor's main menu (the design's name, top left). */
+async function mainMenu(page: Page, item: string) {
+  await page
+    .getByRole("button", { name: /, main menu$/ })
+    .first()
+    .click();
+  // An item's name ends with its shortcut, if it has one.
+  await page.getByRole("menuitem", { name: new RegExp(`^${item}`) }).click();
+}
+
+/** Pick an item from a design's menu on the start page. */
+async function startMenu(start: Page, name: string, item: string) {
+  const card = start.locator(".start-item", { has: start.locator(".start-open", { hasText: new RegExp(`^${name}$`) }) });
+  await card.hover();
+  await card.locator(".start-more").click();
+  await start.getByRole("menuitem", { name: item, exact: true }).click();
+}
+
+async function answer(page: Page, value: string) {
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("textbox").fill(value);
+  await dialog.getByRole("button", { name: "Rename" }).click();
+  await expect(dialog).toBeHidden();
+}
+
+const leftovers: string[] = [];
+test.afterAll(() => {
+  for (const dir of leftovers) rmSync(dir, { recursive: true, force: true });
+});
+
+test("designs: back to the start window, rename, duplicate, move to the trash, close", async () => {
+  const data = scratch("manage");
+  // Linux won't trash from /tmp (a system mount): there the designs sit in the home folder, with a trash
+  // of the test's own (XDG_DATA_HOME), so the real one stays as it is.
+  const linux = process.platform === "linux";
+  const home = linux ? join(homedir(), ".cache") : tmpdir();
+  mkdirSync(home, { recursive: true });
+  const folder = mkdtempSync(join(home, "design-desktop-manage-"));
+  leftovers.push(folder);
+  const env: Record<string, string> = linux ? { XDG_DATA_HOME: join(folder, ".local") } : {};
+  const app = await launch(data, [join(folder, "Draft.design")], env);
+  let page = await designWindow(app);
+  const client = await mcp(page);
+  await call(client, "draw", {
+    html: '<div data-name="Home" style="width: 320px; height: 200px; background: #fde68a"></div>',
+    look: false,
+  });
+  await client.close();
+  await expect.poll(() => labels(page)).toEqual(["Home"]);
+  // Something the editor keeps per design in the browser, by its address.
+  await page.evaluate(() => localStorage.setItem(`design-chats:${location.pathname}`, "kept"));
+  const oldPath = new URL(page.url()).pathname;
+
+  // All designs: the start window, with the design still open.
+  await mainMenu(page, "All designs");
+  const start = await startWindow(app);
+  await expect(start.locator(".start-open")).toHaveText(["Draft"]);
+  expect(app.windows()).toHaveLength(2);
+
+  // Rename from the editor: the folder is renamed and the window opens it from there.
+  await mainMenu(page, "Rename…");
+  await answer(page, "Final");
+  await expect.poll(() => existsSync(join(folder, "Final.design", "design.json"))).toBe(true);
+  expect(existsSync(join(folder, "Draft.design"))).toBe(false);
+  page = await designWindow(app);
+  expect(new URL(page.url()).pathname).not.toBe(oldPath);
+  await expect.poll(() => labels(page)).toEqual(["Home"]);
+  await expect(page.locator(".file-header")).toContainText("Final");
+  expect(await page.evaluate(() => localStorage.getItem(`design-chats:${location.pathname}`))).toBe("kept");
+  await expect(start.locator(".start-open")).toHaveText(["Final"]);
+
+  // A name that can't be a folder name is caught in the dialog.
+  await mainMenu(page, "Rename…");
+  await page.getByRole("dialog").getByRole("textbox").fill("a/b");
+  await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
+  await expect(page.getByRole("dialog")).toContainText("can't have");
+  await page.keyboard.press("Escape");
+
+  // Duplicate from the start window: a copy next to it, without the open design's lock.
+  await startMenu(start, "Final", "Duplicate");
+  await expect(start.locator(".start-open")).toHaveText(["Final copy", "Final"]);
+  expect(existsSync(join(folder, "Final copy.design", "design.json"))).toBe(true);
+  expect(existsSync(join(folder, "Final copy.design", ".design-lock.json"))).toBe(false);
+
+  // Rename from the start window (F2 on a design), then move it to the trash.
+  await start.locator(".start-open", { hasText: "Final copy" }).focus();
+  await start.keyboard.press("F2");
+  await answer(start, "Spare");
+  await expect(start.locator(".start-open")).toHaveText(["Spare", "Final"]);
+  expect(existsSync(join(folder, "Spare.design", "design.json"))).toBe(true);
+  await startMenu(start, "Spare", `Move to ${process.platform === "win32" ? "Recycle Bin" : "Trash"}`);
+  await start
+    .getByRole("alertdialog")
+    .getByRole("button", { name: /^Move to/ })
+    .click();
+  await expect(start.locator(".start-open")).toHaveText(["Final"]);
+  expect(existsSync(join(folder, "Spare.design"))).toBe(false);
+
+  // Close design: its window closes; the start window stays.
+  await mainMenu(page, "Close design");
+  await expect.poll(() => app.windows().map((w) => new URL(w.url()).pathname)).toEqual(["/start"]);
+  // The design closes after its window does: pending writes finish, then its folder is unlocked.
+  await expect.poll(() => existsSync(join(folder, "Final.design", ".design-lock.json"))).toBe(false);
   await app.evaluate(({ app }) => app.quit());
   await app.close();
 });
