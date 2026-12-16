@@ -7,7 +7,7 @@
 import { applyOp, evalMath, parseRelative, relativeValue } from "../../lib/math";
 import { Children, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { HexAlphaColorPicker } from "react-colorful";
-import { ChevronDown, Minus, Pipette, Plus } from "@/ui/icons";
+import { Minus, Pipette, Plus } from "@/ui/icons";
 import { canSampleScreen, documentColors, eyedropper, recentColors, remember } from "../../commands/eyedropper";
 import { withKeys } from "../../commands/keys";
 import { tokensCss } from "@forma/core";
@@ -16,6 +16,8 @@ import { Button } from "@/ui/button";
 import { Checkbox as CheckboxBox } from "@/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { Segmented as SegmentedBase } from "@/ui/segmented";
+import { Select } from "@/ui/select";
+import { MenuButton } from "@/ui/Menu";
 import { highlight, type Lang } from "../../ui/highlight";
 import { doc, undoManager } from "../../state/doc";
 import { useEditor } from "../../state/store";
@@ -343,7 +345,7 @@ export function Segmented<T extends string>(props: Parameters<typeof SegmentedBa
   );
 }
 
-/** A native select in the field look (the platform menu, keyboard and type-ahead for free). */
+/** A select in the field look: an inline label, the value, and our own popup of options. */
 export function SelectField({
   value,
   options,
@@ -359,25 +361,30 @@ export function SelectField({
   title?: string;
   className?: string;
 }) {
-  const known = options.some((o) => o.value === value);
+  const editable = useEditable();
+  // A value set by hand that isn't one of the options still shows, and is picked.
+  const known = value === undefined || value === MIXED || options.some((o) => o.value === value);
+  const list = known ? options : [{ value, label: value }, ...options];
   return (
-    <label className={cn(FIELD, "is-select", className)} title={title}>
-      {label && <span className={LABEL}>{label}</span>}
-      <select
-        className={cn(INPUT, "cursor-pointer appearance-none pr-6", label ? "pl-1" : "pl-2", "group-disabled/props:cursor-default")}
-        value={value === MIXED ? "" : (value ?? "")}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        {value === MIXED && <option value="">Mixed</option>}
-        {!known && value !== MIXED && value !== undefined && <option value={value}>{value}</option>}
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-      <ChevronDown className="pointer-events-none absolute right-1.5 size-3 text-muted-foreground" aria-hidden />
-    </label>
+    <Select
+      bare
+      value={value === MIXED ? null : (value ?? "")}
+      options={list}
+      onChange={onChange}
+      placeholder="Mixed"
+      disabled={!editable}
+      title={title}
+      label={typeof label === "string" ? label : title}
+      prefix={label && <span className={LABEL}>{label}</span>}
+      valueClassName={label ? "pl-1" : undefined}
+      className={cn(
+        FIELD,
+        "is-select cursor-pointer pr-6 text-left outline-none focus-visible:border-ring data-popup-open:border-border",
+        !label && "pl-2",
+        "data-disabled:cursor-default",
+        className,
+      )}
+    />
   );
 }
 
@@ -542,7 +549,7 @@ export function ColorField({
   );
 }
 
-/** A "+" button that opens a native menu of things to add. */
+/** A "+" button that opens a menu of things to add. */
 export function AddMenu({
   label,
   options,
@@ -552,29 +559,15 @@ export function AddMenu({
   options: { value: string; label: string }[];
   onPick: (v: string) => void;
 }) {
+  const editable = useEditable();
   return (
-    <label
-      className="relative grid size-6 flex-none place-items-center rounded-md hover:bg-muted has-focus-visible:outline-2 focus-visible:outline-solid has-focus-visible:outline-offset-1 has-focus-visible:outline-ring has-[select:disabled]:opacity-50"
-      title={label}
+    <MenuButton
+      label={label}
+      align="end"
+      items={() => options.map((o) => ({ label: o.label, disabled: !editable, run: () => onPick(o.value) }))}
+      className="grid size-6 flex-none place-items-center rounded-md outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid data-popup-open:bg-muted"
     >
       <Plus className="size-3.5" aria-hidden />
-      <select
-        className="absolute inset-0 w-full cursor-pointer opacity-0 disabled:cursor-default"
-        aria-label={label}
-        value=""
-        onChange={(e) => {
-          if (e.target.value) onPick(e.target.value);
-        }}
-      >
-        <option value="" disabled>
-          {label}
-        </option>
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
+    </MenuButton>
   );
 }

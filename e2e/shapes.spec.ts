@@ -4,7 +4,7 @@
  * the fill editor (gradients with stops, images, several fills) and blend modes.
  */
 import { join } from "node:path";
-import { check, inFrames, settle, test, titled } from "./support/fixtures";
+import { check, inFrames, settle, test, titled, choose, combo } from "./support/fixtures";
 
 test("shapes, lines and the fill editor @browsers", async ({ call, editor: page, out }) => {
   await call("draw", {
@@ -102,7 +102,7 @@ test("shapes, lines and the fill editor @browsers", async ({ call, editor: page,
     const heavy = (await q('[data-shape="line"]'))!;
     check(/stroke-width: 4px/.test(heavy.style) && /height: 4px/.test(heavy.style), "the weight sets the stroke and the box height");
     check(/points="-16,-10 0,0 -16,10"/.test(heavy.html), "…and the arrowhead grows with it");
-    await panel.locator(`label${titled("Dashes")} select`).selectOption("dashed");
+    await choose(panel.locator(combo("Dashes")), "dashed");
     await settle(page);
     check(/stroke-dasharray: 12px 8px/.test((await q('[data-shape="line"]'))!.style), "dashes scale with the weight");
   });
@@ -145,7 +145,7 @@ test("shapes, lines and the fill editor @browsers", async ({ call, editor: page,
     await page.locator(".layer-row", { hasText: "Card" }).first().click();
     await panel.getByRole("button", { name: "Fill: edit" }).click();
     const pop = page.locator(".fill-popover");
-    await pop.locator("select").first().selectOption("linear");
+    await choose(pop.getByRole("combobox").first(), "linear");
     await settle(page);
     check(
       /background: linear-gradient\(180deg, #e2e8f0 0%, #e2e8f000 100%\)/.test(await card()),
@@ -173,7 +173,7 @@ test("shapes, lines and the fill editor @browsers", async ({ call, editor: page,
     await settle(page);
     check(!/#7c3aed/.test(await card()) && (await card()).match(/%/g)!.length === 2, "Delete removes a stop");
     await page.screenshot({ path: join(out, "shapes-gradient.png") });
-    await pop.locator("select").first().selectOption("radial");
+    await choose(pop.getByRole("combobox").first(), "radial");
     await settle(page);
     check(/radial-gradient\(/.test(await card()), "radial gradients");
     await page.keyboard.press("Escape");
@@ -188,7 +188,7 @@ test("shapes, lines and the fill editor @browsers", async ({ call, editor: page,
     );
     check((await panel.locator(".fill-row").count()) === 2, "two fill rows");
     await panel.getByRole("button", { name: "Fill 1: edit" }).click();
-    await page.locator(".fill-popover select").first().selectOption("image");
+    await choose(page.locator(".fill-popover").getByRole("combobox").first(), "image");
     await settle(page);
     await page.locator(".fill-popover").getByLabel("src").fill("/assets/photo.png");
     await page.locator(".fill-popover").getByLabel("src").press("Enter");
@@ -211,7 +211,7 @@ test("shapes, lines and the fill editor @browsers", async ({ call, editor: page,
   });
 
   await test.step("blend mode", async () => {
-    await panel.locator(`label${titled("Blend mode", true)} select`).selectOption("multiply");
+    await choose(panel.locator(combo("Blend mode", true)), "multiply");
     await settle(page);
     check(/mix-blend-mode: multiply/.test(await card()), "blend mode is mix-blend-mode");
   });

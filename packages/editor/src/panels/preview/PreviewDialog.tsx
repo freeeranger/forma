@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, X } from "@/ui/icons";
 import { Button } from "@/ui/button";
-import { NativeSelect, NativeSelectOption } from "@/ui/native-select";
+import { Select } from "@/ui/select";
 import { Segmented } from "@/ui/segmented";
 import { Dialog } from "../../dialogs/Dialog";
 import { exportFramePage, frameInfo, framesOnPage, getNode, listPages, tokensCss, isBoard } from "@forma/core";
@@ -114,23 +114,18 @@ export function PreviewDialog() {
         >
           <ArrowLeft className="size-4" />
         </Button>
-        <NativeSelect
+        <Select
           className="preview-frames w-60"
-          value={valid ?? ""}
-          aria-label="Frame"
+          value={valid ?? null}
+          label="Frame"
           data-autofocus
-          onChange={(e) => {
+          options={frames.map((f) => ({ value: f.id, label: f.label }))}
+          onChange={(v) => {
             setHistory([]);
             setAnim("");
-            setFrame(e.target.value);
+            setFrame(v);
           }}
-        >
-          {frames.map((f) => (
-            <NativeSelectOption key={f.id} value={f.id}>
-              {f.label}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+        />
         <Segmented
           label="Device width"
           className="w-80 max-w-full"

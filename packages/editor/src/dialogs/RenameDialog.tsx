@@ -12,7 +12,7 @@ import { currentFrames } from "../state/page";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { Dialog, DialogActions, Field, Hint } from "./Dialog";
-import { SelectField } from "../panels/properties/controls";
+import { Select } from "@/ui/select";
 
 const nameOf = (id: string) => attrsOf(getNode(doc, id)!)?.get("data-name") ?? tagOf(id);
 
@@ -98,7 +98,9 @@ export function RenameDialog() {
             <Input inputMode="numeric" value={start} onChange={(e) => setStart(e.target.value)} />
           </Field>
           <Field label="Order">
-            <SelectField
+            <Select
+              className="w-full"
+              label="Order"
               value={down ? "down" : "up"}
               options={[
                 { value: "up", label: "Top to bottom" },

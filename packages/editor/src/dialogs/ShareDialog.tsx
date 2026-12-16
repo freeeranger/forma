@@ -5,19 +5,19 @@ import { api } from "../lib/api";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
-import { NativeSelect, NativeSelectOption } from "@/ui/native-select";
+import { Select } from "@/ui/select";
 import { Dialog, FormError, Hint, SectionTitle } from "./Dialog";
 import { CopyRow } from "./CopyRow";
+
+const ACCESS = [
+  { value: "edit", label: "Can edit" },
+  { value: "view", label: "Can view" },
+];
 
 const ROW = "flex min-h-10 items-center justify-between gap-2 border-b py-1.5 last:border-b-0";
 
 function Access({ value, label, onChange }: { value: "edit" | "view"; label: string; onChange: (v: "edit" | "view") => void }) {
-  return (
-    <NativeSelect size="sm" value={value} aria-label={label} onChange={(e) => onChange(e.target.value as "edit" | "view")}>
-      <NativeSelectOption value="edit">Can edit</NativeSelectOption>
-      <NativeSelectOption value="view">Can view</NativeSelectOption>
-    </NativeSelect>
-  );
+  return <Select size="sm" value={value} label={label} options={ACCESS} onChange={(v) => onChange(v as "edit" | "view")} />;
 }
 
 function Person({ name, email }: { name: string; email: string }) {
@@ -128,15 +128,7 @@ export function ShareDialog({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
-              <NativeSelect
-                className="flex-none"
-                value={role}
-                aria-label="Access"
-                onChange={(e) => setRole(e.target.value as "edit" | "view")}
-              >
-                <NativeSelectOption value="edit">Can edit</NativeSelectOption>
-                <NativeSelectOption value="view">Can view</NativeSelectOption>
-              </NativeSelect>
+              <Select className="flex-none" value={role} label="Access" options={ACCESS} onChange={(v) => setRole(v as "edit" | "view")} />
               <Button type="submit">Add</Button>
             </form>
           )}

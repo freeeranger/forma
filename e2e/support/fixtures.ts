@@ -12,7 +12,7 @@
  *    Use it after an action instead of sleeping.
  */
 import { mkdirSync } from "node:fs";
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { startServer, type DesignServer, type ServerOptions } from "./server";
@@ -112,6 +112,15 @@ export const test = base.extend<Fixtures>({
 /** Titles become data-tip once hovered (ui/Tooltip.tsx): match either. */
 export const titled = (title: string, prefix = false) =>
   prefix ? `:is([title^="${title}"], [data-tip^="${title}"])` : `:is([title="${title}"], [data-tip="${title}"])`;
+
+/** One of our selects (ui/select.tsx), by its title. */
+export const combo = (title: string, prefix = false) => `[role="combobox"]${titled(title, prefix)}`;
+
+/** Pick an option in one of our selects (ui/select.tsx) by its value: open it, click the option. */
+export async function choose(select: Locator, value: string) {
+  await select.click();
+  await select.page().locator(`[role="option"][data-value="${value}"]`).click();
+}
 
 /** An element in any frame's shadow root, by CSS selector: its id, attributes, style and box. */
 export async function inFrames(page: Page, sel: string) {

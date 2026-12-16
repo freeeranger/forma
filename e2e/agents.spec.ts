@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { check, eventually, settle, test } from "./support/fixtures";
+import { check, eventually, settle, test, choose } from "./support/fixtures";
 
 type Out = { text: string; images: number; isError: boolean };
 
@@ -209,7 +209,7 @@ it("agents and people working together", async ({ server, agent, editor: page, o
     );
     await page.getByRole("tab", { name: "Variables" }).click();
     await wait(async () => (await page.getByLabel("Mode", { exact: true }).count()) === 1, "the Variables panel offers the modes");
-    await page.getByLabel("Mode", { exact: true }).selectOption("dark");
+    await choose(page.getByLabel("Mode", { exact: true }), "dark");
     await settle(page);
     await page.screenshot({ path: join(out, "agents-modes.png") });
     await page.getByRole("tab", { name: "Layers" }).click();

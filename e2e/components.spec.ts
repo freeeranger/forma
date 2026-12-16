@@ -8,7 +8,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { check, eventually, mcpClient, openEditor, settle, test } from "./support/fixtures";
+import { check, eventually, mcpClient, openEditor, settle, test, choose } from "./support/fixtures";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -227,7 +227,7 @@ it("variants and component properties @browsers", async ({ server, e2e: mcp, pag
       "unticking the boolean property hides the icon in the instance",
     );
     await settle(page);
-    await page.locator(".variant-select select").selectOption("Large");
+    await choose(page.locator(".variant-select"), "Large");
     await eventually(() => lineOf(inst).includes(`data-instance="${large}"`), "picking Large switches the instance to the Large variant");
     await settle(page);
     check(/padding: 14px 22px/.test(lineOf(inst)), "…and takes its styles");

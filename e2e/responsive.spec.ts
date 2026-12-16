@@ -5,7 +5,7 @@
  * (hover/pressed/focus).
  */
 import { join } from "node:path";
-import { check, eventually, settle, test, titled } from "./support/fixtures";
+import { check, eventually, settle, test, titled, choose, combo } from "./support/fixtures";
 
 test("constraints, grid, breakpoints and states @browsers", async ({ call, editor: page, out }) => {
   const drawn = await call("draw", {
@@ -83,7 +83,7 @@ test("constraints, grid, breakpoints and states @browsers", async ({ call, edito
     await f.press("Enter");
     await settle(page);
   };
-  const constraint = (axis: "Horizontal" | "Vertical") => panel.locator(`label${titled(`${axis} constraint`, true)} select`);
+  const constraint = (axis: "Horizontal" | "Vertical") => panel.locator(combo(`${axis} constraint`, true));
 
   // Fit the design into view, expanded layers.
   await page.keyboard.press("Shift+1");
@@ -107,7 +107,7 @@ test("constraints, grid, breakpoints and states @browsers", async ({ call, edito
       /left: calc\(50% \+ 440px\)/.test(centered) && !/right:/.test(centered),
       `centering keeps the layer in place, in terms of the parent's center (${centered})`,
     );
-    await constraint("Horizontal").selectOption("left-right");
+    await choose(constraint("Horizontal"), "left-right");
     await settle(page);
     const stretched = await styleOf(badge);
     check(
@@ -129,13 +129,13 @@ test("constraints, grid, breakpoints and states @browsers", async ({ call, edito
       /left: \d+px/.test(moved) && /right: \d+px/.test(moved) && !/width:/.test(moved),
       `moving a stretched layer keeps it stretched (${moved})`,
     );
-    await constraint("Horizontal").selectOption("scale");
+    await choose(constraint("Horizontal"), "scale");
     await settle(page);
     check(
       /left: [\d.]+%/.test(await styleOf(badge)) && /width: [\d.]+%/.test(await styleOf(badge)),
       "Scale writes the position and size in %",
     );
-    await constraint("Vertical").selectOption("bottom");
+    await choose(constraint("Vertical"), "bottom");
     await settle(page);
     check(
       /bottom: 6(29|30|31)px/.test(await styleOf(badge)) && !/top:/.test(await styleOf(badge)),
@@ -161,7 +161,8 @@ test("constraints, grid, breakpoints and states @browsers", async ({ call, edito
 
   await test.step("min / max, aspect ratio", async () => {
     await select("Card A");
-    await panel.getByLabel("Add min or max size").selectOption("max-width");
+    await panel.getByRole("button", { name: "Add min or max size" }).click();
+    await page.getByRole("menuitem", { name: "Max width" }).click();
     await settle(page);
     check(/max-width: \d+px/.test(await styleOf(cardA)), "Add min/max adds the limit at the current size");
     await setField("Max width", "150");
@@ -253,7 +254,7 @@ test("constraints, grid, breakpoints and states @browsers", async ({ call, edito
 
   await test.step("states", async () => {
     await select("CTA");
-    await panel.locator(`label${titled("Style a state", true)} select`).selectOption("hover");
+    await choose(panel.locator(combo("Style a state", true)), "hover");
     await settle(page);
     check(await page.locator(".target-note", { hasText: "Hover" }).isVisible(), "picking Hover says what it means");
     check((await attrOf(cta, "data-show-state")) === "hover", "the canvas shows the layer in that state");

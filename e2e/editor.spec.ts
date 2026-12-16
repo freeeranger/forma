@@ -125,7 +125,8 @@ test("the editing loop @browsers", async ({ server, mcp, call, page, out }) => {
     await onDisk((h) => /data-name="CTA"[^>]*background: #e11d48/.test(h), "fill field sets the background color");
     await section("Stroke").getByRole("button", { name: "Add stroke" }).click();
     await onDisk((h) => /data-name="CTA"[^>]*border: 1px solid #000000/.test(h), "adding a stroke writes a border");
-    await section("Effects").locator("select").selectOption("drop");
+    await section("Effects").getByRole("button", { name: "Add effect" }).click();
+    await page.getByRole("menuitem", { name: "Drop shadow" }).click();
     await onDisk(
       (h) => /data-name="CTA"[^>]*box-shadow: 0px 4px 12px 0px rgba\(0, 0, 0, 0.15\)/.test(h),
       "adding a drop shadow writes box-shadow",

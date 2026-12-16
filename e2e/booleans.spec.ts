@@ -8,7 +8,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parsePath, pathBounds } from "@forma/core";
-import { check, eventually, inFrames, settle, test, titled } from "./support/fixtures";
+import { check, eventually, inFrames, settle, test, titled, choose } from "./support/fixtures";
 import { ROOT } from "./support/server";
 
 test("boolean groups, modifiers, shape builder, masks and text outlines @browsers", async ({ call, server, editor: page, out }) => {
@@ -162,7 +162,7 @@ test("boolean groups, modifiers, shape builder, masks and text outlines @browser
   check(mask && Math.abs(mask.w / zoom - 160) < 2, `the mask group hugs the mask (${mask && mask.w / zoom})`);
   const type = panel.getByRole("combobox", { name: "Mask", exact: true });
   await eventually(() => type.isVisible(), "the Mask section shows");
-  await type.selectOption("luminance");
+  await choose(type, "luminance");
   await settle(page);
   await eventually(async () => (await q("[data-mask]"))?.attrs["data-mask"] === "luminance", "the mask type changes");
   await panel.getByRole("button", { name: "Release" }).click();

@@ -45,11 +45,11 @@ export function tidy(entries: (MenuEntry | false | null | undefined)[]): MenuEnt
 }
 
 // `menu` stays on every popup: tests count open menus by it.
-const BOX = "rounded-lg bg-popover text-xs text-popover-foreground shadow-overlay";
+export const MENU_BOX = "rounded-lg bg-popover text-xs text-popover-foreground shadow-overlay";
 const POPUP =
-  `menu max-h-(--available-height) min-w-55 max-w-80 overflow-y-auto p-1 outline-none ${BOX} ` +
+  `menu max-h-(--available-height) min-w-55 max-w-80 overflow-y-auto p-1 outline-none ${MENU_BOX} ` +
   "origin-(--transform-origin) transition-[opacity,scale] duration-100 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-none";
-const ITEM =
+export const MENU_ITEM =
   "flex min-h-7 w-full cursor-default items-center gap-2 rounded-md px-2 py-1 text-left whitespace-nowrap outline-none select-none " +
   "data-highlighted:bg-muted data-popup-open:bg-muted data-disabled:opacity-50";
 
@@ -87,7 +87,7 @@ function Item({ entry }: { entry: MenuItem }) {
   if (entry.submenu) {
     return (
       <M.SubmenuRoot>
-        <M.SubmenuTrigger className={cn(ITEM, danger)} disabled={entry.disabled} title={entry.title} delay={120}>
+        <M.SubmenuTrigger className={cn(MENU_ITEM, danger)} disabled={entry.disabled} title={entry.title} delay={120}>
           <Row entry={entry} />
         </M.SubmenuTrigger>
         <Popup label={entry.label} items={entry.submenu} side="inline-end" align="start" sideOffset={2} alignOffset={-4} />
@@ -97,7 +97,7 @@ function Item({ entry }: { entry: MenuItem }) {
   if (entry.checked !== undefined) {
     return (
       <M.CheckboxItem
-        className={cn(ITEM, danger)}
+        className={cn(MENU_ITEM, danger)}
         checked={entry.checked}
         closeOnClick
         disabled={entry.disabled}
@@ -111,7 +111,7 @@ function Item({ entry }: { entry: MenuItem }) {
   const hl = entry.onHighlight;
   return (
     <M.Item
-      className={cn(ITEM, danger)}
+      className={cn(MENU_ITEM, danger)}
       disabled={entry.disabled}
       title={entry.title}
       onClick={entry.run}
@@ -167,7 +167,7 @@ function Entries({ items }: { items: MenuEntry[] }) {
  * Open menus render into one labelled region at the end of the page (not loose in <body>),
  * so all content sits in a landmark and screen readers can find an open menu by it.
  */
-function popupLayer(): HTMLElement {
+export function popupLayer(): HTMLElement {
   let el = document.getElementById("popup-layer");
   if (!el) {
     el = document.createElement("div");
@@ -236,7 +236,7 @@ function Popup({
           // The box holds the header and the menu; it fades and scales with the menu.
           <div
             className={cn(
-              BOX,
+              MENU_BOX,
               "flex max-h-(--available-height) min-w-60 flex-col origin-(--transform-origin) transition-[opacity,scale] duration-100 starting:scale-95 starting:opacity-0 has-data-ending-style:opacity-0 motion-reduce:transition-none",
             )}
           >

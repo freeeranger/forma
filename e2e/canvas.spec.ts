@@ -8,7 +8,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator } from "@playwright/test";
-import { check, eventually as eventually5s, expect, openEditor, settle, test } from "./support/fixtures";
+import { check, eventually as eventually5s, expect, openEditor, settle, test, choose } from "./support/fixtures";
 
 test.use({ viewport: { width: 1400, height: 860 } });
 
@@ -309,17 +309,18 @@ test("align, distribute and export @browsers", async ({ call, page, server, out 
       "Mod+Shift+E shows the Export section with its button focused",
     );
     const section = page.locator(".export-section");
-    check((await section.locator("select").first().inputValue()) === "2", "export defaults to 2x");
-    await section.locator("select").last().selectOption("png");
+    check((await section.getByRole("combobox").first().textContent())?.endsWith("2x") ?? false, "export defaults to 2x");
+    await choose(section.getByRole("combobox").last(), "png");
+    await section.locator(".export-run").focus();
     const [download] = await Promise.all([page.waitForEvent("download"), page.keyboard.press("Enter")]);
     check(download.suggestedFilename() === "A@2x.png", `Enter downloads the export (${download.suggestedFilename()})`);
     const saved = readFileSync((await download.path())!);
     check(saved.readUInt32BE(16) === 200 && saved.readUInt32BE(20) === 120, "…at the chosen scale (200×120)");
-    await section.locator("select").last().selectOption("pdf");
+    await choose(section.getByRole("combobox").last(), "pdf");
     await eventually(() => section.getByText("Vector").isVisible(), "PDF has no scale (it's vector)");
     const [dl2] = await Promise.all([page.waitForEvent("download"), section.getByRole("button", { name: /^Export A/ }).click()]);
     check(dl2.suggestedFilename() === "A.pdf", "the Export button downloads a PDF");
-    await section.locator("select").last().selectOption("png");
+    await choose(section.getByRole("combobox").last(), "png");
   });
 
   await test.step("screenshots: Design tab with the align row and Export section", async () => {

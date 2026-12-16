@@ -5,7 +5,7 @@
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { parsePath } from "@forma/core";
-import { check, settle, test, titled } from "./support/fixtures";
+import { check, settle, test, titled, choose, combo } from "./support/fixtures";
 
 /** A layer in a frame's shadow root, with its computed display and overflow. */
 const query = (page: Page, sel: string) =>
@@ -47,7 +47,7 @@ test("form controls, video, sticky, order, guides, paragraphs @browsers", async 
 
   const panel = page.locator(".props-panel");
   const q = (sel: string) => query(page, sel);
-  const field = (title: string) => panel.locator(`label${titled(title)} :is(input, select)`).first();
+  const field = (title: string) => panel.locator(`label${titled(title)} input`).first();
   const setField = async (title: string, v: string) => {
     const f = field(title);
     await f.fill(v);
@@ -81,7 +81,7 @@ test("form controls, video, sticky, order, guides, paragraphs @browsers", async 
     check(await panel.getByRole("heading", { name: "Field" }).isVisible(), "an input has a Field section");
     await setField("Placeholder: shown while it's empty", "name@company.com");
     check(/placeholder="name@company.com"/.test((await q('[data-name="Text field"] input'))!.html), "the hint sets the placeholder");
-    await panel.locator(`label${titled("Input type")} select`).selectOption("password");
+    await choose(panel.locator(combo("Input type")), "password");
     await settle(page);
     check(/type="password"/.test((await q('[data-name="Text field"] input'))!.html), "the type can change");
     check((await panel.locator(".kv-row", { hasText: "placeholder" }).count()) === 0, "…and the Attributes section doesn't repeat them");
@@ -94,7 +94,7 @@ test("form controls, video, sticky, order, guides, paragraphs @browsers", async 
     await opts.fill("Small\nMedium\nLarge");
     await panel.getByRole("heading", { name: "Dropdown" }).click();
     await settle(page);
-    await panel.locator(`label${titled("The option it shows")} select`).selectOption("1");
+    await choose(panel.locator(combo("The option it shows")), "1");
     await settle(page);
     const selHtml = (await q('[data-name="Dropdown"] select'))!.html;
     check(
@@ -179,14 +179,15 @@ test("form controls, video, sticky, order, guides, paragraphs @browsers", async 
     await settle(page);
 
     await selectLayer("Row");
-    await panel.locator(`label${titled("Content past the edges", true)} select`).selectOption("y");
+    await choose(panel.locator(combo("Content past the edges", true)), "y");
     await settle(page);
     check((await q('[data-name="Row"]'))!.cs.overflowY === "auto", "Overflow › Scroll vertically makes it scroll");
   });
 
   await test.step("layout guides", async () => {
     await selectLayer("Form");
-    await panel.getByLabel("Add layout guide").selectOption("columns");
+    await panel.getByRole("button", { name: "Add layout guide" }).click();
+    await page.getByRole("menuitem", { name: "Columns" }).click();
     await settle(page);
     check((await page.locator(".layout-column").count()) === 12, "Add layout guide › Columns draws 12 columns over the frame");
     await setField("Columns", "4");

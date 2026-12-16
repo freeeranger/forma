@@ -31,7 +31,7 @@ import {
   X,
 } from "@/ui/icons";
 import { Input } from "@/ui/input";
-import { NativeSelect, NativeSelectOption } from "@/ui/native-select";
+import { Select } from "@/ui/select";
 import { Segmented } from "@/ui/segmented";
 import { formatKeys } from "../commands/keys";
 import { Thumb } from "../dashboard/Thumb";
@@ -284,14 +284,15 @@ export function Start() {
         <header className="titlebar-end window-drag flex h-12 flex-none items-center gap-2 border-b pr-3 pl-5">
           <h1 className="m-0 min-w-0 flex-1 truncate text-sm font-semibold">{title}</h1>
           {current.kind !== "examples" && (
-            <NativeSelect
-              aria-label="Sort by"
+            <Select
+              label="Sort by"
               value={prefs.sort}
-              onChange={(e) => setPrefs((p) => ({ ...p, sort: e.currentTarget.value === "name" ? "name" : "opened" }))}
-            >
-              <NativeSelectOption value="opened">Last opened</NativeSelectOption>
-              <NativeSelectOption value="name">Name</NativeSelectOption>
-            </NativeSelect>
+              options={[
+                { value: "opened", label: "Last opened" },
+                { value: "name", label: "Name" },
+              ]}
+              onChange={(v) => setPrefs((p) => ({ ...p, sort: v === "name" ? "name" : "opened" }))}
+            />
           )}
           <Segmented
             label="Show as"

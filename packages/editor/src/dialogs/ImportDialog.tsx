@@ -4,7 +4,7 @@ import { Tabs } from "@base-ui/react/tabs";
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
 import { Input } from "@/ui/input";
-import { NativeSelect, NativeSelectOption } from "@/ui/native-select";
+import { Select } from "@/ui/select";
 import { api } from "../lib/api";
 import { useEditor } from "../state/store";
 import { Dialog, DialogActions, Field, FormError, Hint } from "./Dialog";
@@ -78,13 +78,13 @@ export function ImportDialog() {
               <Input type="url" required placeholder="https://example.com" value={url} onChange={(e) => setUrl(e.target.value)} />
             </Field>
             <Field label="Browser width">
-              <NativeSelect className="w-full" value={width} onChange={(e) => setWidth(Number(e.target.value))}>
-                {[390, 768, 1280, 1440, 1920].map((w) => (
-                  <NativeSelectOption key={w} value={w}>
-                    {w}px
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+              <Select
+                className="w-full"
+                label="Browser width"
+                value={String(width)}
+                options={[390, 768, 1280, 1440, 1920].map((w) => ({ value: String(w), label: `${w}px` }))}
+                onChange={(v) => setWidth(Number(v))}
+              />
             </Field>
             {error && <FormError>{error}</FormError>}
             <DialogActions>

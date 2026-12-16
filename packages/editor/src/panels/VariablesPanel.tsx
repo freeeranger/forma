@@ -24,7 +24,7 @@ import { ColorField, TextField } from "./properties/controls";
 import { CodeEditor } from "../ui/highlight";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { NativeSelect, NativeSelectOption } from "../ui/native-select";
+import { Select } from "../ui/select";
 import { cn } from "@/lib/utils";
 import { useChanges } from "../state/changes";
 
@@ -275,17 +275,18 @@ export function VariablesPanel() {
         {raw ? (
           <span className="flex-1 font-mono text-2xs text-muted-foreground">tokens.css</span>
         ) : modes.length > 0 ? (
-          <label className="flex min-w-0 flex-1 items-center gap-2" title="Edit the values used in this mode">
-            <span className="text-2xs text-muted-foreground">Mode</span>
-            <NativeSelect className="min-w-0 flex-1" value={mode} aria-label="Mode" onChange={(e) => setMode(e.target.value)}>
-              <NativeSelectOption value="default">Default</NativeSelectOption>
-              {modes.map((m) => (
-                <NativeSelectOption key={m} value={m}>
-                  {m}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </label>
+          <div className="flex min-w-0 flex-1 items-center gap-2" title="Edit the values used in this mode">
+            <span className="text-2xs text-muted-foreground" aria-hidden>
+              Mode
+            </span>
+            <Select
+              className="w-auto min-w-0 flex-1"
+              value={mode}
+              label="Mode"
+              options={[{ value: "default", label: "Default" }, ...modes.map((m) => ({ value: m, label: m }))]}
+              onChange={setMode}
+            />
+          </div>
         ) : (
           <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">{tokens.length} variables</span>
         )}

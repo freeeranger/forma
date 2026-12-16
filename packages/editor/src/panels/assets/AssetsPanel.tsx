@@ -12,12 +12,14 @@ import { cn } from "@/lib/utils";
 import { ASSET_TYPE, insertAsset, type Asset } from "./drag";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
-import { NativeSelect, NativeSelectOption } from "../../ui/native-select";
+import { Select } from "../../ui/select";
 import { Segmented } from "../../ui/segmented";
 import { useChanges } from "../../state/changes";
 
 /** Empty and status lines inside the panel. */
 const NOTE = "px-3 py-1 text-xs text-muted-foreground";
+
+const ICON_SETS = ["lucide", "tabler", "ph", "mdi", "material-symbols", "heroicons", "ri", "solar", "simple-icons"];
 
 const dragProps = (asset: Asset) => ({
   draggable: canEdit(),
@@ -166,14 +168,13 @@ function Icons() {
           onKeyDown={(e) => e.stopPropagation()}
         />
       </div>
-      <NativeSelect className="w-full" value={prefix} aria-label="Icon set" onChange={(e) => setPrefix(e.target.value)}>
-        <NativeSelectOption value="">Popular sets</NativeSelectOption>
-        {["lucide", "tabler", "ph", "mdi", "material-symbols", "heroicons", "ri", "solar", "simple-icons"].map((p) => (
-          <NativeSelectOption key={p} value={p}>
-            {p}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
+      <Select
+        className="w-full"
+        value={prefix}
+        label="Icon set"
+        options={[{ value: "", label: "Popular sets" }, ...ICON_SETS.map((p) => ({ value: p, label: p }))]}
+        onChange={setPrefix}
+      />
       {state === "error" && <p className="py-1 text-xs text-muted-foreground">Icon search is unavailable (offline?).</p>}
       {state === "loading" && !icons.length && <p className="py-1 text-xs text-muted-foreground">Searching…</p>}
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(36px,1fr))] gap-1">
