@@ -53,7 +53,8 @@ export function Mark({ className }: { className?: string }) {
       )}
       aria-hidden
     >
-      <Glyph className="h-[55%] translate-x-[4%]" />
+      {/* fill-white, not the inherited colour: a button that tints its icons must not tint the mark. */}
+      <Glyph className="h-[55%] translate-x-[4%] fill-white" />
     </span>
   );
 }

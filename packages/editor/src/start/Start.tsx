@@ -211,14 +211,14 @@ export function Start() {
       <aside className="flex w-56 flex-none flex-col border-r" aria-label="Designs">
         <div className="window-drag flex h-12 flex-none items-center px-2.5 [html[data-desktop=darwin]:not([data-fullscreen])_&]:pl-[80px]">
           <MenuButton
-            className={cn(buttonVariants({ variant: "ghost" }), "start-app-menu h-8 gap-2 px-1.5 [&_svg]:text-muted-foreground")}
+            className={cn(buttonVariants({ variant: "ghost" }), "start-app-menu h-8 gap-2 px-1.5")}
             label={`${BRAND} menu`}
             title={`${BRAND} menu`}
             items={appMenu}
           >
             <Mark className="size-6 rounded-md" />
-            <Wordmark className="h-3 text-foreground!" />
-            <ChevronDown className="size-3" aria-hidden />
+            <Wordmark className="h-3 text-foreground" />
+            <ChevronDown className="size-3 text-muted-foreground" aria-hidden />
           </MenuButton>
         </div>
         <div className="px-2 pb-2">
