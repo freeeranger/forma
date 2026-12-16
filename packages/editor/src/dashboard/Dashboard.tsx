@@ -175,7 +175,7 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
     <div className="h-full overflow-y-auto bg-background">
       <header className="sticky top-0 z-5 flex h-12 items-center gap-2 border-b bg-background pr-3 pl-4">
         <Mark className="size-6 rounded-md" />
-        <Wordmark className="h-3 w-auto" />
+        <Wordmark className="h-3" />
         <span className="flex-1" />
         <Button variant="ghost" onClick={() => useEditor.getState().set({ dialog: "settings", settingsSection: null })}>
           Settings

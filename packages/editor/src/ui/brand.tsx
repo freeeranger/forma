@@ -7,9 +7,12 @@ import { cn } from "@/lib/utils";
 
 export const BRAND = "Forma";
 
+/** `size-auto` opts out of buttons' icon sizing (`[&_svg:not([class*='size-'])]`); the `h-*` given wins over it. */
+const OWN_SIZE = "size-auto fill-current";
+
 export function Glyph({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 168 184" className={cn("fill-current", className)} aria-hidden>
+    <svg viewBox="0 0 168 184" className={cn(OWN_SIZE, className)} aria-hidden>
       <path fillRule="evenodd" d="M0 0H168V62H68V184H0ZM20 62A48 48 0 1 1 116 62A48 48 0 1 1 20 62Z" />
     </svg>
   );
@@ -18,7 +21,7 @@ export function Glyph({ className }: { className?: string }) {
 /** The name in Forma's own drawn letters, for where the app introduces itself. Labelled, so it reads as "Forma". */
 export function Wordmark({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 498 137" className={cn("fill-current", className)} role="img" aria-label={BRAND}>
+    <svg viewBox="0 0 498 137" className={cn(OWN_SIZE, className)} role="img" aria-label={BRAND}>
       <path d="M0 0H20V136H0Z" />
       <path d="M0 0H74V20H0Z" />
       <path d="M0 62H62V82H0Z" />
