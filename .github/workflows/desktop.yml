@@ -24,13 +24,13 @@ jobs:
         include:
           - name: macOS (Apple silicon)
             os: macos-latest
-            exe: release/mac-arm64/Design.app/Contents/MacOS/Design
+            exe: release/mac-arm64/Forma.app/Contents/MacOS/Forma
           - name: macOS (Intel)
             os: macos-15-intel
-            exe: release/mac/Design.app/Contents/MacOS/Design
+            exe: release/mac/Forma.app/Contents/MacOS/Forma
           - name: Windows
             os: windows-latest
-            exe: release/win-unpacked/Design.exe
+            exe: release/win-unpacked/Forma.exe
           - name: Linux (x64)
             os: ubuntu-latest
             exe: release/linux-unpacked/forma-desktop
@@ -64,7 +64,7 @@ jobs:
           FORMA_DESKTOP_EXE: ${{ github.workspace }}/packages/desktop/${{ matrix.exe }}
       - uses: actions/upload-artifact@v7
         with:
-          name: Design-${{ runner.os }}-${{ runner.arch }}
+          name: Forma-${{ runner.os }}-${{ runner.arch }}
           path: |
             packages/desktop/release/*.dmg
             packages/desktop/release/*.zip
@@ -96,4 +96,4 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" installers/* --repo "$GITHUB_REPOSITORY" --title "Design ${GITHUB_REF_NAME#v}" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" installers/* --repo "$GITHUB_REPOSITORY" --title "Forma ${GITHUB_REF_NAME#v}" --generate-notes
