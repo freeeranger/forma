@@ -1,8 +1,7 @@
-/** Right side: Design / Prototype / Code for the selection, or the comments list in comment mode. */
+/** Right side: Design / Prototype / Code for the selection. (Comments and the AI share the side column beside it.) */
 import { useEditor, type RightTab } from "../state/store";
 import { PanelTabs } from "../ui/Tabs";
 import { CodePanel } from "./CodePanel";
-import { CommentsPanel } from "./comments/CommentsPanel";
 import { DesignTab } from "./properties/PropertiesPanel";
 import { PrototypePanel } from "./PrototypePanel";
 import { PanelActions, ZoomMenu } from "../app/PanelActions";
@@ -15,11 +14,10 @@ const TABS: { id: RightTab; label: string }[] = [
 
 export function RightPanel() {
   const tab = useEditor((s) => s.rightTab);
-  const comments = useEditor((s) => s.commentsOpen);
   return (
     <div className="flex min-w-0 flex-1 flex-col overflow-hidden border-l bg-background">
       <PanelActions />
-      {comments ? <CommentsPanel /> : <Properties tab={tab} />}
+      <Properties tab={tab} />
     </div>
   );
 }

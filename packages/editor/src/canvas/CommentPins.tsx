@@ -39,7 +39,8 @@ export function CommentPins() {
   useUnreadCount(); // re-render when read state changes
   const page = useEditor((s) => s.page);
   const zoom = useDrawnZoom(); // screen size for the drawn zoom: no re-render per camera move (motion.ts)
-  const visible = useEditor((s) => s.commentsOpen || s.tool === "comment");
+  // Shown with the list or the comment tool, and while a thread or a new comment is open on the canvas.
+  const visible = useEditor((s) => s.commentsOpen || s.tool === "comment" || s.activeComment !== null || s.draftComment !== null);
   const active = useEditor((s) => s.activeComment);
   const draft = useEditor((s) => s.draftComment);
   if (!visible || !page) return null;

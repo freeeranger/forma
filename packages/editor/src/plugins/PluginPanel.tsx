@@ -11,7 +11,7 @@ export function PluginPanel() {
   const plugin = useEditor((s) => s.plugin);
   const frame = useRef<HTMLIFrameElement>(null);
   const [size, setSize] = useState({ w: 320, h: 420 });
-  const revealShown = useEditor((s) => !s.panels.right && !s.commentsOpen);
+  const revealShown = useEditor((s) => !s.panels.right);
 
   useEffect(() => {
     if (plugin) setSize({ w: plugin.width ?? 320, h: plugin.height ?? 420 });

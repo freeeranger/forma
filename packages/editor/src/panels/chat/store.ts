@@ -572,3 +572,8 @@ export function askChat(text: string) {
   useChat.setState({ queuePaused: false });
   useEditor.getState().set({ chatOpen: true });
 }
+
+// A reply that finishes while the side column is closed (a quick ask at the selection) leaves a dot on the AI button.
+useChat.subscribe((s, prev) => {
+  if (prev.busy && !s.busy && !useEditor.getState().chatOpen) useEditor.getState().set({ chatUnseen: true });
+});

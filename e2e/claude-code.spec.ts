@@ -110,6 +110,7 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
         async () => (await chat.locator(".chat-msg.is-user", { hasText: prompt }).count()) === 1,
         "the empty canvas prompt opens the chat and sends it",
       );
+      check((await page.getByLabel("Describe a design").count()) === 0, "…and the prompt box goes away");
       await soon(() => /data-name="Claude Code frame"/.test(frames(a.design)), "Claude Code's MCP call created the frame");
       await soon(
         async () =>

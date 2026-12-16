@@ -204,7 +204,8 @@ export type Action = {
 const st = () => useEditor.getState();
 const sel = () => st().selection.filter((id) => getNode(doc, id));
 const hasSel = () => sel().length > 0;
-const tool = (t: Tool) => () => st().set({ tool: t, ...(t === "comment" ? { commentsOpen: true } : {}) });
+// The comment tool opens the comments in the side column (state/store.ts); chosen again, it brings them back.
+const tool = (t: Tool) => () => st().set(t === "comment" && st().tool === "comment" ? { commentsOpen: true } : { tool: t });
 const instanceOf = (id: string) => (instanceMain(doc, id) !== undefined ? id : instanceRootOf(doc, id));
 const selectionFrame = () => {
   const s = sel()[0];

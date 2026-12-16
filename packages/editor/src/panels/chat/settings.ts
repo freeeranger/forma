@@ -134,11 +134,18 @@ const NAMES: Record<string, string> = {
   fable: "Fable",
 };
 
-/** What the chat header shows for the current choice. */
+/** What the chat's model button shows: just the model ("Opus 5.5"); Claude Code on its own default says so. */
 export function currentLabel(s: Settings): string {
   const m = modelOf(s);
-  if (s.ai.provider === "claude-code") return m ? `Claude Code · ${modelLabel(m)}` : "Claude Code";
-  return modelLabel(m);
+  if (!m) return s.ai.provider === "claude-code" ? "Claude Code" : "Default model";
+  return modelLabel(m).replace(/^Claude /, "");
+}
+
+/** The full story, for the button's tooltip: "Claude Code · Claude Opus 5.5 (claude-opus-5-5)". */
+export function fullLabel(s: Settings): string {
+  const m = modelOf(s);
+  const provider = providerInfo(s.ai.provider).short;
+  return m ? `${provider} · ${modelLabel(m)}${modelLabel(m) !== m ? ` (${m})` : ""}` : `${provider} · default model`;
 }
 
 /** "claude-opus-5-5" → "Claude Opus 5.5"; ids we don't know are shown as they are. */

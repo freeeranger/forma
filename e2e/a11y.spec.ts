@@ -159,9 +159,12 @@ test("accessibility of the editor chrome (axe), light and dark", async ({ mcp, b
           await audit(page, s(item));
           await esc();
         }
-        await page.getByRole("button", { name: /^Comments/ }).click();
+        // The comment tool shows the comments in the side column; leaving it puts them away.
+        await page.keyboard.press("c");
+        await page.getByRole("complementary", { name: "Comments" }).waitFor();
         await audit(page, s("comments"));
-        await page.getByRole("button", { name: /^Comments/ }).click();
+        await page.keyboard.press("v");
+        await page.getByRole("complementary", { name: "Comments" }).waitFor({ state: "detached" });
         if (await page.getByRole("button", { name: "AI chat" }).count()) {
           await page.getByRole("button", { name: "AI chat" }).click();
           const chat = page.locator(".chat-panel");

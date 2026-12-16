@@ -237,6 +237,9 @@ test("pages, variables, components, comments, chat, preview, versions, plugins @
       await queued.getByRole("button", { name: "Don't send" }).click();
       await eventually(async () => (await queued.count()) === 0, "…unless you say not to");
       await chatPanel.getByRole("button", { name: "Close chat" }).click();
+      // Still commenting: C again brings the comments back to the side column.
+      await page.keyboard.press("c");
+      await page.getByRole("complementary", { name: "Comments" }).waitFor();
       const unreadPins = page.locator(".comment-pin.is-unread");
       const unreadItems = page.locator(".comment-list > li.is-unread");
       check((await unreadPins.count()) === 0 && (await unreadItems.count()) === 0, "your own comment doesn't count as unread");

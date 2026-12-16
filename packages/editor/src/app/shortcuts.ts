@@ -106,6 +106,8 @@ function arrowOf(dx: number, dy: number) {
 export const BINDINGS: Binding[] = [
   // The chat works from anywhere, a text field included (that's where you'd be when you want to ask).
   { combo: "Mod+L", anywhere: true, when: () => available(chatAction), run: () => runAction("view.chat") },
+  // Quick ask: a one-line AI prompt under the selection (canvas/QuickAsk.tsx).
+  { combo: "Mod+Enter", when: () => hasSelection() && available(chatAction), run: () => st().set({ quickAsk: true }) },
   { combo: ["Mod+K", "Mod+/"], run: () => st().set({ dialog: "palette" }) },
   { combo: "?", run: () => st().set({ dialog: "shortcuts" }) },
   { combo: "Mod+,", anywhere: true, when: () => available(settingsAction), run: () => runAction("file.settings") },
@@ -186,7 +188,7 @@ export const BINDINGS: Binding[] = [
   { combo: "Shift+L", when: canEdit, run: () => st().setTool("arrow") },
   { combo: "Shift+G", run: () => toggleGuides() },
 
-  { combo: "C", when: canEdit, run: () => st().set({ tool: "comment", commentsOpen: true }), keep: true },
+  { combo: "C", when: canEdit, run: () => st().set(st().tool === "comment" ? { commentsOpen: true } : { tool: "comment" }), keep: true },
   tool("move", false),
   tool("scale"),
   tool("hand", false),

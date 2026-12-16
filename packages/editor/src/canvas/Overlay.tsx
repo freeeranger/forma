@@ -12,6 +12,7 @@ import { isLine, lineEndsOnScreen } from "./selection";
 import { guideShapesAt, guidesOf, type GuideShapes } from "./guides";
 import { HANDLES, type Handle } from "./gestures";
 import { FastRect } from "./FastRect";
+import { QuickAsk } from "./QuickAsk";
 import { ROTATE_CURSOR } from "./transform";
 import { Sparkle } from "@/ui/icons";
 import type { Mark, SnapDraw } from "./snapping";
@@ -308,6 +309,7 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
   const editing = useEditor((s) => s.editing);
   const editable = useEditor((s) => s.me?.role !== "view");
   const chat = useEditor((s) => s.features.chat);
+  const quickAsk = useEditor((s) => s.quickAsk);
   // Editing a vector's points: VectorOverlay draws instead of the box and its handles.
   const pointEditing = useEditor((s) => !!s.vectorEdit);
 
@@ -611,7 +613,8 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
           !snap &&
           !insertion &&
           !marquee &&
-          !draft && <AskAI r={(m.single ?? m.union)!} />}
+          !draft &&
+          (quickAsk ? <QuickAsk r={(m.single ?? m.union)!} /> : <AskAI r={(m.single ?? m.union)!} />)}
         {m.measure.map((g, i) => (
           <Line key={`m${i}`} g={g} className="measure" />
         ))}
@@ -643,8 +646,8 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
 
 /**
  * "Ask AI" below the selection's bottom right, on the size label's line: the shortest
- * way from "this part" to the chat, whose message box is then about it. Below, not
- * above, because frame names (which you click) sit above frames.
+ * way from "this part" to the AI. It opens the quick ask there. Below, not above,
+ * because frame names (which you click) sit above frames.
  */
 function AskAI({ r }: { r: Rect }) {
   // Clear of the centered size label on narrow selections.
@@ -655,12 +658,9 @@ function AskAI({ r }: { r: Rect }) {
       // `ask-ai`: a test hook.
       className="ask-ai pointer-events-auto absolute flex h-5 -translate-x-full translate-y-2 items-center gap-1 rounded-full bg-primary px-2 text-2xs font-medium whitespace-nowrap text-white shadow-[0_1px_2px_rgb(0_0_0/0.25),0_0_0_1px_rgb(255_255_255/0.08)_inset] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring"
       style={{ left: right, top: r.y + r.h }}
-      title={withKeys("Ask AI about the selection", "Mod+L")}
+      title={withKeys("Ask AI about the selection", "Mod+Enter")}
       onPointerDown={(e) => e.stopPropagation()}
-      onClick={() => {
-        const st = useEditor.getState();
-        st.set({ chatOpen: true, chatFocusRequest: st.chatFocusRequest + 1 });
-      }}
+      onClick={() => useEditor.getState().set({ quickAsk: true })}
     >
       <Sparkle className="size-3" aria-hidden />
       Ask AI

@@ -1,15 +1,17 @@
 /**
  * The toolbar, floating at the bottom of the canvas (like Figma): tools, the shape tools button
- * and menu, boolean operations, and the Insert menu. Its menus open upward, tooltips above.
+ * and menu, boolean operations, the Insert menu, and at the end what you talk in: the comment tool
+ * and the AI chat. Its menus open upward, tooltips above.
  */
-import { Fragment, useEffect, useState } from "react";
-import { SquarePlus, ChevronDown } from "@/ui/icons";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { SquarePlus, ChevronDown, Sparkle } from "@/ui/icons";
 import { attrsOf, getNode, type BoolOp } from "@design/core";
 import { canBoolean, booleanSelection } from "../commands/shapes";
 import { setBooleanPreview } from "../canvas/shapeBuilder";
 import { isBoolean } from "../canvas/selection";
 import { doc } from "../state/doc";
-import { ACTIONS, item } from "../commands/actions";
+import { ACTIONS, item, toggleChat } from "../commands/actions";
+import { useUnreadCount } from "../panels/comments/unread";
 import { withKeys } from "../commands/keys";
 import { useEditor, type Tool } from "../state/store";
 import { Button } from "../ui/button";
@@ -185,32 +187,48 @@ function InsertMenu() {
 
 export function Tools() {
   const tool = useEditor((s) => s.tool);
+  const unread = useUnreadCount();
+  const chatOpen = useEditor((s) => s.chatOpen);
+  const chatUnseen = useEditor((s) => s.chatUnseen);
+  const chat = useEditor((s) => s.features.chat);
   const toolButton = (t: Tool) => {
     const a = toolAction(t);
     const Icon = a.icon!;
+    const badge = t === "comment" && unread > 0;
     return (
       <Button
         key={t}
         variant="ghost"
         size="icon-lg"
-        className={PRESSED}
+        className={cn(PRESSED, badge && "relative")}
         data-tip-side="top"
         aria-pressed={tool === t}
-        aria-label={a.label}
+        aria-label={badge ? `${a.label}, ${unread} unread` : a.label}
         title={withKeys(a.label, a.keys)}
         tabIndex={tool === t ? 0 : -1}
         onClick={a.run}
       >
         <Icon className={ICON} />
+        {badge && (
+          <span
+            className="pointer-events-none absolute -top-0.5 -right-0.5 h-3.5 min-w-3.5 rounded-full bg-primary px-1 text-center text-[9px] leading-3.5 font-bold text-primary-foreground ring-2 ring-popover"
+            aria-hidden
+          >
+            {unread > 9 ? "9+" : unread}
+          </span>
+        )}
       </Button>
     );
   };
   const editable = useEditor((s) => s.me?.role !== "view");
   const groups = TOOL_GROUPS.map((g) => g.filter((t) => editable || !toolAction(t).edit)).filter((g) => g.length);
+  const bar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => centerInWindow(bar.current!), []);
   return (
-    // `toolbar`: a test hook. Floating at the bottom of the canvas.
+    // `toolbar`: a test hook. Floating at the bottom of the canvas, centred on the window.
     <div
-      className="toolbar absolute bottom-3 left-1/2 z-30 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-0.5 overflow-x-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-overlay [scrollbar-width:none]"
+      ref={bar}
+      className="toolbar absolute bottom-3 left-3 z-30 flex max-w-[calc(100%-1.5rem)] items-center gap-0.5 overflow-x-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-overlay [scrollbar-width:none]"
       role="toolbar"
       aria-label="Tools"
       onKeyDown={(e) => {
@@ -242,10 +260,61 @@ export function Tools() {
                   {editable && <InsertMenu />}
                 </Fragment>
               );
+            if (t === "comment")
+              return (
+                <Fragment key="comment">
+                  {toolButton(t)}
+                  {chat && editable && (
+                    // The AI chat in the side column (Mod+L): a toggle, soft when on, not a tool.
+                    <Button
+                      variant="ghost"
+                      size="icon-lg"
+                      className="relative aria-pressed:bg-ai-soft aria-pressed:text-ai"
+                      data-tip-side="top"
+                      aria-pressed={chatOpen}
+                      aria-label={chatUnseen ? "AI chat, new reply" : "AI chat"}
+                      title={withKeys("AI chat", "Mod+L")}
+                      tabIndex={-1}
+                      onClick={toggleChat}
+                    >
+                      <Sparkle className={ICON} />
+                      {chatUnseen && (
+                        <span
+                          className="pointer-events-none absolute top-1 right-1 size-2 rounded-full bg-ai ring-2 ring-popover"
+                          aria-hidden
+                        />
+                      )}
+                    </Button>
+                  )}
+                </Fragment>
+              );
             return toolButton(t);
           })}
         </Fragment>
       ))}
     </div>
   );
+}
+
+/**
+ * Keeps the toolbar centred on the whole window, not on the canvas between the panels (as Figma does), but
+ * never past the canvas's edges. Placed again when the canvas or the toolbar changes size.
+ */
+function centerInWindow(el: HTMLElement) {
+  const area = el.parentElement!;
+  const place = () => {
+    const a = area.getBoundingClientRect();
+    const w = el.offsetWidth;
+    const centred = document.documentElement.clientWidth / 2 - a.left - w / 2;
+    el.style.left = `${Math.round(Math.max(12, Math.min(centred, a.width - w - 12)))}px`;
+  };
+  place();
+  const watch = new ResizeObserver(place);
+  watch.observe(area);
+  watch.observe(el);
+  window.addEventListener("resize", place);
+  return () => {
+    watch.disconnect();
+    window.removeEventListener("resize", place);
+  };
 }

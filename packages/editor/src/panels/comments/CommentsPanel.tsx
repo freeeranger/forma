@@ -1,4 +1,5 @@
 /** All comments on the current page (or the whole design), open or resolved. */
+import { SideTabs } from "../SideTabs";
 import { useState } from "react";
 import { X } from "@/ui/icons";
 import { listComments, listPages, needsAI } from "@design/core";
@@ -31,9 +32,9 @@ export function CommentsPanel() {
   const pageName = (id: string | null) => listPages(doc).find((p) => p.id === id)?.name ?? "";
 
   return (
-    <aside className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background" aria-label="Comments">
-      <header className="flex h-9 flex-none items-center gap-3 border-b pr-1.5 pl-3">
-        <h2 className="flex-1 text-xs font-semibold">Comments</h2>
+    <aside className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-l bg-background" aria-label="Comments">
+      <header className="flex h-11 flex-none items-center gap-3 border-b pr-1.5 pl-1.5">
+        <SideTabs />
         <label className="flex cursor-pointer items-center gap-1.5 text-xs select-none">
           <Checkbox checked={allPages} onCheckedChange={(on) => setAllPages(on)} />
           All pages
@@ -43,8 +44,8 @@ export function CommentsPanel() {
           size="icon-sm"
           className="[&_svg:not([class*='size-'])]:size-3.5"
           aria-label="Close comments"
-          title="Close (C toggles comment mode)"
-          onClick={() => useEditor.getState().set({ commentsOpen: false, tool: "move", draftComment: null })}
+          title="Close"
+          onClick={() => useEditor.getState().set({ commentsOpen: false, draftComment: null })}
         >
           <X />
         </Button>

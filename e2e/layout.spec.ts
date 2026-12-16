@@ -198,8 +198,19 @@ test("chat beside properties, the left rail and Follow AI @browsers", async ({ c
     const host = (await page.locator(".frame-host").first().boundingBox())!;
     await page.mouse.click(host.x + host.width / 2, host.y + host.height / 2);
     await eventually(async () => await page.locator(".ask-ai").isVisible(), "a selection gets an Ask AI button on the canvas");
+    const chatBefore = await page.locator(".chat-panel").count();
     await page.locator(".ask-ai").click();
-    await eventually(() => page.evaluate(() => !!document.activeElement?.closest(".chat-panel")), "…which goes to the chat's message box");
+    const quick = page.getByRole("textbox", { name: "Ask AI about the selection" });
+    await eventually(
+      async () => await quick.evaluate((el) => el === document.activeElement),
+      "…which opens a quick ask under the selection",
+    );
+    check((await page.locator(".chat-panel").count()) === chatBefore, "…and leaves the side column as it was");
+    await page.keyboard.press("Escape");
+    await eventually(async () => (await quick.count()) === 0, "Escape puts the quick ask away");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await eventually(async () => (await quick.count()) === 1, "Mod+Enter opens it too");
+    await page.keyboard.press("Escape");
     await page.mouse.click(host.x + host.width / 2, host.y + host.height / 2, { button: "right" });
     await eventually(
       async () => (await page.getByRole("menuitem", { name: /^Ask AI about this/ }).count()) === 1,

@@ -146,6 +146,10 @@ type EditorState = {
   chatOpen: boolean;
   /** Bumped to ask the chat panel to focus its message box (opening it first). */
   chatFocusRequest: number;
+  /** The one-line AI prompt under the selection (Mod+Enter, or the "Ask AI" pill) is open. */
+  quickAsk: boolean;
+  /** A chat reply finished while the side column was closed (after a quick ask): a dot on the toolbar's AI button. */
+  chatUnseen: boolean;
   /** Follow AI: the view follows the layers agents change (canvas/follow.ts). Remembered per browser. */
   followAI: boolean;
   /** Following is paused for a moment because the person moved the view. */
@@ -221,6 +225,8 @@ export const useEditor = create<EditorState>((set) => ({
   renaming: null,
   chatOpen: false,
   chatFocusRequest: 0,
+  quickAsk: false,
+  chatUnseen: false,
   followAI: loadFollowAI(),
   followPaused: false,
   commentsOpen: false,
@@ -253,8 +259,31 @@ export const useEditor = create<EditorState>((set) => ({
   setLoaded: () => set((s) => (s.loaded ? s : { loaded: true })),
   setServerInfo: (server) => set({ server }),
   notify: (text, action) => set({ toast: { text, at: Date.now(), action } }),
-  set: (p) => set(p),
+  // The AI chat and the comments list share the side column: opening one closes the other.
+  set: (p) => set(p.commentsOpen ? { ...p, chatOpen: false } : p.chatOpen ? { ...p, commentsOpen: false, chatUnseen: false } : p),
 }));
+
+/**
+ * The comment tool shows the comments in the side column while it's on (as Figma does), and puts back
+ * what was there (the AI chat, or nothing) when you're done. Opening the comments yourself keeps them.
+ */
+let commentsByTool: { chat: boolean } | null = null;
+useEditor.subscribe((s, prev) => {
+  if (s.tool === prev.tool) {
+    // Opened, closed or switched by hand while commenting: that's the column now.
+    if (commentsByTool && (s.commentsOpen !== prev.commentsOpen || s.chatOpen !== prev.chatOpen)) commentsByTool = null;
+    return;
+  }
+  if (s.tool === "comment" && !s.commentsOpen) {
+    const chat = s.chatOpen;
+    s.set({ commentsOpen: true });
+    commentsByTool = { chat };
+  } else if (prev.tool === "comment" && commentsByTool) {
+    const { chat } = commentsByTool;
+    commentsByTool = null;
+    s.set(chat ? { chatOpen: true } : { commentsOpen: false });
+  }
+});
 
 useEditor.subscribe((s, prev) => {
   if (s.rulers === prev.rulers && s.pixelGrid === prev.pixelGrid) return;

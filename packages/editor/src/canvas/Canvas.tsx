@@ -201,7 +201,7 @@ export function Canvas() {
 
     if (st.tool === "comment") {
       e.preventDefault(); // keep focus in the comment box that's about to open
-      st.set({ draftComment: commentSpot(e), activeComment: null, commentsOpen: true });
+      st.set({ draftComment: commentSpot(e), activeComment: null });
       return;
     }
     const editable = canEdit();

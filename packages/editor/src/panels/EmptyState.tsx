@@ -1,6 +1,6 @@
 /**
  * The empty canvas: a prompt for the AI chat (type what you want; it goes to the chat, which opens
- * and sends it) and, under it, the design brief the AI reads first. Connecting your own agent is
+ * and sends it, and the prompt goes away) and, under it, the design brief the AI reads first. Connecting your own agent is
  * in Settings → Agents.
  */
 import { useState, type KeyboardEvent } from "react";
@@ -12,9 +12,6 @@ import { useChanges } from "../state/changes";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { askChat } from "./chat/store";
-
-/** Send a first prompt to the AI chat (it opens, sets up if needed, then sends). */
-const startWith = askChat;
 
 /** Write or edit the design brief. */
 function BriefButton() {
@@ -37,6 +34,13 @@ export function EmptyState() {
   const editable = canEdit();
   const chat = useEditor((s) => s.features.chat) && editable;
   const [text, setText] = useState("");
+  // Once sent, the prompt lives in the chat (which opens, sets up if needed, then sends): the box goes away.
+  const [sent, setSent] = useState(false);
+  const startWith = (t: string) => {
+    if (!t.trim()) return;
+    askChat(t);
+    setSent(true);
+  };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     e.stopPropagation();
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -45,6 +49,7 @@ export function EmptyState() {
     }
   };
 
+  if (sent) return null;
   return (
     <div
       className="empty-state absolute top-1/2 left-1/2 flex w-[min(560px,calc(100%-32px))] -translate-1/2 cursor-auto flex-col items-start gap-1.5"

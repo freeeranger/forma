@@ -136,7 +136,7 @@ function init() {
 /** The open thread is on screen: whatever arrives in it is read. */
 function markVisibleRead() {
   const st = useEditor.getState();
-  if (st.activeComment && (st.commentsOpen || st.tool === "comment") && !document.hidden) markRead(st.activeComment);
+  if (st.activeComment && !document.hidden) markRead(st.activeComment);
 }
 
 function show(note: { text: string; id: string }) {

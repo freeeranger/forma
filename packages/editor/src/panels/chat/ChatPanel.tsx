@@ -1,4 +1,5 @@
 /** The built-in AI chat: talks to the model of your choice with your own key, and edits the design live. */
+import { SideTabs } from "../SideTabs";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUp,
@@ -29,10 +30,10 @@ import { MenuButton, tidy, type MenuEntry } from "../../ui/Menu";
 import { CopyButton, InlineMarkdown, Markdown } from "./markdown";
 import {
   currentLabel,
+  fullLabel,
   isReady,
   modelLabel,
   modelOf,
-  PROVIDERS,
   providersFor,
   useAiSettings,
   type Settings as AiSettings,
@@ -252,7 +253,7 @@ function ModelMenu({ settings, hosted }: { settings: AiSettings; hosted: boolean
     <MenuButton
       className="chat-model-btn inline-flex h-6 max-w-[45%] min-w-0 flex-none items-center gap-0.5 rounded-md pr-1 pl-1.5 text-xs text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring aria-expanded:bg-foreground/5 aria-expanded:text-foreground"
       label={`Model: ${name}`}
-      title={`${PROVIDERS.find((p) => p.id === current)!.short}: ${model || "default model"}`}
+      title={fullLabel(settings)}
       items={() => tidy(items())}
     >
       <span className="chat-model-name truncate">{name}</span>
@@ -529,11 +530,8 @@ export function ChatPanel() {
           </span>
         </div>
       )}
-      <header className="chat-head flex h-11 flex-none items-center gap-0.5 border-b pr-1.5 pl-3">
-        <h2 className="m-0 mr-auto flex items-center gap-1.5 text-xs font-semibold">
-          <Sparkle className="size-3.5 text-ai" aria-hidden />
-          AI
-        </h2>
+      <header className="chat-head flex h-11 flex-none items-center gap-0.5 border-b pr-1.5 pl-1.5">
+        <SideTabs />
         <FollowToggle className="size-6 [&_svg]:size-3.5" />
         <ChatHistory disabled={busy} onOpen={clearComposer} />
         <Button

@@ -27,7 +27,7 @@ function commentAt(client: { x: number; y: number }, hit: string | null) {
   const spot = frame
     ? { frame, target: hit !== frame ? hit : null, x: w.x - frameInfo(doc, frame).x, y: w.y - frameInfo(doc, frame).y }
     : { frame: null, target: null, x: w.x, y: w.y };
-  st().set({ draftComment: spot, activeComment: null, commentsOpen: true });
+  st().set({ draftComment: spot, activeComment: null });
 }
 
 /**

@@ -20,6 +20,7 @@ import { ShortcutsDialog } from "../dialogs/ShortcutsDialog";
 import { VersionsDialog } from "../dialogs/VersionsDialog";
 import { doc, LOCAL, sendPresence, sendSelection, undoManager } from "../state/doc";
 import { CommentNotifier } from "../panels/comments/CommentNotifier";
+import { CommentsPanel } from "../panels/comments/CommentsPanel";
 import { LeftPanel, LeftRail } from "../panels/LeftPanel";
 import { PreviewDialog } from "../panels/preview/PreviewDialog";
 import { RightPanel } from "../panels/RightPanel";
@@ -90,7 +91,6 @@ function Dialogs() {
 /** With a side panel hidden, its top row floats over the canvas: the file menu, or the actions. */
 function FloatingChrome() {
   const panels = useEditor((s) => s.panels);
-  const comments = useEditor((s) => s.commentsOpen);
   return (
     <>
       {!panels.left && !ownTitleBar && (
@@ -98,7 +98,7 @@ function FloatingChrome() {
           <FileHeader floating />
         </div>
       )}
-      {!panels.right && !comments && (
+      {!panels.right && (
         <div className="absolute top-2.5 right-2.5 z-30 max-w-[calc(50%-1rem)]">
           <PanelActions floating />
         </div>
@@ -116,7 +116,7 @@ const EXPAND_FROM = 560;
 function canvasWithLeftOpen(s: ReturnType<typeof useEditor.getState>) {
   const p = s.panels;
   const w = (which: "left" | "right" | "chat", open: boolean) => (open ? clampToLimits(which, p[`${which}Width`]) : 0);
-  return innerWidth - w("left", p.left) - w("right", p.right || s.commentsOpen) - w("chat", s.chatOpen);
+  return innerWidth - w("left", p.left) - w("right", p.right) - w("chat", s.chatOpen || s.commentsOpen);
 }
 
 /**
@@ -256,16 +256,21 @@ export function App() {
           <PluginPanel />
           <ContextMenuHost />
         </main>
-        {(panels.right || comments) && (
+        {panels.right && (
           <Dock which="right">
             <RightPanel />
           </Dock>
         )}
-        {chatOpen && (
+        {/* The side column: what you talk in, the AI or the comments (their headers switch between them). */}
+        {(chatOpen || comments) && (
           <Dock which="chat">
-            <Suspense fallback={<aside className="chat-panel flex-1 border-l bg-background" aria-label="AI chat" aria-busy />}>
-              <ChatPanel />
-            </Suspense>
+            {comments ? (
+              <CommentsPanel />
+            ) : (
+              <Suspense fallback={<aside className="chat-panel flex-1 border-l bg-background" aria-label="AI chat" aria-busy />}>
+                <ChatPanel />
+              </Suspense>
+            )}
           </Dock>
         )}
       </div>

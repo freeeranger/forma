@@ -29,7 +29,7 @@ export function AgentBar() {
   const working = useEditor((s) => s.agentStatus.length > 0);
   const following = useEditor((s) => s.followAI);
   // With a panel hidden, its header floats in a top corner of the canvas: stay between them, or under them when narrow.
-  const corners = useEditor((s) => !s.panels.left || (!s.panels.right && !s.commentsOpen));
+  const corners = useEditor((s) => !s.panels.left || !s.panels.right);
   if (!working) return null;
   return (
     <div

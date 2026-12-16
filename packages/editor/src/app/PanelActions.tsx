@@ -1,15 +1,15 @@
 /**
- * The top of the right panel (like Figma): who's here, comments and the AI chat on the left; the
- * AI's undo, preview, share and the panel toggle on the right. Zoom sits at the end of the tab row
- * below; with the right panel hidden, this row floats at the canvas's top right and has it too.
+ * The top of the right panel (like Figma): who's here on the left; the AI's undo, preview, share and
+ * the panel toggle on the right. Comments and the AI chat are at the end of the toolbar. Zoom sits at
+ * the end of the tab row below; with the right panel hidden, this row floats at the canvas's top right
+ * and has it too.
  */
-import { ChevronDown, MessageSquare, PanelRight, Play, Redo2, Share2, Sparkle, Undo2 } from "@/ui/icons";
-import { ACTIONS, item, preview, toggleChat } from "../commands/actions";
+import { ChevronDown, PanelRight, Play, Redo2, Share2, Sparkle, Undo2 } from "@/ui/icons";
+import { item, preview } from "../commands/actions";
 import { fileId } from "../lib/api";
 import { agentUndo, sendPresence } from "../state/doc";
 import { withKeys } from "../commands/keys";
 import { goToPage } from "../state/page";
-import { useUnreadCount } from "../panels/comments/unread";
 import { chatOwnsUndo, useChat } from "../panels/chat/store";
 import { setPanels, useEditor } from "../state/store";
 import { Button, buttonVariants } from "../ui/button";
@@ -17,10 +17,6 @@ import { cn } from "../lib/utils";
 import { MenuButton, tidy, type MenuEntry } from "../ui/Menu";
 import { viewItems } from "./FileMenu";
 import { useZoomReadout } from "../canvas/motion";
-
-const chatKeys = ACTIONS.find((a) => a.id === "view.chat")?.keys;
-/** Selected look for toggles (comments, chat). */
-const PRESSED = "aria-pressed:bg-primary-soft aria-pressed:text-primary-text";
 
 export function ZoomMenu() {
   const zoom = useZoomReadout();
@@ -166,13 +162,7 @@ function AgentUndo() {
 
 /** The actions row: on top of the right panel, or floating when it's hidden (`floating`). */
 export function PanelActions({ floating = false }: { floating?: boolean }) {
-  const role = useEditor((s) => s.me?.role);
-  const chat = useEditor((s) => s.features.chat);
-  const chatOpen = useEditor((s) => s.chatOpen);
-  const commentsOpen = useEditor((s) => s.commentsOpen);
   const hosted = useEditor((s) => s.hosted);
-  const unread = useUnreadCount();
-  const editable = role !== "view";
   const st = useEditor.getState();
   return (
     <div
@@ -184,38 +174,6 @@ export function PanelActions({ floating = false }: { floating?: boolean }) {
       aria-label="File actions"
     >
       <Avatars />
-      <Button
-        variant="ghost"
-        size="icon"
-        className={cn("relative", PRESSED)}
-        aria-pressed={commentsOpen}
-        aria-label={unread ? `Comments, ${unread} unread` : "Comments"}
-        title={unread ? `Comments (${unread} unread)` : "Comments"}
-        onClick={() => st.set({ commentsOpen: !commentsOpen, draftComment: null })}
-      >
-        <MessageSquare />
-        {unread > 0 && (
-          <span
-            className="pointer-events-none absolute -top-0.5 -right-0.5 h-3.5 min-w-3.5 rounded-full bg-primary px-1 text-center text-[9px] leading-3.5 font-bold text-primary-foreground"
-            aria-hidden
-          >
-            {unread > 9 ? "9+" : unread}
-          </span>
-        )}
-      </Button>
-      {chat && editable && (
-        <Button
-          variant="ghost"
-          size="icon"
-          className="aria-pressed:bg-ai-soft aria-pressed:text-ai"
-          aria-pressed={chatOpen}
-          aria-label="AI chat"
-          title={withKeys("AI chat", chatKeys)}
-          onClick={toggleChat}
-        >
-          <Sparkle />
-        </Button>
-      )}
       <span className="min-w-1 flex-1" />
       <AgentUndo />
       <Button variant="ghost" size="icon" aria-label="Preview" title={withKeys("Preview", "Mod+Alt+Enter")} onClick={preview}>

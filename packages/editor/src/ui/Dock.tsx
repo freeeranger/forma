@@ -11,7 +11,7 @@ import { PANEL_DEFAULTS, PANEL_LIMITS, setPanels, useEditor, type Panels } from 
 
 type Which = "left" | "right" | "chat";
 const KEY = { left: "leftWidth", right: "rightWidth", chat: "chatWidth" } as const;
-const NAME = { left: "left panel", right: "right panel", chat: "AI chat" };
+const NAME = { left: "left panel", right: "right panel", chat: "side column" };
 /** The canvas never gets narrower than this because of a dock (when the docks' minimums allow). */
 export const MIN_CANVAS = 360;
 /** The collapsed left panel (panels/LeftPanel.tsx `LeftRail`). */
@@ -23,7 +23,7 @@ type Layout = { panels: Panels; commentsOpen: boolean; chatOpen: boolean };
 
 /** Each dock's width on screen (0 when closed): as set, but all shrunk alike toward their minimums when the canvas would get too narrow. */
 export function dockWidths({ panels: p, commentsOpen, chatOpen }: Layout, windowWidth: number): Record<Which, number> {
-  const open: Record<Which, boolean> = { left: p.left && !p.leftRail, right: p.right || commentsOpen, chat: chatOpen };
+  const open: Record<Which, boolean> = { left: p.left && !p.leftRail, right: p.right, chat: chatOpen || commentsOpen };
   const out: Record<Which, number> = { left: 0, right: 0, chat: 0 };
   const docks = (["left", "right", "chat"] as const).filter((w) => open[w]);
   for (const w of docks) out[w] = clampToLimits(w, p[KEY[w]]);
