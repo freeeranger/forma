@@ -11,6 +11,7 @@ import { unkey } from "../../canvas/vector";
 import { layerTopics, useChanges } from "../../state/changes";
 import { Button } from "@/ui/button";
 import { Kbd } from "@/ui/kbd";
+import { Slider } from "@/ui/slider";
 import { NumberField, Row, Section, Segmented, SelectField } from "./controls";
 import { MIXED, num, round } from "./model";
 import { formatKeys } from "../../commands/keys";
@@ -108,18 +109,16 @@ export function ModifiersSection({ ids }: { ids: string[] }) {
       )}
       <div className="grid grid-cols-[auto_minmax(0,1fr)_4.5rem] items-center gap-2">
         <Waves className="size-3.5 text-muted-foreground" aria-hidden />
-        <input
-          type="range"
-          aria-label="Simplify"
+        <Slider
+          label="Simplify"
           title="Simplify: fewer points, smoother curves"
-          className="simplify-range h-4 w-full min-w-0 accent-primary"
+          className="simplify-range min-w-0"
           min={0}
           max={100}
           step={1}
           value={simp === MIXED ? 0 : Number(simp)}
-          onChange={(e) => setAttr(ids, "data-simplify", Number(e.target.value) > 0 ? e.target.value : null, false)}
-          onPointerUp={() => undoManager.stopCapturing()}
-          onKeyUp={() => undoManager.stopCapturing()}
+          onValueChange={(v) => setAttr(ids, "data-simplify", v > 0 ? String(v) : null, false)}
+          onValueCommitted={() => undoManager.stopCapturing()}
         />
         <NumberField
           label="%"

@@ -179,6 +179,20 @@ html[data-theme="dark"] {
     -webkit-font-smoothing: antialiased;
     overflow: hidden;
   }
+  /* Thin scrollbars in the theme's colours, not the platform's grey bars with arrow buttons. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--of-text) 22%, transparent) transparent;
+  }
+  /* Number inputs step with the arrow keys; the browser's own spin buttons don't match the fields. */
+  input[type="number"] {
+    appearance: textfield;
+  }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+  }
   /* Anything clickable shows the pointer (Base UI renders radios, tabs and options as spans). */
   :where(
     button,
