@@ -1,7 +1,8 @@
 /**
- * Forma's mark: an F whose round counter sits on the inner corner, so its last quarter is the middle arm.
- * One path; the circle is cut out of the F (evenodd). The same drawing is the app icon
- * (packages/desktop/build/icon.svg) and the favicon (public/favicon.svg).
+ * Forma's mark: an F with softened corners whose middle arm is a dot, in the brand's blue
+ * (`--color-brand`, the same everywhere). In the app the mark stands on its own, the F in the text
+ * colour; the app icon (packages/desktop/build/icon.svg) and the favicon (public/favicon.svg) put
+ * it on a paper tile.
  */
 import { cn } from "@/lib/utils";
 
@@ -13,7 +14,9 @@ const OWN_SIZE = "size-auto fill-current";
 export function Glyph({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 168 184" className={cn(OWN_SIZE, className)} aria-hidden>
-      <path fillRule="evenodd" d="M0 0H168V62H68V184H0ZM20 62A48 48 0 1 1 116 62A48 48 0 1 1 20 62Z" />
+      <path d="M14 0H154A14 14 0 0 1 168 14V48A14 14 0 0 1 154 62H75A7 7 0 0 0 68 69V170A14 14 0 0 1 54 184H14A14 14 0 0 1 0 170V14A14 14 0 0 1 14 0Z" />
+      {/* The dot keeps the brand colour whatever colour a parent gives its icons. */}
+      <path className="fill-brand" d="M76 109A39 39 0 1 1 154 109A39 39 0 1 1 76 109Z" />
     </svg>
   );
 }
@@ -43,18 +46,11 @@ export function Wordmark({ className }: { className?: string }) {
   );
 }
 
-/** The mark on its tile, coloured as in the app icon. Drawn (and hidden), so it isn't read as part of a button's name. */
+/** The mark in a box of the given size (the F in the text colour). Drawn (and hidden), so it isn't read as part of a button's name. */
 export function Mark({ className }: { className?: string }) {
   return (
-    <span
-      className={cn(
-        "grid size-5.5 flex-none place-items-center rounded-[7px] bg-linear-to-b from-[#3391f5] to-[#0a5fcb] text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12),0_1px_2px_rgb(0_0_0/0.25)]",
-        className,
-      )}
-      aria-hidden
-    >
-      {/* fill-white, not the inherited colour: a button that tints its icons must not tint the mark. */}
-      <Glyph className="h-[55%] translate-x-[4%] fill-white" />
+    <span className={cn("grid size-5.5 flex-none place-items-center text-foreground", className)} aria-hidden>
+      <Glyph className="h-[82%]" />
     </span>
   );
 }

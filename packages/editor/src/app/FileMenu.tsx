@@ -319,13 +319,13 @@ export function Status({ className }: { className?: string }) {
         connected ? "Connected: changes save and sync live" : "Reconnecting… your changes are kept and sent when the connection is back"
       }
     >
-      <span
-        className={cn(
-          "size-full rounded-full ring-2 ring-(--status-ring,var(--color-background))",
-          connected ? "bg-ok" : "animate-pulse bg-amber-500 motion-reduce:animate-none",
-        )}
-        aria-hidden
-      />
+      {/* Only trouble shows: a dot on the mark's corner while live would read as part of the mark. */}
+      {!connected && (
+        <span
+          className="size-full animate-pulse rounded-full bg-amber-500 ring-2 ring-(--status-ring,var(--color-background)) motion-reduce:animate-none"
+          aria-hidden
+        />
+      )}
       <span className="sr-only">{connected ? "Live" : "Reconnecting…"}</span>
     </span>
   );

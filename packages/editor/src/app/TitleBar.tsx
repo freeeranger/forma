@@ -120,7 +120,7 @@ export function TitleBar() {
           title="This design, and the others"
           items={menus.design}
         >
-          <Mark className="size-5 rounded-md" />
+          <Mark className="size-5" />
           <span className="min-w-0 truncate font-semibold tracking-[-0.01em] text-foreground">{name ?? "…"}</span>
           <ChevronDown className="size-3 flex-none text-muted-foreground" aria-hidden />
         </MenuButton>

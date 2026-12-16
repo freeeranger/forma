@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <title>Forma</title>
-  <defs><linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3391f5"/><stop offset="1" stop-color="#0a5fcb"/></linearGradient></defs>
-  <rect width="32" height="32" rx="8" fill="url(#f)"/>
-  <path fill="#fff" fill-rule="evenodd" transform="translate(8.4 7) scale(0.0978)" d="M0 0H168V62H68V184H0ZM20 62A48 48 0 1 1 116 62A48 48 0 1 1 20 62Z"/>
+  <defs><linearGradient id="p" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f8f4ed"/><stop offset="1" stop-color="#e8e1d4"/></linearGradient></defs>
+  <rect width="32" height="32" rx="8" fill="url(#p)"/>
+  <rect x=".5" y=".5" width="31" height="31" rx="7.5" fill="none" stroke="#000" stroke-opacity=".1"/>
+  <g transform="translate(7.9 6.2) scale(0.1065)"><path fill="#18181c" d="M14 0H154A14 14 0 0 1 168 14V48A14 14 0 0 1 154 62H75A7 7 0 0 0 68 69V170A14 14 0 0 1 54 184H14A14 14 0 0 1 0 170V14A14 14 0 0 1 14 0Z"/><path fill="#3391f5" d="M76 109A39 39 0 1 1 154 109A39 39 0 1 1 76 109Z"/></g>
 </svg>

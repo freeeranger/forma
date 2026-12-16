@@ -34,6 +34,8 @@
   /* Accent as text: passes 4.5:1 on panels in both themes. */
   --of-accent-text: #0969da;
   --of-accent-soft: #e5f1fe;
+  /* The logo's dot: the brand blue, a little brighter than the UI's accent. */
+  --of-brand: #3391f5;
   --of-ok: #14a361;
   /* The desktop app's title bar on Windows and Linux (the window buttons beside it are drawn in the same
      color: packages/desktop/src/windows.ts). */
@@ -127,6 +129,7 @@ html[data-theme="dark"] {
   --color-ai-soft: var(--of-ai-soft);
   --color-component: var(--of-component);
   --color-ok: var(--of-ok);
+  --color-brand: var(--of-brand);
   --color-guide: #f24822;
   --color-spacing: #ec4899;
 

@@ -216,7 +216,7 @@ export function Start() {
             title={`${BRAND} menu`}
             items={appMenu}
           >
-            <Mark className="size-6 rounded-md" />
+            <Mark className="size-6" />
             <Wordmark className="h-3 text-foreground" />
             <ChevronDown className="size-3 text-muted-foreground" aria-hidden />
           </MenuButton>
