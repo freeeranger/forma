@@ -5,7 +5,7 @@
  */
 import type { ToolOutput } from "../tools";
 import type { TurnInput } from "./agent";
-import { ProviderError, summarize } from "./shared";
+import { ProviderError, steerText, summarize } from "./shared";
 
 type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 type Message =
@@ -121,7 +121,12 @@ export async function openaiTurn(t: TurnInput, opts: { images: boolean }): Promi
     history.push({ role: "assistant", content: text || null, ...(toolCalls.length ? { tool_calls: toolCalls } : {}) });
     if (!toolCalls.length) {
       if (finish === "length") t.emit({ type: "notice", text: "The response hit the length limit." });
-      return finish;
+      // A message sent while it worked, that it hasn't read yet: the turn goes on with it.
+      if (finish === "length" || t.signal.aborted || !t.steering.pending.length) return finish;
+      const steer = t.steering.take();
+      history.push({ role: "user", content: steerText(steer) });
+      t.emit({ type: "steered", ids: steer.map((m) => m.id) });
+      continue;
     }
 
     const images: string[] = [];
@@ -149,6 +154,12 @@ export async function openaiTurn(t: TurnInput, opts: { images: boolean }): Promi
       });
     }
     if (t.signal.aborted) return "stopped";
+    // What the person sent meanwhile, after the tool results.
+    const steer = t.steering.take();
+    if (steer.length) {
+      history.push({ role: "user", content: steerText(steer) });
+      t.emit({ type: "steered", ids: steer.map((m) => m.id) });
+    }
   }
 }
 

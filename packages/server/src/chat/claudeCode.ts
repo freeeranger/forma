@@ -27,7 +27,7 @@ import { PERMISSION_TOOL } from "../mcp";
 import { type Access, configDir } from "../settings";
 import type { ToolContext } from "../tools";
 import { claudeCommand } from "./claudeBin";
-import { ChatError, type ChatImage } from "./shared";
+import { ChatError, steerText, type ChatImage, type SteerMessage, type Steering } from "./shared";
 import { claudeToolStep, describeStep, permissionQuestion, type Step } from "./steps";
 
 export const TURN_HEADER = "x-design-chat-turn";
@@ -114,10 +114,21 @@ type StreamLine = {
   type?: string;
   subtype?: string;
   session_id?: string;
+  /** A user message's id (steering messages echoed back carry the one sent). */
+  uuid?: string;
   event?: { type?: string; content_block?: { type?: string }; delta?: { type?: string; text?: string; thinking?: string } };
   parent_tool_use_id?: string | null;
   message?: {
-    content?: { type?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; is_error?: boolean; content?: unknown }[];
+    content?: {
+      type?: string;
+      id?: string;
+      name?: string;
+      input?: unknown;
+      tool_use_id?: string;
+      is_error?: boolean;
+      content?: unknown;
+      text?: string;
+    }[];
   };
   mcp_servers?: { name?: string; status?: string }[];
   rate_limit_info?: { status?: string; resetsAt?: number };
@@ -149,9 +160,12 @@ export type ClaudeCodeTurn = {
       | ({ type: "tool"; id: string; name: string } & Step)
       | { type: "tool-result"; id: string; ok: boolean; summary: string }
       | { type: "permission"; id: string; title: string; detail: string }
-      | { type: "notice"; text: string },
+      | { type: "notice"; text: string }
+      | { type: "steered"; ids: string[] },
   ) => void;
   signal: AbortSignal;
+  /** Messages the person sends while this runs: passed on as they come, read after the current tool calls. */
+  steering: Steering;
 };
 
 const firstLine = (s: string) => {
@@ -169,13 +183,18 @@ function resultText(content: unknown): string {
   return "";
 }
 
-/** One user message in Claude Code's stream-json input: the images as base64 image blocks, then the text. */
-export function userMessage(text: string, images: ChatImage[]): string {
+/**
+ * One user message in Claude Code's stream-json input: the images as base64 image blocks, then the text.
+ * `steer`: sent while it works, with priority "next": read as soon as the tool calls under way finish, in
+ * the same turn (or, if the turn ends first, it starts the next one). Its uuid comes back when it's read.
+ */
+export function userMessage(text: string, images: ChatImage[], steer?: { uuid: string }): string {
   const content = [
     ...images.map((img) => ({ type: "image", source: { type: "base64", media_type: img.mediaType, data: img.data } })),
     { type: "text", text },
   ];
-  return `${JSON.stringify({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, session_id: "" })}\n`;
+  const extra = steer ? { priority: "next", uuid: steer.uuid } : {};
+  return `${JSON.stringify({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, session_id: "", ...extra })}\n`;
 }
 
 /** The design's tools always run without asking (they're undoable); the rest per the access setting. */
@@ -223,7 +242,8 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
   await mkdir(cwd, { recursive: true });
 
   const mcpConfig = { mcpServers: { design: { type: "http", url: t.mcpUrl, headers: { [TURN_HEADER]: token } } } };
-  // With images the message goes in as one stream-json user message (text otherwise, as plain as it gets).
+  // The message goes in as a stream-json user message, and the input stays open for messages the person
+  // sends while it works (steering), until the turn's result. Claude Code echoes each one back as it reads it.
   const images = t.images ?? [];
   const args = [
     "-p",
@@ -232,7 +252,8 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
     "--verbose",
     "--include-partial-messages",
     "--input-format",
-    images.length ? "stream-json" : "text",
+    "stream-json",
+    "--replay-user-messages",
     "--mcp-config",
     JSON.stringify(mcpConfig),
     ...accessArgs(t.access),
@@ -252,10 +273,34 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
       let buf = "";
       let limited: { resetsAt?: number } | null = null;
       let settled = false;
+      // Steering messages passed on and not yet read, by uuid (= the message's id), with the text sent.
+      const passed = new Map<string, string>();
+      // Taking steering messages; the input is open.
+      let taking = true;
+      let ended = false;
+      const pass = (m: SteerMessage) => {
+        if (!taking || ended || passed.has(m.id)) return;
+        const text = steerText([m]);
+        passed.set(m.id, text);
+        child.stdin.write(userMessage(text, [], { uuid: m.id }));
+      };
+      const unlisten = t.steering.listen(pass);
+      const close = () => {
+        taking = false;
+        unlisten();
+        if (ended) return;
+        ended = true;
+        child.stdin.end();
+      };
+      // After a result with a passed message still unread, Claude Code starts a turn with it: wait for that
+      // (but not forever, if it doesn't).
+      let lingering: ReturnType<typeof setTimeout> | undefined;
       const finish = (fn: () => void) => {
         if (settled) return;
         settled = true;
+        clearTimeout(lingering);
         t.signal.removeEventListener("abort", onAbort);
+        close();
         fn();
       };
       const onAbort = () => {
@@ -266,6 +311,10 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
 
       const handle = (line: StreamLine) => {
         if (line.session_id) sessionId = line.session_id;
+        if (lingering) {
+          clearTimeout(lingering);
+          lingering = undefined;
+        }
         // Messages from inside a subagent aren't part of the visible reply.
         if (line.parent_tool_use_id) return;
         switch (line.type) {
@@ -298,15 +347,32 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
               } else t.emit({ type: "tool", id: b.id, name: b.name, ...claudeToolStep(b.name, b.input) });
             }
             return;
-          case "user":
+          case "user": {
+            // A steering message, echoed back as Claude Code reads it.
+            const echoed =
+              (line.uuid && passed.has(line.uuid) ? line.uuid : undefined) ??
+              [...passed].find(([, text]) => line.message?.content?.some((b) => b.type === "text" && b.text === text))?.[0];
+            if (echoed) {
+              passed.delete(echoed);
+              if (t.steering.read(echoed)) t.emit({ type: "steered", ids: [echoed] });
+              return;
+            }
             for (const b of line.message?.content ?? []) {
               if (b.type !== "tool_result" || !b.tool_use_id) continue;
               t.emit({ type: "tool-result", id: b.tool_use_id, ok: !b.is_error, summary: firstLine(resultText(b.content)) });
             }
             return;
+          }
           case "result": {
-            if (!line.is_error && line.subtype === "success")
-              return finish(() => resolve({ sessionId, stop: line.stop_reason ?? "end_turn" }));
+            if (!line.is_error && line.subtype === "success") {
+              const done = () => finish(() => resolve({ sessionId, stop: line.stop_reason ?? "end_turn" }));
+              if (!passed.size) return done();
+              // A message it hasn't read yet: it goes on with it in a new turn. No more come in meanwhile.
+              taking = false;
+              unlisten();
+              lingering = setTimeout(done, 15_000);
+              return;
+            }
             const detail = [line.result, ...(line.errors ?? [])].filter(Boolean).join(" ") || "Claude Code stopped with an error.";
             if (limited) {
               const when = limited.resetsAt
@@ -367,7 +433,12 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
           );
         });
       });
-      child.stdin.end(images.length ? userMessage(t.userText, images) : t.userText);
+      child.stdin.on("error", () => {
+        // It exited before reading everything: "close" reports why.
+      });
+      child.stdin.write(userMessage(t.userText, images));
+      // Messages sent while it was starting.
+      for (const m of t.steering.pending) pass(m);
     });
   } finally {
     turns.delete(token);

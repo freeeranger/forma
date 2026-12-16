@@ -16,7 +16,7 @@ import { allTools, callTool, type ToolContext, type ToolOutput } from "../tools"
 import { anthropicTurn } from "./anthropic";
 import { claudeCodeTurn } from "./claudeCode";
 import { openaiTurn } from "./openai";
-import { ChatError, imageError, type ChatErrorCode, type ChatImage } from "./shared";
+import { ChatError, imageError, Steering, type ChatErrorCode, type ChatImage, type SteerMessage } from "./shared";
 import { scopeContext, scopeOf } from "./scope";
 import { describeStep, type Step } from "./steps";
 
@@ -29,6 +29,11 @@ export type ChatEvent =
   /** Claude Code with full access asks before using one of its tools; the editor answers (POST /api/chat/permission). */
   | { type: "permission"; id: string; title: string; detail: string }
   | { type: "notice"; text: string }
+  /** Messages sent while the reply ran (POST /api/chat/steer): the model read them (`steered`), or the reply
+   * ended before it could, so they go back to the person's queue (`unsteered`). */
+  | { type: "steered" | "unsteered"; ids: string[] }
+  /** The conversation's id, as the turn starts (to steer it, and continue it next time). */
+  | { type: "chat"; id: string }
   | { type: "done"; stop: string }
   | { type: "error"; message: string; code?: ChatErrorCode };
 
@@ -54,6 +59,8 @@ export type TurnInput = {
   runTool: (name: string, input: unknown) => Promise<ToolOutput>;
   emit: Emit;
   signal: AbortSignal;
+  /** Messages the person sends while this runs: read them between steps (shared.ts steerText). */
+  steering: Steering;
 };
 
 export const DEFAULT_MODELS: Partial<Record<Provider, string>> = {
@@ -91,7 +98,16 @@ export function chatTools(): ChatTool[] {
   return toolCache;
 }
 
-type Conversation = { id: string; provider: Provider; model: string; history: unknown[]; busy: boolean; at: number };
+type Conversation = {
+  id: string;
+  provider: Provider;
+  model: string;
+  history: unknown[];
+  busy: boolean;
+  at: number;
+  /** While a reply runs: messages to steer it with. */
+  steering?: Steering;
+};
 
 /** Conversations per design, in memory. Old ones are dropped. */
 export class Conversations {
@@ -118,6 +134,14 @@ export class Conversations {
 
   delete(id: string) {
     this.map.delete(id);
+  }
+
+  /** Pass a message to the reply running in this conversation. False when none is running. */
+  steer(id: string, m: SteerMessage): boolean {
+    const steering = this.map.get(id)?.steering;
+    if (!steering) return false;
+    steering.add(m);
+    return true;
   }
 
   private prune() {
@@ -187,6 +211,15 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
   if (restarted) emit({ type: "notice", text: "Started a new conversation (the model or access changed, or the server restarted)." });
   if (conv.busy) throw new Error("The assistant is still working on the previous message.");
   conv.busy = true;
+  emit({ type: "chat", id: conv.id });
+  const steering = new Steering();
+  conv.steering = steering;
+  // What the model didn't get to read goes back to the person's queue, to be sent next.
+  const giveBack = () => {
+    conv.steering = undefined;
+    const left = steering.take();
+    if (left.length) emit({ type: "unsteered", ids: left.map((m) => m.id) });
+  };
 
   const ws = opts.ctx.ws;
   const images = opts.images ?? [];
@@ -215,8 +248,10 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
         ctx,
         emit,
         signal: opts.signal,
+        steering,
       });
       if (sessionId) conv.history = [sessionId];
+      giveBack();
       emit({ type: "done", stop });
       return conv.id;
     }
@@ -238,6 +273,7 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
       runTool: (name, args) => callTool(name, args, ctx),
       emit,
       signal: opts.signal,
+      steering,
     };
     let stop: string;
     const mark = conv.history.length;
@@ -249,8 +285,10 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
       if (err instanceof ChatError && err.code === "images") conv.history.length = mark;
       throw err;
     }
+    giveBack();
     emit({ type: "done", stop });
   } finally {
+    giveBack();
     ws.agents.end();
     conv.busy = false;
   }

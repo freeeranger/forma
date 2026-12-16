@@ -34,7 +34,9 @@ export type Part =
       summary?: string;
     }
   /** Claude Code (full access) asks before using a tool: `title` "Run this command?", `detail` the command. */
-  | { kind: "ask"; id: string; title: string; detail: string; status: "waiting" | "allowed" | "denied" | "expired" };
+  | { kind: "ask"; id: string; title: string; detail: string; status: "waiting" | "allowed" | "denied" | "expired" }
+  /** A message the person sent while the reply ran (steering): on its way, or read by the model. */
+  | { kind: "steer"; id: string; text: string; status: "sending" | "read" };
 export type Item =
   /** `images`: thumbnails of the images attached to it. */
   | { id: string; role: "user"; text: string; images?: string[] }
@@ -63,9 +65,13 @@ type ServerEvent =
   | { type: "tool-result"; id: string; ok: boolean; summary: string }
   | { type: "permission"; id: string; title: string; detail: string }
   | { type: "notice"; text: string }
+  | { type: "steered" | "unsteered"; ids: string[] }
   | { type: "chat"; id: string }
   | { type: "done"; stop: string }
   | { type: "error"; message: string; code?: ErrorCode };
+
+/** A message waiting to be sent after the reply under way (or handed over from elsewhere in the editor). */
+export type Queued = { id: string; text: string; images?: Attachment[] };
 
 /** A past conversation, for the History list. */
 export type PastChat = { id: string; title: string; at: number; current: boolean };
@@ -91,12 +97,23 @@ type ChatState = {
   open: (id: string) => void;
   remove: (id: string) => void;
   /**
-   * Prompts handed over from elsewhere (the empty canvas, an @ai comment, Variations), sent in order as
-   * soon as the chat can: after setup if it needs it, and after the reply under way.
+   * Messages waiting their turn, sent in order as soon as the chat can: after setup if it needs it, and
+   * after the reply under way. Queued from the message box (Alt+Enter while it works), or handed over from
+   * elsewhere (the empty canvas, an @ai comment, Variations).
    */
-  queue: string[];
+  queue: Queued[];
+  /** After Stop, the queue waits until the person sends something (or one of them) themselves. */
+  queuePaused: boolean;
+  enqueue: (text: string, images?: Attachment[]) => void;
+  /** Take a message out of the queue (to edit it, or not send it). */
+  unqueue: (id: string) => Queued | undefined;
   /** Drop the prompts waiting to be sent. */
   clearQueue: () => void;
+  /**
+   * Steer the reply under way with this message: the model reads it at its next step. Without a reply
+   * running it's sent as usual. A message with images is queued instead (steering takes text).
+   */
+  steer: (text: string, images?: Attachment[]) => Promise<void>;
   /** Mark the latest turn's changes as undone or redone (the AI undo itself goes through the server). */
   setUndone: (id: string, undone: boolean) => void;
 };
@@ -152,6 +169,13 @@ const listOf = (stored: Stored): PastChat[] =>
 let controller: AbortController | null = null;
 /** Full images of messages sent in this session, by message id (for "Try again"). */
 const sentImages = new Map<string, Attachment[]>();
+
+type SteerPart = Extract<Part, { kind: "steer" }>;
+/** Set the status of these steering messages wherever they are in the transcript. */
+const markSteer = (it: Item, ids: string[], status: SteerPart["status"]): Item =>
+  it.role === "assistant" && it.parts.some((p) => p.kind === "steer" && ids.includes(p.id))
+    ? { ...it, parts: it.parts.map((p) => (p.kind === "steer" && ids.includes(p.id) ? { ...p, status } : p)) }
+    : it;
 
 /** Thinking ends when anything else starts (or the turn ends): record how long it took. */
 const open = (p: Part) => p.kind === "thinking" && !!p.start && p.ms === undefined;
@@ -218,6 +242,22 @@ export const useChat = create<ChatState>((set, get) => {
         // The server says the chat isn't set up: refresh settings so the panel shows the setup card.
         if (e.code === "setup") void useAiSettings.getState().load();
         return set((s) => ({ items: [...s.items, { id: uid(), role: "error", text: e.message, code: e.code }] }));
+      case "steered":
+        return set((s) => ({ items: s.items.map((it) => markSteer(it, e.ids, "read")) }));
+      case "unsteered": {
+        // The reply ended before the model read them: back to the front of the queue, in order.
+        const back: Queued[] = [];
+        set((s) => ({
+          items: s.items.map((it) => {
+            if (it.role !== "assistant") return it;
+            const gone = it.parts.filter((p): p is SteerPart => p.kind === "steer" && e.ids.includes(p.id));
+            back.push(...gone.map((p) => ({ id: p.id, text: p.text })));
+            return gone.length ? { ...it, parts: it.parts.filter((p) => !gone.includes(p as SteerPart)) } : it;
+          }),
+          queue: [...back, ...s.queue],
+        }));
+        return;
+      }
       case "chat":
         return set({ chatId: e.id });
       case "done":
@@ -284,6 +324,13 @@ export const useChat = create<ChatState>((set, get) => {
       // A reset may have started a newer request meanwhile: only clean up after this one.
       if (controller === mine) {
         controller = null;
+        // Steering the model never read (the reply was stopped, or the stream broke): back to the queue.
+        const unread = get().items.flatMap((it) =>
+          it.role === "assistant"
+            ? it.parts.filter((p) => p.kind === "steer" && p.status === "sending").map((p) => (p as SteerPart).id)
+            : [],
+        );
+        if (unread.length) handle({ type: "unsteered", ids: unread });
         set((s) => ({
           busy: false,
           items: s.items
@@ -336,8 +383,39 @@ export const useChat = create<ChatState>((set, get) => {
     history: listOf(initial),
     busy: false,
     queue: [],
+    queuePaused: false,
     clearQueue: () => set({ queue: [] }),
-    send: (text, images) => run(text, { images }),
+    enqueue: (text, images) => {
+      if (!text.trim()) return;
+      set((s) => ({ queue: [...s.queue, { id: uid(), text: text.trim(), ...(images?.length ? { images } : {}) }] }));
+    },
+    unqueue: (id) => {
+      const item = get().queue.find((q) => q.id === id);
+      if (item) set((s) => ({ queue: s.queue.filter((q) => q !== item) }));
+      return item;
+    },
+    send: (text, images) => {
+      set({ queuePaused: false });
+      return run(text, { images });
+    },
+    async steer(text, images) {
+      const message = text.trim();
+      if (!message) return;
+      const { busy, chatId } = get();
+      if (!busy) return get().send(message, images);
+      // Steering takes text; the conversation's id comes as the reply starts (a moment after sending).
+      if (images?.length || !chatId) return get().enqueue(message, images);
+      const id = uid();
+      patchLast((parts) => [...seal(parts), { kind: "steer", id, text: message, status: "sending" }]);
+      const res = await fetch(apiUrl("/api/chat/steer"), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ chatId, id, message }),
+      }).catch(() => null);
+      if (res?.ok) return;
+      // The reply just ended (or the server is gone): send it next instead.
+      handle({ type: "unsteered", ids: [id] });
+    },
     setUndone(id, undone) {
       set((s) => ({ items: s.items.map((it) => (it.id === id && it.role === "assistant" ? { ...it, undone } : it)) }));
       persist();
@@ -377,6 +455,7 @@ export const useChat = create<ChatState>((set, get) => {
       await run(user.text, { again: true, images: sentImages.get(user.id), retry });
     },
     stop() {
+      if (controller) set({ queuePaused: true });
       controller?.abort("stop");
     },
     async answer(id, allow) {
@@ -489,6 +568,7 @@ export function chatOwnsUndo(items: Item[], history: { undo: string | null; redo
  */
 export function askChat(text: string) {
   if (!text.trim()) return;
-  useChat.setState((s) => ({ queue: [...s.queue, text.trim()] }));
+  useChat.getState().enqueue(text);
+  useChat.setState({ queuePaused: false });
   useEditor.getState().set({ chatOpen: true });
 }

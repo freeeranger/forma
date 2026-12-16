@@ -72,6 +72,7 @@ import {
   HeadingIcon,
   HexagonIcon,
   HistoryIcon,
+  Clock01Icon,
   ImageDownIcon,
   ImageIcon,
   ImageOffIcon,
@@ -272,6 +273,7 @@ export const Hand = make(HandIcon, "Hand");
 export const Heading = make(HeadingIcon, "Heading");
 export const Hexagon = make(HexagonIcon, "Hexagon");
 export const History = make(HistoryIcon, "History");
+export const Clock = make(Clock01Icon, "Clock");
 export const Image = make(ImageIcon, "Image");
 export const ImageDown = make(ImageDownIcon, "ImageDown");
 export const ImageOff = make(ImageOffIcon, "ImageOff");

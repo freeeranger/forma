@@ -4,6 +4,7 @@
  */
 import type { ComponentType, ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { Check, LoaderCircle } from "@/ui/icons";
 
 /** Actions under or beside a message: shown on hover or focus (always on touch screens and on `shown`). */
 export function MessageActions({ shown, className, children }: { shown?: boolean; className?: string; children: ReactNode }) {
@@ -36,6 +37,22 @@ export function UserMessage({ text, images, actions }: { text: string; images?: 
         <div className="chat-bubble min-w-0 rounded-lg bg-muted px-3 py-1.5 text-sm/relaxed whitespace-pre-wrap wrap-anywhere">{text}</div>
         {actions}
       </div>
+    </div>
+  );
+}
+
+/** A message sent while the reply ran, inside it: on its way, then read by the model. */
+export function SteerMessage({ text, read }: { text: string; read: boolean }) {
+  return (
+    <div className="chat-msg is-steer flex min-w-0 flex-col items-end gap-1 pl-8 animate-in fade-in-0 slide-in-from-bottom-1 duration-200">
+      <span className="sr-only">You, while it worked:</span>
+      <div className="chat-bubble min-w-0 max-w-full rounded-lg bg-muted px-3 py-1.5 text-sm/relaxed whitespace-pre-wrap wrap-anywhere shadow-[inset_2px_0_0_var(--color-primary-text)]">
+        {text}
+      </div>
+      <span className="chat-steer-status flex items-center gap-1 text-2xs text-muted-foreground">
+        {read ? <Check className="size-3" aria-hidden /> : <LoaderCircle className="size-3 animate-spin" aria-hidden />}
+        {read ? "Read while working" : "Waiting for its next step"}
+      </span>
     </div>
   );
 }

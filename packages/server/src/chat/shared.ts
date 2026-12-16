@@ -81,3 +81,50 @@ export function imageError(e: unknown, model: string): unknown {
     "images",
   );
 }
+
+/** A message the person sent while a reply was running, to steer it. */
+export type SteerMessage = { id: string; text: string };
+
+/**
+ * Messages sent while a reply runs ("steering"): the model reads them at its next step, between tool
+ * calls, in the same turn. Adapters take what's waiting at each step (or, for Claude Code, pass each one
+ * on as it comes); what's still here when the turn ends goes back to the person's queue.
+ */
+export class Steering {
+  private waiting: SteerMessage[] = [];
+  private listeners = new Set<(m: SteerMessage) => void>();
+
+  add(m: SteerMessage) {
+    this.waiting.push(m);
+    for (const fn of this.listeners) fn(m);
+  }
+
+  /** Everything waiting, now read. */
+  take(): SteerMessage[] {
+    const all = this.waiting;
+    this.waiting = [];
+    return all;
+  }
+
+  /** Read one that was passed on (Claude Code confirmed it). */
+  read(id: string): boolean {
+    const i = this.waiting.findIndex((m) => m.id === id);
+    if (i < 0) return false;
+    this.waiting.splice(i, 1);
+    return true;
+  }
+
+  get pending(): readonly SteerMessage[] {
+    return this.waiting;
+  }
+
+  /** Each message as it comes (Claude Code takes them right away). */
+  listen(fn: (m: SteerMessage) => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+}
+
+/** How a steering message reads to the model. */
+export const steerText = (msgs: readonly SteerMessage[]) =>
+  `[The person sent this while you were working. Take it into account from here on; it may change what you're doing.]\n${msgs.map((m) => m.text).join("\n\n")}`;

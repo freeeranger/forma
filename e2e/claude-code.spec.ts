@@ -3,9 +3,9 @@
  * never the real one). Starts its own local servers, from source, on fresh designs.
  * Checks: detection and the one-click setup card, a streamed turn whose MCP edits count as the
  * chat turn (one "Undo AI" step), steps and changes in plain words, follow-up suggestions,
- * "Try again" (undoes the turn first), --resume across turns, a turn scoped to the selection, attached images (stream-json
- * input), past chats, full access (Claude Code's own tools, asking in the chat first), and the signed-out
- * and usage-limit errors.
+ * "Try again" (undoes the turn first), --resume across turns, a turn scoped to the selection, attached images
+ * (stream-json input), past chats, full access (Claude Code's own tools, asking in the chat first), steering
+ * a reply under way and queueing for after it, and the signed-out and usage-limit errors.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -419,6 +419,64 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
       check(/Command allowed/.test(await reply("RUN-COMMAND")) && (await card.count()) === 0, "…so nothing is asked");
       await setAccess("This design only");
       check(/strict=true/.test(await reply("SHOW-ARGS")), "back to the design only");
+    });
+
+    await test.step("steer the reply under way, or queue for after it", async () => {
+      const box = chat.getByLabel("Message");
+      await box.fill("STEER the pricing cards");
+      await box.press("Enter");
+      await soon(async () => /On it/.test((await lastReply().textContent()) ?? ""), "a reply is under way");
+      check((await box.getAttribute("placeholder")) === "Steer, or queue with Alt+Enter…", "while it works, the box says Enter steers");
+      check((await chat.getByRole("button", { name: "Send options" }).count()) === 1, "…and the send button splits");
+
+      // Alt+Enter queues: a tray on top of the box, with steer-now, edit and remove.
+      await box.fill("SHOW-ARGS after the reply");
+      await box.press("Alt+Enter");
+      await box.fill("Drop me");
+      await box.press("Alt+Enter");
+      const queued = chat.locator(".chat-queued");
+      await soon(async () => (await queued.count()) === 2, "Alt+Enter queues the message");
+      check((await box.inputValue()) === "", "…and empties the box");
+      await queued.nth(1).hover();
+      await queued.nth(1).getByRole("button", { name: "Remove" }).click();
+      await soon(async () => (await queued.count()) === 1, "Remove takes one out of the queue");
+
+      // The split's menu offers both.
+      await chat.getByRole("button", { name: "Send options" }).click();
+      const menu = page.locator(".menu");
+      check(
+        (await menu.getByRole("menuitem", { name: /Steer now/ }).count()) === 1 &&
+          (await menu.getByRole("menuitem", { name: /Queue/ }).count()) === 1,
+        "the arrow's menu: Steer now and Queue",
+      );
+      await page.keyboard.press("Escape");
+
+      // Enter steers: the message shows inside the reply, and the model reads it at its next step.
+      await box.fill("Keep the borders");
+      await page.locator(".chat-input").screenshot({ path: join(out, "claude-code-queue.png") });
+      await box.press("Enter");
+      // (The fake CLI answers at once, and the queued message follows: look at the steered reply itself.)
+      const steeredReply = chat.locator(".chat-msg.is-assistant", { has: page.locator(".chat-msg.is-steer") });
+      const steered = steeredReply.locator(".chat-msg.is-steer");
+      await soon(async () => (await steered.count()) === 1, "Enter steers: the message shows in the reply under way");
+      await soon(
+        async () => /Read while working: Keep the borders\./.test((await steeredReply.textContent()) ?? ""),
+        "the model read it while working",
+      );
+      await soon(
+        async () => /Read while working/.test((await steered.locator(".chat-steer-status").textContent()) ?? ""),
+        "…and it says so",
+      );
+      await steered.screenshot({ path: join(out, "claude-code-steer.png") });
+      check((await chat.locator(".chat-msg.is-user", { hasText: "Keep the borders" }).count()) === 0, "a steer isn't a new turn");
+
+      // After the reply, the queue goes on its own.
+      await soon(
+        async () => (await chat.locator(".chat-msg.is-user", { hasText: "SHOW-ARGS after the reply" }).count()) === 1,
+        "the queued message is sent when the reply ends",
+      );
+      await idle();
+      check((await queued.count()) === 0 && /mode=/.test((await lastReply().textContent()) ?? ""), "…and answered; the tray is gone");
     });
 
     await test.step("signed out", async () => {

@@ -1,14 +1,18 @@
 /** The built-in AI chat: talks to the model of your choice with your own key, and edits the design live. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  ArrowUp,
   ChevronDown,
   CircleAlert,
+  Clock,
+  CornerDownRight,
   FileText,
   Gauge,
   ImageOff,
   ImagePlus,
   KeyRound,
   MousePointer2,
+  Pencil,
   RotateCcw,
   Settings,
   Sparkle,
@@ -17,6 +21,7 @@ import {
 } from "@/ui/icons";
 import { getNode, layerName, listPages } from "@design/core";
 import { Button } from "@/ui/button";
+import { cn } from "@/lib/utils";
 import { FollowToggle } from "../../canvas/FollowAI";
 import { doc } from "../../state/doc";
 import { useEditor } from "../../state/store";
@@ -33,12 +38,12 @@ import {
   type Settings as AiSettings,
 } from "./settings";
 import { SetupCard } from "./SetupCard";
-import { useChat, type Item } from "./store";
+import { useChat, type Item, type Queued } from "./store";
 import { MAX_IMAGES, pickImages, prepareImage, type Attachment } from "./images";
 import { followUps, type FollowUp } from "./turn";
 import { ChatHistory } from "./elements/history";
 import { Conversation, type ConversationHandle } from "./elements/conversation";
-import { Alert, AssistantMessage, MessageActions, Notice, UserMessage } from "./elements/message";
+import { Alert, AssistantMessage, MessageActions, Notice, SteerMessage, UserMessage } from "./elements/message";
 import { PromptInput } from "./elements/prompt-input";
 import { Reasoning } from "./elements/reasoning";
 import { Working } from "./elements/shimmer";
@@ -73,6 +78,7 @@ function AssistantView({
     const last = i === parts.length - 1;
     if (p.kind === "text") out.push(<Markdown key={i} text={p.text} streaming={live && last} />);
     else if (p.kind === "thinking") out.push(<Reasoning key={i} text={p.text} active={live && last} ms={p.ms} />);
+    else if (p.kind === "steer") out.push(<SteerMessage key={i} text={p.text} read={p.status === "read"} />);
     else if (p.kind === "ask") {
       const id = p.id;
       out.push(<PermissionCard key={i} part={p} onAnswer={(allow) => void useChat.getState().answer(id, allow)} />);
@@ -85,7 +91,7 @@ function AssistantView({
   }
   const tail = parts[parts.length - 1];
   // Before the first token, and between a finished tool call and the model's next step, nothing else moves.
-  const waiting = live && (!tail || (tail.kind === "tool" && tail.status !== "running"));
+  const waiting = live && (!tail || tail.kind === "steer" || (tail.kind === "tool" && tail.status !== "running"));
   const text = parts
     .filter((p) => p.kind === "text")
     .map((p) => p.text)
@@ -283,6 +289,84 @@ function ContextChip() {
   );
 }
 
+/** Messages waiting for the reply under way, on top of the message box: steer one in now, edit it, or drop it. */
+function QueueTray({
+  queue,
+  busy,
+  paused,
+  onSend,
+  onEdit,
+}: {
+  queue: Queued[];
+  busy: boolean;
+  /** Stopped: nothing goes until the person sends (or resumes). */
+  paused: boolean;
+  onSend: (q: Queued) => void;
+  onEdit: (q: Queued) => void;
+}) {
+  const { unqueue } = useChat.getState();
+  const act =
+    "grid size-5.5 flex-none place-items-center rounded-sm text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring [&_svg]:size-3.5";
+  return (
+    <div className="chat-queue mx-2 flex flex-col gap-px rounded-t-lg border border-b-0 bg-muted/50 p-1 animate-in fade-in-0 slide-in-from-bottom-1 duration-150">
+      {paused && !busy && (
+        <div className="flex items-center gap-1.5 px-1.5 pt-0.5 pb-1 text-2xs text-muted-foreground">
+          <span className="flex-1">Paused after Stop</span>
+          <Button
+            variant="link"
+            size="xs"
+            className="chat-queue-resume h-auto p-0 text-2xs no-underline hover:underline"
+            onClick={() => useChat.setState({ queuePaused: false })}
+          >
+            Resume
+          </Button>
+        </div>
+      )}
+      <ul className="m-0 flex list-none flex-col gap-px p-0" aria-label="Queue">
+        {queue.map((q) => {
+          // Steering takes text: one with images waits for its turn.
+          const canSend = !busy || !q.images?.length;
+          return (
+            <li
+              key={q.id}
+              className="chat-queued group/q flex h-7 min-w-0 items-center gap-2 rounded-md pr-0.5 pl-1.5 text-xs hover:bg-foreground/5 focus-within:bg-foreground/5"
+            >
+              <Clock className="size-3.5 flex-none text-muted-foreground" aria-hidden />
+              <span className="min-w-0 flex-1 truncate" title={q.text}>
+                {q.text}
+              </span>
+              {!!q.images?.length && (
+                <span className="flex-none text-2xs text-muted-foreground tabular-nums">
+                  {q.images.length} {q.images.length === 1 ? "image" : "images"}
+                </span>
+              )}
+              <span className="flex max-w-0 flex-none gap-px overflow-hidden opacity-0 transition-opacity duration-100 group-hover/q:max-w-20 group-hover/q:opacity-100 group-focus-within/q:max-w-20 group-focus-within/q:opacity-100 pointer-coarse:max-w-20 pointer-coarse:opacity-100">
+                {canSend && (
+                  <button
+                    type="button"
+                    className={cn(act, "text-primary-text hover:text-primary-text")}
+                    aria-label={busy ? "Steer now" : "Send now"}
+                    title={busy ? "Steer now: it reads this at its next step" : "Send now"}
+                    onClick={() => onSend(q)}
+                  >
+                    {busy ? <CornerDownRight aria-hidden /> : <ArrowUp aria-hidden />}
+                  </button>
+                )}
+                <button type="button" className={act} aria-label="Edit" title="Edit" onClick={() => onEdit(q)}>
+                  <Pencil aria-hidden />
+                </button>
+                <button type="button" className={act} aria-label="Remove" title="Remove" onClick={() => unqueue(q.id)}>
+                  <X aria-hidden />
+                </button>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function EmptyState({ hasSelection }: { hasSelection: boolean }) {
   return (
     <div className="chat-empty my-auto flex flex-col items-center gap-2 px-2 py-6 text-center animate-in fade-in-0 duration-300">
@@ -293,7 +377,7 @@ function EmptyState({ hasSelection }: { hasSelection: boolean }) {
 }
 
 export function ChatPanel() {
-  const { items, busy, send, stop, reset, retry, regenerate, canResend } = useChat();
+  const { items, busy, send, steer, enqueue, unqueue, stop, reset, retry, regenerate, canResend } = useChat();
   const { settings, error: settingsError } = useAiSettings();
   const hosted = !!useEditor((s) => s.hosted);
   const hasSelection = useEditor((s) => s.selection.length > 0);
@@ -369,28 +453,47 @@ export function ChatPanel() {
     wasBusy.current = busy;
   }, [busy]);
 
-  /** Send the message box (with its images), or a prompt picked from a suggestion. */
-  const submit = (message = text) => {
-    if (!message.trim() || busy) return;
-    conversation.current?.toBottom();
+  /**
+   * Send the message box (with its images), or a prompt picked from a suggestion. While a reply runs it
+   * steers that reply, or with `queue` (Alt+Enter) waits for it to end.
+   */
+  const submit = (message = text, queue = false) => {
+    if (!message.trim()) return;
     const typed = message === text;
-    void send(message, typed ? attachments : undefined);
-    if (typed) {
-      setText("");
-      setAttachments([]);
-      setAttachError("");
+    const images = typed && attachments.length ? attachments : undefined;
+    if (busy && queue) enqueue(message, images);
+    else {
+      conversation.current?.toBottom();
+      void (busy ? steer(message, images) : send(message, images));
     }
+    if (typed) clearComposer();
   };
 
-  // Prompts handed over from elsewhere (askChat), one at a time: once the chat is set up and between replies.
+  // Queued messages (Alt+Enter, or handed over from elsewhere: askChat), one at a time: once the chat is
+  // set up and between replies. After Stop they wait until the person sends something.
   const queue = useChat((s) => s.queue);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: sends the next queued prompt when the chat is free
+  const queuePaused = useChat((s) => s.queuePaused);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sends the next queued message when the chat is free
   useEffect(() => {
-    if (!composer || busy || !queue.length) return;
-    const [next, ...rest] = queue;
-    useChat.setState({ queue: rest });
-    submit(next);
-  }, [composer, busy, queue]);
+    if (!composer || busy || queuePaused || !queue.length) return;
+    const next = unqueue(queue[0].id);
+    if (!next) return;
+    conversation.current?.toBottom();
+    void send(next.text, next.images);
+  }, [composer, busy, queue, queuePaused]);
+  /** A queued message now: steer it into the reply under way, or send it. */
+  const sendQueued = (q: Queued) => {
+    if (!unqueue(q.id)) return;
+    conversation.current?.toBottom();
+    void (busy ? steer(q.text, q.images) : send(q.text, q.images));
+  };
+  /** Back into the message box, after anything already typed there. */
+  const editQueued = (q: Queued) => {
+    if (!unqueue(q.id)) return;
+    setText((t) => (t.trim() ? `${t.trimEnd()}\n\n${q.text}` : q.text));
+    if (q.images?.length) setAttachments((list) => [...list, ...q.images!].slice(0, MAX_IMAGES));
+    input.current?.focus();
+  };
 
   const last = items[items.length - 1];
   const lastUser = items.findLastIndex((it) => it.role === "user");
@@ -522,10 +625,11 @@ export function ChatPanel() {
             />
           );
         })}
-        {queue.length > 0 && (setup || busy) && (
+        {queue.length > 0 && setup && (
           <Notice>
-            {setup ? "Connect a model below and this will be sent" : "Next, after this reply"}: “
-            {queue[0].length > 60 ? `${queue[0].slice(0, 60).trimEnd()}…` : queue[0]}”{queue.length > 1 && ` and ${queue.length - 1} more`}{" "}
+            Connect a model below and this will be sent: “
+            {queue[0].text.length > 60 ? `${queue[0].text.slice(0, 60).trimEnd()}…` : queue[0].text}”
+            {queue.length > 1 && ` and ${queue.length - 1} more`}{" "}
             <Button variant="link" size="xs" className="chat-queue-cancel h-auto p-0" onClick={() => useChat.getState().clearQueue()}>
               Don't send
             </Button>
@@ -550,10 +654,14 @@ export function ChatPanel() {
           value={text}
           onChange={setText}
           onSubmit={() => submit()}
+          onQueue={() => submit(text, true)}
           onStop={stop}
           busy={busy}
           waiting={busy && last?.role === "assistant" && last.parts.length === 0}
-          placeholder={hasSelection ? "Ask about the selection…" : "Describe a design or a change…"}
+          placeholder={
+            busy ? "Steer, or queue with Alt+Enter…" : hasSelection ? "Ask about the selection…" : "Describe a design or a change…"
+          }
+          tray={queue.length > 0 && <QueueTray queue={queue} busy={busy} paused={queuePaused} onSend={sendQueued} onEdit={editQueued} />}
           toolbar={
             <>
               <ContextChip />

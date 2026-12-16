@@ -5,8 +5,10 @@
  * it calls the design's MCP server from --mcp-config (with its headers, like
  * the real one) and streams text, a tool call and a result.
  *   FAKE_CLAUDE_SIGNED_OUT=1   auth status says signed out; -p fails to authenticate
- * A prompt containing "LIMIT" ends in a usage-limit error. With --input-format stream-json it reads one
- * user message (text and image blocks) and says how many images it got; a retried message says so too.
+ * A prompt containing "LIMIT" ends in a usage-limit error. With --input-format stream-json it reads the
+ * first user message (text and image blocks) and says how many images it got; a retried message says so too.
+ * The input stays open after it (as the design server keeps it): "STEER" waits for a second user message
+ * (steering), echoes it back like --replay-user-messages, and replies with what it read.
  * A message sent with a selection ("[Scope: …]") edits the selected layer, draws a new frame, then edits
  * another existing frame, and says whether each tool result warned about leaving the selection.
  * "SHOW-ARGS" replies with how it was started (access: permission mode, prompt tool, tools, turn limit,
@@ -14,6 +16,7 @@
  * (the design server's permission tool) like the real one, and says whether it was allowed.
  */
 import { randomUUID } from "node:crypto";
+import { createInterface } from "node:readline";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
@@ -32,11 +35,26 @@ if (args[0] === "auth" && args[1] === "status") {
 }
 if (!args.includes("-p")) process.exit(2);
 
-let prompt = "";
-for await (const c of process.stdin) prompt += c;
+// The first line is the message; later ones (steering) come while it works.
+const later = [];
+let wake = () => {};
+let firstLine;
+const first = new Promise((resolve) => (firstLine = resolve));
+let lines = 0;
+createInterface({ input: process.stdin }).on("line", (l) => {
+  if (!l.trim()) return;
+  if (lines++ === 0) return firstLine(l);
+  later.push(l);
+  wake();
+});
+process.stdin.on("end", () => {
+  firstLine("");
+  wake();
+});
+let prompt = await first;
 let images = 0;
 if (flag("--input-format") === "stream-json") {
-  const msg = JSON.parse(prompt.trim().split("\n")[0]);
+  const msg = JSON.parse(prompt);
   const content = msg.message.content;
   images = content.filter((b) => b.type === "image" && b.source?.type === "base64" && b.source.data).length;
   prompt = content
@@ -76,6 +94,19 @@ const finish = (reply) => {
 const delta = (text) =>
   out({ type: "stream_event", ...base, event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } } });
 delta(`On it. ${images ? `Got ${images} image${images === 1 ? "" : "s"}. ` : ""}${retried ? "Trying again. " : ""}`);
+
+if (prompt.includes("STEER")) {
+  // Wait for a message sent while it works (up to 10s), read it, and say what it read.
+  await new Promise((resolve) => {
+    if (later.length) return resolve();
+    wake = resolve;
+    setTimeout(resolve, 10_000);
+  });
+  const read = later.map((l) => JSON.parse(l));
+  for (const m of read) out({ type: "user", ...base, uuid: m.uuid, message: m.message, isReplay: true });
+  const texts = read.map((m) => m.message.content.find((b) => b.type === "text").text.split("\n").pop());
+  finish(texts.length ? `Read while working: ${texts.join(" / ")}.` : "Nothing came.");
+}
 
 if (prompt.includes("SHOW-ARGS")) {
   const tools = args.includes("--tools") ? `"${flag("--tools")}"` : "all";

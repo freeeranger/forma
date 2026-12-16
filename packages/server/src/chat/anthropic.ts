@@ -6,7 +6,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { ToolOutput } from "../tools";
 import type { TurnInput } from "./agent";
-import { summarize } from "./shared";
+import { steerText, summarize } from "./shared";
 
 type Params = Anthropic.Beta.MessageCreateParamsStreaming;
 
@@ -116,7 +116,14 @@ export async function anthropicTurn(t: TurnInput): Promise<string> {
       });
       return message.stop_reason;
     }
-    if (!uses.length) return message.stop_reason ?? "end_turn";
+    if (!uses.length) {
+      // A message sent while it worked, that it hasn't read yet: the turn goes on with it.
+      if (t.signal.aborted || !t.steering.pending.length) return message.stop_reason ?? "end_turn";
+      const steer = t.steering.take();
+      history.push({ role: "user", content: steerText(steer) });
+      t.emit({ type: "steered", ids: steer.map((m) => m.id) });
+      continue;
+    }
 
     const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
     for (const use of uses) {
@@ -127,8 +134,11 @@ export async function anthropicTurn(t: TurnInput): Promise<string> {
       t.emit({ type: "tool-result", id: use.id, ok: !out.isError, summary: summarize(out) });
       results.push(toolResult(use.id, out));
     }
-    // All results of one assistant message go back in a single user message.
-    history.push({ role: "user", content: results });
+    // All results of one assistant message go back in a single user message, with what the person sent
+    // meanwhile after them.
+    const steer = t.signal.aborted ? [] : t.steering.take();
+    history.push({ role: "user", content: steer.length ? [...results, { type: "text", text: steerText(steer) }] : results });
+    if (steer.length) t.emit({ type: "steered", ids: steer.map((m) => m.id) });
     if (t.signal.aborted) return "stopped";
   }
 }

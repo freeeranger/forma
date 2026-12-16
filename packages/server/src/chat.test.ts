@@ -1,10 +1,10 @@
-/** The chat's plain-words steps, image checks and Claude Code's image input. */
+/** The chat's plain-words steps, image checks, Claude Code's image input and steering. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as Y from "yjs";
 import { draw } from "@design/core";
 import { describeStep, topLevelNames } from "./chat/steps";
-import { parseImages } from "./chat/shared";
+import { parseImages, Steering, steerText } from "./chat/shared";
 import { userMessage } from "./chat/claudeCode";
 
 test("top-level names in drawn HTML", () => {
@@ -84,4 +84,36 @@ test("Claude Code gets images as one stream-json user message", () => {
     msg.message.content.map((c) => c.type),
     ["image", "text"],
   );
+});
+
+test("steering: messages wait for the model, are passed on as they come, and can be read once", () => {
+  const s = new Steering();
+  s.add({ id: "a", text: "Keep the borders" });
+  const heard: string[] = [];
+  const stop = s.listen((m) => heard.push(m.id));
+  s.add({ id: "b", text: "Only the Pro card" });
+  assert.deepEqual(heard, ["b"], "listeners hear new ones only");
+  assert.deepEqual(
+    s.pending.map((m) => m.id),
+    ["a", "b"],
+  );
+  assert.equal(s.read("a"), true);
+  assert.equal(s.read("a"), false, "read once");
+  stop();
+  s.add({ id: "c", text: "Then a mobile version" });
+  assert.deepEqual(heard, ["b"], "unsubscribed");
+  const taken = s.take();
+  assert.deepEqual(
+    taken.map((m) => m.id),
+    ["b", "c"],
+  );
+  assert.equal(s.pending.length, 0, "taking empties it");
+  assert.match(steerText(taken), /while you were working[\s\S]*Only the Pro card\n\nThen a mobile version$/);
+});
+
+test("Claude Code gets a steering message as a priority user message", () => {
+  const line = JSON.parse(userMessage("Keep the borders", [], { uuid: "u1" }));
+  assert.equal(line.priority, "next");
+  assert.equal(line.uuid, "u1");
+  assert.equal(line.message.content.at(-1).text, "Keep the borders");
 });

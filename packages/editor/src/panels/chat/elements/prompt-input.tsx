@@ -1,13 +1,17 @@
 /**
  * The message box, after AI Elements' PromptInput: a textarea that grows with
  * its text (then scrolls), Enter to send, Shift+Enter for a new line, Escape to
- * stop, and a toolbar inside the box for context, the model and the send button,
- * which shows the turn's state: ready, waiting for the first token, streaming.
- * Images attach by paste or the toolbar's button (the panel takes drops) and
- * show as removable thumbnails above the text.
+ * stop, and a toolbar inside the box for context, the model and the send button.
+ * While a reply runs, Enter steers it (the model reads the message at its next
+ * step) and Alt+Enter queues the message for after it: the send button splits,
+ * its arrow's menu offering both, beside a Stop button. Images attach by paste or
+ * the toolbar's button (the panel takes drops) and show as removable thumbnails
+ * above the text. Queued messages sit in a tray on top of the box.
  */
 import { useLayoutEffect, useRef, type ClipboardEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { ArrowUp, CircleAlert, ImagePlus, LoaderCircle, Square, X } from "@/ui/icons";
+import { ArrowUp, ChevronDown, CircleAlert, Clock, CornerDownRight, ImagePlus, LoaderCircle, Square, X } from "@/ui/icons";
+import { cn } from "@/lib/utils";
+import { MenuButton } from "../../../ui/Menu";
 import { Button } from "@/ui/button";
 import { Textarea } from "@/ui/textarea";
 
@@ -21,6 +25,7 @@ export function PromptInput({
   value,
   onChange,
   onSubmit,
+  onQueue,
   onStop,
   busy,
   waiting = false,
@@ -31,11 +36,15 @@ export function PromptInput({
   onRemove,
   maxAttachments = 4,
   error,
+  tray,
 }: {
   inputRef: RefObject<HTMLTextAreaElement | null>;
   value: string;
   onChange: (v: string) => void;
+  /** Enter: send, or while busy, steer the reply under way. */
   onSubmit: () => void;
+  /** Alt+Enter while busy: send it after the reply instead. */
+  onQueue?: () => void;
   onStop: () => void;
   busy: boolean;
   /** Busy, and nothing has come back yet. */
@@ -50,6 +59,8 @@ export function PromptInput({
   maxAttachments?: number;
   /** Why something couldn't be attached. */
   error?: string;
+  /** Shown on top of the box (the queued messages). */
+  tray?: ReactNode;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   // Grow with the text, up to a limit (then it scrolls). Measured, since field-sizing isn't everywhere yet.
@@ -66,7 +77,8 @@ export function PromptInput({
     e.stopPropagation();
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      if (!busy) onSubmit();
+      if (busy && e.altKey && onQueue) onQueue();
+      else onSubmit();
     } else if (e.key === "Escape" && busy) {
       e.preventDefault();
       onStop();
@@ -87,9 +99,10 @@ export function PromptInput({
       className="chat-input flex-none px-2.5 pt-1 pb-2.5"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!busy) onSubmit();
+        onSubmit();
       }}
     >
+      {tray}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a click on the box's padding focuses the text (the textarea itself takes the keys) */}
       <div
         className="flex cursor-text flex-col rounded-lg border bg-muted/30 transition-colors duration-150 hover:border-foreground/20 has-[textarea:focus-visible]:border-ring"
@@ -134,7 +147,7 @@ export function PromptInput({
           rows={1}
           placeholder={placeholder}
           aria-label="Message"
-          aria-keyshortcuts="Enter"
+          aria-keyshortcuts={busy && onQueue ? "Enter Alt+Enter" : "Enter"}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={onKey}
           onPaste={onPaste}
@@ -185,13 +198,16 @@ export function PromptInput({
           {toolbar}
           <span className="flex-1" />
           {busy ? (
-            <Button type="button" size="icon-sm" aria-label="Stop" title="Stop (Esc)" onClick={onStop}>
-              {waiting ? (
-                <LoaderCircle className="spin size-3.5 animate-spin" aria-hidden />
-              ) : (
-                <Square className="size-2.5 fill-current" aria-hidden />
-              )}
-            </Button>
+            <>
+              <Button type="button" variant="outline" size="icon-sm" aria-label="Stop" title="Stop (Esc)" onClick={onStop}>
+                {waiting ? (
+                  <LoaderCircle className="spin size-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <Square className="size-2.5 fill-current" aria-hidden />
+                )}
+              </Button>
+              {onQueue && <SplitSend empty={!value.trim()} onSteer={onSubmit} onQueue={onQueue} />}
+            </>
           ) : (
             <Button
               type="submit"
@@ -207,5 +223,45 @@ export function PromptInput({
         </div>
       </div>
     </form>
+  );
+}
+
+/** One pill: the arrow steers, the chevron opens Steer / Queue. Flush halves, a full-height divider. */
+function SplitSend({ empty, onSteer, onQueue }: { empty: boolean; onSteer: () => void; onQueue: () => void }) {
+  return (
+    <div
+      className={cn(
+        "chat-send-split flex h-6 flex-none items-center rounded-md",
+        empty ? "bg-muted text-muted-foreground" : "bg-primary text-primary-foreground",
+      )}
+    >
+      <button
+        type="submit"
+        className="grid h-6 w-6 place-items-center rounded-l-md outline-none enabled:hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring"
+        aria-label="Steer"
+        title="Steer: it reads this at its next step (Enter)"
+        disabled={empty}
+      >
+        <ArrowUp className="size-3.5" aria-hidden />
+      </button>
+      <MenuButton
+        className={cn(
+          "relative grid h-6 w-4.5 place-items-center rounded-r-md outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring",
+          "before:absolute before:inset-y-0 before:left-0 before:w-px",
+          empty
+            ? "before:bg-border hover:text-foreground aria-expanded:text-foreground"
+            : "before:bg-primary-foreground/25 hover:bg-primary-hover aria-expanded:bg-primary-hover",
+        )}
+        label="Send options"
+        side="top"
+        align="end"
+        items={() => [
+          { label: "Steer now", icon: CornerDownRight, keys: "Enter", disabled: empty, run: onSteer },
+          { label: "Queue", icon: Clock, keys: "Alt+Enter", disabled: empty, run: onQueue },
+        ]}
+      >
+        <ChevronDown className="size-3" aria-hidden />
+      </MenuButton>
+    </div>
   );
 }

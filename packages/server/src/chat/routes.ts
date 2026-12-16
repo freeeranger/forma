@@ -2,6 +2,7 @@
  * POST <base>/api/chat  { chatId?, message, images?: [{ mediaType, data }], retry? }  →  text/event-stream of ChatEvents.
  * The final "done" event is preceded by { type: "chat", id } so the editor can continue the conversation.
  * POST <base>/api/chat/permission  { id, allow }  answers a "permission" event (Claude Code with full access).
+ * POST <base>/api/chat/steer  { chatId, id, message }  passes a message to the reply under way (steering).
  */
 import express, { type Request, type RequestHandler, type Router } from "express";
 import type { Role } from "../sync";
@@ -32,7 +33,7 @@ export function mountChat(router: Router, need: (role: Role) => RequestHandler, 
       return void res.status(400).json({ error: (e as Error).message });
     }
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
-    const send = (e: ChatEvent | { type: "chat"; id: string }) => res.write(`data: ${JSON.stringify(e)}\n\n`);
+    const send = (e: ChatEvent) => res.write(`data: ${JSON.stringify(e)}\n\n`);
     const abort = new AbortController();
     res.on("close", () => abort.abort());
     let stop = "end_turn";
@@ -58,6 +59,17 @@ export function mountChat(router: Router, need: (role: Role) => RequestHandler, 
       if (!abort.signal.aborted) send({ type: "error", ...describeError(e) });
     }
     res.end();
+  });
+
+  // A message for the reply that's running (steering): { chatId, id, message }. 409 when none is running
+  // (it just ended): the editor then sends it as the next message instead.
+  router.post("/api/chat/steer", need("edit"), express.json({ limit: "1mb" }), (req, res) => {
+    const { chatId, id } = req.body ?? {};
+    const message = typeof req.body?.message === "string" ? req.body.message.trim() : "";
+    if (typeof chatId !== "string" || typeof id !== "string" || !/^[\w-]{1,64}$/.test(id) || !message)
+      return void res.status(400).json({ error: "Expected { chatId, id, message }." });
+    if (!conversations.steer(chatId, { id, text: message })) return void res.status(409).json({ error: "No reply is running." });
+    res.json({ ok: true });
   });
 
   // Is the person's Claude Code installed and signed in? Only ever true when running locally.
