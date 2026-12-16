@@ -109,12 +109,21 @@ test("menus, panels, keyboard and in-app dialogs @browsers", async ({ mcp, page,
   });
 
   await test.step("zoom menu", async () => {
-    await page.getByRole("button", { name: /^Zoom \d+%$/ }).click();
-    await menuItem("200%").click();
-    await eventually(
-      async () => (await page.getByRole("button", { name: /^Zoom \d+%$/ }).textContent())?.includes("200%") ?? false,
-      "zoom menu sets 200%",
-    );
+    const zoomBtn = page.getByRole("button", { name: /^Zoom \d+%$/ });
+    await zoomBtn.click();
+    const slider = page.getByRole("slider", { name: "Zoom" });
+    // Dragging the slider zooms live (on a log scale, from 2% to 1600%), snapping to 100% near its tick.
+    const track = (await page.getByRole("group", { name: "Zoom level" }).locator(".touch-none").boundingBox())!;
+    const at100 = Math.log(1 / 0.02) / Math.log(16 / 0.02);
+    await page.mouse.click(track.x + track.width * at100 + 3, track.y + track.height / 2);
+    await eventually(async () => (await zoomBtn.textContent())?.includes("100%") ?? false, "the zoom slider snaps to 100% near its tick");
+    await page.getByRole("group", { name: "Zoom level" }).getByRole("button", { name: "Zoom in" }).click();
+    await eventually(async () => (await zoomBtn.textContent())?.includes("125%") ?? false, "+ zooms in, and the menu stays open");
+    await slider.focus();
+    await page.keyboard.press("ArrowLeft");
+    check((await page.locator(".menu").count()) === 1, "arrow keys move the slider, the menu stays");
+    await menuItem("Zoom to 100%").click();
+    await eventually(async () => (await zoomBtn.textContent())?.includes("100%") ?? false, "Zoom to 100% (Shift+0)");
     await page.keyboard.press("Shift+1");
     await settle(page);
   });

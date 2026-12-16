@@ -4,7 +4,7 @@
  * the end of the tab row below; with the right panel hidden, this row floats at the canvas's top right
  * and has it too.
  */
-import { ChevronDown, PanelRight, Play, Redo2, Share2, Sparkle, Undo2 } from "@/ui/icons";
+import { ChevronDown, Minus, PanelRight, Play, Plus, Redo2, Share2, Sparkle, Undo2 } from "@/ui/icons";
 import { item, preview } from "../commands/actions";
 import { fileId } from "../lib/api";
 import { agentUndo, sendPresence } from "../state/doc";
@@ -15,34 +15,68 @@ import { setPanels, useEditor } from "../state/store";
 import { Button, buttonVariants } from "../ui/button";
 import { cn } from "../lib/utils";
 import { MenuButton, tidy, type MenuEntry } from "../ui/Menu";
-import { viewItems } from "./FileMenu";
 import { useZoomReadout } from "../canvas/motion";
+import { MAX_ZOOM, MIN_ZOOM } from "../canvas/wheel";
+import { zoomBy, zoomTo } from "../commands/editing";
+import { Slider } from "../ui/slider";
+
+// The slider runs on a log scale (each step multiplies the zoom by the same amount), 2% to 1600%.
+const MIN = Math.log(MIN_ZOOM);
+const SPAN = Math.log(MAX_ZOOM) - MIN;
+const STEPS = 1000;
+const toStep = (zoom: number) => Math.round(((Math.log(zoom) - MIN) / SPAN) * STEPS);
+const toZoom = (step: number) => Math.exp(MIN + (step / STEPS) * SPAN);
+const AT_100 = toStep(1);
+
+/** − slider + and the zoom, at the top of the zoom menu. Snaps to 100% (the tick) near it. */
+function ZoomSlider() {
+  const zoom = useZoomReadout();
+  return (
+    <div className="flex items-center gap-1">
+      <Button variant="ghost" size="icon-sm" aria-label="Zoom out" title={withKeys("Zoom out", "Mod+-")} onClick={() => zoomBy(0.8)}>
+        <Minus />
+      </Button>
+      <div className="relative flex-1">
+        <span
+          className="pointer-events-none absolute top-1/2 h-2.5 w-px -translate-x-1/2 -translate-y-1/2 bg-foreground/30"
+          style={{ left: `${(AT_100 / STEPS) * 100}%` }}
+          aria-hidden
+        />
+        <Slider
+          label="Zoom"
+          min={0}
+          max={STEPS}
+          value={toStep(zoom)}
+          valueText={(v) => `${Math.round(toZoom(v) * 100)}%`}
+          onValueChange={(v) => zoomTo(Math.abs(v - AT_100) <= 12 ? 1 : toZoom(v))}
+          // Left/Right/Home/End move the slider, not the menu.
+          onKeyDown={(e) => ["ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"].includes(e.key) && e.stopPropagation()}
+        />
+      </div>
+      <Button variant="ghost" size="icon-sm" aria-label="Zoom in" title={withKeys("Zoom in", "Mod+=")} onClick={() => zoomBy(1.25)}>
+        <Plus />
+      </Button>
+      <span className="w-10 flex-none pr-1 text-right text-xs text-muted-foreground tabular-nums">{Math.round(zoom * 100)}%</span>
+    </div>
+  );
+}
 
 export function ZoomMenu() {
   const zoom = useZoomReadout();
-  const set = (z: number) => () => {
-    const st = useEditor.getState();
-    const vp = document.querySelector<HTMLElement>(".viewport");
-    if (!vp) return;
-    // Zoom around the middle of the view, like the keyboard shortcuts.
-    const cx = vp.clientWidth / 2;
-    const cy = vp.clientHeight / 2;
-    const c = st.camera;
-    st.setCamera({ zoom: z, x: cx - (cx - c.x) * (z / c.zoom), y: cy - (cy - c.y) * (z / c.zoom) });
-  };
+  // The slider; then jumps (100%, fit, selection); then what the canvas shows. Panels and Follow AI
+  // live in the View menu.
   const items = (): MenuEntry[] => {
-    const z = useEditor.getState().camera.zoom;
+    const { rulers, guidesVisible, pixelGrid, outlines, panels } = useEditor.getState();
     return tidy([
-      item("view.zoomIn"),
-      item("view.zoomOut"),
-      "separator",
-      { label: "50%", run: set(0.5), checked: Math.abs(z - 0.5) < 0.001 },
-      { label: "100%", keys: "Shift+0", run: set(1), checked: Math.abs(z - 1) < 0.001 },
-      { label: "200%", run: set(2), checked: Math.abs(z - 2) < 0.001 },
+      item("view.zoom100"),
       item("view.fit"),
       item("view.selection"),
       "separator",
-      ...viewItems(false),
+      item("view.rulers", { checked: rulers }),
+      item("view.guides", { checked: guidesVisible }),
+      item("view.pixelGrid", { checked: pixelGrid }),
+      item("view.outlines", { checked: outlines }),
+      item("view.minimap", { checked: panels.minimap }),
     ]);
   };
   return (
@@ -55,6 +89,7 @@ export function ZoomMenu() {
       title="Zoom and view"
       align="end"
       items={items}
+      header={{ label: "Zoom level", content: <ZoomSlider /> }}
     >
       {Math.round(zoom * 100)}% <ChevronDown className="size-3" aria-hidden />
     </MenuButton>

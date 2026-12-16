@@ -46,34 +46,33 @@ import { MenuButton, tidy, type MenuEntry } from "../ui/Menu";
 
 type PluginInfo = { id: string; name: string; description: string; main: string; builtin: boolean; width?: number; height?: number };
 
-/** View settings, shared by the main menu's View submenu and the zoom menu. */
-export function viewItems(withIcons: boolean): MenuEntry[] {
+/** The main menu's View submenu. */
+function viewItems(): MenuEntry[] {
   const { panels, commentsOpen, chatOpen, rulers, pixelGrid, outlines, guidesVisible } = useEditor.getState();
-  const icon = withIcons ? {} : { icon: undefined };
   return tidy([
-    withIcons && item("view.zoomIn"),
-    withIcons && item("view.zoomOut"),
-    withIcons && item("view.zoom100"),
-    withIcons && item("view.fit"),
-    withIcons && item("view.selection"),
-    withIcons && "separator",
-    item("view.left", { checked: panels.left, ...icon }),
-    panels.left && item("view.leftRail", { checked: panels.leftRail, ...icon }),
-    item("view.right", { checked: panels.right, ...icon }),
-    item("view.minimap", { checked: panels.minimap, ...icon }),
-    item("view.followAI", { checked: useEditor.getState().followAI, ...icon }),
+    item("view.zoomIn"),
+    item("view.zoomOut"),
+    item("view.zoom100"),
+    item("view.fit"),
+    item("view.selection"),
+    "separator",
+    item("view.left", { checked: panels.left }),
+    panels.left && item("view.leftRail", { checked: panels.leftRail }),
+    item("view.right", { checked: panels.right }),
+    item("view.minimap", { checked: panels.minimap }),
+    item("view.followAI", { checked: useEditor.getState().followAI }),
     item("view.panels"),
     "separator",
-    item("view.rulers", { checked: rulers, ...icon }),
-    item("view.guides", { checked: guidesVisible, ...icon }),
-    item("view.pixelGrid", { checked: pixelGrid, ...icon }),
-    item("view.outlines", { checked: outlines, ...icon }),
-    withIcons && item("view.collapseLayers"),
-    withIcons && "separator",
-    withIcons && item("view.preview"),
-    withIcons && item("view.comments", { checked: commentsOpen }),
+    item("view.rulers", { checked: rulers }),
+    item("view.guides", { checked: guidesVisible }),
+    item("view.pixelGrid", { checked: pixelGrid }),
+    item("view.outlines", { checked: outlines }),
+    item("view.collapseLayers"),
+    "separator",
+    item("view.preview"),
+    item("view.comments", { checked: commentsOpen }),
     // A check item toggles; the shortcut (and quick actions) open the chat and go to its message box.
-    withIcons && item("view.chat", { checked: chatOpen, run: toggleChat }),
+    item("view.chat", { checked: chatOpen, run: toggleChat }),
   ]);
 }
 
@@ -169,7 +168,7 @@ export function useMenus() {
 
   const view = (): MenuEntry[] =>
     tidy([
-      ...viewItems(true),
+      ...viewItems(),
       "separator",
       { label: "Theme", icon: Contrast, submenu: themeItems() },
       desktop && { label: "Interface scale…", icon: InterfaceScale, run: openAppearance },

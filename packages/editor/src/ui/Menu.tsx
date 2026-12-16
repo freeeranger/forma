@@ -45,8 +45,9 @@ export function tidy(entries: (MenuEntry | false | null | undefined)[]): MenuEnt
 }
 
 // `menu` stays on every popup: tests count open menus by it.
+const BOX = "rounded-lg bg-popover text-xs text-popover-foreground shadow-overlay";
 const POPUP =
-  "menu max-h-(--available-height) min-w-55 max-w-80 overflow-y-auto rounded-lg bg-popover p-1 text-xs text-popover-foreground shadow-overlay outline-none " +
+  `menu max-h-(--available-height) min-w-55 max-w-80 overflow-y-auto p-1 outline-none ${BOX} ` +
   "origin-(--transform-origin) transition-[opacity,scale] duration-100 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-none";
 const ITEM =
   "flex min-h-7 w-full cursor-default items-center gap-2 rounded-md px-2 py-1 text-left whitespace-nowrap outline-none select-none " +
@@ -191,7 +192,13 @@ type PopupProps = {
   sideOffset?: number;
   alignOffset?: number;
   popupRef?: Ref<HTMLDivElement>;
+  header?: MenuHeader;
 };
+/**
+ * Controls above a menu's items, in the same box (the zoom menu's slider). Not part of the menu itself
+ * (a menu holds only items) nor of its arrow-key order: a labelled group the pointer and Tab reach.
+ */
+export type MenuHeader = { label: string; content: ReactNode };
 /** Beside a point or item: flip to the other side when there's no room, and slide up or down to fit. */
 const BESIDE = { side: "flip", align: "shift", fallbackAxisSide: "none" } as const;
 
@@ -209,6 +216,7 @@ function Popup({
   sideOffset = 4,
   alignOffset = 0,
   popupRef,
+  header,
 }: PopupProps) {
   const beside = side === "inline-end";
   const where = container ?? use(Layer);
@@ -224,16 +232,40 @@ function Popup({
         collisionPadding={8}
         collisionAvoidance={beside ? BESIDE : undefined}
       >
-        <M.Popup
-          ref={popupRef}
-          className={cn(POPUP, wide && "min-w-(--anchor-width)")}
-          aria-label={label}
-          onContextMenu={(e) => e.preventDefault()}
-        >
-          <TrailingChecks value={trailingChecks(items)}>
-            <Entries items={items} />
-          </TrailingChecks>
-        </M.Popup>
+        {header ? (
+          // The box holds the header and the menu; it fades and scales with the menu.
+          <div
+            className={cn(
+              BOX,
+              "flex max-h-(--available-height) min-w-60 flex-col origin-(--transform-origin) transition-[opacity,scale] duration-100 starting:scale-95 starting:opacity-0 has-data-ending-style:opacity-0 motion-reduce:transition-none",
+            )}
+          >
+            <div role="group" aria-label={header.label} className="flex-none border-b p-1">
+              {header.content}
+            </div>
+            <M.Popup
+              ref={popupRef}
+              className="menu min-h-0 overflow-y-auto p-1 outline-none"
+              aria-label={label}
+              onContextMenu={(e) => e.preventDefault()}
+            >
+              <TrailingChecks value={trailingChecks(items)}>
+                <Entries items={items} />
+              </TrailingChecks>
+            </M.Popup>
+          </div>
+        ) : (
+          <M.Popup
+            ref={popupRef}
+            className={cn(POPUP, wide && "min-w-(--anchor-width)")}
+            aria-label={label}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            <TrailingChecks value={trailingChecks(items)}>
+              <Entries items={items} />
+            </TrailingChecks>
+          </M.Popup>
+        )}
       </M.Positioner>
     </M.Portal>
   );
@@ -251,9 +283,12 @@ export function MenuButton({
   onClose,
   id,
   wide,
+  header,
 }: {
   label: string;
   items: () => MenuEntry[];
+  /** Controls above the items (see MenuHeader). */
+  header?: MenuHeader;
   id?: string;
   /** The menu is at least as wide as the button. */
   wide?: boolean;
@@ -287,7 +322,7 @@ export function MenuButton({
       <M.Trigger ref={trigger} id={id} className={className} aria-label={label} title={title ?? label}>
         {children}
       </M.Trigger>
-      <Popup label={label} container={container} items={list} align={align} side={side} wide={wide} />
+      <Popup label={label} container={container} items={list} align={align} side={side} wide={wide} header={header} />
     </M.Root>
   );
 }

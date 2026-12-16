@@ -574,9 +574,14 @@ export function revealSelection() {
 }
 
 export function zoomBy(factor: number) {
+  zoomTo(state().camera.zoom * factor);
+}
+
+/** Zoom to this level around the middle of the view (the zoom menu's slider, Shift+0). */
+export function zoomTo(level: number) {
   const vp = viewportEl();
   const { camera, setCamera } = state();
-  const zoom = Math.min(16, Math.max(0.02, camera.zoom * factor));
+  const zoom = Math.min(16, Math.max(0.02, level));
   const cx = vp.clientWidth / 2;
   const cy = vp.clientHeight / 2;
   setCamera({ zoom, x: cx - (cx - camera.x) * (zoom / camera.zoom), y: cy - (cy - camera.y) * (zoom / camera.zoom) });

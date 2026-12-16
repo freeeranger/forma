@@ -108,6 +108,7 @@ import {
   toggleAttr,
   ungroup,
   zoomBy,
+  zoomTo,
   zoomToFit,
   zoomToSelection,
 } from "./editing";
@@ -919,7 +920,7 @@ export const ACTIONS: Action[] = [
     icon: ZoomActual,
     group: "View",
     keys: "Shift+0",
-    run: () => st().setCamera({ ...st().camera, zoom: 1 }),
+    run: () => zoomTo(1),
     aliases: "actual size",
   },
   { id: "view.fit", label: "Zoom to fit", group: "View", keys: "Shift+1", icon: Maximize, run: zoomToFit },
