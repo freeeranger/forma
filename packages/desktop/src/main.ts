@@ -99,7 +99,7 @@ async function start() {
   app.on("browser-window-blur", refreshMenu);
 
   secureContents(host.origin);
-  ipc(d, state);
+  ipc(d, state, updates);
 
   app.on("second-instance", (_e, argv, cwd) => {
     const dirs = foldersIn(argv, cwd);
@@ -146,7 +146,7 @@ async function start() {
 }
 
 /** Calls from pages (preload.ts), each checked against who's asking. */
-function ipc(d: Desk, state: State) {
+function ipc(d: Desk, state: State, updates: Updates) {
   const from = (contents: WebContents) => d.kindOf(contents);
   const window = (contents: WebContents) => BrowserWindow.fromWebContents(contents);
 
@@ -219,6 +219,23 @@ function ipc(d: Desk, state: State) {
     if (from(e.sender) === "design") d.reveal(e.sender);
   });
   ipcMain.handle("app:version", () => app.getVersion());
+  // How the windows look, and the app menu's own commands (the editor draws the menus on Windows and Linux).
+  ipcMain.on("app:dark", (e, dark: unknown) => {
+    if (from(e.sender) && typeof dark === "boolean") d.setDark(dark);
+  });
+  ipcMain.handle("app:scale", (e) => (from(e.sender) ? state.scale : 1));
+  ipcMain.on("app:set-scale", (e, factor: unknown) => {
+    if (from(e.sender) && typeof factor === "number" && Number.isFinite(factor)) d.setScale(factor);
+  });
+  ipcMain.on("app:quit", (e) => {
+    if (from(e.sender)) app.quit();
+  });
+  ipcMain.on("app:about", (e) => {
+    if (from(e.sender)) app.showAboutPanel();
+  });
+  ipcMain.on("app:check-updates", (e) => {
+    if (from(e.sender)) void updates.check(true);
+  });
   ipcMain.on("edit:native", (e, command: unknown) => {
     if (from(e.sender) !== "design") return;
     if (command === "undo") e.sender.undo();

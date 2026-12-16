@@ -1,6 +1,7 @@
 import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { api, ApiError, fileId, installBase, type ServerInfo } from "./lib/api";
+import { installAppearance } from "./lib/appearance";
 import { desktop, installDesktop } from "./lib/desktop";
 import { App } from "./app/App";
 import { Dashboard } from "./dashboard/Dashboard";
@@ -19,6 +20,7 @@ const BootError = ({ children }: { children: ReactNode }) => (
 async function boot() {
   installBase();
   installDesktop();
+  installAppearance();
   // The desktop app's start window.
   if (desktop && !fileId && location.pathname === "/start") {
     const { Start } = await import("./start/Start");

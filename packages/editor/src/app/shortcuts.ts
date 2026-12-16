@@ -57,6 +57,7 @@ type Binding = {
 const st = () => useEditor.getState();
 const hasSelection = () => st().selection.length > 0;
 const chatAction = ACTIONS.find((a) => a.id === "view.chat")!;
+const settingsAction = ACTIONS.find((a) => a.id === "file.settings")!;
 
 /** The selected layer's parent (Esc, Shift+Enter), or nothing from a frame. */
 function selectParent() {
@@ -107,6 +108,7 @@ export const BINDINGS: Binding[] = [
   { combo: "Mod+L", anywhere: true, when: () => available(chatAction), run: () => runAction("view.chat") },
   { combo: ["Mod+K", "Mod+/"], run: () => st().set({ dialog: "palette" }) },
   { combo: "?", run: () => st().set({ dialog: "shortcuts" }) },
+  { combo: "Mod+,", anywhere: true, when: () => available(settingsAction), run: () => runAction("file.settings") },
   { combo: "Mod+\\", run: () => togglePanels() },
   { combo: "Mod+Alt+Enter", run: () => preview() },
   { combo: "Mod+Alt+KeyK", run: () => createComponentFromSelection() },

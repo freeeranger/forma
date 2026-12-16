@@ -4,6 +4,7 @@ import { FindBar } from "./FindBar";
 import { RenameDialog } from "../dialogs/RenameDialog";
 import { getNode, pasteHTML } from "@design/core";
 import { api, fileId } from "../lib/api";
+import { ownTitleBar } from "../lib/desktop";
 import { Canvas } from "../canvas/Canvas";
 import { Minimap } from "../canvas/Minimap";
 import { FollowIndicator } from "../canvas/FollowAI";
@@ -31,6 +32,7 @@ import { ContextMenuHost } from "../ui/Menu";
 
 import { AgentBar } from "./AgentBar";
 import { FileHeader } from "./FileMenu";
+import { TitleBar } from "./TitleBar";
 import { PanelActions } from "./PanelActions";
 import { Tools } from "./Tools";
 import { useShortcuts } from "./shortcuts";
@@ -91,7 +93,7 @@ function FloatingChrome() {
   const comments = useEditor((s) => s.commentsOpen);
   return (
     <>
-      {!panels.left && (
+      {!panels.left && !ownTitleBar && (
         <div className="floating-file-header absolute top-2.5 left-2.5 z-30 max-w-[min(18rem,calc(50%-1rem))]">
           <FileHeader floating />
         </div>
@@ -232,6 +234,7 @@ export function App() {
 
   return (
     <div className="flex h-full flex-col">
+      {ownTitleBar && <TitleBar />}
       <div className="flex min-h-0 flex-1">
         {panels.left &&
           (panels.leftRail ? (

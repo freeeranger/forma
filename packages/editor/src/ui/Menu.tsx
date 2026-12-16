@@ -277,6 +277,30 @@ export function MenuButton({
   );
 }
 
+/**
+ * One menu of a menu bar (Base UI's Menubar around it gives the bar's keyboard model and opening the
+ * next menu by pointing at it while one is open). `items` is read each time it opens.
+ */
+export function BarMenu({
+  label,
+  items,
+  className,
+  children,
+}: {
+  label: string;
+  items: () => MenuEntry[];
+  className?: string;
+  children?: ReactNode;
+}) {
+  const [list, setList] = useState<MenuEntry[]>([]);
+  return (
+    <M.Root onOpenChange={(next) => next && setList(items())}>
+      <M.Trigger className={className}>{children ?? label}</M.Trigger>
+      <Popup label={label} items={list} align="start" sideOffset={4} />
+    </M.Root>
+  );
+}
+
 // ---------- the right-click menu ----------
 
 type ContextState = { at: { x: number; y: number }; items: MenuEntry[]; label: string; id: number; keyboard: boolean } | null;

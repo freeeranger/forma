@@ -53,6 +53,15 @@ type Bridge = {
   close(): void;
   /** Show the start window (recent, pinned and example designs). */
   showStart(): void;
+  /** The theme in use is dark (the window's own buttons follow). */
+  setDark(dark: boolean): void;
+  /** The interface scale (1 = 100%), for every window of the app. */
+  scale(): Promise<number>;
+  setScale(factor: number): void;
+  onScaleChanged(fn: (factor: number) => void): () => void;
+  quit(): void;
+  about(): void;
+  checkForUpdates(): void;
   /** Undo, redo or select all in whatever has the focus (a text field, a plugin's frame). */
   native(command: TextCommand): void;
   onCommand(fn: (id: string, viaKey: boolean) => void): () => void;
@@ -60,6 +69,9 @@ type Bridge = {
 };
 
 export const desktop: Bridge | undefined = (window as unknown as { designDesktop?: Bridge }).designDesktop;
+
+/** On Windows and Linux the desktop app's windows have no title bar of the system's: the editor draws one (TitleBar.tsx). */
+export const ownTitleBar = !!desktop && desktop.platform !== "darwin";
 
 const TEXT: Record<string, TextCommand> = { "edit.undo": "undo", "edit.redo": "redo", "edit.selectAll": "selectAll" };
 
@@ -103,6 +115,7 @@ export function installDesktop() {
   (window as unknown as { designMoved: typeof designMoved }).designMoved = designMoved;
   const root = document.documentElement;
   root.dataset.desktop = desktop.platform;
+  if (ownTitleBar) root.dataset.titlebar = "";
   desktop.onFullScreen((on) => {
     if (on) root.dataset.fullscreen = "";
     else delete root.dataset.fullscreen;

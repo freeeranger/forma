@@ -20,6 +20,9 @@
 }
 
 /* Custom variants */
+/* dark: the editor's theme (html[data-theme], the system's or the one picked), not only the system's. */
+@custom-variant dark (&:where(html[data-theme="dark"], html[data-theme="dark"] *));
+
 @custom-variant data-open {
   &:where([data-state="open"]),
   &:where([data-open]:not([data-open="false"])) {

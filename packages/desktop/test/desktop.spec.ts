@@ -1,7 +1,8 @@
 /**
  * The desktop app end to end: a design opens in its window from the app's server, agents reach it over
  * MCP and get pictures from the bundled headless Chromium, menu commands run in the editor, the open
- * designs come back after a restart, the start window lists recent, pinned and example designs and opens them. On Linux
+ * designs come back after a restart, the start window lists recent, pinned and example designs and opens them, and
+ * on Windows and Linux the title bar holds the menus, the theme and the interface scale. On Linux
  * with xdotool, real key presses check that a shortcut runs once and that typing isn't swallowed.
  *
  * Runs the built app (dist/) or a packaged one (DESIGN_DESKTOP_EXE=path to the executable).
@@ -172,10 +173,10 @@ async function startWindow(app: ElectronApplication): Promise<Page> {
   return page!;
 }
 
-/** Pick an item from the editor's main menu (the design's name, top left). */
+/** Pick an item from the design's menu (its name, top left: in the title bar on Windows and Linux). */
 async function mainMenu(page: Page, item: string) {
   await page
-    .getByRole("button", { name: /, main menu$/ })
+    .getByRole("button", { name: /, (main|design) menu$/ })
     .first()
     .click();
   // An item's name ends with its shortcut, if it has one.
@@ -239,7 +240,7 @@ test("designs: back to the start window, rename, duplicate, move to the trash, c
   page = await designWindow(app);
   expect(new URL(page.url()).pathname).not.toBe(oldPath);
   await expect.poll(() => labels(page)).toEqual(["Home"]);
-  await expect(page.locator(".file-header")).toContainText("Final");
+  await expect(page.getByRole("button", { name: /, (main|design) menu$/ }).first()).toHaveAccessibleName(/^Final, /);
   expect(await page.evaluate(() => localStorage.getItem(`design-chats:${location.pathname}`))).toBe("kept");
   await expect(start.locator(".start-open")).toHaveText(["Final"]);
 
@@ -280,6 +281,51 @@ test("designs: back to the start window, rename, duplicate, move to the trash, c
 });
 
 // Real key presses (not the ones Playwright sends to the page): they go through the app's menu too.
+test("title bar: its menus, the theme and the interface scale", async () => {
+  test.skip(process.platform === "darwin", "a Mac keeps its own title bar");
+  const data = scratch("look");
+  const design = join(scratch("designs"), "Look.design");
+  let app = await launch(data, [design]);
+  let page = await designWindow(app);
+  const bar = page.locator("header.titlebar");
+  await expect(bar.getByRole("button", { name: "Look, design menu" })).toBeVisible();
+
+  // The menu bar: File has the app's items, the design's own are under its name.
+  await bar.getByRole("menuitem", { name: "File" }).click();
+  await expect(page.getByRole("menuitem", { name: /^Settings…/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // View › Theme › Light: the editor turns light, and stays light.
+  await bar.getByRole("menuitem", { name: "View" }).click();
+  await page.getByRole("menuitem", { name: /^Theme/ }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Light" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
+  // Settings › Appearance: one step up the scale slider is 110%, in every window.
+  await page.keyboard.press("Control+,");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Appearance" }).click();
+  await expect(dialog.getByRole("radio", { name: "Light" })).toBeChecked();
+  const slider = dialog.getByRole("slider");
+  await expect(slider).toHaveAttribute("aria-valuetext", "100%");
+  await slider.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(slider).toHaveAttribute("aria-valuetext", "110%");
+  const zoom = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.webContents.getZoomFactor()));
+  await expect.poll(zoom).toEqual([1.1]);
+  await page.keyboard.press("Escape");
+
+  // Both come back after a restart.
+  await app.evaluate(({ app }) => app.quit());
+  await app.close();
+  app = await launch(data);
+  page = await designWindow(app);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect.poll(zoom).toEqual([1.1]);
+  await app.evaluate(({ app }) => app.quit());
+  await app.close();
+});
+
 const xdotool =
   process.platform === "linux" &&
   !!process.env.DISPLAY &&
@@ -317,7 +363,7 @@ test("keys: a shortcut runs once, typing isn't swallowed, the menu's own shortcu
   await page.waitForTimeout(500);
   expect((await labels(page)).length).toBe(2);
 
-  // Ctrl+, has no shortcut in the page: the app's (hidden) menu opens Settings.
+  // Ctrl+, (the page's shortcut and the app's hidden menu's) opens Settings.
   press("ctrl+comma");
   await expect(page.getByRole("dialog")).toBeVisible();
   press("Escape");

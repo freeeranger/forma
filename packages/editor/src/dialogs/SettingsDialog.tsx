@@ -22,13 +22,17 @@ import {
 } from "../panels/chat/settings";
 import { relativeDate } from "../panels/chat/elements/history";
 import { ModelPicker } from "../panels/chat/ModelPicker";
-import { Bot, Check, CircleAlert, Copy, Import, RefreshCw, Search, SlidersHorizontal, Sparkle, X } from "@/ui/icons";
+import { Radio } from "@base-ui/react/radio";
+import { RadioGroup } from "@base-ui/react/radio-group";
+import { SCALES, setScale, setTheme, type Theme, useAppearance } from "../lib/appearance";
+import { Bot, Check, CircleAlert, Contrast, Copy, Import, RefreshCw, Search, SlidersHorizontal, Sparkle, X } from "@/ui/icons";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { Code, type Lang } from "@/ui/highlight";
 import { Input } from "@/ui/input";
 import { Kbd } from "@/ui/kbd";
 import { Picker } from "@/ui/picker";
+import { Slider } from "@/ui/slider";
 import { Dialog, FormError } from "./Dialog";
 
 type Page = { id: SettingsSection; label: string; icon: ComponentType<{ className?: string }>; keywords: string };
@@ -50,6 +54,12 @@ export function SettingsDialog() {
   const design = !!useEditor((s) => s.server);
   const pages: Page[] = [
     ...(!hosted ? [{ id: "general" as const, label: "General", icon: SlidersHorizontal, keywords: "name you profile comments" }] : []),
+    {
+      id: "appearance",
+      label: "Appearance",
+      icon: Contrast,
+      keywords: "theme dark light mode system interface scale zoom size bigger smaller text",
+    },
     {
       id: "ai",
       label: "AI chat",
@@ -180,7 +190,9 @@ export function SettingsDialog() {
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto flex max-w-2xl flex-col gap-6 px-6 pt-6 pb-10">
               {error && <FormError>{error}</FormError>}
-              {!s ? (
+              {current.id === "appearance" ? (
+                <AppearancePage />
+              ) : !s ? (
                 !error && <p className="m-0 text-sm text-muted-foreground">Loading…</p>
               ) : current.id === "general" ? (
                 <GeneralPage s={s} save={save} />
@@ -200,6 +212,177 @@ export function SettingsDialog() {
 }
 
 type Save = (patch: SettingsPatch) => Promise<boolean>;
+
+// ---------- appearance ----------
+
+/** The editor's colors in each theme (styles/index.css), for the small pictures of it. */
+const LOOK = {
+  light: { panel: "#ffffff", canvas: "#ececec", bar: "#f3f3f4", line: "#e3e3e3", ink: "#d6d6da", frame: "#ffffff" },
+  dark: { panel: "#1f1f22", canvas: "#141416", bar: "#19191c", line: "#303035", ink: "#3a3a40", frame: "#ffffff" },
+} as const;
+
+/** A small picture of the editor in a theme: title bar, layers, the canvas with a frame, properties. */
+function EditorPicture({ theme }: { theme: "light" | "dark" }) {
+  const c = LOOK[theme];
+  const lines = (widths: string[]) =>
+    widths.map((w) => <span key={w} className="block h-0.75 rounded-full" style={{ width: w, background: c.ink }} />);
+  return (
+    <span className="absolute inset-0 flex flex-col" style={{ background: c.canvas }} aria-hidden>
+      <span className="flex h-[11%] flex-none items-center gap-0.75 border-b px-[4%]" style={{ background: c.bar, borderColor: c.line }}>
+        <span className="size-1.25 rounded-[1.5px] bg-[#0969da]" />
+        <span className="block h-0.75 w-[14%] rounded-full" style={{ background: c.ink }} />
+      </span>
+      <span className="flex min-h-0 flex-1">
+        <span className="flex w-[22%] flex-col gap-1.25 border-r p-[5%]" style={{ background: c.panel, borderColor: c.line }}>
+          {lines(["80%", "62%", "70%", "48%"])}
+        </span>
+        <span className="grid flex-1 place-items-center">
+          <span
+            className="flex h-[58%] w-[64%] flex-col gap-1 rounded-xs p-[6%] shadow-[0_1px_3px_rgb(0_0_0/0.18)]"
+            style={{ background: c.frame }}
+          >
+            <span className="block h-1.25 w-[46%] rounded-full bg-[#1e1e1e]/80" />
+            <span className="block h-0.75 w-[70%] rounded-full bg-[#1e1e1e]/20" />
+            <span className="mt-auto block h-1.75 w-[30%] rounded-xs bg-[#0969da]" />
+          </span>
+        </span>
+        <span className="flex w-[22%] flex-col gap-1.25 border-l p-[5%]" style={{ background: c.panel, borderColor: c.line }}>
+          {lines(["56%", "84%", "66%"])}
+        </span>
+      </span>
+    </span>
+  );
+}
+
+const THEMES: { value: Theme; label: string }[] = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
+
+function ThemePicker() {
+  const theme = useAppearance((a) => a.theme);
+  return (
+    <RadioGroup aria-label="Theme" value={theme} onValueChange={(v) => setTheme(v as Theme)} className="grid w-full grid-cols-3 gap-3">
+      {THEMES.map((t) => (
+        <Radio.Root
+          key={t.value}
+          value={t.value}
+          className="group flex min-w-0 cursor-pointer flex-col gap-2 rounded-lg text-left outline-none"
+        >
+          <span
+            className={cn(
+              "relative aspect-16/10 w-full overflow-hidden rounded-lg border transition-[box-shadow,border-color] duration-100",
+              "group-hover:border-foreground/25 group-data-checked:border-primary group-data-checked:ring-1 group-data-checked:ring-primary",
+              "group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-ring group-focus-visible:outline-solid",
+            )}
+          >
+            {t.value === "system" ? (
+              <>
+                <EditorPicture theme="light" />
+                <span className="absolute inset-0 [clip-path:polygon(50%_0,100%_0,100%_100%,50%_100%)]">
+                  <EditorPicture theme="dark" />
+                </span>
+              </>
+            ) : (
+              <EditorPicture theme={t.value} />
+            )}
+          </span>
+          <span className="flex items-center gap-2 px-0.5 text-sm text-muted-foreground group-data-checked:font-medium group-data-checked:text-foreground">
+            <span
+              className="grid size-3.5 flex-none place-items-center rounded-full border border-foreground/25 group-data-checked:border-primary group-data-checked:bg-primary"
+              aria-hidden
+            >
+              <span className="size-1.5 rounded-full bg-white opacity-0 group-data-checked:opacity-100" />
+            </span>
+            {t.label}
+          </span>
+        </Radio.Root>
+      ))}
+    </RadioGroup>
+  );
+}
+
+/** The interface scale: a slider over the steps a browser zooms by, applied when you let go. */
+function ScaleControl() {
+  const scale = useAppearance((a) => a.scale) ?? 100;
+  const [dragging, setDragging] = useState<number | null>(null);
+  const at = (percent: number) => {
+    let best = 0;
+    SCALES.forEach((v, i) => {
+      if (Math.abs(v - percent) < Math.abs(SCALES[best] - percent)) best = i;
+    });
+    return best;
+  };
+  const shown = dragging ?? scale;
+  const last = SCALES.length - 1;
+  return (
+    <div className="flex w-full flex-col gap-2">
+      <div className="flex items-center gap-4">
+        <div className="min-w-0 flex-1 px-2">
+          <Slider
+            label="Interface scale"
+            min={0}
+            max={last}
+            step={1}
+            value={at(shown)}
+            valueText={(i) => `${SCALES[i]}%`}
+            onValueChange={(i) => setDragging(SCALES[i])}
+            onValueCommitted={(i) => {
+              setDragging(null);
+              setScale(SCALES[i]);
+            }}
+          />
+          <div className="relative mt-2 h-4" aria-hidden>
+            {SCALES.map((v, i) => (
+              <button
+                key={v}
+                type="button"
+                tabIndex={-1}
+                onClick={() => setScale(v)}
+                className={cn(
+                  "absolute top-0 -translate-x-1/2 cursor-pointer text-2xs tabular-nums hover:text-foreground",
+                  v === shown ? "font-medium text-foreground" : "text-muted-foreground",
+                )}
+                style={{ left: `${(i / last) * 100}%` }}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex w-24 flex-none items-center justify-end gap-1 self-start">
+          {scale !== 100 && dragging === null && (
+            <Button variant="ghost" size="sm" onClick={() => setScale(100)}>
+              Reset
+            </Button>
+          )}
+          <output className="min-w-11 rounded-md bg-muted px-1.5 py-0.5 text-center text-xs font-medium tabular-nums">{shown}%</output>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AppearancePage() {
+  const scale = useAppearance((a) => a.scale);
+  return (
+    <>
+      <Group title="Theme">
+        <Row title="Colors" description="System follows your computer's light or dark setting." below>
+          <ThemePicker />
+        </Row>
+      </Group>
+      {scale !== null && (
+        <Group title="Interface scale">
+          <Row title="Size of panels, menus and text" description="In every window. The canvas keeps its own zoom." below>
+            <ScaleControl />
+          </Row>
+        </Group>
+      )}
+    </>
+  );
+}
 
 // ---------- layout ----------
 

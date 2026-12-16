@@ -5,11 +5,27 @@
  */
 import { useEffect, useState } from "react";
 import { designNameProblem } from "@design/core";
-import { ChevronDown, FilePlus, Folder, FolderOpen, LayoutDashboard, PanelLeft, Pencil, Puzzle, X } from "@/ui/icons";
+import {
+  BookOpen,
+  ChevronDown,
+  Contrast,
+  FilePlus,
+  Folder,
+  FolderOpen,
+  LayoutDashboard,
+  MessageSquare,
+  PanelLeft,
+  Pencil,
+  Puzzle,
+  RefreshCw,
+  X,
+  ZoomIn,
+} from "@/ui/icons";
+import { setTheme, useAppearance } from "../lib/appearance";
 import { promptDialog } from "../dialogs/ask";
 import { item, toggleChat } from "../commands/actions";
 import { api } from "../lib/api";
-import { desktop, type RecentDesign } from "../lib/desktop";
+import { desktop, ownTitleBar, type RecentDesign } from "../lib/desktop";
 import { alignSubmenu, booleanSubmenu, shapeItems } from "../commands/contextMenus";
 import { withKeys } from "../commands/keys";
 import { canEdit, setPanels, useEditor } from "../state/store";
@@ -53,6 +69,7 @@ export function viewItems(withIcons: boolean): MenuEntry[] {
 
 /** "Show in Finder", in the words of each system's file manager. */
 const REVEAL = { darwin: "Show in Finder", win32: "Show in Explorer", linux: "Show in Files" } as const;
+const REPO = "https://github.com/freeeranger/design";
 
 /** Rename this design (its folder): the window reloads it from the new folder. */
 async function renameDesign(app: NonNullable<typeof desktop>) {
@@ -67,31 +84,24 @@ async function renameDesign(app: NonNullable<typeof desktop>) {
   if (name !== null && name !== current) await app.rename(null, name);
 }
 
-/** In the desktop app: all designs, new, open, recent designs, and this design's folder, name and window. */
-function desktopItems(recent: RecentDesign[] | null): MenuEntry[] {
-  if (!desktop) return [];
-  const app = desktop;
+const openAppearance = () => useEditor.getState().set({ dialog: "settings", settingsSection: "appearance" });
+
+/** The theme (View › Theme): the system's, light or dark. */
+export function themeItems(): MenuEntry[] {
+  const { theme } = useAppearance.getState();
   return [
-    { label: "All designs", icon: LayoutDashboard, run: () => app.showStart() },
-    "separator",
-    { label: "New design…", icon: FilePlus, keys: "Mod+N", run: () => app.newDesign() },
-    { label: "Open…", icon: FolderOpen, keys: "Mod+O", run: () => app.openDesign() },
-    {
-      label: "Open recent",
-      submenu: recent?.length
-        ? recent.map((r) => ({ label: r.name, title: r.dir, run: () => app.openRecent(r.dir) }))
-        : [{ note: recent ? "No other designs yet." : "Loading…" }],
-    },
-    "separator",
-    { label: "Rename…", icon: Pencil, run: () => void renameDesign(app) },
-    { label: REVEAL[app.platform], icon: Folder, run: () => app.reveal() },
-    { label: "Close design", icon: X, keys: "Mod+W", run: () => app.close() },
-    "separator",
+    { label: "System", checked: theme === "system", run: () => setTheme("system") },
+    { label: "Light", checked: theme === "light", run: () => setTheme("light") },
+    { label: "Dark", checked: theme === "dark", run: () => setTheme("dark") },
   ];
 }
 
-/** Everything, in a few submenus. Plugins and recent designs can change: listed fresh each time it opens. */
-function useMainMenu() {
+/**
+ * The menus, as lists built when one opens (plugins and recent designs can change: they're loaded again
+ * each time). `main()` is everything in one menu (the file corner, in a browser and on a Mac); the title bar
+ * on Windows and Linux shows the rest as a menu bar, with `design()` behind the design's name.
+ */
+export function useMenus() {
   const [plugins, setPlugins] = useState<PluginInfo[] | null>(null);
   const [recent, setRecent] = useState<RecentDesign[] | null>(null);
   const hosted = useEditor((s) => s.hosted);
@@ -104,59 +114,58 @@ function useMainMenu() {
       .then(setRecent)
       .catch(() => setRecent([]));
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: loads the plugin list once, when the menu mounts
+  // biome-ignore lint/correctness/useExhaustiveDependencies: loads the lists once, when the menu mounts
   useEffect(() => void load(), []);
-  return (): MenuEntry[] => {
-    void load();
-    const st = useEditor.getState();
-    return tidy([
-      hosted?.user && { label: "All files", icon: LayoutDashboard, run: () => location.assign("/") },
-      ...desktopItems(recent),
-      item("file.palette"),
+
+  const edit = (): MenuEntry[] =>
+    tidy([
+      item("edit.undo"),
+      item("edit.redo"),
       "separator",
+      item("edit.cut"),
+      item("edit.copy"),
+      item("edit.paste"),
+      item("edit.pasteInPlace"),
+      item("edit.pasteReplace"),
       {
-        label: "Edit",
+        label: "Copy as",
+        submenu: tidy([item("edit.copyCode"), item("edit.copyPNG"), item("edit.copySVG")]),
+      },
+      item("edit.copyProperties"),
+      item("edit.pasteProperties"),
+      item("edit.duplicate"),
+      item("edit.delete"),
+      "separator",
+      item("edit.selectAll"),
+      {
+        label: "Select matching",
         submenu: tidy([
-          item("edit.undo"),
-          item("edit.redo"),
+          item("edit.selectMatching", { label: "Matching layers" }),
           "separator",
-          item("edit.cut"),
-          item("edit.copy"),
-          item("edit.paste"),
-          item("edit.pasteInPlace"),
-          item("edit.pasteReplace"),
-          {
-            label: "Copy as",
-            submenu: tidy([item("edit.copyCode"), item("edit.copyPNG"), item("edit.copySVG")]),
-          },
-          item("edit.copyProperties"),
-          item("edit.pasteProperties"),
-          item("edit.duplicate"),
-          item("edit.delete"),
-          "separator",
-          item("edit.selectAll"),
-          {
-            label: "Select matching",
-            submenu: tidy([
-              item("edit.selectMatching", { label: "Matching layers" }),
-              "separator",
-              item("edit.selectSameFill", { label: "Same fill" }),
-              item("edit.selectSameStroke", { label: "Same stroke" }),
-              item("edit.selectSameFont", { label: "Same font" }),
-              item("edit.selectSameInstance", { label: "Same component" }),
-            ]),
-          },
-          item("edit.rename"),
-          "separator",
-          item("edit.find"),
-          item("edit.searchLayers"),
-          item("edit.eyedropper"),
+          item("edit.selectSameFill", { label: "Same fill" }),
+          item("edit.selectSameStroke", { label: "Same stroke" }),
+          item("edit.selectSameFont", { label: "Same font" }),
+          item("edit.selectSameInstance", { label: "Same component" }),
         ]),
       },
-      { label: "View", submenu: viewItems(true) },
-      canEdit() && {
-        label: "Object",
-        submenu: tidy([
+      item("edit.rename"),
+      "separator",
+      item("edit.find"),
+      item("edit.searchLayers"),
+      item("edit.eyedropper"),
+    ]);
+
+  const view = (): MenuEntry[] =>
+    tidy([
+      ...viewItems(true),
+      "separator",
+      { label: "Theme", icon: Contrast, submenu: themeItems() },
+      desktop && { label: "Interface scale…", icon: ZoomIn, run: openAppearance },
+    ]);
+
+  const object = (): MenuEntry[] =>
+    canEdit()
+      ? tidy([
           item("arrange.group"),
           item("arrange.frame"),
           item("arrange.ungroup"),
@@ -183,19 +192,93 @@ function useMainMenu() {
           item("component.main"),
           item("component.reset"),
           item("component.detach"),
-        ]),
+        ])
+      : [{ note: "You can view this file, not change it." }];
+
+  const pluginList = (): MenuEntry[] =>
+    plugins?.length
+      ? plugins.map((p) => ({
+          label: p.name,
+          title: p.description,
+          run: () => useEditor.getState().set({ plugin: { id: p.id, name: p.name, main: p.main, width: p.width, height: p.height } }),
+        }))
+      : [{ note: plugins ? "No plugins. Add one to the design's plugins/ folder." : "Loading…" }];
+
+  /** This design, and the others to switch to (the title bar's design menu). */
+  const design = (): MenuEntry[] => {
+    void load();
+    const app = desktop;
+    const name = useEditor.getState().server?.name ?? "This design";
+    return tidy([
+      { heading: "Designs" },
+      { label: name, checked: true },
+      ...(recent ?? []).slice(0, 6).map((r) => ({ label: r.name, title: r.dir, run: () => app?.openRecent(r.dir) })),
+      app && { label: "All designs…", icon: LayoutDashboard, run: () => app.showStart() },
+      "separator",
+      app && { label: "Rename…", icon: Pencil, run: () => void renameDesign(app) },
+      item("file.brief"),
+      item("file.import"),
+      item("file.export"),
+      item("file.versions"),
+      app && { label: REVEAL[app.platform], icon: Folder, run: () => app.reveal() },
+      "separator",
+      app && { label: "Close design", icon: X, keys: "Mod+W", run: () => app.close() },
+    ]);
+  };
+
+  const file = (): MenuEntry[] => {
+    const app = desktop;
+    return tidy([
+      app && { label: "New design…", icon: FilePlus, keys: "Mod+N", run: () => app.newDesign() },
+      app && { label: "Open…", icon: FolderOpen, keys: "Mod+O", run: () => app.openDesign() },
+      "separator",
+      item("file.settings"),
+      "separator",
+      app && { label: "Quit", keys: "Mod+Q", run: () => app.quit() },
+    ]);
+  };
+
+  const help = (): MenuEntry[] => {
+    const app = desktop;
+    return tidy([
+      item("file.palette"),
+      item("file.shortcuts"),
+      "separator",
+      { label: "Documentation", icon: BookOpen, run: () => void window.open(`${REPO}#readme`, "_blank") },
+      { label: "Report an issue", icon: MessageSquare, run: () => void window.open(`${REPO}/issues`, "_blank") },
+      "separator",
+      app && { label: "Check for updates…", icon: RefreshCw, run: () => app.checkForUpdates() },
+      app && { label: "About Design", run: () => app.about() },
+    ]);
+  };
+
+  /** Everything in one menu. */
+  const main = (): MenuEntry[] => {
+    void load();
+    const app = desktop;
+    return tidy([
+      hosted?.user && { label: "All files", icon: LayoutDashboard, run: () => location.assign("/") },
+      app && { label: "All designs", icon: LayoutDashboard, run: () => app.showStart() },
+      "separator",
+      app && { label: "New design…", icon: FilePlus, keys: "Mod+N", run: () => app.newDesign() },
+      app && { label: "Open…", icon: FolderOpen, keys: "Mod+O", run: () => app.openDesign() },
+      app && {
+        label: "Open recent",
+        submenu: recent?.length
+          ? recent.map((r) => ({ label: r.name, title: r.dir, run: () => app.openRecent(r.dir) }))
+          : [{ note: recent ? "No other designs yet." : "Loading…" }],
       },
-      {
-        label: "Plugins",
-        icon: Puzzle,
-        submenu: plugins?.length
-          ? plugins.map((p) => ({
-              label: p.name,
-              title: p.description,
-              run: () => st.set({ plugin: { id: p.id, name: p.name, main: p.main, width: p.width, height: p.height } }),
-            }))
-          : [{ note: plugins ? "No plugins. Add one to the design's plugins/ folder." : "Loading…" }],
-      },
+      "separator",
+      app && { label: "Rename…", icon: Pencil, run: () => void renameDesign(app) },
+      app && { label: REVEAL[app.platform], icon: Folder, run: () => app.reveal() },
+      app && { label: "Close design", icon: X, keys: "Mod+W", run: () => app.close() },
+      "separator",
+      item("file.palette"),
+      "separator",
+      { label: "Edit", submenu: edit() },
+      { label: "View", submenu: view() },
+      canEdit() && { label: "Object", submenu: object() },
+      { label: "Plugins", icon: Puzzle, submenu: pluginList() },
       "separator",
       item("file.brief"),
       item("file.export"),
@@ -205,13 +288,15 @@ function useMainMenu() {
       item("file.shortcuts"),
     ]);
   };
+
+  return { main, design, file, edit, view, object, plugins: pluginList, help };
 }
 
 /**
  * Connected or not, as a dot on the app mark (amber while reconnecting). `status` / `is-on`: tests wait
  * for the connection by these (exactly one on screen).
  */
-function Status({ className }: { className?: string }) {
+export function Status({ className }: { className?: string }) {
   const connected = useEditor((s) => s.connected);
   return (
     <span
@@ -234,7 +319,7 @@ function Status({ className }: { className?: string }) {
 }
 
 /** The app mark: a geometric "d" (drawn, so it isn't read as part of the button's name). */
-function Mark({ className }: { className?: string }) {
+export function Mark({ className }: { className?: string }) {
   return (
     <span
       className={cn(
@@ -260,7 +345,7 @@ function Mark({ className }: { className?: string }) {
 
 /** The main menu and status, as the top row of the left panel (or floating, `floating`). */
 export function FileHeader({ floating = false }: { floating?: boolean }) {
-  const items = useMainMenu();
+  const items = useMenus().main;
   const server = useEditor((s) => s.server);
   const role = useEditor((s) => s.me?.role);
   return (
@@ -288,7 +373,7 @@ export function FileHeader({ floating = false }: { floating?: boolean }) {
           <ChevronDown className="size-3 flex-none" aria-hidden />
         </MenuButton>
         {/* On the mark's corner (6px padding + 22px mark). */}
-        <Status className="top-[calc(50%+6px)] left-[23px]" />
+        <Status className="top-[calc(50%+6px)] left-5.75" />
       </span>
       <span className="flex-1" />
       {role === "view" && <Badge variant="secondary">View only</Badge>}
@@ -310,7 +395,7 @@ export function FileHeader({ floating = false }: { floating?: boolean }) {
 
 /** The main menu atop the collapsed rail: the mark, with the status dot under it. */
 export function RailMenu() {
-  const items = useMainMenu();
+  const items = useMenus().main;
   const server = useEditor((s) => s.server);
   return (
     <div className="relative pb-1">
@@ -323,7 +408,7 @@ export function RailMenu() {
         <Mark />
       </MenuButton>
       {/* On the mark's corner (5px inset + 22px mark). */}
-      <Status className="top-[22px] left-[22px]" />
+      <Status className="top-5.5 left-5.5" />
     </div>
   );
 }

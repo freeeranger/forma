@@ -246,7 +246,7 @@ export function Start() {
         <p className="start-version m-0 min-h-11 flex-none px-4 py-3 text-2xs text-muted-foreground">{version && `Version ${version}`}</p>
       </aside>
       <main className="flex min-w-0 flex-1 flex-col">
-        <header className="window-drag flex h-12 flex-none items-center gap-2 border-b pr-3 pl-5">
+        <header className="titlebar-end window-drag flex h-12 flex-none items-center gap-2 border-b pr-3 pl-5">
           <h1 className="m-0 min-w-0 flex-1 truncate text-sm font-semibold">{title}</h1>
           {current.kind !== "examples" && (
             <NativeSelect

@@ -1091,6 +1091,7 @@ export const ACTIONS: Action[] = [
     id: "file.settings",
     label: "Settings…",
     group: "File",
+    keys: "Mod+,",
     icon: Settings,
     run: () => st().set({ dialog: "settings", settingsSection: null }),
     aliases: "api key model name agent mcp connect claude code figma token",

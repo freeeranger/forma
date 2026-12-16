@@ -22,6 +22,7 @@ import { focusLayerSearch, LayersPanel, useLayerView } from "./Layers";
 import { VariablesPanel } from "./VariablesPanel";
 import { useChanges } from "../state/changes";
 import { FileHeader, RailMenu } from "../app/FileMenu";
+import { ownTitleBar } from "../lib/desktop";
 
 const PAGE_TYPE = "application/x-design-page";
 
@@ -256,7 +257,7 @@ export function LeftPanel() {
   const tab = useEditor((s) => s.leftTab);
   return (
     <aside className="flex min-w-0 flex-1 flex-col overflow-hidden border-r bg-background" aria-label="Pages and layers">
-      <FileHeader />
+      {!ownTitleBar && <FileHeader />}
       <Pages />
       <PanelTabs
         label="Left panel"
@@ -346,7 +347,7 @@ export function LeftRail() {
         aria-label="Pages and layers"
         className="left-rail window-drag flex w-11 flex-col items-center gap-1 border-r bg-background py-2"
       >
-        <RailMenu />
+        {!ownTitleBar && <RailMenu />}
         {TABS.map(({ id, label, icon: Icon }) => (
           <Button
             key={id}

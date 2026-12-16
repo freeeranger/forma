@@ -33,16 +33,28 @@ const TRAFFIC_LIGHTS = { x: 16, y: 15 };
 
 const secure = { preload: PRELOAD, sandbox: true, contextIsolation: true, nodeIntegration: false } as const;
 
-/** No title bar on a Mac (the buttons sit in the page's top row); the system's frame elsewhere, without its menu bar. */
-function frame(): BrowserWindowConstructorOptions {
-  return mac ? { titleBarStyle: "hidden", trafficLightPosition: TRAFFIC_LIGHTS } : { icon: ICON };
+type Kind = "design" | "start";
+
+/**
+ * On Windows and Linux the page draws the title bar, and the window's buttons are drawn over its right end
+ * (Electron's title bar overlay), as tall as the page's top row at this scale: the editor's title bar (36px)
+ * and the start window's header (48px). Clear, so the page shows through, a dialog's backdrop included.
+ */
+const BAR: Record<Kind, number> = { design: 36, start: 48 };
+function overlay(kind: Kind, dark: boolean, scale: number) {
+  return { color: "#00000000", symbolColor: dark ? "#ececf0" : "#1e1e1e", height: Math.round(BAR[kind] * scale) };
+}
+
+/** No title bar on a Mac (the buttons sit in the page's top row); elsewhere the page's own, with the window's buttons over it. */
+function frame(kind: Kind, dark: boolean, scale: number): BrowserWindowConstructorOptions {
+  return mac
+    ? { titleBarStyle: "hidden", trafficLightPosition: TRAFFIC_LIGHTS }
+    : { icon: ICON, titleBarStyle: "hidden", titleBarOverlay: overlay(kind, dark, scale) };
 }
 
 /** The canvas color while the page loads (editor styles: --of-canvas), so a window doesn't flash white. */
-const canvasColor = () => (nativeTheme.shouldUseDarkColors ? "#141416" : "#ececec");
-const panelColor = () => (nativeTheme.shouldUseDarkColors ? "#1f1f22" : "#ffffff");
-
-type Kind = "design" | "start";
+const canvasColor = (dark: boolean) => (dark ? "#141416" : "#ececec");
+const panelColor = (dark: boolean) => (dark ? "#1f1f22" : "#ffffff");
 
 export class Desk {
   private readonly designs = new Map<string, { win: BrowserWindow; design: OpenDesign }>();
@@ -143,9 +155,9 @@ export class Desk {
       minHeight: 420,
       show: false,
       title: design.name,
-      backgroundColor: canvasColor(),
-      ...frame(),
-      webPreferences: secure,
+      backgroundColor: canvasColor(this.dark),
+      ...frame("design", this.dark, this.state.scale),
+      webPreferences: { ...secure, zoomFactor: this.state.scale },
     });
     // The editor has its own main menu; the app's menu still answers its shortcuts.
     if (!mac) win.setMenuBarVisibility(false);
@@ -444,9 +456,9 @@ export class Desk {
       fullscreenable: false,
       show: false,
       title: "Design",
-      backgroundColor: panelColor(),
-      ...frame(),
-      webPreferences: secure,
+      backgroundColor: panelColor(this.dark),
+      ...frame("start", this.dark, this.state.scale),
+      webPreferences: { ...secure, zoomFactor: this.state.scale },
     });
     if (!mac) win.setMenuBarVisibility(false);
     win.once("ready-to-show", () => win.show());
@@ -457,6 +469,40 @@ export class Desk {
     this.start = win;
     void win.loadURL(`${this.host.origin}/start`);
     this.changed();
+  }
+
+  // ---------- how windows look ----------
+
+  /** Is the editor's theme dark (as a page last said, else the system's)? */
+  private get dark(): boolean {
+    return this.state.dark ?? nativeTheme.shouldUseDarkColors;
+  }
+
+  /** A page applied a theme: the windows' own buttons and colors follow. */
+  setDark(dark: boolean) {
+    if (this.state.dark === dark) return;
+    this.state.dark = dark;
+    this.restyle();
+  }
+
+  /** Zoom every window's interface (1 = 100%); the pages are told, so Settings shows it. */
+  setScale(factor: number) {
+    const scale = Math.min(2, Math.max(0.5, Math.round(factor * 100) / 100));
+    if (scale === this.state.scale) return;
+    this.state.scale = scale;
+    for (const win of this.all()) {
+      win.webContents.setZoomFactor(scale);
+      win.webContents.send("app:scale-changed", scale);
+    }
+    this.restyle();
+  }
+
+  private restyle() {
+    if (mac) return;
+    for (const win of this.all()) {
+      const kind = this.kindOf(win.webContents);
+      if (kind) win.setTitleBarOverlay(overlay(kind, this.dark, this.state.scale));
+    }
   }
 
   /** Every window this app made (for telling pages about changes). */

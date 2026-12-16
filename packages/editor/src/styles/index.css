@@ -35,6 +35,9 @@
   --of-accent-text: #0969da;
   --of-accent-soft: #e5f1fe;
   --of-ok: #14a361;
+  /* The desktop app's title bar on Windows and Linux (the window buttons beside it are drawn in the same
+     color: packages/desktop/src/windows.ts). */
+  --of-titlebar: #f3f3f4;
   /* Generic families only: a design's @font-face can't redefine them. */
   --of-font: system-ui, ui-sans-serif, sans-serif;
   --of-mono: ui-monospace, monospace;
@@ -62,33 +65,34 @@
   --hl-value: #1f2328;
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --of-bg: #1f1f22;
-    --of-canvas: #141416;
-    --of-border: #303035;
-    --of-text: #ececf0;
-    --of-muted: #9a9aa3;
-    --of-hover: #2a2a2f;
-    --of-accent-soft: #16304d;
-    --of-accent-text: #5aa9ff;
-    --of-danger-text: #f97066;
-    --of-component: #b68cff;
-    --of-shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 10px 32px rgb(0 0 0 / 0.5);
-    --hl-tag: #7ee787;
-    --hl-attr: #d2a8ff;
-    --hl-string: #a5d6ff;
-    --hl-prop: #79c0ff;
-    --hl-keyword: #ff7b72;
-    --hl-number: #79c0ff;
-    --hl-comment: #8b949e;
-    --hl-selector: #d2a8ff;
-    --hl-fn: #d2a8ff;
-    --hl-var: #ffa657;
-    --hl-punct: #a0a7b0;
-    --hl-value: #e6edf3;
-    color-scheme: dark;
-  }
+/* Dark: html[data-theme] is the theme in use, the system's or the one picked in Settings (public/theme.js sets it
+   before the first paint, lib/appearance.ts keeps it current). */
+html[data-theme="dark"] {
+  --of-bg: #1f1f22;
+  --of-canvas: #141416;
+  --of-border: #303035;
+  --of-text: #ececf0;
+  --of-titlebar: #19191c;
+  --of-muted: #9a9aa3;
+  --of-hover: #2a2a2f;
+  --of-accent-soft: #16304d;
+  --of-accent-text: #5aa9ff;
+  --of-danger-text: #f97066;
+  --of-component: #b68cff;
+  --of-shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 10px 32px rgb(0 0 0 / 0.5);
+  --hl-tag: #7ee787;
+  --hl-attr: #d2a8ff;
+  --hl-string: #a5d6ff;
+  --hl-prop: #79c0ff;
+  --hl-keyword: #ff7b72;
+  --hl-number: #79c0ff;
+  --hl-comment: #8b949e;
+  --hl-selector: #d2a8ff;
+  --hl-fn: #d2a8ff;
+  --hl-var: #ffa657;
+  --hl-punct: #a0a7b0;
+  --hl-value: #e6edf3;
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -318,11 +322,18 @@ body.is-resizing iframe {
 .window-corner {
   display: none;
 }
-html[data-desktop="darwin"] .window-drag {
+html:is([data-desktop="darwin"], [data-titlebar]) .window-drag {
   -webkit-app-region: drag;
 }
-html[data-desktop="darwin"] .window-drag :is(button, a, input, select, textarea, [role="button"], [role="menuitem"], [role="tab"]) {
+html:is([data-desktop="darwin"], [data-titlebar])
+  .window-drag
+  :is(button, a, input, select, textarea, [role="button"], [role="menuitem"], [role="tab"]) {
   -webkit-app-region: no-drag;
+}
+/* On Windows and Linux the desktop app draws its own title bar: the window's buttons are drawn over its right
+   end (Electron's title bar overlay), which this keeps clear. */
+html[data-titlebar] .titlebar-end {
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 0.5rem);
 }
 html[data-desktop="darwin"]:not([data-fullscreen]) {
   & .window-corner {

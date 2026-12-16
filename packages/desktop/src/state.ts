@@ -15,6 +15,10 @@ type Data = {
   session: string[];
   bounds?: Bounds;
   notifiedVersion?: string;
+  /** The editor's theme in use was dark (for the window's own colors before a page says so). */
+  dark?: boolean;
+  /** The interface scale (1 = 100%). */
+  scale?: number;
 };
 
 const MAX_RECENT = 12;
@@ -35,6 +39,8 @@ export class State {
         session: Array.isArray(raw.session) ? raw.session.filter((d) => typeof d === "string") : [],
         bounds: raw.bounds,
         notifiedVersion: raw.notifiedVersion,
+        dark: typeof raw.dark === "boolean" ? raw.dark : undefined,
+        scale: typeof raw.scale === "number" && raw.scale >= 0.5 && raw.scale <= 2 ? raw.scale : undefined,
       };
     } catch {
       // first launch, or unreadable: start fresh
@@ -114,6 +120,24 @@ export class State {
 
   set bounds(b: Bounds) {
     this.data.bounds = b;
+    this.save();
+  }
+
+  get dark(): boolean | undefined {
+    return this.data.dark;
+  }
+
+  set dark(on: boolean) {
+    this.data.dark = on;
+    this.save();
+  }
+
+  get scale(): number {
+    return this.data.scale ?? 1;
+  }
+
+  set scale(factor: number) {
+    this.data.scale = factor;
     this.save();
   }
 
