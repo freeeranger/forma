@@ -355,7 +355,9 @@ test("pages, variables, components, comments, chat, preview, versions, plugins @
         "the header shows the model by name",
       );
       // Switch to the fake local model in Settings (each change saves itself): the header follows.
-      await chat.getByRole("button", { name: "AI settings" }).click();
+      // Settings › AI, from the model menu (the chat has no settings button of its own).
+      await chat.locator(".chat-model-btn").click();
+      await page.getByRole("menuitem", { name: /^Providers and keys/ }).click();
       const dialog = page.locator(".dialog");
       await dialog.getByLabel("Provider").click();
       await page.getByRole("menuitemcheckbox", { name: /^Local model/ }).click();

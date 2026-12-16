@@ -364,7 +364,9 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
         return (await lastReply().textContent()) ?? "";
       };
       const setAccess = async (label: string) => {
-        await chat.getByRole("button", { name: "AI settings" }).click();
+        // Settings › AI, from the model menu (the chat has no settings button of its own).
+        await chat.locator(".chat-model-btn").click();
+        await page.getByRole("menuitem", { name: /^Providers and keys/ }).click();
         const dialog = page.locator(".dialog");
         await dialog.getByLabel("Access").click();
         await page.getByRole("menuitemcheckbox", { name: label }).click();

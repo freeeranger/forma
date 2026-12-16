@@ -552,15 +552,6 @@ export function ChatPanel() {
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="AI settings"
-          title="Providers and keys"
-          onClick={() => useEditor.getState().set({ dialog: "settings", settingsSection: "ai" })}
-        >
-          <Settings className="size-3.5" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
           aria-label="Close chat"
           title="Close"
           onClick={() => useEditor.getState().set({ chatOpen: false })}
