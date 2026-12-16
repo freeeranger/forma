@@ -235,18 +235,11 @@ function MainSection({ id }: { id: string }) {
         {set &&
           values.map(([k, v], i) => (
             <div key={k} className="flex min-w-0 items-center gap-1">
-              <datalist id={`vals-${k}`}>
-                {variantProps(doc, set)
-                  .find((p) => p.name === k)
-                  ?.values.map((x) => (
-                    <option key={x} value={x} />
-                  ))}
-              </datalist>
               <TextField
                 className={i === 0 ? "variant-value flex-1" : "flex-1"}
                 label={name(k)}
                 title={k}
-                list={`vals-${k}`}
+                suggestions={variantProps(doc, set).find((p) => p.name === k)?.values ?? []}
                 value={v}
                 onCommit={(nv) => nv && change(() => setVariantValues(doc, id, { [k]: nv }, LOCAL))}
               />
@@ -339,18 +332,11 @@ function BindSection({ id, main }: { id: string; main: string }) {
   const existing = componentProps(doc, main);
   const field = (type: PropType, attr: string, label: string) => (
     <>
-      <datalist id={`props-${type}`}>
-        {existing
-          .filter((p) => p.type === type)
-          .map((p) => (
-            <option key={p.name} value={p.name} />
-          ))}
-      </datalist>
       <TextField
         className={`bind-${type}`}
         label={name(label)}
         title={`${label} property`}
-        list={`props-${type}`}
+        suggestions={existing.filter((p) => p.type === type).map((p) => p.name)}
         placeholder="Property name"
         value={attrsOf(n)?.get(attr)}
         onCommit={(v) => change(() => bindProperty(doc, id, type, v, LOCAL))}

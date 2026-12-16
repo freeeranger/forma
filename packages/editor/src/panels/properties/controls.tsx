@@ -17,6 +17,7 @@ import { Checkbox as CheckboxBox } from "@/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { Segmented as SegmentedBase } from "@/ui/segmented";
 import { Select } from "@/ui/select";
+import { Suggest } from "@/ui/suggest";
 import { MenuButton } from "@/ui/Menu";
 import { highlight, type Lang } from "../../ui/highlight";
 import { doc, undoManager } from "../../state/doc";
@@ -130,7 +131,7 @@ export function TextField({
   onCommit,
   label,
   mono,
-  list,
+  suggestions,
   title,
   clearOnCommit,
   ariaLabel,
@@ -143,7 +144,8 @@ export function TextField({
   onCommit: (v: string | null) => void;
   label?: ReactNode;
   mono?: boolean;
-  list?: string;
+  /** Values to offer in a list under the field while typing. */
+  suggestions?: string[];
   title?: string;
   /** Empty the field after each commit (for "add" inputs). */
   clearOnCommit?: boolean;
@@ -157,36 +159,65 @@ export function TextField({
 }) {
   const display = value === MIXED ? "" : (value ?? "");
   const { draft, setDraft, focused } = useDraft(display);
+  // What blur commits: set before a blur in the same event (Escape, a picked suggestion), so not a stale draft.
+  const latest = useRef(draft);
+  latest.current = draft;
+  const box = useRef<HTMLLabelElement>(null);
   const commit = () => {
     focused.current = false;
-    const v = draft.trim();
+    const v = latest.current.trim();
     if (v !== display) onCommit(v === "" ? null : v);
     if (clearOnCommit) setDraft("");
   };
+  const pick = (v: string, input: HTMLInputElement | null) => {
+    latest.current = v;
+    setDraft(v);
+    if (input && input === document.activeElement) input.blur();
+    else commit();
+  };
   const hl = !!lang && !!draft;
   const pad = label ? "pr-1.5 pl-1" : "px-2";
+  const input = (
+    <input
+      className={cn("peer", INPUT, pad, (mono || lang) && MONO, hl && "text-transparent focus:text-foreground")}
+      value={draft}
+      aria-label={ariaLabel ?? (typeof label === "string" ? undefined : title)}
+      placeholder={value === MIXED ? "Mixed" : placeholder}
+      onFocus={() => (focused.current = true)}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        // With suggestions open, Enter on a highlighted one picks it and Escape closes the list.
+        const open = e.currentTarget.getAttribute("aria-expanded") === "true";
+        if (e.key === "Enter" && !(open && e.currentTarget.getAttribute("aria-activedescendant"))) e.currentTarget.blur();
+        if (e.key === "Escape" && !open) {
+          latest.current = display;
+          setDraft(display);
+          focused.current = false;
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  );
   return (
-    <label className={cn(bare ? "relative flex h-full min-w-0 items-center" : FIELD, hl && "has-hl", className)} title={title}>
+    // biome-ignore lint/a11y/noLabelWithoutControl: the input is inside, built above (bare or with suggestions)
+    <label ref={box} className={cn(bare ? "relative flex h-full min-w-0 items-center" : FIELD, hl && "has-hl", className)} title={title}>
       {label && <span className={LABEL}>{label}</span>}
       <span className="relative flex h-full min-w-0 flex-1">
-        <input
-          className={cn("peer", INPUT, pad, (mono || lang) && MONO, hl && "text-transparent focus:text-foreground")}
-          value={draft}
-          list={list}
-          aria-label={ariaLabel ?? (typeof label === "string" ? undefined : title)}
-          placeholder={value === MIXED ? "Mixed" : placeholder}
-          onFocus={() => (focused.current = true)}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-            if (e.key === "Escape") {
-              setDraft(display);
-              focused.current = false;
-              e.currentTarget.blur();
-            }
-          }}
-        />
+        {suggestions ? (
+          <Suggest
+            items={suggestions}
+            value={draft}
+            unchanged={display}
+            anchor={box}
+            onValueChange={setDraft}
+            onPick={(v) => pick(v, box.current?.querySelector("input") ?? null)}
+          >
+            {input}
+          </Suggest>
+        ) : (
+          input
+        )}
         {/* A highlighted copy of the value, shown until the field is focused. */}
         {hl && (
           <span

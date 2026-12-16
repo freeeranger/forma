@@ -32,6 +32,7 @@ const FONTS: Record<string, "sans-serif" | "serif" | "monospace"> = {
   "Crimson Pro": "serif",
   "JetBrains Mono": "monospace",
 };
+const FONT_NAMES = Object.keys(FONTS);
 
 const WEIGHTS = [
   ["100", "Thin"],
@@ -80,15 +81,10 @@ export function TypographySection({ ids }: { ids: string[] }) {
         <TextField
           value={family === undefined || family === MIXED ? family : firstFamily(family)}
           placeholder={computedFamily === MIXED ? "Mixed" : firstFamily(computedFamily)}
-          list="forma-font-list"
+          suggestions={FONT_NAMES}
           title="Font family"
           onCommit={(v) => setFamily(ids, v)}
         />
-        <datalist id="forma-font-list">
-          {Object.keys(FONTS).map((f) => (
-            <option key={f} value={f} />
-          ))}
-        </datalist>
       </Row>
       <Row>
         <SelectField

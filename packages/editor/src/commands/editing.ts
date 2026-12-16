@@ -684,7 +684,7 @@ export function addVariantToSelection() {
     state().select(v);
     if (warnings[0]) state().notify(warnings[0]);
     // The new variant's first value is a placeholder ("Variant 2"): put the cursor there.
-    setTimeout(() => document.querySelector<HTMLInputElement>(".variant-value input")?.select(), 50);
+    setTimeout(() => document.querySelector<HTMLInputElement>(".variant-value input:not([aria-hidden])")?.select(), 50);
   });
 }
 

@@ -130,7 +130,7 @@ it("variants and component properties @browsers", async ({ server, e2e: mcp, pag
     await eventually(
       async () =>
         await page
-          .locator(".variant-value input")
+          .locator(".variant-value input:not([aria-hidden])")
           .evaluate((el) => el === document.activeElement, undefined, { timeout: 1000 })
           .catch(() => false),
       "the new variant's value is ready to type",
@@ -160,8 +160,8 @@ it("variants and component properties @browsers", async ({ server, e2e: mcp, pag
       .locator(".layer-name", { hasText: /^Label$/ })
       .first()
       .click();
-    await page.locator(".bind-text input").fill("Label");
-    await page.locator(".bind-text input").press("Enter");
+    await page.locator(".bind-text input:not([aria-hidden])").fill("Label");
+    await page.locator(".bind-text input:not([aria-hidden])").press("Enter");
     await eventually(
       () => (frameFiles().match(/data-prop-text="Label"/g) ?? []).length === 2,
       "binding the label's text adds the property to both variants",
@@ -171,8 +171,8 @@ it("variants and component properties @browsers", async ({ server, e2e: mcp, pag
       .locator(".layer-name", { hasText: /^Icon$/ })
       .first()
       .click();
-    await page.locator(".bind-boolean input").fill("Show icon");
-    await page.locator(".bind-boolean input").press("Enter");
+    await page.locator(".bind-boolean input:not([aria-hidden])").fill("Show icon");
+    await page.locator(".bind-boolean input:not([aria-hidden])").press("Enter");
     await eventually(
       () => (frameFiles().match(/data-prop-visible="Show icon"/g) ?? []).length === 2,
       "binding the icon's visibility adds a boolean property to both variants",
