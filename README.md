@@ -28,7 +28,7 @@ Ask for a change in the chat and watch it happen on the canvas. It runs on your 
 
 A design is a folder of plain files. No account, nothing in the cloud, and it works with git.
 
-![A design folder, and a frame exported as Tailwind](docs/images/files.jpg)
+![A design folder: forma.json, tokens.css, and a page file for each frame](docs/images/files.jpg)
 
 ## Download
 
