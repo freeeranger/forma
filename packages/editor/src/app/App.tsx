@@ -10,6 +10,7 @@ import { Minimap } from "../canvas/Minimap";
 import { FollowIndicator } from "../canvas/FollowAI";
 import { installFollowAI } from "../canvas/follow";
 import { zoomToSelection } from "../commands/editing";
+import { AboutDialog } from "../dialogs/AboutDialog";
 import { AskHost } from "../dialogs/ask";
 import { BriefDialog } from "../dialogs/BriefDialog";
 import { ImportDialog } from "../dialogs/ImportDialog";
@@ -71,6 +72,8 @@ function Dialogs() {
       return <BriefDialog />;
     case "rename":
       return <RenameDialog />;
+    case "about":
+      return <AboutDialog />;
     case "share":
       return hosted && fileId && file ? (
         <ShareDialog

@@ -10,7 +10,7 @@
  * (a registered Shift+1 would also swallow the "!" typed into a field); it registers the ones the page
  * doesn't have: new, open, settings, close, quit.
  */
-import { app, Menu, shell, type BrowserWindow, type KeyboardEvent, type MenuItemConstructorOptions } from "electron";
+import { Menu, shell, type BrowserWindow, type KeyboardEvent, type MenuItemConstructorOptions } from "electron";
 import type { Recent } from "./state";
 import type { Update } from "./updates";
 
@@ -28,6 +28,7 @@ export type MenuDeps = {
   clearRecent: () => void;
   reveal: () => void;
   checkForUpdates: () => void;
+  about: () => void;
 };
 
 export function buildMenu(d: MenuDeps): Menu {
@@ -46,6 +47,8 @@ export function buildMenu(d: MenuDeps): Menu {
     ? { label: `Download Forma ${d.update.version}…`, click: () => void shell.openExternal(d.update!.url) }
     : { label: "Check for Updates…", click: () => d.checkForUpdates() };
 
+  const aboutItem: MenuItemConstructorOptions = { label: "About Forma", click: () => d.about() };
+
   const recent: MenuItemConstructorOptions[] = d.recent.length
     ? [
         ...d.recent.map((r) => ({ label: r.name, sublabel: r.dir, click: () => d.openRecent(r.dir) })),
@@ -60,7 +63,7 @@ export function buildMenu(d: MenuDeps): Menu {
           {
             role: "appMenu" as const,
             submenu: [
-              { role: "about" as const },
+              aboutItem,
               updateItem,
               { type: "separator" as const },
               cmd("file.settings", "Settings…", "Cmd+,", false),
@@ -151,19 +154,9 @@ export function buildMenu(d: MenuDeps): Menu {
         { type: "separator" },
         { label: "Documentation", click: () => void shell.openExternal(`${REPO_URL}#readme`) },
         { label: "Report an Issue", click: () => void shell.openExternal(`${REPO_URL}/issues`) },
-        ...(mac ? [] : [{ type: "separator" as const }, updateItem, { role: "about" as const }]),
+        ...(mac ? [] : [{ type: "separator" as const }, updateItem, aboutItem]),
       ],
     },
   ];
   return Menu.buildFromTemplate(template);
-}
-
-/** About panel details (macOS shows them; Windows and Linux show a small dialog). */
-export function aboutPanel() {
-  app.setAboutPanelOptions({
-    applicationName: "Forma",
-    applicationVersion: app.getVersion(),
-    copyright: "Apache License 2.0",
-    website: REPO_URL,
-  });
 }

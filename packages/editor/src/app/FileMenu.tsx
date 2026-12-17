@@ -42,7 +42,7 @@ import { canEdit, setPanels, useEditor } from "../state/store";
 import { Badge } from "../ui/badge";
 import { Button, buttonVariants } from "../ui/button";
 import { cn } from "../lib/utils";
-import { BRAND, Mark } from "../ui/brand";
+import { BRAND, Mark, REPO } from "../ui/brand";
 import { MenuButton, tidy, type MenuEntry } from "../ui/Menu";
 
 type PluginInfo = { id: string; name: string; description: string; main: string; builtin: boolean; width?: number; height?: number };
@@ -79,7 +79,6 @@ function viewItems(): MenuEntry[] {
 
 /** "Show in Finder", in the words of each system's file manager. */
 const REVEAL = { darwin: "Show in Finder", win32: "Show in Explorer", linux: "Show in Files" } as const;
-const REPO = "https://github.com/freeeranger/forma";
 
 /** Rename this design (its folder): the window reloads it from the new folder. */
 async function renameDesign(app: NonNullable<typeof desktop>) {
@@ -275,7 +274,7 @@ export function useMenus() {
       { label: "Report an issue", icon: MessageSquare, run: () => void window.open(`${REPO}/issues`, "_blank") },
       "separator",
       app && { label: "Check for updates…", icon: RefreshCw, run: () => app.checkForUpdates() },
-      app && { label: `About ${BRAND}`, icon: Info, run: () => app.about() },
+      app && { label: `About ${BRAND}`, icon: Info, run: () => useEditor.getState().set({ dialog: "about" }) },
     ]);
   };
 

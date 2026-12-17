@@ -32,7 +32,8 @@ export type AgentActivity = { ids: string[]; agent: string; label: string; at: n
 export type AgentStatus = { agent: string; label: string; working: boolean };
 export type LeftTab = "layers" | "assets" | "variables";
 export type RightTab = "design" | "prototype" | "code";
-export type Dialog = "preview" | "versions" | "import" | "settings" | "share" | "shortcuts" | "palette" | "brief" | "rename" | null;
+export type Dialog =
+  "preview" | "versions" | "import" | "settings" | "share" | "shortcuts" | "palette" | "brief" | "rename" | "about" | null;
 /** The page Settings opens at (null: the first one). */
 export type SettingsSection = "appearance" | "general" | "ai" | "agents" | "figma";
 /** Which side panels show, and their widths (remembered per browser). */

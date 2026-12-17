@@ -302,6 +302,14 @@ test("title bar: its menus, the theme and the interface scale", async () => {
   await expect(page.getByRole("menuitem", { name: /^Settings…/ })).toBeVisible();
   await page.keyboard.press("Escape");
 
+  // Help › About: the app's own dialog, in its theme, with the version.
+  await bar.getByRole("menuitem", { name: "Help" }).click();
+  await page.getByRole("menuitem", { name: "About Forma" }).click();
+  const about = page.getByRole("dialog", { name: "About Forma" });
+  await expect(about).toContainText(/Version \d+\.\d+\.\d+/);
+  await page.keyboard.press("Escape");
+  await expect(about).toHaveCount(0);
+
   // Holding Alt underlines each menu's access key; Alt+letter opens that menu, as on Windows.
   await page.keyboard.down("Alt");
   await expect(bar.getByRole("menuitem", { name: "View" }).locator("span.underline")).toHaveText("i");

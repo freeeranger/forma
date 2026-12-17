@@ -12,7 +12,7 @@ import { join, resolve } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, type WebContents } from "electron";
 import { DesignHost } from "@freeeranger/forma/src/host";
 import { library, listedDir } from "./library";
-import { aboutPanel, buildMenu } from "./menu";
+import { buildMenu } from "./menu";
 import { fixPath } from "./shellPath";
 import { isDesign, State } from "./state";
 import { Updates } from "./updates";
@@ -92,8 +92,8 @@ async function start() {
         if (win) d.reveal(win.webContents);
       },
       checkForUpdates: () => void updates.check(true),
+      about: () => d.showAbout(),
     });
-  aboutPanel();
   refreshMenu();
   app.on("browser-window-focus", refreshMenu);
   app.on("browser-window-blur", refreshMenu);
@@ -233,9 +233,6 @@ function ipc(d: Desk, state: State, updates: Updates) {
   });
   ipcMain.on("app:quit", (e) => {
     if (from(e.sender)) app.quit();
-  });
-  ipcMain.on("app:about", (e) => {
-    if (from(e.sender)) app.showAboutPanel();
   });
   ipcMain.on("app:check-updates", (e) => {
     if (from(e.sender)) void updates.check(true);

@@ -441,6 +441,19 @@ export class Desk {
     if (design) shell.showItemInFolder(design.dir);
   }
 
+  /** The app's About dialog, in the page of the window in front (the start window when there's none). */
+  showAbout() {
+    const focused = BrowserWindow.getFocusedWindow();
+    const win = focused && this.kindOf(focused.webContents) ? focused : (this.focusedDesign() ?? this.all().at(-1));
+    if (win) {
+      win.focus();
+      win.webContents.send("app:about");
+      return;
+    }
+    this.showStart();
+    this.start?.webContents.once("did-finish-load", () => this.start?.webContents.send("app:about"));
+  }
+
   /** The start window: the editor's start page (recent, pinned and example designs, new, open). */
   showStart() {
     if (this.start) {

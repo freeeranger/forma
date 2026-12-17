@@ -64,7 +64,8 @@ type Bridge = {
   setScale(factor: number): void;
   onScaleChanged(fn: (factor: number) => void): () => void;
   quit(): void;
-  about(): void;
+  /** The app menu's About: show the About dialog. */
+  onAbout(fn: () => void): () => void;
   checkForUpdates(): void;
   /** Undo, redo or select all in whatever has the focus (a text field, a plugin's frame). */
   native(command: TextCommand): void;
@@ -120,6 +121,8 @@ export function installDesktop() {
   const root = document.documentElement;
   root.dataset.desktop = desktop.platform;
   if (ownTitleBar) root.dataset.titlebar = "";
+  // Over whatever else is open: About comes from the app's menu, wherever you are.
+  desktop.onAbout(() => useEditor.getState().set({ dialog: "about" }));
   desktop.onFullScreen((on) => {
     if (on) root.dataset.fullscreen = "";
     else delete root.dataset.fullscreen;

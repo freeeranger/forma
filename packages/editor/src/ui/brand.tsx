@@ -7,6 +7,7 @@
 import { cn } from "@/lib/utils";
 
 export const BRAND = "Forma";
+export const REPO = "https://github.com/freeeranger/forma";
 
 /** `size-auto` opts out of buttons' icon sizing (`[&_svg:not([class*='size-'])]`); the `h-*` given wins over it. */
 const OWN_SIZE = "size-auto fill-current";

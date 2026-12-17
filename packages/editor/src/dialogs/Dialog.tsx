@@ -37,6 +37,8 @@ const POPUP = {
   // Near the top, so the results grow downwards without the input jumping.
   palette: "top-[12vh] left-1/2 w-[min(560px,calc(100vw-2rem))] max-h-[calc(88vh-1rem)] -translate-x-1/2 rounded-xl shadow-overlay",
   fullscreen: "inset-0 bg-canvas",
+  // Small, with no title row: the content introduces itself (About).
+  compact: "top-1/2 left-1/2 w-[min(340px,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] -translate-1/2 rounded-xl shadow-overlay",
   // A window of its own: a sidebar of pages and a page (Settings).
   pages: "top-1/2 left-1/2 w-[min(920px,calc(100vw-2rem))] h-[min(660px,calc(100dvh-2rem))] -translate-1/2 rounded-xl shadow-overlay",
 };
@@ -46,6 +48,7 @@ const BODY = {
   palette: "gap-1.5 p-2.5",
   fullscreen: "",
   pages: "",
+  compact: "",
 };
 
 export function Dialog({
@@ -67,9 +70,10 @@ export function Dialog({
   /**
    * palette: near the top with no visible header (quick actions);
    * fullscreen: covers the window, the content brings its own bar (preview);
-   * pages: large, the content brings its own header and close button (Settings).
+   * pages: large, the content brings its own header and close button (Settings);
+   * compact: small, the title read out but not shown, the close button in the corner (About).
    */
-  variant?: "default" | "wide" | "palette" | "fullscreen" | "pages";
+  variant?: "default" | "wide" | "palette" | "fullscreen" | "pages" | "compact";
   /** A question that needs an answer (confirmations): announced as an alert dialog. */
   alert?: boolean;
   className?: string;
@@ -102,7 +106,12 @@ export function Dialog({
     };
   }, []);
 
-  const bare = variant === "palette" || variant === "fullscreen" || variant === "pages";
+  const bare = variant === "palette" || variant === "fullscreen" || variant === "pages" || variant === "compact";
+  const closeButton = (
+    <Base.Close render={<Button variant="ghost" size="icon-sm" className="dialog-close" aria-label="Close" />}>
+      <X className="size-4" />
+    </Base.Close>
+  );
   return (
     <Base.Root open onOpenChange={(open) => !open && isTop() && close.current()}>
       <Base.Portal>
@@ -134,13 +143,14 @@ export function Dialog({
           onKeyDown={(e) => e.stopPropagation()}
         >
           {bare ? (
-            <Base.Title className="sr-only">{title}</Base.Title>
+            <>
+              <Base.Title className="sr-only">{title}</Base.Title>
+              {variant === "compact" && <div className="absolute top-2.5 right-2.5">{closeButton}</div>}
+            </>
           ) : (
             <div className="dialog-head flex flex-none items-center justify-between gap-2 pt-3 pr-2.5 pb-1 pl-4">
               <Base.Title className="m-0 min-w-0 truncate text-base font-semibold">{title}</Base.Title>
-              <Base.Close render={<Button variant="ghost" size="icon-sm" className="dialog-close" aria-label="Close" />}>
-                <X className="size-4" />
-              </Base.Close>
+              {closeButton}
             </div>
           )}
           <div className={cn("dialog-body flex min-h-0 flex-1 flex-col overflow-y-auto", BODY[variant])}>

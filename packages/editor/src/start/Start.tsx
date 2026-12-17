@@ -41,6 +41,7 @@ import { ContextMenuHost, type MenuEntry, MenuButton, openContextMenu, tidy } fr
 import { BRAND, Mark, Wordmark } from "../ui/brand";
 import { TooltipHost } from "../ui/Tooltip";
 import { SettingsDialog } from "../dialogs/SettingsDialog";
+import { AboutDialog } from "../dialogs/AboutDialog";
 import { useEditor } from "../state/store";
 
 type View = { kind: "recent" | "pinned" | "examples" } | { kind: "folder"; folder: string };
@@ -103,7 +104,7 @@ export function Start() {
       update.version
         ? { label: `Download ${BRAND} ${update.version}…`, icon: Download, run: () => desktop?.downloadUpdate() }
         : { label: "Check for updates…", icon: RefreshCw, run: () => desktop?.checkForUpdates() },
-      { label: `About ${BRAND}`, icon: Info, run: () => desktop?.about() },
+      { label: `About ${BRAND}`, icon: Info, run: () => useEditor.getState().set({ dialog: "about" }) },
       "separator",
       { note: `Version ${shortVersion(version)}${update.checked && !update.version ? " · Up to date" : ""}` },
     ]);
@@ -314,6 +315,7 @@ export function Start() {
         <div className="start-content min-h-0 flex-1 overflow-y-auto p-5">{body}</div>
       </main>
       {dialog === "settings" && <SettingsDialog />}
+      {dialog === "about" && <AboutDialog />}
       <ContextMenuHost />
       <TooltipHost />
       <AskHost />

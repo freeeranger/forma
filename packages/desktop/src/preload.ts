@@ -50,7 +50,7 @@ contextBridge.exposeInMainWorld("formaDesktop", {
   setScale: (factor: number) => ipcRenderer.send("app:set-scale", Number(factor)),
   onScaleChanged: (fn: (factor: number) => void) => listen("app:scale-changed", fn),
   quit: () => ipcRenderer.send("app:quit"),
-  about: () => ipcRenderer.send("app:about"),
+  onAbout: (fn: () => void) => listen("app:about", fn),
   checkForUpdates: () => ipcRenderer.send("app:check-updates"),
   version: () => ipcRenderer.invoke("app:version"),
   update: () => ipcRenderer.invoke("app:update"),
