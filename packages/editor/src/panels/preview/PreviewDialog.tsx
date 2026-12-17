@@ -95,7 +95,7 @@ export function PreviewDialog() {
   return (
     <Dialog title="Preview" onClose={close} variant="fullscreen" className="preview">
       <div
-        className="preview-bar flex flex-none flex-wrap items-center gap-2 border-b bg-background px-3 py-2"
+        className="preview-bar titlebar-end window-drag flex flex-none flex-wrap items-center gap-2 border-b bg-background py-2 pr-3 pl-3 [html[data-desktop=darwin]:not([data-fullscreen])_&]:pl-[80px]"
         role="group"
         aria-label="Preview controls"
       >
