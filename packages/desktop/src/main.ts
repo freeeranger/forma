@@ -6,7 +6,7 @@
  * Opening: folders passed on the command line or from Finder / Explorer, else the designs that were
  * open at the last quit, else the start window.
  */
-import { existsSync, renameSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, type WebContents } from "electron";
@@ -20,24 +20,8 @@ import { Desk } from "./windows";
 
 // Tests run the app with their own data folder (and so their own single-instance lock).
 if (process.env.FORMA_DESKTOP_DATA) app.setPath("userData", resolve(process.env.FORMA_DESKTOP_DATA));
-else movePreviousData();
 // The headless Chromium for renders ships inside the app (scripts/browsers.ts).
 if (app.isPackaged) process.env.PLAYWRIGHT_BROWSERS_PATH ??= join(process.resourcesPath, "ms-playwright");
-
-/**
- * The app was called Design, and its data folder (recent designs, window places, the editor's own storage) was
- * named after it. Carry it over to Forma's on the first start after the rename.
- */
-function movePreviousData() {
-  const now = app.getPath("userData");
-  const before = join(app.getPath("appData"), "Design");
-  if (existsSync(now) || !existsSync(before)) return;
-  try {
-    renameSync(before, now);
-  } catch {
-    // Not fatal: the app starts fresh, and the old folder stays where it was.
-  }
-}
 
 /** Design folders in a command line: not flags, the program, or the app's own folder (`electron <app> <design>`). */
 function foldersIn(argv: string[], cwd: string): string[] {

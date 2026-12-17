@@ -86,8 +86,7 @@ async function main() {
   }
   const dev = bool("--dev");
   const { startLocal } = await import("./local");
-  const { upgradeFolder } = await import("./format");
-  await startLocal({ dir: upgradeFolder(resolve(args[0] ?? "untitled.forma")), port, host, dev });
+  await startLocal({ dir: resolve(args[0] ?? "untitled.forma"), port, host, dev });
 }
 
 // Last resort: a stray rejection is logged, not fatal (one bad request must not stop the server).

@@ -5,7 +5,7 @@
  * user's folder in hosted mode. Files are written readable by the owner only.
  * Keys never go back to the browser; the editor only learns which are set.
  */
-import { existsSync, readFileSync, renameSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -71,17 +71,7 @@ const defaults = (): Settings => ({ ai: { provider: "anthropic", models: {}, key
 export function configDir(): string {
   if (process.env.FORMA_CONFIG_DIR) return process.env.FORMA_CONFIG_DIR;
   const base = process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config");
-  const dir = join(base, "forma");
-  // Settings from before the app was called Forma move over once.
-  const old = join(base, "design");
-  if (!existsSync(dir) && existsSync(join(old, "settings.json"))) {
-    try {
-      renameSync(old, dir);
-    } catch {
-      return old;
-    }
-  }
-  return dir;
+  return join(base, "forma");
 }
 
 export class SettingsStore {

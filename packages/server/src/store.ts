@@ -15,7 +15,6 @@
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
-import { upgradeManifest } from "./format";
 import { basename, dirname, join, relative } from "node:path";
 import { watch, type FSWatcher } from "chokidar";
 import * as Y from "yjs";
@@ -90,7 +89,6 @@ export class DesignStore extends EventEmitter<{ saved: []; error: [Error]; reloa
 
   async open(opts: { watch?: boolean } = {}) {
     await mkdir(join(this.dir, "frames"), { recursive: true });
-    upgradeManifest(this.dir);
     if (!existsSync(join(this.dir, "tokens.css"))) await this.write("tokens.css", DEFAULT_TOKENS);
     if (!existsSync(join(this.dir, "forma.json"))) await this.write("forma.json", formaJson({ version: 2, pages: [], frames: [] }));
 

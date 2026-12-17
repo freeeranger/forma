@@ -171,5 +171,5 @@ export class State {
   }
 }
 
-/** Is this folder a design (it has forma.json, or design.json from before)? */
+/** Is this folder a design (it has forma.json)? */
 export const isDesign = isDesignFolder;

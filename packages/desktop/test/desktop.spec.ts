@@ -8,7 +8,7 @@
  * Runs the built app (dist/) or a packaged one (FORMA_DESKTOP_EXE=path to the executable).
  */
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { _electron as electron, type ElectronApplication, expect, type Page, test } from "@playwright/test";
@@ -420,20 +420,5 @@ test("a middle click doesn't paste the primary selection (the last text selected
   await page.waitForTimeout(500);
   await expect(field).toHaveValue("");
   await app.evaluate(({ app }) => app.quit());
-  await app.close();
-});
-
-test("a design from before Forma (.design, design.json) opens and becomes .forma", async () => {
-  const data = scratch("old");
-  const folder = scratch("designs");
-  const old = join(folder, "Old.design");
-  cpSync(join(APP_DIR, "examples", "4 Pricing.forma"), old, { recursive: true });
-  renameSync(join(old, "forma.json"), join(old, "design.json"));
-  const app = await launch(data, [old]);
-  const page = await designWindow(app);
-  await expect.poll(() => labels(page).then((l) => l.length)).toBeGreaterThan(0);
-  expect(existsSync(old)).toBe(false);
-  expect(existsSync(join(folder, "Old.forma", "forma.json"))).toBe(true);
-  expect(existsSync(join(folder, "Old.forma", "design.json"))).toBe(false);
   await app.close();
 });

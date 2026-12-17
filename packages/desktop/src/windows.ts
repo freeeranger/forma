@@ -20,7 +20,6 @@ import {
 } from "electron";
 import { designNameProblem } from "@forma/core";
 import { designId, type DesignHost, type OpenDesign } from "@freeeranger/forma/src/host";
-import { upgradeFolder } from "@freeeranger/forma/src/format";
 import { LOCK_FILE, LockedError } from "@freeeranger/forma/src/lock";
 import { copyExample } from "./library";
 import { type Bounds, designName, isDesign, type State } from "./state";
@@ -107,20 +106,14 @@ export class Desk {
 
   /** Open a design folder in a window (or bring its window forward). False if it couldn't be opened. */
   open(dir: string): Promise<boolean> {
-    const from = resolve(dir);
-    const open = this.designs.get(designId(from));
+    const path = resolve(dir);
+    const id = designId(path);
+    const open = this.designs.get(id);
     if (open) {
       if (open.win.isMinimized()) open.win.restore();
       open.win.focus();
       return Promise.resolve(true);
     }
-    // A folder from before Forma (Name.design) becomes Name.forma, and keeps its place in the lists.
-    const path = upgradeFolder(from);
-    if (path !== from) {
-      this.state.moved(from, path);
-      return this.moveBrowserData(designId(from), designId(path), designName(from), designName(path)).then(() => this.open(path));
-    }
-    const id = designId(path);
     const pending = this.opening.get(id);
     if (pending) return pending;
     const opening = this.openNew(path).finally(() => this.opening.delete(id));
@@ -282,7 +275,7 @@ export class Desk {
       buttonLabel: "Open",
       // A Mac shows .forma folders as documents (the app registers them); elsewhere they're folders.
       properties: mac ? ["openFile", "openDirectory", "createDirectory"] : ["openDirectory"],
-      ...(mac ? { filters: [{ name: "Designs", extensions: ["forma", "design"] }] } : {}),
+      ...(mac ? { filters: [{ name: "Designs", extensions: ["forma"] }] } : {}),
     };
     const { canceled, filePaths } = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
     if (canceled || !filePaths[0]) return;

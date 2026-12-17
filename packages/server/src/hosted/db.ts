@@ -14,7 +14,7 @@
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
-import { EXT, upgradeFolder } from "../format";
+import { EXT } from "../format";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
@@ -96,10 +96,7 @@ export class HostedDb {
   }
 
   fileDir(id: string) {
-    const dir = join(this.dir, "files", `${id}${EXT}`);
-    // Files stored before the app was called Forma (<id>.design) move over when they're first used.
-    const old = join(this.dir, "files", `${id}.design`);
-    return !existsSync(dir) && existsSync(old) ? upgradeFolder(old) : dir;
+    return join(this.dir, "files", `${id}${EXT}`);
   }
 
   settingsFile(userId: string) {

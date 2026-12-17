@@ -35,11 +35,6 @@ mac:
       name: Forma design
       role: Editor
       isPackage: true
-    # Older designs: they open, and become .forma folders.
-    - ext: design
-      name: Forma design
-      role: Editor
-      isPackage: true
   identity: "-"
   hardenedRuntime: false
   target:

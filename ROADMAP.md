@@ -73,7 +73,7 @@ An agent designs on the canvas, you watch it live, you edit by hand, and the age
 - [x] No top bar: tools (the comment tool among them) float at the bottom of the canvas, the main menu and status head the left panel, people, Undo AI, preview, the AI toggle, share and zoom head the right panel, and agent status floats over the canvas; with a panel hidden, its header floats in the corner
 - [x] The AI chat is a column of its own beside the Design panel, comment mode (C) puts the comments in the right panel in place of Design / Prototype / Code, and a quick ask under the selection (Mod+Enter) sends to the AI without opening it (`editor/canvas/QuickAsk.tsx`)
 - [x] Free layers: text, shapes, lines and pictures right on the canvas, outside any frame (`data-free`)
-- [x] Forma: the app's name and mark, all the way through: `.forma` folders with `forma.json` (older `.design` folders convert when opened), the `forma` command, the `@freeeranger/forma` package and the `forma` MCP server; the desktop app has its own title bar, theme and interface scale, and the start window renames, duplicates and trashes designs
+- [x] Forma: the app's name and mark, all the way through: `.forma` folders with `forma.json`, the `forma` command, the `@freeeranger/forma` package and the `forma` MCP server; the desktop app has its own title bar, theme and interface scale, and the start window renames, duplicates and trashes designs
 
 ## Next
 
