@@ -19,11 +19,12 @@ export function openPreview(frameId: string) {
   useEditor.getState().set({ dialog: "preview", previewFrame: frameId });
 }
 
+/** Device sizes: the width lays the page out, the height is the window it's seen through. */
 const DEVICES = [
-  { label: "Mobile", width: 390 },
-  { label: "Tablet", width: 768 },
-  { label: "Laptop", width: 1280 },
-  { label: "Desktop", width: 1440 },
+  { label: "Mobile", width: 390, height: 844 },
+  { label: "Tablet", width: 768, height: 1024 },
+  { label: "Laptop", width: 1280, height: 800 },
+  { label: "Desktop", width: 1440, height: 900 },
 ];
 
 /**
@@ -88,6 +89,12 @@ export function PreviewDialog() {
 
   const w = width ?? 1440;
   const scale = stage.w ? Math.min(1, (stage.w - 32) / w) : 1;
+  // The window's height: the frame's own at its own width (so it looks as on the canvas: a page fills
+  // the window, and a taller window would stretch it), a device's at a device width. At most the stage's.
+  const info = valid ? frameInfo(doc, valid) : null;
+  const view = (info?.width === w ? info.height : DEVICES.find((d) => d.width === w)?.height) ?? info?.height;
+  const room = (stage.h - 32) / scale;
+  const h = view ? Math.min(view, room) : room;
   const frames = listPages(doc).flatMap((p) =>
     framesOnPage(doc, p.id).map((f) => ({ id: f, label: `${p.name} / ${frameInfo(doc, f).name}` })),
   );
@@ -169,7 +176,7 @@ export function PreviewDialog() {
           <div
             className={`preview-device flex-none origin-top bg-white shadow-overlay ${anim}`}
             key={valid}
-            style={{ width: w, height: (stage.h - 32) / scale, transform: `scale(${scale})` }}
+            style={{ width: w, height: h, transform: `scale(${scale})` }}
           >
             {/* Same origin so the player can follow clicks. The page has no scripts: design HTML is
                 sanitized on output, and srcdoc frames inherit the editor's CSP (script-src 'self'). */}
