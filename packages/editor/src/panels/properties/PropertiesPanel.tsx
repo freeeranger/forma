@@ -18,7 +18,6 @@ import { doc, LOCAL, undoManager } from "../../state/doc";
 import { useEditor } from "../../state/store";
 import { isTextLayer, tagOf } from "../../canvas/selection";
 import { uploadImage } from "../../commands/editing";
-import { BriefSection } from "./brief";
 import { IconButton, Row, Section, SelectField, TextField } from "./controls";
 import { cn } from "@/lib/utils";
 import { AppearanceSection, EffectsSection, StrokeSection, styleProps } from "./appearance";
@@ -304,8 +303,8 @@ export function DesignTab() {
   useChanges([...layerTopics(ids), "tokens"]);
 
   if (ids.length === 0) {
-    // Connecting your own agent lives in Settings → Agents.
-    return <BriefSection />;
+    // The design brief lives in the File menu, the AI chat's header and the empty canvas.
+    return <p className="m-0 px-3 py-3 text-xs text-muted-foreground">Select a layer to edit it.</p>;
   }
 
   // Frames proper; free layers (a text or shape on the canvas itself) get a layer's sections.

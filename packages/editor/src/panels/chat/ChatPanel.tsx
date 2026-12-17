@@ -534,6 +534,15 @@ export function ChatPanel() {
           <Sparkle className="size-3.5 text-ai" aria-hidden />
           AI
         </h2>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Design brief"
+          title="Design brief: what the AI reads before every change"
+          onClick={() => useEditor.getState().set({ dialog: "brief" })}
+        >
+          <FileText className="size-3.5" />
+        </Button>
         <FollowToggle className="size-6 [&_svg]:size-3.5" />
         <ChatHistory disabled={busy} onOpen={clearComposer} />
         <Button

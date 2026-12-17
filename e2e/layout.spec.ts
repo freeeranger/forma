@@ -186,14 +186,16 @@ test("chat beside properties, the left rail and Follow AI @browsers", async ({ c
     await eventually(async () => (await indicator.count()) === 0, "the indicator goes away when the agent is done");
   });
 
-  await test.step("Ask AI from the canvas, and the brief where nothing is selected", async () => {
+  await test.step("Ask AI from the canvas, and the brief from the chat", async () => {
     await page.keyboard.press("Escape");
     await page.mouse.click(400, 700);
     await page.keyboard.press("Escape");
+    await page.locator(".chat-head").getByRole("button", { name: "Design brief" }).click();
     await eventually(
-      async () => (await page.locator(".brief-section").count()) === 1,
-      "with nothing selected, the Design tab shows the design brief",
+      async () => (await page.getByRole("dialog", { name: "Design brief" }).count()) === 1,
+      "the AI chat's header opens the design brief",
     );
+    await page.keyboard.press("Escape");
     await settle(page);
     const host = (await page.locator(".frame-host").first().boundingBox())!;
     await page.mouse.click(host.x + host.width / 2, host.y + host.height / 2);
