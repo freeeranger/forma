@@ -2,7 +2,7 @@
 
 <h1 align="center">Forma</h1>
 
-<p align="center">A design tool for working with AI, on your own computer.</p>
+<p align="center">A design tool that works in real HTML and CSS, with AI built in.</p>
 
 ![The Forma editor](docs/images/hero.jpg)
 
