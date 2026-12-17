@@ -7,7 +7,7 @@
  */
 import { useEffect } from "react";
 import { getNode, isFrame, parentOf } from "@forma/core";
-import { ACTIONS, available, preview, runAction, toggleComments, togglePanels } from "../commands/actions";
+import { ACTIONS, available, preview, runAction, toggleChat, toggleComments, togglePanels } from "../commands/actions";
 import { align, distribute } from "../canvas/align";
 import { isTextEditable } from "../canvas/selection";
 import { startTextEdit } from "../canvas/textEdit";
@@ -105,7 +105,8 @@ function arrowOf(dx: number, dy: number) {
 
 export const BINDINGS: Binding[] = [
   // The chat works from anywhere, a text field included (that's where you'd be when you want to ask).
-  { combo: "Mod+L", anywhere: true, when: () => available(chatAction), run: () => runAction("view.chat") },
+  // Opens the chat at its message box, or closes it (like the AI chat button).
+  { combo: "Mod+L", anywhere: true, when: () => available(chatAction), run: () => (st().chatOpen ? toggleChat() : runAction("view.chat")) },
   // Quick ask: a one-line AI prompt under the selection (canvas/QuickAsk.tsx).
   { combo: "Mod+Enter", when: () => hasSelection() && available(chatAction), run: () => st().set({ quickAsk: true }) },
   { combo: ["Mod+K", "Mod+/"], run: () => st().set({ dialog: "palette" }) },
