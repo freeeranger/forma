@@ -14,7 +14,7 @@
     "design-tokens",
     "collaboration"
   ],
-  "license": "MIT",
+  "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/freeeranger/design.git",

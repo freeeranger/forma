@@ -3,7 +3,7 @@
 # none), and the first launch has to be allowed once; see the README.
 appId: io.github.freeeranger.forma
 productName: Forma
-copyright: MIT License
+copyright: Apache License 2.0
 directories:
   output: release
   buildResources: build

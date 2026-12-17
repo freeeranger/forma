@@ -163,7 +163,7 @@ export function aboutPanel() {
   app.setAboutPanelOptions({
     applicationName: "Forma",
     applicationVersion: app.getVersion(),
-    copyright: "MIT License",
+    copyright: "Apache License 2.0",
     website: REPO_URL,
   });
 }
