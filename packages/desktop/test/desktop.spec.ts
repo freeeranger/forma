@@ -179,12 +179,14 @@ async function startWindow(app: ElectronApplication): Promise<Page> {
   return page!;
 }
 
-/** Pick an item from the design's menu (its name, top left: in the title bar on Windows and Linux). */
-async function mainMenu(page: Page, item: string) {
+/** Pick an item from the design's menu (its name, top left: in the title bar on Windows and Linux),
+ *  through a submenu first if one is named. */
+async function mainMenu(page: Page, item: string, submenu?: string) {
   await page
     .getByRole("button", { name: /, (main|design) menu$/ })
     .first()
     .click();
+  if (submenu) await page.getByRole("menuitem", { name: submenu, exact: true }).click();
   // An item's name ends with its shortcut, if it has one.
   await page.getByRole("menuitem", { name: new RegExp(`^${item}`) }).click();
 }
@@ -233,7 +235,7 @@ test("designs: back to the start window, rename, duplicate, move to the trash, c
   const oldPath = new URL(page.url()).pathname;
 
   // All designs: the start window, with the design still open.
-  await mainMenu(page, "All designs");
+  await mainMenu(page, "All designs", "File");
   const start = await startWindow(app);
   await expect(start.locator(".start-open")).toHaveText(["Draft"]);
   expect(app.windows()).toHaveLength(2);
@@ -278,7 +280,7 @@ test("designs: back to the start window, rename, duplicate, move to the trash, c
   expect(existsSync(join(folder, "Spare.forma"))).toBe(false);
 
   // Close design: its window closes; the start window stays.
-  await mainMenu(page, "Close design");
+  await mainMenu(page, "Close design", "File");
   await expect.poll(() => app.windows().map((w) => new URL(w.url()).pathname)).toEqual(["/start"]);
   // The design closes after its window does: pending writes finish, then its folder is unlocked.
   await expect.poll(() => existsSync(join(folder, "Final.forma", ".forma-lock.json"))).toBe(false);
