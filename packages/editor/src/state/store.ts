@@ -160,6 +160,8 @@ type EditorState = {
   dialog: Dialog;
   /** Where Settings opens; set with `dialog: "settings"`. */
   settingsSection: SettingsSection | null;
+  /** Which way in the import dialog opens on; set with `dialog: "import"`. */
+  importFrom: "url" | "figma";
   /** Frame shown by the preview dialog. */
   previewFrame: string | null;
   /** Plugin running in the floating plugin panel. */
@@ -234,6 +236,7 @@ export const useEditor = create<EditorState>((set) => ({
   draftComment: null,
   dialog: null,
   settingsSection: null,
+  importFrom: "url",
   previewFrame: null,
   plugin: null,
   styleTarget: "base",

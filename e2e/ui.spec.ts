@@ -78,7 +78,7 @@ test("menus, panels, keyboard and in-app dialogs @browsers", async ({ mcp, page,
       () => page.evaluate(() => document.activeElement?.getAttribute("role")?.startsWith("menuitem") ?? false),
       "focus moves into the menu",
     );
-    await page.keyboard.press("v"); // type-ahead to "View"
+    await page.keyboard.type("vi"); // type-ahead to "View" (past "Version history…")
     await eventually(async () => (await page.evaluate(() => document.activeElement?.textContent)) === "View", "type-ahead jumps to View");
     await page.keyboard.press("ArrowRight");
     await eventually(async () => (await page.locator(".menu").count()) === 2, "ArrowRight opens the View submenu");

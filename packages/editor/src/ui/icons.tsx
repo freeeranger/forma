@@ -53,6 +53,8 @@ import {
   DiamondIcon,
   DownloadIcon,
   ExternalLinkIcon,
+  FigmaIcon,
+  Globe02Icon,
   EyeIcon,
   EyeOffIcon,
   FileAddIcon,
@@ -288,6 +290,8 @@ export const Layers2 = make(Layers02Icon, "Layers2");
 export const LayoutDashboard = make(LayoutDashboardIcon, "LayoutDashboard");
 export const LayoutGrid = make(LayoutGridIcon, "LayoutGrid");
 export const Link = make(LinkIcon, "Link");
+export const Globe = make(Globe02Icon, "Globe");
+export const Figma = make(FigmaIcon, "Figma");
 export const Link2 = make(Link02Icon, "Link2");
 export const Link2Off = make(Unlink02Icon, "Link2Off");
 export const List = make(ListIcon, "List");

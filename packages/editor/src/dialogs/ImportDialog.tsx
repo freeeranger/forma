@@ -19,7 +19,7 @@ const PANEL =
 const FORM = "flex flex-col gap-2.5";
 
 export function ImportDialog() {
-  const [tab, setTab] = useState<"url" | "figma">("url");
+  const [tab, setTab] = useState<"url" | "figma">(() => useEditor.getState().importFrom);
   const [url, setUrl] = useState("");
   const [width, setWidth] = useState(1440);
   const [figmaUrl, setFigmaUrl] = useState("");

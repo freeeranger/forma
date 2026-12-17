@@ -117,7 +117,7 @@ export function TitleBar() {
             "h-7 max-w-64 min-w-0 gap-2 pr-1.5 pl-1 text-[13px] font-normal hover:bg-muted aria-expanded:bg-muted",
           )}
           label={`${name ?? "design"}, design menu`}
-          title="This design, and the others"
+          title="This design"
           items={menus.design}
         >
           <Mark className="size-5" />

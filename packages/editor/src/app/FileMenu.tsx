@@ -18,6 +18,7 @@ import {
   Pencil,
   Puzzle,
   RefreshCw,
+  Import,
   X,
   Copy,
   History,
@@ -216,37 +217,51 @@ export function useMenus() {
         }))
       : [{ note: plugins ? "No plugins. Add one to the design's plugins/ folder." : "Loading…" }];
 
-  /** This design, and the others to switch to (the title bar's design menu). */
+  /**
+   * The menus split by what they're about:
+   * - this design (behind its name): what it is called, what it's for, its history, where it lives;
+   * - File: designs as files, and what goes in and out of them: new, open, import, export, close;
+   *   and, as on every Windows and Linux app, settings and quit;
+   * - Edit, View, Object, Plugins, Help: the work itself.
+   */
   const design = (): MenuEntry[] => {
-    void load();
     const app = desktop;
-    const name = useEditor.getState().server?.name ?? "This design";
     return tidy([
-      { heading: "Designs" },
-      { label: name, icon: Design, checked: true },
-      ...(recent ?? []).slice(0, 6).map((r) => ({ label: r.name, icon: Design, title: r.dir, run: () => app?.openRecent(r.dir) })),
-      app && { label: "All designs…", icon: LayoutDashboard, run: () => app.showStart() },
-      "separator",
       app && { label: "Rename…", icon: Pencil, run: () => void renameDesign(app) },
       item("file.brief"),
-      item("file.import"),
-      item("file.export"),
       item("file.versions"),
       app && { label: REVEAL[app.platform], icon: Folder, run: () => app.reveal() },
-      "separator",
-      app && { label: "Close design", icon: X, keys: "Mod+W", run: () => app.close() },
     ]);
   };
 
-  const file = (): MenuEntry[] => {
+  /** `inMain`: inside the one main menu, which has Settings of its own and no Quit. */
+  const file = (inMain = false): MenuEntry[] => {
+    void load();
     const app = desktop;
     return tidy([
+      hosted?.user && { label: "All files", icon: LayoutDashboard, run: () => location.assign("/") },
       app && { label: "New design…", icon: FilePlus, keys: "Mod+N", run: () => app.newDesign() },
       app && { label: "Open…", icon: FolderOpen, keys: "Mod+O", run: () => app.openDesign() },
+      app && {
+        label: "Open recent",
+        icon: History,
+        submenu: recent?.length
+          ? recent.map((r) => ({ label: r.name, icon: Design, title: r.dir, run: () => app.openRecent(r.dir) }))
+          : [{ note: recent ? "No other designs yet." : "Loading…" }],
+      },
+      app && { label: "All designs…", icon: LayoutDashboard, run: () => app.showStart() },
       "separator",
-      item("file.settings"),
+      canEdit() && {
+        label: "Import",
+        icon: Import,
+        submenu: tidy([item("file.import", { label: "Web page…" }), item("file.importFigma", { label: "Figma file…" })]),
+      },
+      item("file.export"),
       "separator",
-      app && { label: "Quit", icon: LogOut, keys: "Mod+Q", run: () => app.quit() },
+      app && { label: "Close design", icon: X, keys: "Mod+W", run: () => app.close() },
+      "separator",
+      !inMain && item("file.settings"),
+      !inMain && app && { label: "Quit", icon: LogOut, keys: "Mod+Q", run: () => app.quit() },
     ]);
   };
 
@@ -264,43 +279,21 @@ export function useMenus() {
     ]);
   };
 
-  /** Everything in one menu. */
-  const main = (): MenuEntry[] => {
-    void load();
-    const app = desktop;
-    return tidy([
-      hosted?.user && { label: "All files", icon: LayoutDashboard, run: () => location.assign("/") },
-      app && { label: "All designs", icon: LayoutDashboard, run: () => app.showStart() },
+  /** Everything in one menu (a browser, and a Mac's file corner): this design first, then the menus, then the app. */
+  const main = (): MenuEntry[] =>
+    tidy([
+      ...design(),
       "separator",
-      app && { label: "New design…", icon: FilePlus, keys: "Mod+N", run: () => app.newDesign() },
-      app && { label: "Open…", icon: FolderOpen, keys: "Mod+O", run: () => app.openDesign() },
-      app && {
-        label: "Open recent",
-        icon: History,
-        submenu: recent?.length
-          ? recent.map((r) => ({ label: r.name, icon: Design, title: r.dir, run: () => app.openRecent(r.dir) }))
-          : [{ note: recent ? "No other designs yet." : "Loading…" }],
-      },
-      "separator",
-      app && { label: "Rename…", icon: Pencil, run: () => void renameDesign(app) },
-      app && { label: REVEAL[app.platform], icon: Folder, run: () => app.reveal() },
-      app && { label: "Close design", icon: X, keys: "Mod+W", run: () => app.close() },
-      "separator",
-      item("file.palette"),
-      "separator",
+      { label: "File", submenu: file(true) },
       { label: "Edit", submenu: edit() },
       { label: "View", submenu: view() },
       canEdit() && { label: "Object", submenu: object() },
       { label: "Plugins", icon: Puzzle, submenu: pluginList() },
+      { label: "Help", submenu: help() },
       "separator",
-      item("file.brief"),
-      item("file.export"),
-      item("file.import"),
-      item("file.versions"),
+      item("file.palette"),
       item("file.settings"),
-      item("file.shortcuts"),
     ]);
-  };
 
   return { main, design, file, edit, view, object, plugins: pluginList, help };
 }

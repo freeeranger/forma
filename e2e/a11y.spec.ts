@@ -152,9 +152,11 @@ test("accessibility of the editor chrome (axe), light and dark", async ({ mcp, b
           await audit(page, s(name));
           await esc();
         }
-        for (const item of ["Version history…", "Settings…", "Import web page or Figma…"]) {
+        for (const path of [["Version history…"], ["Settings…"], ["File", "Import", "Web page…"]]) {
+          const item = path.join(" › ");
           await page.getByRole("button", { name: "Main menu" }).click();
-          await page.getByRole("menuitem", { name: item }).click();
+          for (const sub of path.slice(0, -1)) await page.getByRole("menuitem", { name: sub, exact: true }).hover();
+          await page.getByRole("menuitem", { name: path[path.length - 1] }).click();
           await page.getByRole("dialog").first().waitFor();
           await audit(page, s(item));
           await esc();
