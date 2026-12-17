@@ -5,7 +5,7 @@
  */
 import { app, dialog, Notification, shell } from "electron";
 
-const REPO = "freeeranger/design";
+const REPO = "freeeranger/forma";
 export const RELEASES_URL = `https://github.com/${REPO}/releases/latest`;
 const DAY = 24 * 60 * 60 * 1000;
 

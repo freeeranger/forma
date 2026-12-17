@@ -17,12 +17,12 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/freeeranger/design.git",
+    "url": "git+https://github.com/freeeranger/forma.git",
     "directory": "packages/server"
   },
-  "homepage": "https://github.com/freeeranger/design#readme",
+  "homepage": "https://github.com/freeeranger/forma#readme",
   "bugs": {
-    "url": "https://github.com/freeeranger/design/issues"
+    "url": "https://github.com/freeeranger/forma/issues"
   },
   "type": "module",
   "bin": {

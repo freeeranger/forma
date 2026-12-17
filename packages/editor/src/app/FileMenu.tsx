@@ -79,7 +79,7 @@ function viewItems(): MenuEntry[] {
 
 /** "Show in Finder", in the words of each system's file manager. */
 const REVEAL = { darwin: "Show in Finder", win32: "Show in Explorer", linux: "Show in Files" } as const;
-const REPO = "https://github.com/freeeranger/design";
+const REPO = "https://github.com/freeeranger/forma";
 
 /** Rename this design (its folder): the window reloads it from the new folder. */
 async function renameDesign(app: NonNullable<typeof desktop>) {

@@ -15,7 +15,7 @@ import type { Recent } from "./state";
 import type { Update } from "./updates";
 
 const mac = process.platform === "darwin";
-const REPO_URL = "https://github.com/freeeranger/design";
+const REPO_URL = "https://github.com/freeeranger/forma";
 
 export type MenuDeps = {
   recent: readonly Recent[];

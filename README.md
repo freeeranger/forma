@@ -32,7 +32,7 @@ A design is a folder of plain files. No account, nothing in the cloud, and it wo
 
 ## Download
 
-Forma runs on Linux, macOS, Windows and the web. It's free and open source. Get it from [Releases](https://github.com/freeeranger/design/releases/latest).
+Forma runs on Linux, macOS, Windows and the web. It's free and open source. Get it from [Releases](https://github.com/freeeranger/forma/releases/latest).
 
 ## Docs
 
