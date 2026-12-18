@@ -2,14 +2,15 @@
 
 Any MCP client can design in Forma: it sees the canvas, draws and edits layers, and checks its work with a picture after every change.
 
-In the desktop app, each design has its own address, shown in Settings → Agents with the command to copy. It stays the same every time you open that design, e.g. `claude mcp add --transport http landing http://localhost:7777/d/3f9a1c20b7e4/mcp`.
+In the desktop app, each design has its own address, and it stays the same every time you open that design. Settings → Agents has one action per client (copy the command or config, or open Cursor or VS Code to add it) and shows which agents have connected. Each design gets its own server name, so adding a second design doesn't replace the first, e.g. `claude mcp add --transport http forma-landing http://localhost:7777/d/3f9a1c20b7e4/mcp`.
 
 With the server from the command line (see [Building Forma from source](development.md)), the address is `http://localhost:7777/mcp`:
 
 | Client                                   | How                                                                                                                       |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | Claude Code                              | `claude mcp add --transport http forma http://localhost:7777/mcp`                                                         |
-| Codex, Cursor, other HTTP MCP clients    | Add `http://localhost:7777/mcp` as a Streamable HTTP server                                                               |
+| Codex                                    | `codex mcp add forma --url http://localhost:7777/mcp`                                                                     |
+| Cursor, VS Code, other HTTP MCP clients  | Add `http://localhost:7777/mcp` as a Streamable HTTP server                                                               |
 | Claude Desktop, other stdio-only clients | Command `npx`, args `["@freeeranger/forma", "mcp-stdio", "http://localhost:7777/mcp"]` (the Forma server must be running) |
 | claude.ai, ChatGPT                       | Host it (`forma serve`), then add `https://<your-server>/mcp` as a custom connector and sign in                           |
 

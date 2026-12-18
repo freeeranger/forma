@@ -260,6 +260,9 @@ function secureContents(origin: string) {
     }
   };
   const web = (url: string) => /^https?:\/\//i.test(url) && !ours(url);
+  // Settings › Agents adds Forma to these through their own links (the app asks before it adds anything).
+  const agentApp = (url: string) => /^(cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?|vscode:mcp\/install\?)/.test(url);
+  const outside = (url: string) => web(url) || agentApp(url);
   const ALLOWED = new Set(["clipboard-read", "clipboard-sanitized-write", "fullscreen", "local-fonts"]);
 
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) =>
@@ -272,13 +275,13 @@ function secureContents(origin: string) {
   app.on("web-contents-created", (_e, contents) => {
     contents.setWindowOpenHandler(({ url }) => {
       if (ours(url)) return { action: "allow", overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { sandbox: true } } };
-      if (web(url)) void shell.openExternal(url);
+      if (outside(url)) void shell.openExternal(url);
       return { action: "deny" };
     });
     contents.on("will-navigate", (event, url) => {
       if (ours(url) && contents.getURL().startsWith(origin)) return;
       event.preventDefault();
-      if (web(url)) void shell.openExternal(url);
+      if (outside(url)) void shell.openExternal(url);
     });
     contents.on("will-attach-webview", (event) => event.preventDefault());
   });

@@ -674,9 +674,8 @@ function ClaudeCodeStatus() {
 
 type Agent = { name: string; lastSeen: number };
 
-function AgentsPage({ hosted }: { hosted: boolean }) {
-  const mcpUrl = useEditor((s) => s.server?.mcpUrl) || `${location.origin}/mcp`;
-  // Who has used this design's MCP endpoint (local designs keep track; checked every few seconds).
+/** Agents that used this design's MCP endpoint since it opened, checked every couple of seconds. */
+function useAgents(hosted: boolean) {
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const [, tick] = useState(0);
   useEffect(() => {
@@ -690,56 +689,195 @@ function AgentsPage({ hosted }: { hosted: boolean }) {
     const t = setInterval(() => {
       void load();
       tick((n) => n + 1);
-    }, 5000);
+    }, 2000);
     return () => {
       alive = false;
       clearInterval(t);
     };
   }, [hosted]);
+  return agents;
+}
 
-  const desktopConfig = JSON.stringify({ mcpServers: { forma: { command: "npx", args: ["@freeeranger/forma", "mcp-stdio", mcpUrl] } } });
+/** How each client connects: a command to run, a link that opens it, or a config to paste. */
+type Client = {
+  id: string;
+  label: string;
+  /** The name the server gives its requests (mcp.ts agentName), when it can tell. */
+  agent?: string;
+  how: "command" | "link" | "config";
+  code: string;
+  lang: Lang;
+  link?: string;
+  /** What to do with it, in a few words. */
+  hint: string;
+};
+
+/** A server name per design ("forma-pricing"), so two designs don't replace each other in a client. */
+const serverName = (design: string) => {
+  const slug = design
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 32);
+  return slug ? `forma-${slug}` : "forma";
+};
+
+function clientsFor(url: string, name: string): Client[] {
+  const b64 = btoa(JSON.stringify({ url }));
+  return [
+    {
+      id: "claude-code",
+      label: "Claude Code",
+      agent: "Claude Code",
+      how: "command",
+      code: `claude mcp add --transport http ${name} ${url}`,
+      lang: "shell",
+      hint: "Run it in a terminal.",
+    },
+    {
+      id: "codex",
+      label: "Codex",
+      agent: "Codex",
+      how: "command",
+      code: `codex mcp add ${name} --url ${url}`,
+      lang: "shell",
+      hint: "Run it in a terminal.",
+    },
+    {
+      id: "cursor",
+      label: "Cursor",
+      agent: "Cursor",
+      how: "link",
+      link: `cursor://anysphere.cursor-deeplink/mcp/install?name=${encodeURIComponent(name)}&config=${b64}`,
+      code: url,
+      lang: "text",
+      hint: "Opens Cursor, which asks before adding it.",
+    },
+    {
+      id: "vscode",
+      label: "VS Code",
+      how: "link",
+      link: `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name, type: "http", url }))}`,
+      code: url,
+      lang: "text",
+      hint: "Opens VS Code, which asks before adding it.",
+    },
+    {
+      id: "claude-desktop",
+      label: "Claude Desktop",
+      agent: "Claude",
+      how: "config",
+      code: JSON.stringify({ mcpServers: { [name]: { command: "npx", args: ["@freeeranger/forma", "mcp-stdio", url] } } }),
+      lang: "json",
+      hint: "Add it to claude_desktop_config.json, then restart Claude.",
+    },
+  ];
+}
+
+const ACTION = { command: "Copy command", config: "Copy config" } as const;
+
+/** Copy a client's setup or open its link; true when something was copied. */
+async function connect(c: Client) {
+  if (c.link) {
+    window.open(c.link, "_self");
+    return false;
+  }
+  await navigator.clipboard.writeText(c.code);
+  return true;
+}
+
+function AgentsPage({ hosted }: { hosted: boolean }) {
+  const mcpUrl = useEditor((s) => s.server?.mcpUrl) || `${location.origin}/mcp`;
+  const design = useEditor((s) => s.server?.name) ?? "";
+  const agents = useAgents(hosted);
+  if (hosted)
+    return (
+      <Section>
+        <Row title="Connector URL" below>
+          <CopyField code={mcpUrl} lang="text" label="the address" />
+        </Row>
+      </Section>
+    );
+  return <AgentsList clients={clientsFor(mcpUrl, serverName(design))} agents={agents} mcpUrl={mcpUrl} />;
+}
+
+type AgentsProps = { clients: Client[]; agents: Agent[] | null; mcpUrl: string };
+
+const seen = (agents: Agent[] | null, c: Client) => (c.agent ? agents?.find((a) => a.name === c.agent) : undefined);
+
+/** "● Connected · 2 min ago" */
+const Connected = ({ at }: { at: number }) => (
+  <span className="flex items-center gap-1.5 text-foreground/80">
+    <Dot tone="ok" /> Connected · {relativeDate(at)}
+  </span>
+);
+
+/** Every client a row: whether it has connected, its one action, and what that copies (the chevron). */
+function AgentsList({ clients, agents, mcpUrl }: AgentsProps) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const run = async (c: Client) => {
+    if (await connect(c)) {
+      setCopied(c.id);
+      setOpen(c.id);
+      setTimeout(() => setCopied((x) => (x === c.id ? null : x)), 1500);
+    }
+  };
+  // Agents the server can't tie to one of these (VS Code, anything else on the address).
+  const others = agents?.filter((a) => !clients.some((c) => c.agent === a.name)) ?? [];
   return (
     <>
-      {!hosted && (
-        <Section title="Connected">
-          {agents === null ? (
-            <Row title={<span className="text-muted-foreground">Looking…</span>} />
-          ) : agents.length === 0 ? (
-            <Row title={<span className="text-muted-foreground">None yet. Connect one below.</span>} />
-          ) : (
-            agents.map((a) => (
-              <Row
-                key={a.name}
-                title={
-                  <>
-                    <Dot tone="ok" /> {a.name}
-                  </>
-                }
-              >
-                <span className="ml-auto text-xs text-muted-foreground">{relativeDate(a.lastSeen)}</span>
+      <Section>
+        <Row title="Address" description="This design, for any MCP client." below>
+          <CopyField code={mcpUrl} lang="text" label="the address" />
+        </Row>
+      </Section>
+      <Section title="Agents">
+        {clients.map((c) => {
+          const a = seen(agents, c);
+          const expanded = open === c.id;
+          return (
+            <div key={c.id} className="flex flex-col">
+              <Row title={c.label} description={a ? <Connected at={a.lastSeen} /> : c.agent && "Not connected"}>
+                <div className="ml-auto flex items-center gap-1">
+                  <Button variant="secondary" size="sm" onClick={() => void run(c)}>
+                    {copied === c.id ? (
+                      <>
+                        <Check /> Copied
+                      </>
+                    ) : c.link ? (
+                      <>
+                        Open {c.label} <ExternalLink data-icon="inline-end" />
+                      </>
+                    ) : (
+                      ACTION[c.how as keyof typeof ACTION]
+                    )}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-muted-foreground"
+                    aria-label={expanded ? `Hide ${c.label} setup` : `Show ${c.label} setup`}
+                    aria-expanded={expanded}
+                    onClick={() => setOpen(expanded ? null : c.id)}
+                  >
+                    <ChevronDown className={cn("transition-transform duration-100", expanded && "rotate-180")} />
+                  </Button>
+                </div>
               </Row>
-            ))
-          )}
-        </Section>
-      )}
-      <Section title="Connect">
-        {hosted ? (
-          <Row title="Connector URL" below>
-            <CopyField code={mcpUrl} lang="text" label="the address" />
-          </Row>
-        ) : (
-          <>
-            <Row title="Claude Code" below>
-              <CopyField code={`claude mcp add --transport http forma ${mcpUrl}`} lang="shell" label="the command" />
-            </Row>
-            <Row title="Other MCP clients" below>
-              <CopyField code={mcpUrl} lang="text" label="the address" />
-            </Row>
-            <Row title="Claude Desktop" below>
-              <CopyField code={desktopConfig} lang="json" label="the configuration" />
-            </Row>
-          </>
-        )}
+              {expanded && (
+                <div className="flex flex-col gap-2 pb-4">
+                  <p className="m-0 text-xs text-muted-foreground">{c.hint}</p>
+                  <CopyField code={c.code} lang={c.lang} label={`the ${c.label} setup`} />
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {others.map((a) => (
+          <Row key={a.name} title={a.name} description={<Connected at={a.lastSeen} />} />
+        ))}
       </Section>
     </>
   );

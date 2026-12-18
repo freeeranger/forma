@@ -17,9 +17,17 @@ test("minimap, smooth scrolling, tooltips and highlighting @browsers", async ({ 
     await page.getByRole("button", { name: "Main menu" }).click();
     await page.getByRole("menuitem", { name: "Settings…" }).click();
     await page.getByRole("navigation", { name: "Settings pages" }).getByRole("button", { name: "Agents" }).click();
+    // Each client is a row with one action; its chevron shows what that copies.
+    await page.getByRole("button", { name: "Show Claude Code setup" }).click();
     await eventually(
       async () => (await page.locator(".settings .hl-fn", { hasText: "claude" }).count()) === 1,
       "the connect command is highlighted",
+    );
+    check(
+      /claude mcp add --transport http forma-\S+ http:\/\/\S+\/mcp/.test(
+        (await page.locator(".settings .hl-fn").first().locator("..").textContent()) ?? "",
+      ),
+      "…and names the server after the design",
     );
     await page.keyboard.press("Escape");
   });
