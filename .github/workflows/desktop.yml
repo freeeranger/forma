@@ -1,21 +1,67 @@
 # The desktop app's installers, built on each OS (and CPU) they're for, each tested before it's kept:
-# run it from the Actions tab to get them as artifacts, or push a tag (v0.2.0, matching
-# packages/desktop/package.json) to publish them as a GitHub release, which the app checks for.
+#   - run it from the Actions tab to get them as artifacts (tick "nightly" to publish them as the nightly)
+#   - push a tag (v0.2.0, matching packages/desktop/package.json) to publish them as a GitHub release
+#   - every night, if main changed since the last one, they're published as the `nightly` pre-release,
+#     versioned as the next patch (0.3.3-nightly.<run>)
+# Each release carries forma-update.json, which the app's updater reads (packages/desktop/src/updates.ts).
 # Unsigned on purpose (no paid certificates): see "Desktop app" in the README for the first launch.
 name: Desktop
 
 on:
   workflow_dispatch:
+    inputs:
+      nightly:
+        description: Publish this build as the nightly (main only)
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
+  schedule:
+    - cron: "0 3 * * *"
 
 concurrency:
   group: desktop-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      kind: ${{ steps.plan.outputs.kind }}
+      version: ${{ steps.plan.outputs.version }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Release, nightly or a test build
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NIGHTLY: ${{ github.event_name == 'schedule' || inputs.nightly == true }}
+        run: |
+          version=$(node -p 'require("./packages/desktop/package.json").version')
+          build=true
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::Tag $GITHUB_REF_NAME, but packages/desktop/package.json says $version"; exit 1; }
+            kind=release
+          elif [ "$NIGHTLY" = true ]; then
+            [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Nightlies are built from main"; exit 1; }
+            kind=nightly
+            IFS=. read -r major minor patch <<< "$version"
+            version="$major.$minor.$((patch + 1))-nightly.$GITHUB_RUN_NUMBER"
+            # Nothing new since the last nightly: skip the night (a run from the Actions tab builds anyway).
+            last=$(gh api "repos/$GITHUB_REPOSITORY/commits/nightly" -q .sha 2>/dev/null || true)
+            if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$last" = "$GITHUB_SHA" ]; then build=false; fi
+          else
+            kind=test
+          fi
+          echo "$kind $version (build: $build)"
+          { echo "kind=$kind"; echo "version=$version"; echo "build=$build"; } >> "$GITHUB_OUTPUT"
+
   build:
     name: ${{ matrix.name }}
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -46,17 +92,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: The tag matches the app's version
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          version=$(node -p 'require("./packages/desktop/package.json").version')
-          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME, but packages/desktop/package.json says $version"; exit 1; }
       - run: npm ci
       - name: Linux test tools
         if: runner.os == 'Linux'
         run: npx playwright install-deps chromium && sudo apt-get install -y xvfb xdotool xclip
       - name: Build the installers
-        run: npm run dist -w @forma/desktop
+        # The version the app reports and the installers are named with (a nightly's isn't in package.json).
+        run: npm run dist -w @forma/desktop -- -c.extraMetadata.version=${{ needs.plan.outputs.version }}
       - name: Test the packaged app
         working-directory: packages/desktop
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run test:e2e
@@ -82,18 +124,34 @@ jobs:
           retention-days: 7
 
   release:
-    name: Release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    name: Publish
+    if: needs.plan.outputs.kind == 'release' || needs.plan.outputs.kind == 'nightly'
+    needs: [plan, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      KIND: ${{ needs.plan.outputs.kind }}
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
         with:
           path: installers
           merge-multiple: true
+      - name: The update manifest
+        run: |
+          if [ "$KIND" = release ]; then tag="$GITHUB_REF_NAME" channel=stable; else tag=nightly channel=nightly; fi
+          node packages/desktop/scripts/update-manifest.mjs installers "$VERSION" "$tag" "$channel"
       - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
+        if: needs.plan.outputs.kind == 'release'
         run: gh release create "$GITHUB_REF_NAME" installers/* --repo "$GITHUB_REPOSITORY" --title "Forma ${GITHUB_REF_NAME#v}" --generate-notes
+      # One nightly at a time: the last one goes, tag and all, and this one takes its place.
+      - name: Publish the nightly
+        if: needs.plan.outputs.kind == 'nightly'
+        run: |
+          gh release delete nightly --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
+          gh release create nightly installers/* --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "Forma nightly" \
+            --notes "Forma $VERSION, built from $GITHUB_SHA on $(date -u +%F). Nightly builds come from main every night it changed, and can break."

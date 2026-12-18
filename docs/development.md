@@ -25,7 +25,7 @@ npm run desktop        # build and run the app from source
 npm run desktop:dist   # installers for this computer in packages/desktop/release/
 ```
 
-Installers for every system come from the **Desktop** workflow: run it from the Actions tab for test builds, or push a tag matching `packages/desktop/package.json` (e.g. `v0.3.2`) to publish a release.
+Installers for every system come from the **Desktop** workflow: run it from the Actions tab for test builds, or push a tag matching `packages/desktop/package.json` (e.g. `v0.3.2`) to publish a release. Every night that `main` changed, it also publishes the `nightly` pre-release, versioned as the next patch (`0.3.3-nightly.<run>`). Each release carries `forma-update.json` (its installers with their sizes and SHA-512), which the app's updater reads: `packages/desktop/src/updates.ts`.
 
 ## Commands
 
