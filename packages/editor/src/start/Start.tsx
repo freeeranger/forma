@@ -11,7 +11,6 @@ import {
   BookOpen,
   ChevronDown,
   ClipboardCopy,
-  Download,
   ExternalLink,
   Folder,
   FolderOpen,
@@ -24,7 +23,6 @@ import {
   Pin,
   PinOff,
   Plus,
-  RefreshCw,
   Search,
   Settings,
   Trash2,
@@ -42,6 +40,7 @@ import { BRAND, Mark, Wordmark } from "../ui/brand";
 import { TooltipHost } from "../ui/Tooltip";
 import { SettingsDialog } from "../dialogs/SettingsDialog";
 import { AboutDialog } from "../dialogs/AboutDialog";
+import { updateEntry, useUpdates } from "../lib/updates";
 import { useEditor } from "../state/store";
 
 type View = { kind: "recent" | "pinned" | "examples" } | { kind: "folder"; folder: string };
@@ -95,18 +94,16 @@ const openSettings = () => useEditor.getState().set({ dialog: "settings", settin
 export function Start() {
   const [lib, setLib] = useState<Library | null>(null);
   const [version, setVersion] = useState("");
-  const [update, setUpdate] = useState<{ checked: boolean; version: string | null }>({ checked: false, version: null });
+  const updates = useUpdates();
   const dialog = useEditor((s) => s.dialog);
   // The logo's menu: the app's own things, and which version this is.
   const appMenu = (): MenuEntry[] =>
     tidy([
       { label: "Settings…", icon: Settings, keys: "Mod+,", run: openSettings },
-      update.version
-        ? { label: `Download ${BRAND} ${update.version}…`, icon: Download, run: () => desktop?.downloadUpdate() }
-        : { label: "Check for updates…", icon: RefreshCw, run: () => desktop?.checkForUpdates() },
+      updateEntry(updates),
       { label: `About ${BRAND}`, icon: Info, run: () => useEditor.getState().set({ dialog: "about" }) },
       "separator",
-      { note: `Version ${shortVersion(version)}${update.checked && !update.version ? " · Up to date" : ""}` },
+      { note: `Version ${shortVersion(version)}${updates?.checkedAt && !updates.update ? " · Up to date" : ""}` },
     ]);
   const [view, setView] = useState<View>({ kind: "recent" });
   const [query, setQuery] = useState("");
@@ -118,7 +115,6 @@ export function Start() {
     const load = () => void desktop?.library().then((l) => l && setLib(l));
     load();
     void desktop?.version().then(setVersion);
-    void desktop?.update().then(setUpdate);
     const focusSearch = (e: globalThis.KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === ",") {
         e.preventDefault();

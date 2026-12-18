@@ -35,7 +35,7 @@ export type RightTab = "design" | "prototype" | "code";
 export type Dialog =
   "preview" | "versions" | "import" | "settings" | "share" | "shortcuts" | "palette" | "brief" | "rename" | "about" | null;
 /** The page Settings opens at (null: the first one). */
-export type SettingsSection = "appearance" | "general" | "ai" | "agents" | "figma";
+export type SettingsSection = "appearance" | "general" | "ai" | "agents" | "updates" | "figma";
 /** Which side panels show, and their widths (remembered per browser). */
 /**
  * `leftRail`: the left panel shown as a narrow icon rail (its tabs open as flyouts over the canvas).

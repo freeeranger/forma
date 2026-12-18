@@ -12,14 +12,15 @@
  */
 import { Menu, shell, type BrowserWindow, type KeyboardEvent, type MenuItemConstructorOptions } from "electron";
 import type { Recent } from "./state";
-import type { Update } from "./updates";
+import type { Status } from "./updates";
 
 const mac = process.platform === "darwin";
 const REPO_URL = "https://github.com/freeeranger/forma";
 
 export type MenuDeps = {
   recent: readonly Recent[];
-  update: Update | null;
+  update: Status;
+  installUpdate: () => void;
   /** The focused design window, if a design window has the focus. */
   design: () => BrowserWindow | null;
   newDesign: () => void;
@@ -30,6 +31,18 @@ export type MenuDeps = {
   checkForUpdates: () => void;
   about: () => void;
 };
+
+/** Check, or what's under way: downloading, ready to install, or the download page for a copy that can't update itself. */
+function updateMenuItem(d: MenuDeps): MenuItemConstructorOptions {
+  const { phase, update, progress, manual } = d.update;
+  if (!update || phase === "checking" || phase === "idle")
+    return { label: "Check for Updates…", enabled: phase !== "checking", click: () => d.checkForUpdates() };
+  const name = `Forma ${update.version}`;
+  if (phase === "downloading") return { label: `Downloading ${name}… ${Math.round((progress ?? 0) * 100)}%`, enabled: false };
+  if (phase === "installing") return { label: `Installing ${name}…`, enabled: false };
+  if (manual) return { label: `Download ${name}…`, click: () => d.installUpdate() };
+  return { label: phase === "ready" ? `Restart to Install ${name}` : `Update to ${name}`, click: () => d.installUpdate() };
+}
 
 export function buildMenu(d: MenuDeps): Menu {
   const inDesign = !!d.design();
@@ -43,9 +56,7 @@ export function buildMenu(d: MenuDeps): Menu {
     click: (_item, _win, event: KeyboardEvent) => d.design()?.webContents.send("menu:command", id, !!event.triggeredByAccelerator),
   });
 
-  const updateItem: MenuItemConstructorOptions = d.update
-    ? { label: `Download Forma ${d.update.version}…`, click: () => void shell.openExternal(d.update!.url) }
-    : { label: "Check for Updates…", click: () => d.checkForUpdates() };
+  const updateItem = updateMenuItem(d);
 
   const aboutItem: MenuItemConstructorOptions = { label: "About Forma", click: () => d.about() };
 

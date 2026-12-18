@@ -34,6 +34,8 @@ A design is a folder of plain files. No account, nothing in the cloud, and it wo
 
 Forma runs on Linux, macOS, Windows and the web. It's free and open source. Get it from [Releases](https://github.com/freeeranger/forma/releases/latest).
 
+The app keeps itself up to date. In Settings › Updates you can switch to nightly builds, or have it ask before it installs anything.
+
 ## Docs
 
 - [Using Forma](docs/guide.md)

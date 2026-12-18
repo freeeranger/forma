@@ -15,7 +15,7 @@ import { library, listedDir } from "./library";
 import { buildMenu } from "./menu";
 import { fixPath } from "./shellPath";
 import { isDesign, State } from "./state";
-import { Updates } from "./updates";
+import { type Prefs, Updates } from "./updates";
 import { Desk } from "./windows";
 
 // Tests run the app with their own data folder (and so their own single-instance lock).
@@ -70,14 +70,21 @@ async function start() {
   const d = new Desk(host, state, recentChanged);
   desk = d;
   const updates = new Updates({
+    prefs: () => state.updates,
+    setPrefs: (p) => (state.updates = p),
     notified: () => state.notifiedVersion,
     setNotified: (v) => (state.notifiedVersion = v),
-    changed: refreshMenu,
+    changed: (status) => {
+      refreshMenu();
+      for (const win of d.all()) win.webContents.send("app:updates", status);
+    },
+    quit: () => app.quit(),
   });
   const menu = () =>
     buildMenu({
       recent: state.recent,
-      update: updates.available,
+      update: updates.state,
+      installUpdate: () => void updates.installNow(),
       design: () => d.focusedDesign(),
       newDesign: () => void d.newDesign(BrowserWindow.getFocusedWindow()),
       openDesign: () => void d.openDialog(BrowserWindow.getFocusedWindow()),
@@ -91,7 +98,7 @@ async function start() {
         const win = d.focusedDesign();
         if (win) d.reveal(win.webContents);
       },
-      checkForUpdates: () => void updates.check(true),
+      checkForUpdates: () => void updates.check("menu"),
       about: () => d.showAbout(),
     });
   refreshMenu();
@@ -131,6 +138,7 @@ async function start() {
     for (const win of BrowserWindow.getAllWindows()) win.destroy();
     void host.stop().finally(() => {
       stopped = true;
+      updates.applyOnQuit();
       app.quit();
     });
   });
@@ -219,9 +227,12 @@ function ipc(d: Desk, state: State, updates: Updates) {
     if (from(e.sender) === "design") d.reveal(e.sender);
   });
   ipcMain.handle("app:version", () => app.getVersion());
-  ipcMain.handle("app:update", () => ({ checked: updates.checked, version: updates.available?.version ?? null }));
-  ipcMain.on("app:download-update", (e) => {
-    if (from(e.sender) && updates.available) void shell.openExternal(updates.available.url);
+  ipcMain.handle("app:updates", (e) => (from(e.sender) ? updates.state : null));
+  ipcMain.on("app:set-update-prefs", (e, prefs: unknown) => {
+    if (from(e.sender) && prefs && typeof prefs === "object") updates.setPrefs(prefs as Partial<Prefs>);
+  });
+  ipcMain.on("app:install-update", (e) => {
+    if (from(e.sender)) void updates.installNow();
   });
   // How the windows look, and the app menu's own commands (the editor draws the menus on Windows and Linux).
   ipcMain.on("app:dark", (e, dark: unknown) => {
@@ -234,8 +245,9 @@ function ipc(d: Desk, state: State, updates: Updates) {
   ipcMain.on("app:quit", (e) => {
     if (from(e.sender)) app.quit();
   });
-  ipcMain.on("app:check-updates", (e) => {
-    if (from(e.sender)) void updates.check(true);
+  // From a menu (answers in a dialog), or quietly from Settings (which shows the status itself).
+  ipcMain.on("app:check-updates", (e, quiet: unknown) => {
+    if (from(e.sender)) void updates.check(quiet === true ? "quiet" : "menu");
   });
   ipcMain.on("edit:native", (e, command: unknown) => {
     if (from(e.sender) !== "design") return;

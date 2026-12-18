@@ -1,11 +1,12 @@
 /**
  * What the app remembers between launches, in state.json in its data folder: recent and pinned designs, the
- * designs that were open when it quit (opened again next time), the last window size, and which update
- * it already told you about. Written a moment after a change, and right away when the app quits.
+ * designs that were open when it quit (opened again next time), the last window size, which updates you
+ * want and which one it already told you about. Written a moment after a change, and right away when the app quits.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { isDesignFolder } from "@freeeranger/forma/src/format";
 import { basename, dirname } from "node:path";
+import type { Prefs } from "./updates";
 
 export type Recent = { dir: string; name: string; openedAt: number };
 export type Pinned = { dir: string; name: string };
@@ -16,6 +17,8 @@ type Data = {
   session: string[];
   bounds?: Bounds;
   notifiedVersion?: string;
+  /** Which updates, and how they install (updates.ts). */
+  updates?: Partial<Prefs>;
   /** The editor's theme in use was dark (for the window's own colors before a page says so). */
   dark?: boolean;
   /** The interface scale (1 = 100%). */
@@ -40,6 +43,7 @@ export class State {
         session: Array.isArray(raw.session) ? raw.session.filter((d) => typeof d === "string") : [],
         bounds: raw.bounds,
         notifiedVersion: raw.notifiedVersion,
+        updates: raw.updates && typeof raw.updates === "object" ? raw.updates : undefined,
         dark: typeof raw.dark === "boolean" ? raw.dark : undefined,
         scale: typeof raw.scale === "number" && raw.scale >= 0.5 && raw.scale <= 2 ? raw.scale : undefined,
       };
@@ -148,6 +152,15 @@ export class State {
 
   set notifiedVersion(v: string) {
     this.data.notifiedVersion = v;
+    this.save();
+  }
+
+  get updates(): Partial<Prefs> | undefined {
+    return this.data.updates;
+  }
+
+  set updates(p: Prefs) {
+    this.data.updates = p;
     this.save();
   }
 

@@ -193,6 +193,7 @@ import {
   InformationCircleIcon,
   PaintBoardIcon,
   Layout01Icon,
+  CircleArrowUp01Icon,
   Resize02Icon,
   PencilEdit02Icon,
 } from "@hugeicons/core-free-icons";
@@ -326,6 +327,7 @@ export const Puzzle = make(PuzzleIcon, "Puzzle");
 export const RectangleHorizontal = make(RectangleHorizontalIcon, "RectangleHorizontal");
 export const Redo2 = make(Redo02Icon, "Redo2");
 export const RefreshCw = make(RefreshCwIcon, "RefreshCw");
+export const CircleArrowUp = make(CircleArrowUp01Icon, "CircleArrowUp");
 export const RotateCcw = make(RotateCcwIcon, "RotateCcw");
 export const RotateCw = make(RotateCwIcon, "RotateCw");
 export const Rows2 = make(Rows2Icon, "Rows2");

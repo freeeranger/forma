@@ -2,12 +2,15 @@
  * Settings: a window with a sidebar of pages (general, appearance, the AI chat, your own agents over MCP, Figma
  * import) and a search over them, each page a list of rows: the setting on the left, its control on the right. Changes
  * save as you make them (a choice at once, a typed value when you leave the field or press Enter).
- * The AI chat page says whether the chat can run, and the Agents page which agents have connected.
+ * The AI chat page says whether the chat can run, the Agents page which agents have connected, and the desktop
+ * app's Updates page what it's getting and how.
  */
 import { useEffect, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { cn } from "../lib/utils";
 import { useEditor, type SettingsSection } from "../state/store";
+import { desktop, type UpdateChannel, type UpdateMode, type UpdateStatus } from "../lib/desktop";
+import { useUpdates } from "../lib/updates";
 import {
   claudeCodeReady,
   providerInfo,
@@ -26,6 +29,7 @@ import { FontPicker } from "@/ui/fontPicker";
 import {
   Bot,
   Check,
+  CircleArrowUp,
   ChevronDown,
   Contrast,
   Copy,
@@ -103,6 +107,16 @@ export function SettingsDialog() {
         ]
       : []),
     { id: "figma", label: "Figma import", icon: Import, keywords: "token" },
+    ...(desktop
+      ? [
+          {
+            id: "updates" as const,
+            label: "Updates",
+            icon: CircleArrowUp,
+            keywords: "version upgrade nightly stable channel automatic install release",
+          },
+        ]
+      : []),
   ];
   const asked = useEditor((s) => s.settingsSection);
   const [page, setPage] = useState<SettingsSection>(pages.find((p) => p.id === asked)?.id ?? pages[0].id);
@@ -213,6 +227,8 @@ export function SettingsDialog() {
               {error && <FormError>{error}</FormError>}
               {current.id === "appearance" ? (
                 <AppearancePage />
+              ) : current.id === "updates" ? (
+                <UpdatesPage />
               ) : !s ? (
                 !error && <p className="m-0 text-sm text-muted-foreground">Loading…</p>
               ) : current.id === "general" ? (
@@ -880,6 +896,102 @@ function AgentsList({ clients, agents, mcpUrl }: AgentsProps) {
         ))}
       </Section>
     </>
+  );
+}
+
+const CHANNELS: { value: UpdateChannel; label: string }[] = [
+  { value: "stable", label: "Stable" },
+  { value: "nightly", label: "Nightly" },
+];
+
+const MODES: { value: UpdateMode; label: string; note: string }[] = [
+  { value: "auto", label: "Automatically", note: "Downloads in the background and installs when you quit." },
+  { value: "ask", label: "Ask first", note: "Lets you know when there's a new version." },
+  { value: "off", label: "Never", note: "Only when you check." },
+];
+
+/** What's going on with updates, in a few words. */
+function updateState(s: UpdateStatus): string {
+  const u = s.update;
+  if (s.phase === "checking") return "Checking…";
+  if (s.phase === "downloading") return `Downloading ${u?.version ?? ""}… ${Math.round((s.progress ?? 0) * 100)}%`;
+  if (s.phase === "installing") return `Installing ${u?.version ?? ""}…`;
+  if (s.phase === "ready" && u) return `${u.version} is ready to install`;
+  if (s.phase === "available" && u) return `${u.version} is available`;
+  return s.checkedAt ? `Up to date · Checked ${relativeDate(s.checkedAt)}` : "Not checked yet";
+}
+
+function UpdatesPage() {
+  const s = useUpdates();
+  if (!s) return <p className="m-0 text-sm text-muted-foreground">Loading…</p>;
+  const u = s.update;
+  const busy = s.phase === "checking" || s.phase === "downloading" || s.phase === "installing";
+  const mode = MODES.find((m) => m.value === s.prefs.mode) ?? MODES[0];
+  const action =
+    u && (s.phase === "available" || s.phase === "ready") ? (
+      <Button size="sm" onClick={() => desktop?.installUpdate()}>
+        {s.manual ? (
+          <>
+            Download <ExternalLink aria-hidden />
+          </>
+        ) : s.phase === "ready" ? (
+          "Restart to install"
+        ) : (
+          "Update"
+        )}
+      </Button>
+    ) : (
+      <Button variant="secondary" size="sm" disabled={busy} onClick={() => desktop?.checkForUpdates(true)}>
+        Check now
+      </Button>
+    );
+  return (
+    <Section>
+      <Row
+        title={`Version ${s.current}`}
+        description={
+          <>
+            <span role="status">{updateState(s)}</span>
+            {u && (
+              <>
+                {" · "}
+                <a className="underline-offset-2 hover:text-foreground hover:underline" href={u.page} target="_blank" rel="noreferrer">
+                  What's new
+                </a>
+              </>
+            )}
+            {s.error && <span className="block text-destructive">{s.error}</span>}
+            {s.manual && <span className="block">{s.manual}</span>}
+          </>
+        }
+      >
+        <span className="flex flex-1 justify-end">{action}</span>
+      </Row>
+      <Row title="Channel" description="Nightly is built every night from the latest changes. Expect rough edges.">
+        <Segmented
+          label="Channel"
+          value={s.prefs.channel}
+          options={CHANNELS}
+          onChange={(channel) => desktop?.setUpdatePrefs({ channel })}
+          className="h-8 w-full text-sm"
+        />
+      </Row>
+      <Row title="Install updates" htmlFor="settings-update-mode" description={mode.note}>
+        <Picker
+          id="settings-update-mode"
+          label="Install updates"
+          value={mode.label}
+          items={() =>
+            MODES.map((m) => ({
+              label: m.label,
+              checked: m.value === s.prefs.mode,
+              run: () => desktop?.setUpdatePrefs({ mode: m.value }),
+            }))
+          }
+          className="h-8 w-full text-sm"
+        />
+      </Row>
+    </Section>
   );
 }
 

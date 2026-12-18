@@ -2,12 +2,15 @@
  * The desktop app end to end: a design opens in its window from the app's server, agents reach it over
  * MCP and get pictures from the bundled headless Chromium, menu commands run in the editor, the open
  * designs come back after a restart, the start window lists recent, pinned and example designs and opens them, and
- * on Windows and Linux the title bar holds the menus, the theme and the interface scale. On Linux
+ * on Windows and Linux the title bar holds the menus, the theme and the interface scale, Settings › Updates
+ * shows what each channel offers (from a feed of the test's own) and keeps your choices. On Linux
  * with xdotool, real key presses check that a shortcut runs once and that typing isn't swallowed.
  *
  * Runs the built app (dist/) or a packaged one (FORMA_DESKTOP_EXE=path to the executable).
  */
 import { execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -354,6 +357,87 @@ test("title bar: its menus, the theme and the interface scale", async () => {
   await expect.poll(zoom).toEqual([1.1]);
   await app.evaluate(({ app }) => app.quit());
   await app.close();
+});
+
+test("updates: what each channel offers, how they install, kept after a restart", async () => {
+  // A feed of our own: the app asks it instead of GitHub.
+  const feeds: Record<string, object> = {
+    stable: { version: "9.0.0", page: "https://example.com/stable", files: [] },
+    nightly: { version: "9.1.0-nightly.3", page: "https://example.com/nightly", files: [] },
+  };
+  const server = createServer((req, res) => {
+    const m = /^\/(stable|nightly)\.json$/.exec(req.url ?? "");
+    if (!m) res.writeHead(404).end();
+    else res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(feeds[m[1]]));
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const env = {
+    FORMA_UPDATE_FEED: `http://127.0.0.1:${(server.address() as AddressInfo).port}/{channel}.json`,
+    // A copy that can't install updates itself: it offers the download page (nothing is installed here).
+    FORMA_UPDATE_MANUAL: "This is a test build.",
+  };
+  const data = scratch("updates");
+  const design = join(scratch("designs"), "Updates.forma");
+  const updatesPage = async (page: Page) => {
+    await menu(app, "file.settings");
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Updates" }).click();
+    return dialog;
+  };
+  let app = await launch(data, [design], env);
+  let page = await designWindow(app);
+  let dialog = await updatesPage(page);
+  await expect(dialog).toContainText(/Version \d+\.\d+\.\d+/);
+  await expect(dialog.getByRole("radio", { name: "Stable" })).toBeChecked();
+  const mode = dialog.getByLabel("Install updates");
+  await expect(mode).toHaveAccessibleName("Install updates: Automatically");
+
+  // Stable: its release.
+  await dialog.getByRole("button", { name: "Check now" }).click();
+  await expect(dialog).toContainText("9.0.0 is available");
+  await expect(dialog).toContainText("This is a test build.");
+  await expect(dialog.getByRole("button", { name: "Download" })).toBeVisible();
+
+  // Nightly: looks at once, and offers the newest of both.
+  await dialog.getByRole("radio", { name: "Nightly" }).click();
+  await expect(dialog).toContainText("9.1.0-nightly.3 is available");
+  // The app's menu says so too.
+  const labels = () =>
+    app.evaluate(({ Menu }) => {
+      const all: string[] = [];
+      const walk = (items: Electron.MenuItem[]) => {
+        for (const i of items) {
+          all.push(i.label);
+          if (i.submenu) walk(i.submenu.items);
+        }
+      };
+      walk(Menu.getApplicationMenu()?.items ?? []);
+      return all;
+    });
+  await expect.poll(labels).toContain("Download Forma 9.1.0-nightly.3…");
+
+  // Ask first.
+  await mode.click();
+  await page.getByRole("menuitemcheckbox", { name: "Ask first" }).click();
+  await expect(mode).toHaveAccessibleName("Install updates: Ask first");
+  await expect(dialog).toContainText("Lets you know when there's a new version.");
+
+  // Both are kept. Nothing newer now: up to date.
+  feeds.stable = { version: "0.0.1", files: [] };
+  feeds.nightly = { version: "0.0.1-nightly.1", files: [] };
+  await app.evaluate(({ app }) => app.quit());
+  await app.close();
+  app = await launch(data, [], env);
+  page = await designWindow(app);
+  dialog = await updatesPage(page);
+  await expect(dialog.getByRole("radio", { name: "Nightly" })).toBeChecked();
+  await expect(dialog.getByLabel("Install updates")).toHaveAccessibleName("Install updates: Ask first");
+  await dialog.getByRole("button", { name: "Check now" }).click();
+  await expect(dialog).toContainText("Up to date");
+  await expect.poll(labels).toContain("Check for Updates…");
+  await app.evaluate(({ app }) => app.quit());
+  await app.close();
+  server.close();
 });
 
 // Real key presses (not the ones Playwright sends to the page): they go through the app's menu too.

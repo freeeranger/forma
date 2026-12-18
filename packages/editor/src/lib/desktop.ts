@@ -25,6 +25,20 @@ export type LibraryItem = {
   pinned: boolean;
 };
 export type Library = { recent: LibraryItem[]; pinned: LibraryItem[]; examples: LibraryItem[] };
+export type UpdateChannel = "stable" | "nightly";
+export type UpdateMode = "auto" | "ask" | "off";
+export type UpdatePrefs = { channel: UpdateChannel; mode: UpdateMode };
+export type UpdateStatus = {
+  current: string;
+  prefs: UpdatePrefs;
+  phase: "idle" | "checking" | "available" | "downloading" | "ready" | "installing";
+  update: { version: string; channel: UpdateChannel; commit: string | null; date: string | null; page: string } | null;
+  progress: number | null;
+  checkedAt: number | null;
+  error: string | null;
+  /** Why this copy can't install updates itself. */
+  manual: string | null;
+};
 export type DesktopPlatform = "darwin" | "win32" | "linux";
 type TextCommand = "undo" | "redo" | "selectAll";
 
@@ -41,10 +55,12 @@ type Bridge = {
   revealDir(dir: string): void;
   openExample(key: string): void;
   version(): Promise<string>;
-  /** What the last update check found: `version` is the newer release, if there is one. */
-  update(): Promise<{ checked: boolean; version: string | null }>;
-  /** Open the newer release's download page. */
-  downloadUpdate(): void;
+  /** Updates: the version running, which ones you get, and what's under way (packages/desktop/src/updates.ts). */
+  updates(): Promise<UpdateStatus | null>;
+  onUpdates(fn: (status: UpdateStatus) => void): () => void;
+  setUpdatePrefs(prefs: Partial<UpdatePrefs>): void;
+  /** Install the update and restart (downloading it first), or open its download page if this copy can't. */
+  installUpdate(): void;
   onRecentChanged(fn: () => void): () => void;
   /** Show this design's folder in Finder / Explorer / the file manager. */
   reveal(): void;
@@ -66,7 +82,8 @@ type Bridge = {
   quit(): void;
   /** The app menu's About: show the About dialog. */
   onAbout(fn: () => void): () => void;
-  checkForUpdates(): void;
+  /** Check now. From a menu it answers in a dialog; `quiet` leaves the answer to Settings. */
+  checkForUpdates(quiet?: boolean): void;
   /** Undo, redo or select all in whatever has the focus (a text field, a plugin's frame). */
   native(command: TextCommand): void;
   onCommand(fn: (id: string, viaKey: boolean) => void): () => void;

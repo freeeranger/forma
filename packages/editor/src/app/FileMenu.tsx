@@ -17,7 +17,6 @@ import {
   PanelLeft,
   Pencil,
   Puzzle,
-  RefreshCw,
   Import,
   X,
   Copy,
@@ -38,6 +37,7 @@ import { api } from "../lib/api";
 import { desktop, type RecentDesign } from "../lib/desktop";
 import { alignSubmenu, booleanSubmenu, shapeItems } from "../commands/contextMenus";
 import { withKeys } from "../commands/keys";
+import { updateEntry, useUpdates } from "../lib/updates";
 import { canEdit, setPanels, useEditor } from "../state/store";
 import { Badge } from "../ui/badge";
 import { Button, buttonVariants } from "../ui/button";
@@ -114,6 +114,7 @@ export function useMenus() {
   const [plugins, setPlugins] = useState<PluginInfo[] | null>(null);
   const [recent, setRecent] = useState<RecentDesign[] | null>(null);
   const hosted = useEditor((s) => s.hosted);
+  const updates = useUpdates();
   const load = () => {
     void api<{ plugins: PluginInfo[] }>("/api/plugins")
       .then((r) => setPlugins(r.plugins))
@@ -273,7 +274,7 @@ export function useMenus() {
       { label: "Documentation", icon: BookOpen, run: () => void window.open(`${REPO}#readme`, "_blank") },
       { label: "Report an issue", icon: MessageSquare, run: () => void window.open(`${REPO}/issues`, "_blank") },
       "separator",
-      app && { label: "Check for updates…", icon: RefreshCw, run: () => app.checkForUpdates() },
+      app && updateEntry(updates),
       app && { label: `About ${BRAND}`, icon: Info, run: () => useEditor.getState().set({ dialog: "about" }) },
     ]);
   };
