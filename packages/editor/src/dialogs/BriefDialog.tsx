@@ -38,7 +38,7 @@ export function BriefDialog() {
   return (
     <Dialog title="Design brief" description="The AI reads this before every change." onClose={close} wide>
       <Textarea
-        className="min-h-80 resize-y px-3 py-2.5 font-mono text-xs/relaxed field-sizing-fixed"
+        className="min-h-80 resize-y px-3 py-2.5 font-mono text-code/relaxed field-sizing-fixed"
         value={draft}
         placeholder={PLACEHOLDER}
         readOnly={!editable}

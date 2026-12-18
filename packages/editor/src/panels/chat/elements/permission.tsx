@@ -38,7 +38,7 @@ export function PermissionCard({ part, onAnswer }: { part: AskPart; onAnswer: (a
         {part.title}
       </p>
       {part.detail && (
-        <pre className="m-0 max-h-32 overflow-auto rounded-md bg-muted px-2.5 py-1.5 font-mono text-2xs/relaxed wrap-anywhere whitespace-pre-wrap">
+        <pre className="m-0 max-h-32 overflow-auto rounded-md bg-muted px-2.5 py-1.5 font-mono text-code/relaxed wrap-anywhere whitespace-pre-wrap">
           {part.detail}
         </pre>
       )}

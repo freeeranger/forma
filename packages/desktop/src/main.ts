@@ -248,7 +248,7 @@ function ipc(d: Desk, state: State, updates: Updates) {
 /**
  * Pages stay where they belong: design windows on the app's server, the start window on its file.
  * Links to the web open in the browser. The editor may open its own pages in a new window (preview).
- * Pages get the permissions the editor uses (the clipboard, full screen) and nothing else.
+ * Pages get the permissions the editor uses (the clipboard, full screen, the list of installed fonts) and nothing else.
  */
 function secureContents(origin: string) {
   const ours = (url: string) => {
@@ -260,7 +260,7 @@ function secureContents(origin: string) {
     }
   };
   const web = (url: string) => /^https?:\/\//i.test(url) && !ours(url);
-  const ALLOWED = new Set(["clipboard-read", "clipboard-sanitized-write", "fullscreen"]);
+  const ALLOWED = new Set(["clipboard-read", "clipboard-sanitized-write", "fullscreen", "local-fonts"]);
 
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) =>
     callback(ALLOWED.has(permission) && ours(details.requestingUrl)),

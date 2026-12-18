@@ -19,7 +19,7 @@ import { Mark } from "../ui/brand";
 import { Status, useMenus } from "./FileMenu";
 
 const TRIGGER =
-  "h-7 cursor-default rounded-md px-2.5 text-[13px] text-foreground/85 outline-none select-none " +
+  "h-7 cursor-default rounded-md px-2.5 text-sm text-foreground/85 outline-none select-none " +
   "hover:bg-muted hover:text-foreground data-popup-open:bg-muted data-popup-open:text-foreground " +
   "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
@@ -114,7 +114,7 @@ export function TitleBar() {
         <MenuButton
           className={cn(
             buttonVariants({ variant: "ghost" }),
-            "h-7 max-w-64 min-w-0 gap-2 pr-1.5 pl-1 text-[13px] font-normal hover:bg-muted aria-expanded:bg-muted",
+            "h-7 max-w-64 min-w-0 gap-2 pr-1.5 pl-1 text-sm font-normal hover:bg-muted aria-expanded:bg-muted",
           )}
           label={`${name ?? "design"}, design menu`}
           title="This design"

@@ -340,7 +340,7 @@ export function FileHeader({ floating = false }: { floating?: boolean }) {
       {/* The name starts with the visible text (for voice control), then says what it is. */}
       <span className="relative flex min-w-0">
         <MenuButton
-          className={cn(buttonVariants({ variant: "ghost", size: "lg" }), "h-8 min-w-0 gap-2 px-1.5 text-[13px] font-normal")}
+          className={cn(buttonVariants({ variant: "ghost", size: "lg" }), "h-8 min-w-0 gap-2 px-1.5 text-sm font-normal")}
           label={`${server?.name ?? "design"}, main menu`}
           title="Main menu"
           items={items}

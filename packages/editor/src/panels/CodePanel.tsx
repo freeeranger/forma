@@ -41,7 +41,7 @@ function CodeBlock({ label, code, lang }: { label: string; code: string; lang: L
         role="region"
         tabIndex={0}
         aria-label={`${label} code`}
-        className="max-h-80 overflow-auto rounded-md bg-muted p-2.5 font-mono text-2xs/relaxed whitespace-pre outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring"
+        className="max-h-80 overflow-auto rounded-md bg-muted p-2.5 font-mono text-code/relaxed whitespace-pre outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring"
       >
         <Code code={code || "/* (none) */"} lang={lang} />
       </pre>

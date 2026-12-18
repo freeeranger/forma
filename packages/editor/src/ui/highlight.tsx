@@ -266,7 +266,7 @@ export function Code({ code, lang, className }: { code: string; lang: Lang; clas
   return <code className={`hl${className ? ` ${className}` : ""}`}>{highlight(code, lang)}</code>;
 }
 
-const TEXT = "m-0 px-2.5 py-2 font-mono text-2xs/normal tracking-normal whitespace-pre [tab-size:2]";
+const TEXT = "m-0 px-2.5 py-2 font-mono text-code/normal tracking-normal whitespace-pre [tab-size:2]";
 
 /**
  * An editable, highlighted code box: a transparent textarea over the highlighted text,

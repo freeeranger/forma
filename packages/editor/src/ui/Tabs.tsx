@@ -35,7 +35,7 @@ export function PanelTabs<T extends string>({
               key={t.id}
               value={t.id}
               className={cn(
-                "h-7 cursor-pointer rounded-md px-2 text-xs font-medium text-muted-foreground outline-none hover:text-foreground",
+                "h-7 min-w-0 cursor-pointer truncate rounded-md px-2 text-xs font-medium text-muted-foreground outline-none hover:text-foreground",
                 "data-active:bg-muted data-active:text-foreground",
                 "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
               )}

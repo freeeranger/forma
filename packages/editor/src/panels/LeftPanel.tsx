@@ -3,6 +3,7 @@
  * panel, or collapsed to a narrow rail (`LeftRail`) whose icons open the same
  * content as a flyout over the canvas.
  */
+import { textScale, useFonts } from "@/lib/fonts";
 import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronRight, FileText, Layers, PanelLeft, Pin, Plus, Search, Shapes, SwatchBook, Trash2, X } from "@/ui/icons";
 import { createPage, deletePage, framesOnPage, listPages, movePage, renamePage } from "@forma/core";
@@ -296,7 +297,7 @@ const KEEPS_FLYOUT = "[role=menu], [role=dialog], [role=alertdialog], .menu-root
  */
 export function LeftRail() {
   const [open, setOpen] = useState<LeftTab | null>(null);
-  const width = useEditor((s) => s.panels.leftWidth);
+  const width = useEditor((s) => s.panels.leftWidth) * useFonts(textScale);
   const renaming = useEditor((s) => s.renaming);
   const wrap = useRef<HTMLDivElement>(null);
   const buttons = useRef(new Map<LeftTab, HTMLButtonElement>());

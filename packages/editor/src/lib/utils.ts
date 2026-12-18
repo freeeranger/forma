@@ -2,8 +2,8 @@
 import { clsx, type ClassValue } from "clsx";
 import { extendTailwindMerge } from "tailwind-merge";
 
-// The editor's extra type sizes (text-2xs, text-3xs) are font sizes, not colors.
-const twMerge = extendTailwindMerge({ extend: { theme: { text: ["3xs", "2xs"] } } });
+// The editor's extra type sizes (text-2xs, text-3xs, and code's own: text-code) are font sizes, not colors.
+const twMerge = extendTailwindMerge({ extend: { theme: { text: ["3xs", "2xs", "code"] } } });
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));

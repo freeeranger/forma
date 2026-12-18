@@ -25,7 +25,10 @@ import { ModelPicker } from "../panels/chat/ModelPicker";
 import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
 import { SCALES, setScale, setTheme, type Theme, useAppearance } from "../lib/appearance";
-import { Bot, Check, CircleAlert, Contrast, Copy, Import, RefreshCw, Search, SlidersHorizontal, Sparkle, X } from "@/ui/icons";
+import { CODE_SIZES, DEFAULT_FONTS, setFonts, UI_SIZES, useFonts } from "../lib/fonts";
+import { NumberField } from "@base-ui/react/number-field";
+import { FontPicker } from "@/ui/fontPicker";
+import { Bot, Check, CircleAlert, Contrast, Copy, Import, Minus, Plus, RefreshCw, Search, SlidersHorizontal, Sparkle, X } from "@/ui/icons";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { Code, type Lang } from "@/ui/highlight";
@@ -58,7 +61,7 @@ export function SettingsDialog() {
       id: "appearance",
       label: "Appearance",
       icon: Contrast,
-      keywords: "theme dark light mode system interface scale zoom size bigger smaller text",
+      keywords: "theme dark light mode system interface scale zoom size bigger smaller text font family typeface monospace code",
     },
     {
       id: "ai",
@@ -364,6 +367,91 @@ function ScaleControl() {
   );
 }
 
+/** A font size in px: type it, step it with the buttons or the arrow keys. */
+function SizeField({
+  value,
+  onChange,
+  min,
+  max,
+  label,
+}: {
+  value: number;
+  onChange: (px: number) => void;
+  min: number;
+  max: number;
+  label: string;
+}) {
+  const step =
+    "grid h-full w-6 flex-none cursor-pointer place-items-center text-muted-foreground hover:text-foreground data-disabled:cursor-default data-disabled:opacity-40";
+  return (
+    <NumberField.Root value={value} min={min} max={max} step={1} onValueChange={(v) => v !== null && onChange(v)} className="flex-none">
+      <NumberField.Group className="flex h-8 w-24 items-center rounded-md border border-transparent bg-muted transition-colors focus-within:border-ring focus-within:bg-background hover:border-border">
+        <NumberField.Decrement aria-label={`Smaller ${label}`} className={step}>
+          <Minus className="size-3" aria-hidden />
+        </NumberField.Decrement>
+        <NumberField.Input
+          aria-label={label}
+          className="h-full w-0 min-w-0 flex-1 bg-transparent text-center text-sm tabular-nums outline-none"
+        />
+        <span className="-ml-1 text-xs text-muted-foreground" aria-hidden>
+          px
+        </span>
+        <NumberField.Increment aria-label={`Larger ${label}`} className={step}>
+          <Plus className="size-3" aria-hidden />
+        </NumberField.Increment>
+      </NumberField.Group>
+    </NumberField.Root>
+  );
+}
+
+const CODE_SAMPLE = `.card {
+  padding: 16px;
+  border-radius: var(--radius-lg);
+}`;
+
+function FontsGroup() {
+  const f = useFonts();
+  const changed = (Object.keys(DEFAULT_FONTS) as (keyof typeof DEFAULT_FONTS)[]).some((k) => f[k] !== DEFAULT_FONTS[k]);
+  return (
+    <Group
+      title="Fonts"
+      action={
+        changed && (
+          <Button variant="ghost" size="sm" onClick={() => setFonts(DEFAULT_FONTS)}>
+            Reset fonts
+          </Button>
+        )
+      }
+    >
+      <Row title="Interface" description="Panels, menus and dialogs." wide>
+        <FontPicker id="settings-font-ui" kind="ui" label="Interface font" value={f.ui} onChange={(ui) => setFonts({ ui })} />
+        <SizeField
+          label="interface font size"
+          value={f.uiSize}
+          min={UI_SIZES.min}
+          max={UI_SIZES.max}
+          onChange={(uiSize) => setFonts({ uiSize })}
+        />
+      </Row>
+      <Row title="Code" description="CSS, the code panel and code in the chat." wide>
+        <FontPicker id="settings-font-code" kind="code" label="Code font" value={f.code} onChange={(code) => setFonts({ code })} />
+        <SizeField
+          label="code font size"
+          value={f.codeSize}
+          min={CODE_SIZES.min}
+          max={CODE_SIZES.max}
+          onChange={(codeSize) => setFonts({ codeSize })}
+        />
+      </Row>
+      <div className="px-4 py-3">
+        <pre className="m-0 overflow-x-auto rounded-md bg-muted px-3 py-2.5 font-mono text-code/relaxed" aria-hidden>
+          <Code code={CODE_SAMPLE} lang="css" />
+        </pre>
+      </div>
+    </Group>
+  );
+}
+
 function AppearancePage() {
   const scale = useAppearance((a) => a.scale);
   return (
@@ -373,6 +461,7 @@ function AppearancePage() {
           <ThemePicker />
         </Row>
       </Group>
+      <FontsGroup />
       {scale !== null && (
         <Group title="Interface scale">
           <Row title="Size of panels, menus and text" description="In every window. The canvas keeps its own zoom." below>
@@ -387,10 +476,15 @@ function AppearancePage() {
 // ---------- layout ----------
 
 /** Rows in a card, with an optional title. */
-function Group({ title, children }: { title?: string; children: ReactNode }) {
+function Group({ title, action, children }: { title?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2.5">
-      {title && <h3 className="m-0 text-sm font-semibold">{title}</h3>}
+      {(title || action) && (
+        <div className="flex min-h-6 items-center justify-between gap-2">
+          {title && <h3 className="m-0 text-sm font-semibold">{title}</h3>}
+          {action}
+        </div>
+      )}
       <div className="flex flex-col divide-y rounded-xl border bg-card text-card-foreground">{children}</div>
     </section>
   );
@@ -405,12 +499,15 @@ function Row({
   description,
   htmlFor,
   below,
+  wide,
   children,
 }: {
   title: ReactNode;
   description?: ReactNode;
   htmlFor?: string;
   below?: boolean;
+  /** A wider control beside the name (two controls side by side). */
+  wide?: boolean;
   children?: ReactNode;
 }) {
   const Title = htmlFor ? "label" : "p";
@@ -422,7 +519,11 @@ function Row({
         </Title>
         {description && <p className="m-0 text-xs/relaxed text-muted-foreground">{description}</p>}
       </div>
-      {children && <div className={cn("flex min-w-0 items-center gap-2", below ? "w-full" : "w-64 max-w-full")}>{children}</div>}
+      {children && (
+        <div className={cn("flex min-w-0 items-center gap-2", below ? "w-full" : wide ? "w-88 max-w-full" : "w-64 max-w-full")}>
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -483,7 +584,7 @@ function CopyBox({ code, lang, label }: { code: string; lang: Lang; label: strin
   };
   return (
     <div className="flex w-full min-w-0 items-start gap-2 rounded-md bg-muted py-1.5 pr-1.5 pl-2.5">
-      <Code code={code} lang={lang} className="min-w-0 flex-1 py-0.5 text-2xs/relaxed wrap-anywhere whitespace-pre-wrap select-all" />
+      <Code code={code} lang={lang} className="min-w-0 flex-1 py-0.5 text-code/relaxed wrap-anywhere whitespace-pre-wrap select-all" />
       <Button variant="ghost" size="sm" aria-label={`Copy ${label}`} title={`Copy ${label}`} onClick={() => void copy()}>
         {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
         {copied ? "Copied" : "Copy"}

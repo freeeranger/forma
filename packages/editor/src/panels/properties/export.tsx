@@ -121,7 +121,7 @@ export function ExportSection({ ids }: { ids: string[] }) {
         {missingChromium && (
           <Note className="flex flex-col gap-1">
             Export renders with headless Chromium. Install it once, then try again:
-            <Code code={INSTALL} lang="shell" className="text-2xs" />
+            <Code code={INSTALL} lang="shell" className="text-code" />
           </Note>
         )}
       </Section>

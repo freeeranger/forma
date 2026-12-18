@@ -40,9 +40,13 @@
   /* The desktop app's title bar on Windows and Linux (the window buttons beside it are drawn in the same
      color: packages/desktop/src/windows.ts). */
   --of-titlebar: #f3f3f4;
-  /* Generic families only: a design's @font-face can't redefine them. */
+  /* The interface's fonts. Settings › Appearance can name a family for each (lib/fonts.ts sets these on <html>,
+     the family first, then these generic ones), make its text larger or smaller (the type scale below is
+     multiplied by --of-text-scale), and set code's size. */
   --of-font: system-ui, ui-sans-serif, sans-serif;
   --of-mono: ui-monospace, monospace;
+  --of-text-scale: 1;
+  --of-code-size: 11px;
   /* The AI's color is the app's one accent. */
   --of-ai: var(--of-accent-text);
   --of-ai-soft: var(--of-accent-soft);
@@ -144,20 +148,23 @@ html[data-theme="dark"] {
   --radius-xl: 12px;
   --radius-2xl: 16px;
 
-  --text-3xs: 10px;
-  --text-3xs--line-height: 14px;
-  --text-2xs: 11px;
-  --text-2xs--line-height: 16px;
-  --text-xs: 12px;
-  --text-xs--line-height: 16px;
-  --text-sm: 13px;
-  --text-sm--line-height: 20px;
-  --text-base: 14px;
-  --text-base--line-height: 20px;
-  --text-lg: 15px;
-  --text-lg--line-height: 22px;
-  --text-xl: 18px;
-  --text-xl--line-height: 26px;
+  --text-3xs: round(calc(10px * var(--of-text-scale)), 1px);
+  --text-3xs--line-height: round(calc(14px * var(--of-text-scale)), 1px);
+  --text-2xs: round(calc(11px * var(--of-text-scale)), 1px);
+  --text-2xs--line-height: round(calc(16px * var(--of-text-scale)), 1px);
+  --text-xs: round(calc(12px * var(--of-text-scale)), 1px);
+  --text-xs--line-height: round(calc(16px * var(--of-text-scale)), 1px);
+  --text-sm: round(calc(13px * var(--of-text-scale)), 1px);
+  --text-sm--line-height: round(calc(20px * var(--of-text-scale)), 1px);
+  --text-base: round(calc(14px * var(--of-text-scale)), 1px);
+  --text-base--line-height: round(calc(20px * var(--of-text-scale)), 1px);
+  --text-lg: round(calc(15px * var(--of-text-scale)), 1px);
+  --text-lg--line-height: round(calc(22px * var(--of-text-scale)), 1px);
+  --text-xl: round(calc(18px * var(--of-text-scale)), 1px);
+  --text-xl--line-height: round(calc(26px * var(--of-text-scale)), 1px);
+  /* Code: its own size (Settings › Appearance), not the interface's. */
+  --text-code: var(--of-code-size);
+  --text-code--line-height: round(calc(var(--of-code-size) * 1.45), 1px);
 }
 
 @layer base {
@@ -173,7 +180,7 @@ html[data-theme="dark"] {
     margin: 0;
   }
   body {
-    font: 12px / 1.4 var(--of-font);
+    font: var(--text-xs) / 1.4 var(--of-font);
     color: var(--of-text);
     background: var(--of-bg);
     -webkit-font-smoothing: antialiased;
@@ -215,7 +222,11 @@ html[data-theme="dark"] {
   }
   code {
     font-family: var(--of-mono);
-    font-size: 11px;
+    font-size: var(--text-2xs);
+  }
+  /* A block of code: the size its <pre> gives it (text-code). */
+  pre code {
+    font-size: inherit;
   }
   ::placeholder {
     color: var(--of-muted);

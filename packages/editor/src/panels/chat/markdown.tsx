@@ -72,7 +72,7 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
       </div>
       <pre
         tabIndex={0}
-        className="m-0 max-h-90 overflow-auto px-3 py-2.5 font-mono text-2xs/[1.6] whitespace-pre outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        className="m-0 max-h-90 overflow-auto px-3 py-2.5 font-mono text-code/[1.6] whitespace-pre outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
         <Code code={code} lang={langOf(lang)} />
       </pre>

@@ -29,6 +29,7 @@ import { rightShown, setPanels, useEditor, type Panels } from "../state/store";
 import { Toast } from "./Toast";
 import { TooltipHost } from "../ui/Tooltip";
 import { clampToLimits, Dock } from "../ui/Dock";
+import { textScale } from "../lib/fonts";
 import { ContextMenuHost } from "../ui/Menu";
 
 import { AgentBar } from "./AgentBar";
@@ -118,7 +119,7 @@ const EXPAND_FROM = 560;
 /** The canvas width if the left panel were fully open (docks at their set widths). */
 function canvasWithLeftOpen(s: ReturnType<typeof useEditor.getState>) {
   const p = s.panels;
-  const w = (which: "left" | "right" | "chat", open: boolean) => (open ? clampToLimits(which, p[`${which}Width`]) : 0);
+  const w = (which: "left" | "right" | "chat", open: boolean) => (open ? clampToLimits(which, p[`${which}Width`]) * textScale() : 0);
   return innerWidth - w("left", p.left) - w("right", rightShown(s)) - w("chat", s.chatOpen);
 }
 
