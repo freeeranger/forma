@@ -22,7 +22,15 @@ test("fonts: family and size for the interface and for code @browsers", async ({
   await code.fill("14");
   await code.press("Enter");
   await expect.poll(() => rootVar("--of-code-size")).toBe("14px");
-  await expect(dialog.locator("pre code")).toHaveCSS("font-size", "14px");
+  // Code text (the code panel, the chat) takes it.
+  const codeText = await page.evaluate(() => {
+    const el = Object.assign(document.createElement("span"), { className: "text-code" });
+    document.body.append(el);
+    const size = getComputedStyle(el).fontSize;
+    el.remove();
+    return size;
+  });
+  expect(codeText).toBe("14px");
 
   // A family: searched for, and picked (or typed, where the browser can't list them).
   await dialog.locator("#settings-font-code").click();

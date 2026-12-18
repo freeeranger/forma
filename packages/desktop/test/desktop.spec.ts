@@ -331,16 +331,16 @@ test("title bar: its menus, the theme and the interface scale", async () => {
   await page.keyboard.press("Enter");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
-  // Settings › Appearance: one step up the scale slider is 110%, in every window.
+  // Settings › Appearance: an interface scale of 110%, in every window.
   await page.keyboard.press("Control+,");
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Appearance" }).click();
   await expect(dialog.getByRole("radio", { name: "Light" })).toBeChecked();
-  const slider = dialog.getByRole("slider");
-  await expect(slider).toHaveAttribute("aria-valuetext", "100%");
-  await slider.focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(slider).toHaveAttribute("aria-valuetext", "110%");
+  const scale = dialog.getByLabel("Interface scale");
+  await expect(scale).toHaveAccessibleName("Interface scale: 100%");
+  await scale.click();
+  await page.getByRole("menuitemcheckbox", { name: "110%" }).click();
+  await expect(scale).toHaveAccessibleName("Interface scale: 110%");
   const zoom = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.webContents.getZoomFactor()));
   await expect.poll(zoom).toEqual([1.1]);
   await page.keyboard.press("Escape");
