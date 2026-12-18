@@ -5,6 +5,7 @@
 import { forwardRef } from "react";
 import { HugeiconsIcon, type HugeiconsProps, type IconSvgElement } from "@hugeicons/react";
 import {
+  AiMagicIcon,
   AlertCircleIcon,
   AlignEndHorizontalIcon,
   AlignEndVerticalIcon,
@@ -138,7 +139,6 @@ import {
   Share01Icon,
   SlidersHorizontalIcon,
   SmartphoneIcon,
-  SparkleIcon,
   SplineIcon,
   SquareArrowExpand01Icon,
   SquareCheckIcon,
@@ -339,7 +339,8 @@ export const Shapes = make(ShapesIcon, "Shapes");
 export const Share2 = make(Share01Icon, "Share2");
 export const SlidersHorizontal = make(SlidersHorizontalIcon, "SlidersHorizontal");
 export const Smartphone = make(SmartphoneIcon, "Smartphone");
-export const Sparkle = make(SparkleIcon, "Sparkle");
+/** The AI: a big sparkle and a small one. */
+export const Sparkle = make(AiMagicIcon, "Sparkle");
 export const Spline = make(SplineIcon, "Spline");
 export const Square = make(SquareIcon, "Square");
 export const SquareCheck = make(SquareCheckIcon, "SquareCheck");
