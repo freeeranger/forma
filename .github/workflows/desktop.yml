@@ -16,8 +16,9 @@ on:
         default: false
   push:
     tags: ["v*"]
-  schedule:
-    - cron: "0 3 * * *"
+  # Off while the repo is private (macOS runners bill 10x). Uncomment once it's public.
+  # schedule:
+  #   - cron: "0 3 * * *"
 
 concurrency:
   group: desktop-${{ github.ref }}
