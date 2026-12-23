@@ -115,7 +115,9 @@ jobs:
             packages/desktop/release/*.AppImage
             packages/desktop/release/*.deb
           if-no-files-found: error
-          retention-days: 14
+          # Only how the installers reach Publish, which deletes them once the release has them.
+          # A test build (no release) keeps them a day to download.
+          retention-days: 1
       - name: Upload the report
         if: failure()
         uses: actions/upload-artifact@v7
@@ -131,6 +133,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       KIND: ${{ needs.plan.outputs.kind }}
@@ -156,3 +159,7 @@ jobs:
           gh release create nightly installers/* --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
             --title "Forma nightly" \
             --notes "Forma $VERSION, built from $GITHUB_SHA on $(date -u +%F). Nightly builds come from main every night it changed, and can break."
+      - name: Delete the build artifacts (the release has the files)
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" -q '.artifacts[].id' |
+            xargs -r -I{} gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/{}"
