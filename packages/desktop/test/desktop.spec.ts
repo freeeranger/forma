@@ -388,12 +388,15 @@ test("updates: what each channel offers, how they install, kept after a restart"
   let page = await designWindow(app);
   let dialog = await updatesPage(page);
   await expect(dialog).toContainText(/Version \d+\.\d+\.\d+/);
-  await expect(dialog.getByRole("radio", { name: "Stable" })).toBeChecked();
+  // A nightly build starts on the nightly channel, a release on stable.
+  const nightlyBuild = (await app.evaluate(({ app }) => app.getVersion())).includes("-nightly");
+  await expect(dialog.getByRole("radio", { name: nightlyBuild ? "Nightly" : "Stable" })).toBeChecked();
   const mode = dialog.getByLabel("Install updates");
   await expect(mode).toHaveAccessibleName("Install updates: Automatically");
 
-  // Stable: its release.
-  await dialog.getByRole("button", { name: "Check now" }).click();
+  // Stable: its release. (Switching channel looks at once, so a nightly build just switches.)
+  if (nightlyBuild) await dialog.getByRole("radio", { name: "Stable" }).click();
+  else await dialog.getByRole("button", { name: "Check now" }).click();
   await expect(dialog).toContainText("9.0.0 is available");
   await expect(dialog).toContainText("This is a test build.");
   await expect(dialog.getByRole("button", { name: "Download" })).toBeVisible();
