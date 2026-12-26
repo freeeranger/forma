@@ -35,7 +35,10 @@ Installers for every system come from the **Desktop** workflow: run it from the 
 npm run apk -w @forma/android           # a build to try, in packages/android/app/build/outputs/apk/debug
 npm run test:unit -w @forma/android     # unit tests
 npm run test:device -w @forma/android   # the release build on a connected phone or emulator, against a server it starts
+npm run test:update -w @forma/android   # the published app updating itself, twice: publish two nightlies while it runs
 ```
+
+An emulator started with `-camera-back imagefile:<png>` can scan a code too: pass the same file with `npm run test:device -w @forma/android -- --camera <png>`.
 
 The editor and the app talk through `packages/editor/src/lib/app.ts` and `web/Bridge.kt`. The **Android** workflow runs all the tests on an emulator and keeps its screenshots.
 
