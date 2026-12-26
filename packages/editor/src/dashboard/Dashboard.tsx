@@ -1,8 +1,11 @@
-/** Hosted mode home: your files and files shared with you, sharing, connectors and settings. */
-import { type ReactNode, useEffect, useState } from "react";
-import { LogOut, Pencil, Plus, Share2, Trash2 } from "@/ui/icons";
+/**
+ * Hosted mode home: your files and the ones shared with you, as the desktop app's start window shows designs;
+ * for a team, how to connect an AI (a personal server has that, and its devices, in Settings).
+ */
+import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
+import { ExternalLink, LogOut, MoreHorizontal, Pencil, Plus, Share2, Trash2 } from "@/ui/icons";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
+import { Button, buttonVariants } from "@/ui/button";
 import { api, type ServerInfo } from "../lib/api";
 import { CopyRow } from "../dialogs/CopyRow";
 import { AskHost, confirmDialog, promptDialog } from "../dialogs/ask";
@@ -10,8 +13,11 @@ import { SettingsDialog } from "../dialogs/SettingsDialog";
 import { ShareDialog } from "../dialogs/ShareDialog";
 import { useEditor } from "../state/store";
 import { Toast } from "../app/Toast";
+import { relativeDate } from "../panels/chat/elements/history";
 import { BRAND, Mark, Wordmark } from "../ui/brand";
+import { ContextMenuHost, type MenuEntry, MenuButton, openContextMenu, tidy } from "../ui/Menu";
 import { TooltipHost } from "../ui/Tooltip";
+import { Empty } from "./Empty";
 import { Thumb } from "./Thumb";
 
 type FileView = {
@@ -26,14 +32,12 @@ type FileView = {
 };
 type Connection = { clientId: string; name: string };
 
-const ago = (t: number) => {
-  const s = (Date.now() - t) / 1000;
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  return new Date(t).toLocaleDateString();
-};
 const notify = (text: string) => useEditor.getState().notify(text);
+const copy = (text: string) =>
+  void navigator.clipboard.writeText(text).then(
+    () => notify("Copied"),
+    () => notify("Couldn't copy. Select the text and copy it instead."),
+  );
 const failed = (what: string) => (e: Error) => notify(`${what}: ${e.message}`);
 
 export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted" }> }) {
@@ -106,11 +110,6 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
     api(`/api/connections/${c.clientId}`, { method: "DELETE", global: true })
       .then(() => setConnections((all) => all.filter((x) => x.clientId !== c.clientId)))
       .catch(failed(`Couldn't disconnect ${c.name}`));
-  const copy = (text: string) =>
-    navigator.clipboard.writeText(text).then(
-      () => notify("Copied"),
-      () => notify("Couldn't copy. Select the text and copy it instead."),
-    );
 
   const mine = files?.filter((f) => f.isOwner) ?? [];
   const shared = files?.filter((f) => !f.isOwner) ?? [];
@@ -125,10 +124,10 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
   let body: ReactNode;
   if (error) {
     body = (
-      <div className={STATE} role="alert">
-        <p className="m-0 text-base font-semibold">Couldn't load your files</p>
+      <div className="flex flex-col items-center gap-1 px-4 py-16 text-center" role="alert">
+        <p className="m-0 font-semibold">Couldn't load your files</p>
         <p className="m-0 max-w-[46ch] text-muted-foreground">{error}</p>
-        <Button variant="outline" className="mt-2.5" onClick={load}>
+        <Button variant="secondary" className="mt-3" onClick={load}>
           Try again
         </Button>
       </div>
@@ -140,11 +139,11 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
           Loading files…
         </li>
         {[0, 1, 2].map((i) => (
-          <li key={i} className={cn(CARD, "is-skeleton")} aria-hidden="true">
-            <div className={cn(THUMB, "motion-safe:animate-pulse")} />
-            <div className="flex flex-col gap-2 px-3 pt-3 pb-3.5">
-              <span className="h-3 w-[55%] rounded-sm bg-muted" />
-              <span className="h-2.5 w-[35%] rounded-sm bg-muted" />
+          <li key={i} className="flex min-w-0 flex-col gap-2 motion-safe:animate-pulse" aria-hidden="true">
+            <div className={THUMB} />
+            <div className="flex flex-col gap-1.5 px-0.5 pt-0.5 pb-1">
+              <span className="h-2.5 w-3/5 rounded-sm bg-muted" />
+              <span className="h-2 w-2/5 rounded-sm bg-muted" />
             </div>
           </li>
         ))}
@@ -156,14 +155,11 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
         {mine.length > 0 ? (
           grid(mine)
         ) : (
-          <div className={STATE}>
-            <p className="m-0 text-base font-semibold">No files yet</p>
-            <p className="m-0 max-w-[46ch] text-muted-foreground">Start one with New file, or ask your AI to make one.</p>
-          </div>
+          <Empty layout="grid" title="No files yet" text="Start with New file, or ask your AI to make one." />
         )}
         {shared.length > 0 && (
           <>
-            <h2 className={H2}>Shared with you</h2>
+            <h2 className="m-0 mt-8 mb-3 text-sm font-semibold">Shared with you</h2>
             {grid(shared)}
           </>
         )}
@@ -172,57 +168,66 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
   }
 
   return (
-    <div className="h-full overflow-y-auto bg-background">
-      <header className="sticky top-0 z-5 flex h-12 items-center gap-2 border-b bg-background pr-3 pl-4">
+    <div className="flex h-full flex-col bg-background text-sm">
+      <header className="flex h-12 flex-none items-center gap-2 border-b pr-3 pl-5 max-sm:pr-2 max-sm:pl-4 pointer-coarse:h-14">
         <Mark className="size-6" />
-        <Wordmark className="h-3" />
-        <span className="flex-1" />
-        <Button variant="ghost" onClick={() => useEditor.getState().set({ dialog: "settings", settingsSection: null })}>
+        <Wordmark className="h-3 max-sm:hidden" />
+        <span className="mx-1.5 h-4 w-px bg-border" aria-hidden />
+        <h1 className="m-0 min-w-0 flex-1 truncate text-sm font-semibold">Files</h1>
+        <Button
+          variant="ghost"
+          className="pointer-coarse:h-9 pointer-coarse:px-3"
+          onClick={() => useEditor.getState().set({ dialog: "settings", settingsSection: null })}
+        >
           Settings
         </Button>
-        <span className="max-w-50 truncate text-muted-foreground max-sm:hidden">{info.user?.name}</span>
-        <form method="post" action="/logout" className="m-0">
-          <Button type="submit" variant="outline">
-            Sign out
-          </Button>
-        </form>
+        {/* On a personal server each device signs out from the list of devices (Settings). */}
+        {!info.personal && (
+          <>
+            <span className="max-w-50 truncate text-xs text-muted-foreground max-sm:hidden">{info.user?.name}</span>
+            <form method="post" action="/logout" className="m-0">
+              <Button type="submit" variant="outline" className="pointer-coarse:h-9 pointer-coarse:px-3">
+                Sign out
+              </Button>
+            </form>
+          </>
+        )}
+        <Button className="dash-new pointer-coarse:h-9 pointer-coarse:px-3" disabled={creating} onClick={() => void create()}>
+          <Plus aria-hidden /> New file
+        </Button>
       </header>
-      <main className="mx-auto w-full max-w-[1080px] px-4 pt-7 pb-14 text-sm max-sm:pt-5">
-        <div className="mb-4.5 flex items-center justify-between gap-3">
-          <h1 className="m-0 text-xl font-semibold tracking-tight">Files</h1>
-          <Button size="lg" className="dash-new" disabled={creating} onClick={() => void create()}>
-            <Plus aria-hidden /> New file
-          </Button>
-        </div>
+      <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 max-sm:p-4">
         {body}
-        <section className="mt-10 flex flex-col gap-2.5 rounded-xl border p-4">
-          <h2 className="m-0 text-base font-semibold">Connect your AI</h2>
-          <p className="m-0 max-w-[70ch] text-muted-foreground">
-            Add this URL as a custom connector in claude.ai, ChatGPT or any remote MCP client. It works on the file you have open (or ask it
-            to list and open files).
-          </p>
-          <CopyRow code={info.mcpUrl} onCopy={() => void copy(info.mcpUrl)} />
-          <p className="m-0 mt-1.5 text-muted-foreground">Claude Code</p>
-          <CopyRow
-            code={`claude mcp add --transport http forma ${info.mcpUrl}`}
-            onCopy={() => void copy(`claude mcp add --transport http forma ${info.mcpUrl}`)}
-          />
-          {connections.length > 0 && (
-            <>
-              <h3 className="m-0 mt-3 text-sm font-semibold">Connected apps</h3>
-              <ul className="m-0 flex list-none flex-col p-0">
-                {connections.map((c) => (
-                  <li key={c.clientId} className="flex min-h-10 items-center justify-between gap-2 border-b py-1.5 last:border-b-0">
-                    <span className="min-w-0 truncate">{c.name}</span>
-                    <Button variant="outline" size="sm" onClick={() => void disconnect(c)}>
-                      Disconnect
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </section>
+        {!info.personal && (
+          <section className="mt-12 flex max-w-180 flex-col gap-2.5 border-t pt-5">
+            <h2 className="m-0 text-sm font-semibold">Connect your AI</h2>
+            <p className="m-0 text-muted-foreground">
+              Add this URL as a custom connector in claude.ai, ChatGPT or any remote MCP client. It works on the file you have open (or ask
+              it to list and open files).
+            </p>
+            <CopyRow code={info.mcpUrl} onCopy={() => copy(info.mcpUrl)} />
+            <p className="m-0 mt-1.5 text-muted-foreground">Claude Code</p>
+            <CopyRow
+              code={`claude mcp add --transport http forma ${info.mcpUrl}`}
+              onCopy={() => copy(`claude mcp add --transport http forma ${info.mcpUrl}`)}
+            />
+            {connections.length > 0 && (
+              <>
+                <h3 className="m-0 mt-3 text-sm font-semibold">Connected apps</h3>
+                <ul className="m-0 flex list-none flex-col divide-y p-0">
+                  {connections.map((c) => (
+                    <li key={c.clientId} className="flex min-h-10 items-center justify-between gap-2 py-1.5">
+                      <span className="min-w-0 truncate">{c.name}</span>
+                      <Button variant="secondary" size="sm" aria-label={`Disconnect ${c.name}`} onClick={() => void disconnect(c)}>
+                        Disconnect
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
+        )}
       </main>
       {sharing && (
         <ShareDialog
@@ -235,6 +240,7 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
         />
       )}
       {dialog === "settings" && <SettingsDialog />}
+      <ContextMenuHost />
       <AskHost />
       <TooltipHost />
       <Toast />
@@ -242,12 +248,10 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
   );
 }
 
-const GRID = "m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4 p-0 max-sm:gap-3";
-const CARD = "dash-card group/card relative flex min-w-0 flex-col overflow-hidden rounded-xl border bg-background";
-const THUMB = "dash-thumb relative aspect-[16/10] overflow-hidden border-b bg-canvas";
-const STATE = "flex flex-col items-center gap-1.5 rounded-xl border border-dashed px-4 py-10 text-center";
-const H2 = "mt-8 mb-3 text-base font-semibold";
+const GRID = "m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-x-4 gap-y-5 p-0 max-sm:grid-cols-2 max-sm:gap-x-3";
+const THUMB = "dash-thumb aspect-4/3 rounded-lg border bg-canvas transition-[border-color] duration-100";
 
+/** A file as a card: its first frame, its name, and what to do with it in a menu (the ⋯ button, or a right-click). */
 function FileCard({
   f,
   onRename,
@@ -260,57 +264,64 @@ function FileCard({
   onRemove: (f: FileView) => void;
 }) {
   const meta = [f.isOwner ? "" : f.owner, f.role === "view" ? "View only" : ""].filter(Boolean);
+  const items = (): MenuEntry[] =>
+    tidy([
+      { label: "Open", icon: ExternalLink, run: () => location.assign(f.url) },
+      { label: "Share…", icon: Share2, run: () => onShare(f) },
+      f.role === "edit" && { label: "Rename…", icon: Pencil, run: () => onRename(f) },
+      "separator",
+      f.isOwner
+        ? { label: "Delete…", icon: Trash2, danger: true, run: () => onRemove(f) }
+        : { label: "Leave…", icon: LogOut, danger: true, run: () => onRemove(f) },
+    ]);
+  const contextMenu = (e: MouseEvent<HTMLElement>) => {
+    e.preventDefault();
+    const keyboard = !e.clientX && !e.clientY;
+    const r = e.currentTarget.getBoundingClientRect();
+    openContextMenu(keyboard ? { x: r.left + 24, y: r.top + 24 } : { x: e.clientX, y: e.clientY }, items(), f.name, keyboard);
+  };
   return (
-    <li
-      className={cn(
-        CARD,
-        "transition-[border-color,box-shadow] duration-100",
-        "hover:border-[color-mix(in_srgb,var(--of-text)_22%,var(--of-border))] hover:shadow-[0_2px_10px_rgb(0_0_0/0.06)]",
-        "has-[.dash-open:focus-visible]:outline-2 has-[.dash-open:focus-visible]:outline-offset-2 has-[.dash-open:focus-visible]:outline-ring",
-      )}
-    >
-      <Thumb className={THUMB} name={f.name} src={(w, h) => `/d/${f.id}/thumbnail?w=${w}&h=${h}&v=${f.updatedAt}`} />
-      <div className="flex min-w-0 flex-col gap-0.5 px-3 pt-2.5 pb-3">
+    <li className="dash-card group/card relative flex min-w-0 flex-col gap-2" onContextMenu={contextMenu}>
+      <Thumb
+        className={cn(
+          THUMB,
+          "group-hover/card:border-[color-mix(in_srgb,var(--of-text)_22%,var(--of-border))]",
+          "group-has-[.dash-open:focus-visible]/card:outline-2 group-has-[.dash-open:focus-visible]/card:outline-offset-2 group-has-[.dash-open:focus-visible]/card:outline-ring",
+        )}
+        name={f.name}
+        src={(w, h) => `/d/${f.id}/thumbnail?w=${w}&h=${h}&v=${f.updatedAt}`}
+      />
+      <div className="flex min-w-0 flex-col gap-0.5 px-0.5 pointer-coarse:pr-10">
         {/* Stretched over the whole card (::after), so the thumbnail opens the file too. */}
         <a
-          className="dash-open truncate font-semibold text-inherit no-underline outline-none after:absolute after:inset-0 after:z-1"
+          className="dash-open truncate font-medium text-inherit no-underline outline-none after:absolute after:inset-0 after:z-1"
           href={f.url}
           data-id={f.id}
+          title={f.name}
         >
           {f.name}
         </a>
         <span className="truncate text-xs text-muted-foreground">
           {meta.map((m) => `${m} · `)}
           <time dateTime={new Date(f.updatedAt).toISOString()} title={new Date(f.updatedAt).toLocaleString()}>
-            Edited {ago(f.updatedAt)}
+            Edited {relativeDate(f.updatedAt)}
           </time>
         </span>
       </div>
-      {/* Above the stretched link; shown on hover or focus (always on touch screens). */}
-      <div
+      <MenuButton
+        label={`More actions for ${f.name}`}
+        title="More"
+        items={items}
+        align="end"
         className={cn(
-          "dash-actions absolute top-2 right-2 z-2 flex gap-0.5 rounded-lg bg-background p-0.5 shadow-overlay",
-          "opacity-0 transition-opacity duration-100 group-focus-within/card:opacity-100 group-hover/card:opacity-100 [@media(hover:none)]:opacity-100",
+          buttonVariants({ variant: "ghost", size: "icon-sm" }),
+          "dash-more absolute top-2 right-2 z-2 bg-background opacity-0 shadow-overlay group-hover/card:opacity-100 hover:bg-background focus-visible:opacity-100 aria-expanded:opacity-100",
+          // Without hover it can't hide: beside the name instead, off the picture.
+          "pointer-coarse:top-auto pointer-coarse:-right-2 pointer-coarse:bottom-0 pointer-coarse:size-10 pointer-coarse:bg-transparent pointer-coarse:text-muted-foreground pointer-coarse:opacity-100 pointer-coarse:shadow-none",
         )}
       >
-        {f.role === "edit" && (
-          <Button variant="ghost" size="icon" aria-label={`Rename ${f.name}`} title="Rename" onClick={() => onRename(f)}>
-            <Pencil />
-          </Button>
-        )}
-        <Button variant="ghost" size="icon" aria-label={`Share ${f.name}`} title="Share" onClick={() => onShare(f)}>
-          <Share2 />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={`${f.isOwner ? "Delete" : "Leave"} ${f.name}`}
-          title={f.isOwner ? "Delete" : "Leave"}
-          onClick={() => onRemove(f)}
-        >
-          {f.isOwner ? <Trash2 /> : <LogOut />}
-        </Button>
-      </div>
+        <MoreHorizontal />
+      </MenuButton>
     </li>
   );
 }
