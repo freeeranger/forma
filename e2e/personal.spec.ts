@@ -5,7 +5,7 @@
  */
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { BrowserContext, Page } from "@playwright/test";
+import { type BrowserContext, devices, type Page } from "@playwright/test";
 import { check, eventually, expect, settle, test } from "./support/fixtures";
 import { cli, codeIn, start } from "./support/personal";
 import { freePort, scratchDir } from "./support/server";
@@ -176,6 +176,35 @@ test("personal server: pairing, Claude Code, devices", async ({ browser, out }) 
       await eventually(async () => (await remove.count()) === 0, "a removed device leaves the list");
       await eventually(() => phone.url().includes("/pair"), "…and what it has open is cut off", 8000);
       check((await phone.request.get(`${base}/api/files`)).status() === 401, "…and gets nothing more");
+    });
+
+    await test.step("a phone with the Android app", async () => {
+      const code = codeIn(cli(["pair", "--data", data]).text);
+      const phone = await newPage({ ...devices["Pixel 7"], colorScheme: "dark" });
+      await phone.goto(`${base}/pair/${code}`);
+      const link = await phone.getByRole("link", { name: "Open in the app" }).getAttribute("href");
+      check(
+        /^intent:\/\/pair\?link=/.test(link!) && link!.includes(encodeURIComponent(`${base}/pair/${code.replace("-", "")}`)),
+        "the link opens in the app",
+      );
+      await phone.screenshot({ path: join(out, "phone-open-in-app.png") });
+      await phone.goto(`${base}/pair/${code}?app=no`);
+      check((await phone.getByRole("link", { name: "Open in the app" }).count()) === 0, "…unless the phone came back without one");
+      await a.goto(`${base}/pair/${code}`);
+      check((await a.getByRole("link", { name: "Open in the app" }).count()) === 0, "computers don't get the link");
+      // As the app does it (packages/android, Connect.kt).
+      const paired = await fetch(`${base}/pair`, {
+        method: "POST",
+        body: new URLSearchParams({ code, device: "  Studio\nphone " }),
+        redirect: "manual",
+      });
+      check(paired.status === 303 && /design_session=/.test(paired.headers.get("set-cookie") ?? ""), "the app connects with the code");
+      const devicesPage = await openDevices(a);
+      check(await devicesPage.getByText("Studio phone").isVisible(), "…under the phone's own name");
+      const cookie = paired.headers.get("set-cookie")!.split(";")[0];
+      const out_ = await fetch(`${base}/logout`, { method: "POST", headers: { cookie }, redirect: "manual" });
+      check(out_.status === 303, "removing the server in the app ends its session");
+      check((await fetch(`${base}/api/files`, { headers: { cookie } })).status === 401, "…for good");
     });
 
     await test.step("other agents", async () => {

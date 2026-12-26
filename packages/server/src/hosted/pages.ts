@@ -62,6 +62,11 @@ button {
 }
 .actions button { margin-top: 0; }
 button.secondary { background: var(--bg); color: var(--text); border-color: var(--border); }
+a.button {
+  display: flex; align-items: center; justify-content: center; height: 44px; margin-top: -4px; border: 1px solid var(--border); border-radius: 6px;
+  color: var(--text); font-weight: 500; text-decoration: none;
+}
+a.button:active { translate: 0 1px; }
 button:active:not(:disabled) { translate: 0 1px; }
 button:disabled { opacity: 0.5; cursor: default; }
 button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -110,7 +115,12 @@ ${opts.allowSignup ? `<p class="alt">New here? <a href="/signup?next=${encodeURI
 }
 
 /** A personal server: a code signs this device in (hosted/pairing.ts). The code comes filled in from a link or QR code. */
-export function pairPage(opts: { next: string; code?: string; error?: string }): string {
+export function pairPage(opts: { next: string; code?: string; error?: string; app?: string }): string {
+  // `app`: the link, for the Android app (packages/android); without the app the phone comes back here.
+  const q = (s: string) => encodeURIComponent(s);
+  const open =
+    opts.app &&
+    `intent://pair?link=${q(opts.app)}#Intent;scheme=forma;package=dev.freeranger.forma;S.browser_fallback_url=${q(`${opts.app}?app=no`)};end`;
   return page(
     "Connect this device",
     `${head("Connect this device", opts.code && !opts.error ? "It gets your designs and the AI on your server." : "Enter the code your Forma server shows.")}
@@ -119,6 +129,7 @@ ${error(opts.error)}
 <input type="hidden" name="next" value="${esc(opts.next)}">
 <label>Code<input class="code" name="code" required maxlength="20" placeholder="ABCD-EFGH" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" value="${esc(opts.code ?? "")}"${opts.code && !opts.error ? "" : " autofocus"}${invalid(opts.error)}></label>
 <button>Connect</button></form>
+${open ? `<a class="button" href="${esc(open)}">Open in the app</a>` : ""}
 <p class="alt">No code? Run <code>forma pair</code> on the server, or open Settings › Devices where you're already connected.</p>`,
   );
 }

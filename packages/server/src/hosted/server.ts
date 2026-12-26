@@ -377,7 +377,10 @@ export async function startHosted(opts: HostedOptions) {
       const next = safeNext(req.query.next);
       if (sessionUser(req)) return void res.redirect(302, next);
       const code = req.params.code ? showCode(req.params.code) : undefined;
-      res.set("cache-control", "no-store").type("html").send(pairPage({ next, code }));
+      // On an Android phone the link can go to the app instead. (`app=no`: it isn't there, the phone came back.)
+      const android = /Android/.test(req.headers["user-agent"] ?? "") && req.query.app !== "no";
+      const app = code && android ? pairUrl(publicUrl, code) : undefined;
+      res.set("cache-control", "no-store").type("html").send(pairPage({ next, code, app }));
     });
     // A click, not just opening the link: a chat app previewing the link would use the code up.
     app.post("/pair", limiter, form, async (req, res) => {
@@ -388,7 +391,12 @@ export async function startHosted(opts: HostedOptions) {
           .status(401)
           .type("html")
           .send(pairPage({ next, code, error: `That code doesn't work. Codes work once, for ${CODE_MINUTES} minutes.` }));
-      const token = await db.createSession(owner.id, DEVICE_DAYS, deviceName(req.headers["user-agent"]));
+      // The Android app says which phone it's on; a browser only what its User-Agent tells.
+      const name = String(req.body.device ?? "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 60);
+      const token = await db.createSession(owner.id, DEVICE_DAYS, name || deviceName(req.headers["user-agent"]));
       res.setHeader("set-cookie", `${SESSION}=${token}; ${cookieFlags}; Max-Age=${DEVICE_DAYS * 86400}`);
       res.redirect(303, next);
     });
