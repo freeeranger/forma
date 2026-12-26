@@ -23,5 +23,5 @@
 - **Import**: capture a live web page into editable layers, with its tablet and phone layouts and its hover, pressed and focus looks (its web fonts are copied into the design, so they keep working), or import a Figma file (pages, auto layout, text, images, vectors, components).
 - **Version history**: named versions and autosaves; restore any of them.
 - **Plugins**: small web apps that extend the editor through a sandboxed API. Two come built in (contrast checker, placeholder content); see [Plugins](plugins.md).
-- **Your own server (optional)**: `forma serve --personal` keeps your designs and Claude Code on one computer, for your phone and other computers to use. Devices connect with a QR code. See [Hosting](hosting.md#your-own-server).
+- **Your own server (optional)**: `forma serve --personal` keeps your designs and Claude Code on one computer, for your phone and other computers to use. Devices connect with a QR code. The editor has its own layout for phones, and there's an [Android app](hosting.md#the-android-app) that tells you when the AI is done. See [Hosting](hosting.md#your-own-server).
 - **Hosting for teams (optional)**: `forma serve` adds accounts, shared files, share links, live cursors and selections, and a remote MCP endpoint with OAuth so claude.ai and ChatGPT can connect as connectors. See [Hosting](hosting.md).

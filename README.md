@@ -36,6 +36,10 @@ Forma runs on Linux, macOS, Windows and the web. It's free and open source. Get 
 
 The app keeps itself up to date. In Settings › Updates you can switch to nightly builds, or have it ask before it installs anything.
 
+### On your phone
+
+[Run Forma on a computer that stays on](docs/hosting.md#your-own-server) and use your designs and its AI from your phone, in the browser or the [Android app](docs/hosting.md#the-android-app).
+
 ## Docs
 
 - [Using Forma](docs/guide.md)

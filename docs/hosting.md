@@ -10,7 +10,9 @@ Two ways to run Forma on a server: [your own](#your-own-server), for you and you
 forma serve --personal --tailscale
 ```
 
-It prints a QR code. Scan it with your phone and press Connect. To add more devices, open Settings › Devices, or run `forma pair` on the server. Codes work once, for ten minutes. A device stays connected for a year; remove it in Settings › Devices and it's cut off right away.
+It prints a QR code. Scan it with your phone's camera and press Connect, or with [the Android app](#the-android-app). To add more devices, open Settings › Devices, or run `forma pair` on the server. Codes work once, for ten minutes. A device stays connected for a year; remove it in Settings › Devices and it's cut off right away.
+
+On a phone the editor has a layout of its own: look around, ask the AI, comment, and change colors, sizes and text. A reply goes on when you lock the phone or lose the connection, and every device shows the same chats.
 
 The chat runs the server's `claude`, so install Claude Code there and sign in once. It can only change the design. Start the server with `--full-access` if you also want to be able to give it the server's files and commands (Settings › AI chat › Access): then every connected device can use them.
 
@@ -26,6 +28,14 @@ The chat runs the server's `claude`, so install Claude Code there and sign in on
 Without Tailscale, put your own HTTPS proxy in front and set `--public-url`, as for a team.
 
 View links work without a code, for anyone who can reach the server. Nobody but you can edit or use the chat.
+
+### The Android app
+
+It's the same editor, plus what a page in a browser can't do: it scans the server's code, keeps several servers, tells you when the AI is done or needs an answer, takes pictures shared from other apps, and lets you dictate. It needs Android 12 or later.
+
+Get the [nightly build](https://apps.t.freeranger.dev/forma-nightly.apk) and open it on the phone; Android asks once to allow installing it. After that the app updates itself (Settings › Updates).
+
+With `--tailscale`, the phone needs the Tailscale app, turned on and signed in to the same network.
 
 ### Keep it running
 
@@ -101,6 +111,7 @@ data/
   oauth.json            OAuth clients, and codes and tokens (hashes only)
   files/<id>.forma/    each file: the same folder format as local designs
   users/<id>/settings.json   each person's AI and Figma keys (mode 600)
+  users/<id>/chats/     their chats with the AI, by file
 ```
 
 Back up the data directory. Each file folder can be copied out and opened locally with `forma <folder>`.

@@ -27,6 +27,20 @@ npm run desktop:dist   # installers for this computer in packages/desktop/releas
 
 Installers for every system come from the **Desktop** workflow: run it from the Actions tab for test builds, or push a tag matching `packages/desktop/package.json` (e.g. `v0.3.2`) to publish a release. Every night that `main` changed, it also publishes the `nightly` pre-release, versioned as the next patch (`0.3.3-nightly.<run>`). Each release carries `forma-update.json` (its installers with their sizes and SHA-512), which the app's updater reads: `packages/desktop/src/updates.ts`.
 
+## Android app
+
+`packages/android` is a small Kotlin app around the editor that a server serves. It needs JDK 21 and the Android SDK (`ANDROID_HOME`, or `sdk.dir` in `packages/android/local.properties`).
+
+```sh
+npm run apk -w @forma/android           # a build to try, in packages/android/app/build/outputs/apk/debug
+npm run test:unit -w @forma/android     # unit tests
+npm run test:device -w @forma/android   # the release build on a connected phone or emulator, against a server it starts
+```
+
+The editor and the app talk through `packages/editor/src/lib/app.ts` and `web/Bridge.kt`. The **Android** workflow runs all the tests on an emulator and keeps its screenshots.
+
+`npm run nightly -w @forma/android` publishes what's committed to the Nightly channel, and `npm run release -w @forma/android` to Stable. Both only work on the computer that has the signing key and the update server; a build made anywhere else doesn't update itself. The version is the desktop app's, and the number Android compares counts the commits.
+
 ## Commands
 
 ```sh
@@ -68,6 +82,7 @@ npx tsx packages/server/scripts/eval-agent.ts <out-dir> [task …]   # real Clau
 | `packages/server` (`@freeeranger/forma` on npm) | CLI, file store and watcher, live sync and presence, tools, MCP server, built-in chat, renderer, URL capture, versions, plugins, hosted mode                                                       |
 | `packages/editor`                               | The canvas editor and hosted dashboard (React + Vite): `app/` (shell, floating toolbar, main menu, shortcuts), `canvas/`, `panels/`, `state/` (store, doc sync, change topics), `commands/`, `ui/` |
 | `packages/desktop`                              | The desktop app (Electron): one Forma server for every open design, a window per design, the start window, menus, recent designs, installers                                                       |
+| `packages/android`                              | The Android app (Kotlin): your server's editor in a web view, with scanning, notifications, sharing, dictation and its own updates                                                                 |
 | `e2e`                                           | End-to-end tests (Playwright Test), each against a fresh Forma server                                                                                                                              |
 
 See [ROADMAP.md](../ROADMAP.md) for what's done.
