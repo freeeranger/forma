@@ -11,6 +11,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { BrowserContext } from "@playwright/test";
 import { check, eventually, settle, test } from "./support/fixtures";
+import { linkTo } from "./support/link";
 import { startServer, type DesignServer } from "./support/server";
 
 const frames = (dir: string) =>
@@ -100,6 +101,11 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
         "the turn finishes",
       );
     const lastReply = () => chat.locator(".chat-msg.is-assistant").last();
+    /** The chats as the server keeps them, in the config folder. */
+    const transcripts = () =>
+      readdirSync(join(a.config, "chats"), { recursive: true, encoding: "utf8" })
+        .filter((f) => f.endsWith(".json") && !f.endsWith(".model.json"))
+        .map((f) => readFileSync(join(a.config, "chats", f), "utf8"));
 
     await test.step("a turn from the empty canvas", async () => {
       // Start from the empty canvas: its prompt goes to the chat.
@@ -249,10 +255,10 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
         "the message shows its images as thumbnails; the composer is empty again",
       );
       await idle();
-      const stored = await page.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith("forma-chats:"))?.[1] ?? "");
+      const [transcript] = transcripts();
       check(
-        stored.includes("data:image/webp") && stored.length < 60_000,
-        `only small thumbnails are kept in the transcript (${stored.length} characters stored)`,
+        transcript?.includes("data:image/webp") && transcript.length < 60_000,
+        `only small thumbnails are kept in the transcript (${transcript?.length} characters stored)`,
       );
       check(
         !frames(a.design).includes("data:image") && !existsSync(join(a.design, "assets")),
@@ -311,9 +317,64 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
       await page.getByRole("button", { name: "AI chat" }).click();
       await soon(async () => (await chat.locator(".chat-msg.is-user").count()) === 3, "the open conversation survives a reload");
       check(
-        (await chat.getByRole("button", { name: "Try again" }).count()) === 0,
-        "after a reload, a reply whose images are gone isn't offered again (only thumbnails were kept)",
+        (await chat.getByRole("button", { name: "Try again" }).count()) === 1,
+        "…and its reply can still be tried again (the server has its images)",
       );
+    });
+
+    await test.step("a reply outlives the page, and shows on another device", async () => {
+      await chat.getByLabel("Message").fill("STEER this one");
+      await chat.getByLabel("Message").press("Enter");
+      await soon(async () => /On it/.test((await lastReply().textContent()) ?? ""), "a reply is under way");
+      const link = await linkTo(a.url);
+      const other = await open(link.url);
+      await page.reload();
+      await page.waitForSelector(".status.is-on");
+      await page.getByRole("button", { name: "AI chat" }).click();
+      await soon(async () => (await chat.getByRole("button", { name: "Stop" }).count()) === 1, "after a reload it's still going");
+      const there = other.locator(".chat-panel");
+      await soon(async () => (await there.getByRole("button", { name: "Stop" }).count()) === 1, "another device shows it too");
+      await there.getByLabel("Message").fill("From the other one");
+      await there.getByLabel("Message").press("Enter");
+      for (const [where, panel] of [
+        ["here", chat],
+        ["there", there],
+      ] as const)
+        await soon(
+          async () =>
+            /Read while working: From the other one\./.test((await panel.locator(".chat-msg.is-assistant").last().textContent()) ?? ""),
+          `the other device steers it, and the reply finishes (${where})`,
+        );
+      await idle();
+      // No network for a moment (a phone in a lift): the reply goes on, and the editor catches up.
+      await there.getByLabel("Message").fill("STEER again");
+      await there.getByLabel("Message").press("Enter");
+      await soon(async () => (await chat.getByRole("button", { name: "Stop" }).count()) === 1, "(a reply is under way)");
+      link.cut();
+      await other.waitForSelector(".status:not(.is-on)");
+      await chat.getByLabel("Message").fill("Meanwhile");
+      await chat.getByLabel("Message").press("Enter");
+      await idle();
+      check(!/Meanwhile/.test((await there.textContent()) ?? ""), "(it's really cut off)");
+      link.mend();
+      await other.evaluate(() => dispatchEvent(new Event("online")));
+      await other.waitForSelector(".status.is-on");
+      await soon(
+        async () =>
+          /Read while working: Meanwhile\./.test((await there.locator(".chat-msg.is-assistant").last().textContent()) ?? "") &&
+          (await there.getByRole("button", { name: "Stop" }).count()) === 0,
+        "back online, the device catches up with the finished reply",
+      );
+      // A reply started there shows here.
+      await there.getByLabel("Message").fill("SHOW-ARGS over there");
+      await there.getByLabel("Message").press("Enter");
+      await soon(
+        async () => (await chat.locator(".chat-msg.is-user", { hasText: "SHOW-ARGS over there" }).count()) === 1,
+        "a message sent there shows here",
+      );
+      await idle();
+      await other.context().close();
+      await link.close();
     });
 
     await test.step("errors and Undo AI", async () => {
@@ -459,7 +520,9 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
       await page.locator(".chat-input").screenshot({ path: join(out, "claude-code-queue.png") });
       await box.press("Enter");
       // (The fake CLI answers at once, and the queued message follows: look at the steered reply itself.)
-      const steeredReply = chat.locator(".chat-msg.is-assistant", { has: page.locator(".chat-msg.is-steer") });
+      const steeredReply = chat.locator(".chat-msg.is-assistant", {
+        has: page.locator(".chat-msg.is-steer", { hasText: "Keep the borders" }),
+      });
       const steered = steeredReply.locator(".chat-msg.is-steer");
       await soon(async () => (await steered.count()) === 1, "Enter steers: the message shows in the reply under way");
       await soon(

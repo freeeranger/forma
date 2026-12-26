@@ -233,8 +233,17 @@ test("designs: back to the start window, rename, duplicate, move to the trash, c
   });
   await client.close();
   await expect.poll(() => labels(page)).toEqual(["Home"]);
-  // Something the editor keeps per design in the browser, by its address.
-  await page.evaluate(() => localStorage.setItem(`forma-chats:${location.pathname}`, "kept"));
+  // Something the editor keeps per design in the browser, by its address; and a chat, which the app keeps.
+  await page.evaluate(() => localStorage.setItem(`forma-test:${location.pathname}`, "kept"));
+  const chats = [{ id: "kept-chat", at: Date.now(), items: [{ id: "a", role: "user", text: "Make it warmer" }] }];
+  expect(
+    await page.evaluate(
+      async (body) =>
+        (await fetch(`${location.pathname}api/chats/import`, { method: "POST", headers: { "content-type": "application/json" }, body }))
+          .status,
+      JSON.stringify({ chats }),
+    ),
+  ).toBeLessThan(300);
   const oldPath = new URL(page.url()).pathname;
 
   // All designs: the start window, with the design still open.
@@ -252,7 +261,8 @@ test("designs: back to the start window, rename, duplicate, move to the trash, c
   expect(new URL(page.url()).pathname).not.toBe(oldPath);
   await expect.poll(() => labels(page)).toEqual(["Home"]);
   await expect(page.getByRole("button", { name: /, (main|design) menu$/ }).first()).toHaveAccessibleName(/^Final, /);
-  expect(await page.evaluate(() => localStorage.getItem(`forma-chats:${location.pathname}`))).toBe("kept");
+  expect(await page.evaluate(() => localStorage.getItem(`forma-test:${location.pathname}`))).toBe("kept");
+  expect(await page.evaluate(async () => await (await fetch(`${location.pathname}api/chats`)).text())).toContain("Make it warmer");
   await expect(start.locator(".start-open")).toHaveText(["Final"]);
 
   // A name that can't be a folder name is caught in the dialog.
