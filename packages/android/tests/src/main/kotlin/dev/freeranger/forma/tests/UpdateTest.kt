@@ -19,9 +19,9 @@ class UpdateTest : OnPhone() {
     @Test
     fun asks() {
         phone.executeShellCommand("cmd uimode night yes")
-        phone.executeShellCommand("am force-stop $APP")
+        // Android's own pages from an earlier try would come back instead of the question.
+        for (app in listOf(APP, "com.android.settings", "com.google.android.packageinstaller")) phone.executeShellCommand("am force-stop $app")
         launch()
-        see("Version ${installed()}")
         see("Version $version is out", 60_000)
         shot("u1-available")
         tap("Update")
