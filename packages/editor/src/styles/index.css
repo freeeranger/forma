@@ -224,6 +224,20 @@ html[data-phone] {
     -webkit-font-smoothing: antialiased;
     overflow: hidden;
   }
+  /* A phone's layout goes under the status bar itself. The usual one, on a tablet, stays clear of it. */
+  html:not([data-phone]) {
+    & body {
+      /* For what's fixed to the bottom of the screen. */
+      --below: var(--safe-bottom);
+      padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+    }
+    & #root {
+      --safe-top: 0px;
+      --safe-right: 0px;
+      --safe-bottom: 0px;
+      --safe-left: 0px;
+    }
+  }
   /* Thin scrollbars in the theme's colours, not the platform's grey bars with arrow buttons. */
   * {
     scrollbar-width: thin;

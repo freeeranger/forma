@@ -25,7 +25,7 @@ export function Toast() {
   return (
     <div
       // `toast`: a test hook. Inverted colors, so it reads as a message over any canvas.
-      className="toast fixed bottom-20 phone:bottom-[calc(max(var(--covered,0px),var(--safe-bottom))+(--spacing(2.5)))] left-1/2 z-90 flex max-w-[min(520px,calc(100%-32px))] -translate-x-1/2 items-center gap-2 rounded-lg bg-foreground py-1.5 pr-1.5 pl-3.5 text-xs text-background shadow-overlay animate-in fade-in-0 slide-in-from-bottom-2 duration-150 motion-reduce:animate-none"
+      className="toast fixed bottom-[calc(--spacing(20)+var(--below,0px))] phone:bottom-[calc(max(var(--covered,0px),var(--safe-bottom))+(--spacing(2.5)))] left-1/2 z-90 flex max-w-[min(520px,calc(100%-32px))] -translate-x-1/2 items-center gap-2 rounded-lg bg-foreground py-1.5 pr-1.5 pl-3.5 text-xs text-background shadow-overlay animate-in fade-in-0 slide-in-from-bottom-2 duration-150 motion-reduce:animate-none"
       role="status"
       onPointerEnter={() => setHeld(true)}
       onPointerLeave={() => setHeld(false)}

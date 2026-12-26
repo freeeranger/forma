@@ -34,10 +34,11 @@
         android:usesCleartextTraffic="true"
         tools:targetApi="37">
 
-        <!-- It handles its own changes: starting the activity again would load the page again. -->
+        <!-- It handles its own changes: starting the activity again would load the page again. Not the screen's
+             density: a web view keeps the scale it started with, so the page would be cut off. -->
         <activity
             android:name=".MainActivity"
-            android:configChanges="colorMode|density|fontScale|fontWeightAdjustment|grammaticalGender|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"
+            android:configChanges="colorMode|fontScale|fontWeightAdjustment|grammaticalGender|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
