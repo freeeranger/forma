@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Forma</string>
+    <string name="share_target">Add to Forma</string>
+    <string name="pick_design">Open a design to add the picture</string>
+    <string name="unreadable_picture">Can\'t read that picture</string>
+    <string name="nothing_opens">Nothing on this phone opens that</string>
+    <string name="channel_done">AI replies</string>
+    <string name="channel_working">While the AI works</string>
+</resources>

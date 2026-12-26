@@ -11,6 +11,7 @@
  * (steering), echoes it back like --replay-user-messages, and replies with what it read.
  * A message sent with a selection ("[Scope: …]") edits the selected layer, draws a new frame, then edits
  * another existing frame, and says whether each tool result warned about leaving the selection.
+ * "SLOWLY" takes its time (40s) before it does anything.
  * "SHOW-ARGS" replies with how it was started (access: permission mode, prompt tool, tools, turn limit,
  * working folder). "RUN-COMMAND" runs a Bash command, asking first through --permission-prompt-tool
  * (the design server's permission tool) like the real one, and says whether it was allowed.
@@ -107,6 +108,9 @@ if (prompt.includes("STEER")) {
   const texts = read.map((m) => m.message.content.find((b) => b.type === "text").text.split("\n").pop());
   finish(texts.length ? `Read while working: ${texts.join(" / ")}.` : "Nothing came.");
 }
+
+// Long enough to go and do something else.
+if (prompt.includes("SLOWLY")) await new Promise((resolve) => setTimeout(resolve, 40_000));
 
 if (prompt.includes("SHOW-ARGS")) {
   const tools = args.includes("--tools") ? `"${flag("--tools")}"` : "all";

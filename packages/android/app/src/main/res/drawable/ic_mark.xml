@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- In the status bar. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:scaleX="0.1"
+        android:scaleY="0.1"
+        android:translateX="3.6"
+        android:translateY="2.8">
+        <path android:fillColor="#ffffff" android:pathData="M14 0H154A14 14 0 0 1 168 14V48A14 14 0 0 1 154 62H75A7 7 0 0 0 68 69V170A14 14 0 0 1 54 184H14A14 14 0 0 1 0 170V14A14 14 0 0 1 14 0Z" />
+        <path android:fillColor="#ffffff" android:pathData="M76 109A39 39 0 1 1 154 109A39 39 0 1 1 76 109Z" />
+    </group>
+</vector>

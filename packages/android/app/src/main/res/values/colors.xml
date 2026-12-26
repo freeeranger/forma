@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The editor's own (packages/editor/src/styles/index.css). -->
+<resources>
+    <color name="background">#ffffff</color>
+    <color name="text">#1e1e1e</color>
+    <color name="brand">#3391f5</color>
+    <color name="ink">#18181c</color>
+</resources>

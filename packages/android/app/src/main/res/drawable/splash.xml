@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the app opens on, and what covers the page while it loads (ui/Cover.kt draws the same). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <group
+        android:scaleX="0.3913"
+        android:scaleY="0.3913"
+        android:translateX="111.1"
+        android:translateY="108">
+        <path android:fillColor="@color/text" android:pathData="M14 0H154A14 14 0 0 1 168 14V48A14 14 0 0 1 154 62H75A7 7 0 0 0 68 69V170A14 14 0 0 1 54 184H14A14 14 0 0 1 0 170V14A14 14 0 0 1 14 0Z" />
+        <path android:fillColor="@color/brand" android:pathData="M76 109A39 39 0 1 1 154 109A39 39 0 1 1 76 109Z" />
+    </group>
+</vector>

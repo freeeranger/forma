@@ -1,0 +1,282 @@
+package dev.freeranger.forma.tests
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.provider.MediaStore
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Until
+import java.net.URL
+import java.util.regex.Pattern
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.FixMethodOrder
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
+import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
+
+/**
+ * The app against a real server (scripts/e2e.mjs starts it, with the fake Claude Code), one step after the other:
+ * connecting, a design, a reply that comes while you're somewhere else, a shared picture, no connection.
+ */
+@RunWith(AndroidJUnit4::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
+class AppTest : OnPhone() {
+    /** Each step starts where the last one ended: after one that failed the others say nothing. */
+    @get:Rule
+    val steps = object : TestWatcher() {
+        override fun failed(e: Throwable, step: Description) {
+            lost = true
+        }
+    }
+
+    @Before
+    fun before() = assumeTrue(!lost)
+
+    private val address get() = arguments.getString("address")!!
+
+    /** Has the computer the server runs on do something: "code" (a new one), "stop", "start". */
+    private fun ask(what: String) = URL("http://${arguments.getString("helper")}/$what").readText()
+
+    @Test
+    fun a_firstStart() {
+        phone.executeShellCommand("pm clear $APP")
+        phone.executeShellCommand("cmd uimode night yes")
+        launch()
+        see("Connect to your server")
+        see("Scan code")
+        shot("01-welcome-dark")
+        phone.executeShellCommand("cmd uimode night no")
+        pause(800)
+        see("Connect to your server")
+        shot("02-welcome-light")
+        phone.executeShellCommand("cmd uimode night yes")
+        pause(800)
+    }
+
+    @Test
+    fun b_connectByAddress() {
+        tap("Enter an address")
+        field(0).text = address
+        field(1).text = "ABCD-2345"
+        shot("03-address")
+        tap("Connect")
+        see(Pattern.compile("That code doesn't work.*"))
+        shot("04-wrong-code")
+        field(1).text = ask("code").lowercase()
+        tap("Connect")
+        see("Designs", 40_000)
+        pause(1_500)
+        shot("05-designs")
+    }
+
+    @Test
+    fun c_servers() {
+        tap(Pattern.compile("Connected to .*Switch server"))
+        see("Servers")
+        see("Connected")
+        shot("06-servers")
+        phone.pressBack()
+        see("Designs")
+    }
+
+    @Test
+    fun d_scan() {
+        tap(Pattern.compile("Connected to .*Switch server"))
+        tap("Scan code")
+        allow("While using the app")
+        see(Pattern.compile("Point it at the code.*|The camera can't be used.*"))
+        pause(2_500)
+        shot("07-scan")
+        phone.pressBack()
+        see("Servers")
+        phone.pressBack()
+        see("Designs")
+    }
+
+    @Test
+    fun e_newDesign() {
+        tap("New design")
+        val name = see(By.clazz("android.widget.EditText"))
+        name.text = "Pocket app"
+        shot("08-new-design")
+        tap("Create")
+        see(Pattern.compile("Ask .*|Describe .*"), 30_000)
+        pause(1_500)
+        shot("09-design")
+    }
+
+    @Test
+    fun f_replyWhileAway() {
+        tap(Pattern.compile("Ask .*|Describe .*"))
+        tap("Use Claude Code")
+        val message = see(By.clazz("android.widget.EditText"), 15_000)
+        message.click()
+        pause(1_200)
+        shot("10-chat-keyboard")
+        message.text = "Make a frame SLOWLY"
+        tap("Send")
+        // Android asks whether the app may notify.
+        allow("Allow")
+        pause(800)
+        shot("11-chat-working")
+        phone.pressHome()
+        phone.openNotification()
+        see(Pattern.compile("The AI is working on Pocket app"), 20_000)
+        shot("12-notification-working")
+        val done = see(Pattern.compile("(?s).*Made a \\**frame.*"), 60_000)
+        shot("13-notification-done")
+        done.click()
+        see(Pattern.compile("Made a .*|.*frame.* for you.*"), 30_000)
+        pause(800)
+        shot("14-chat-answered")
+        assertNotNull("the app is in front", phone.wait(Until.hasObject(By.pkg(APP)), 5_000))
+    }
+
+    @Test
+    fun g_backButton() {
+        phone.pressBack()
+        see(Pattern.compile("Ask .*|Describe .*"))
+        pause(600)
+        shot("15-design-with-frame")
+        phone.setOrientationLeft()
+        pause(2_500)
+        shot("16-landscape")
+        phone.setOrientationNatural()
+        pause(1_500)
+        phone.pressBack()
+        see("Designs")
+        see("Pocket app")
+        pause(1_500)
+        shot("17-designs-one")
+    }
+
+    @Test
+    fun h_sharedPicture() {
+        see("Pocket app").click()
+        see(Pattern.compile("Ask .*|Describe .*"), 30_000)
+        phone.pressHome()
+        share()
+        see(Pattern.compile("(Remove|Open) .*|.*sketch.*"), 30_000)
+        pause(1_000)
+        shot("18-shared-picture")
+        phone.pressBack()
+        phone.pressBack()
+        see("Designs")
+    }
+
+    @Test
+    fun i_noConnection() {
+        ask("stop")
+        phone.executeShellCommand("am force-stop $APP")
+        launch()
+        see(Pattern.compile("Can't reach .*"), 40_000)
+        shot("19-unreachable")
+        ask("start")
+        // By itself, once the server is back.
+        see("Designs", 60_000)
+    }
+
+    @Test
+    fun j_pickedTheme() {
+        tap("Settings")
+        see("Theme", 15_000)
+        pause(2_000)
+        shot("20-settings")
+        tap("Light")
+        pause(1_200)
+        shot("21-settings-light")
+        phone.pressBack()
+        tap(Pattern.compile("Connected to .*Switch server"))
+        see("Servers")
+        pause(600)
+        shot("22-servers-light")
+        assertTrue("the app's own screens are light too", bright())
+        phone.pressBack()
+        tap("Settings")
+        tap("System")
+        pause(1_200)
+        phone.pressBack()
+        see("Designs")
+        assertTrue("and follow the phone again", !bright())
+    }
+
+    @Test
+    fun k_removeServer() {
+        tap(Pattern.compile("Connected to .*Switch server"))
+        tap(Pattern.compile("Remove .*"))
+        see(Pattern.compile("Remove “.*”\\?"))
+        shot("23-remove")
+        tap("Remove")
+        see("Connect to your server")
+    }
+
+    @Test
+    fun l_openedLink() {
+        val link = java.net.URLEncoder.encode("http://$address/pair/${ask("code").replace("-", "")}", "UTF-8")
+        start(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("forma://pair?link=$link")).setPackage(APP))
+        see("Connect to this server?")
+        shot("24-link")
+        tap("Connect")
+        see("Designs", 40_000)
+        see("Pocket app")
+    }
+
+    @Test
+    fun m_scannedCode() {
+        assumeTrue(arguments.getString("camera") != null)
+        ask("show")
+        tap(Pattern.compile("Connected to .*Switch server"))
+        tap("Scan code")
+        // It's this server again: the app opens it, and the camera goes away.
+        if (!phone.wait(Until.gone(By.text("Enter an address")), 30_000)) shot("missing-scan")
+        assertTrue("the code was read", phone.wait(Until.gone(By.text("Enter an address")), 1_000))
+        see("Designs", 60_000)
+        pause(1_000)
+        shot("25-scanned")
+    }
+
+    // ----------
+
+    /** A drawing, shared from another app (this one). */
+    private fun share() {
+        val picture = Bitmap.createBitmap(600, 400, Bitmap.Config.ARGB_8888)
+        Canvas(picture).apply {
+            drawColor(Color.WHITE)
+            drawRect(80f, 80f, 520f, 320f, Paint().apply { color = Color.rgb(51, 145, 245) })
+        }
+        val resolver = instrumentation.context.contentResolver
+        val values = android.content.ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "sketch.png")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+        }
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
+        resolver.openOutputStream(uri)!!.use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        start(
+            Intent(Intent.ACTION_SEND)
+                .setType("image/png")
+                .setPackage(APP)
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                .apply { clipData = android.content.ClipData.newUri(resolver, "sketch.png", uri) },
+        )
+    }
+
+    private fun bright(): Boolean {
+        val screen = instrumentation.uiAutomation.takeScreenshot()
+        val spot = screen.getPixel(screen.width / 2, screen.height * 2 / 3)
+        return Color.red(spot) + Color.green(spot) + Color.blue(spot) > 600
+    }
+
+    private companion object {
+        var lost = false
+    }
+}

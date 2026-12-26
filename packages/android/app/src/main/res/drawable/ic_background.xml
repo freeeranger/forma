@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The paper tile (packages/desktop/build/icon.svg). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient android:angle="270" android:endColor="#e8e1d4" android:startColor="#f8f4ed" />
+</shape>

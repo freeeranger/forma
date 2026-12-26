@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Forma's mark (packages/editor/src/ui/brand.tsx), a hair right of the middle: its weight sits on the left. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.224"
+        android:scaleY="0.224"
+        android:translateX="35.8"
+        android:translateY="33.4">
+        <path android:fillColor="@color/ink" android:pathData="M14 0H154A14 14 0 0 1 168 14V48A14 14 0 0 1 154 62H75A7 7 0 0 0 68 69V170A14 14 0 0 1 54 184H14A14 14 0 0 1 0 170V14A14 14 0 0 1 14 0Z" />
+        <path android:fillColor="@color/brand" android:pathData="M76 109A39 39 0 1 1 154 109A39 39 0 1 1 76 109Z" />
+    </group>
+</vector>

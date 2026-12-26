@@ -1,0 +1,16 @@
+{
+  "name": "@forma/android",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Forma on Android: your own server's editor in an app, with what a page can't do on a phone.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "apk": "node scripts/gradle.mjs :app:assembleDebug",
+    "test:unit": "node scripts/gradle.mjs :app:testDebugUnitTest",
+    "test:device": "node scripts/e2e.mjs",
+    "test:update": "node scripts/update.mjs",
+    "nightly": "node scripts/publish.mjs --nightly",
+    "release": "node scripts/publish.mjs"
+  }
+}
