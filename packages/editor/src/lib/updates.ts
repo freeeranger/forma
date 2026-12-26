@@ -44,7 +44,7 @@ export function updateEntry(s: UpdateStatus | null): { label: string; icon: Icon
   if (s.phase === "installing") return { label: `Installing ${name}…`, icon: Download, run: () => {}, disabled: true };
   if (s.manual) return { label: `Download ${name}…`, icon: Download, run: () => app.installUpdate() };
   return {
-    label: s.phase === "ready" ? `Restart to install ${name}` : `Update to ${name}`,
+    label: s.phase === "ready" && desktop ? `Restart to install ${name}` : `Update to ${name}`,
     icon: Download,
     run: () => app.installUpdate(),
   };

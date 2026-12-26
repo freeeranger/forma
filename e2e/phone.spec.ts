@@ -207,7 +207,7 @@ test("a personal server in the Android app", async ({ browser, out }) => {
         },
       };
       w.formaApp = port;
-      w.formaAppInfo = { version: "1.2.0", device: "Pixel 9", can: ["dictate", "share", "updates"] };
+      w.formaAppInfo = { version: "1.2.0", device: "Pixel 9", dark: true, can: ["dictate", "share", "save", "updates"] };
       w.sent = sent;
       w.fromApp = (event: object) => port.onmessage?.({ data: JSON.stringify(event) });
     });
@@ -226,7 +226,16 @@ test("a personal server in the Android app", async ({ browser, out }) => {
     check((await sent("theme")).at(-1)?.dark === true, "…and which theme it's in");
     await page.getByRole("button", { name: /Switch server/ }).tap();
     check((await sent("servers")).length === 1, "the server's name opens the app's list of servers");
+    check(await page.getByText("Version 1.3.0 is out").isVisible(), "a new version is offered above the designs");
     await page.screenshot({ path: join(out, "designs.png") });
+
+    const scheme = (dark: boolean) =>
+      page.evaluate((d) => (window as unknown as { fromApp(e: object): void }).fromApp({ event: "scheme", dark: d }), dark);
+    const shown = () => page.locator("html").getAttribute("data-theme");
+    await scheme(false);
+    check((await shown()) === "light" && (await sent("theme")).at(-1)?.dark === false, "the page turns light with the app");
+    await scheme(true);
+    check((await shown()) === "dark", "…and dark again");
 
     await page.getByRole("button", { name: "Settings" }).tap();
     await page.locator(".settings-page-menu").tap();
@@ -266,6 +275,15 @@ test("a personal server in the Android app", async ({ browser, out }) => {
     );
     check((await back()) === true, "Back closes the chat");
     await eventually(() => page.locator(".ask-bar").isVisible(), "…and shows the design");
+
+    await page
+      .getByRole("button", { name: "Settings" })
+      .or(page.getByRole("button", { name: /main menu/ }))
+      .first()
+      .tap();
+    await page.getByRole("menuitem", { name: "Settings…" }).tap();
+    await page.getByRole("radio", { name: "Light" }).tap();
+    check((await sent("pickTheme")).at(-1)?.theme === "light", "a picked theme is the app's too");
   } finally {
     await ctx.close();
     await server.stop();

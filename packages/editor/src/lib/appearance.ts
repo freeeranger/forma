@@ -19,7 +19,10 @@ const KEY = "forma-theme"; // public/theme.js reads the same key
 /** The interface scales, in percent: the steps a browser zooms by. */
 export const SCALES = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200] as const;
 
-const systemDark = typeof matchMedia === "undefined" ? null : matchMedia("(prefers-color-scheme: dark)");
+const systemScheme = typeof matchMedia === "undefined" ? null : matchMedia("(prefers-color-scheme: dark)");
+/** The Android app says it itself: its web view can be behind. */
+let appDark = app?.info.dark;
+const systemDark = () => appDark ?? !!systemScheme?.matches;
 
 function stored(): Theme {
   try {
@@ -63,7 +66,7 @@ export function useStatusBar(color: string) {
 
 function apply() {
   const { theme } = useAppearance.getState();
-  const dark = theme === "dark" || (theme === "system" && !!systemDark?.matches);
+  const dark = theme === "dark" || (theme === "system" && systemDark());
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   useAppearance.setState({ dark });
   applyStatusBar();
@@ -80,6 +83,7 @@ export function setTheme(theme: Theme) {
   }
   useAppearance.setState({ theme });
   apply();
+  app?.pickTheme(theme);
 }
 
 /** The interface scale in percent (desktop app only): every window of the app follows. */
@@ -92,7 +96,13 @@ export function setScale(percent: number) {
 /** Once, at startup. */
 export function installAppearance() {
   apply();
-  systemDark?.addEventListener("change", apply);
+  systemScheme?.addEventListener("change", apply);
+  app?.on("scheme", ({ dark }) => {
+    appDark = dark;
+    apply();
+  });
+  // This server's page may have another one picked than the last server's.
+  app?.pickTheme(useAppearance.getState().theme);
   window.addEventListener("storage", (e) => {
     if (e.key !== KEY && e.key !== null) return;
     useAppearance.setState({ theme: stored() });

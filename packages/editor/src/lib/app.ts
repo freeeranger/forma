@@ -8,7 +8,14 @@
 import type { UpdatePrefs, UpdateStatus } from "./desktop";
 
 type Port = { postMessage(message: string): void; onmessage: ((e: { data: string }) => void) | null };
-type Info = { version: string /** The phone's name, as in Settings › Devices. */; device: string; can: string[] };
+type Info = {
+  version: string;
+  /** The phone's name, as in Settings › Devices. */
+  device: string;
+  /** Whether the app is dark, which is what "system" is here. */
+  dark: boolean;
+  can: string[];
+};
 type AppWindow = { formaApp?: Port; formaAppInfo?: Info; formaBack?: () => boolean };
 
 /** A file on its way between the page and the app. */
@@ -19,6 +26,8 @@ type Events = {
   attach: { files: AppFile[] };
   /** A notification about a chat was tapped. */
   chat: { id: string };
+  /** The app became dark or light. */
+  scheme: { dark: boolean };
 };
 
 const w = window as unknown as AppWindow;
@@ -67,10 +76,14 @@ function bridge(port: Port, info: Info) {
     ready: (page: "design" | "start") => tell("ready", { page }),
     /** The bars at the top and bottom of the screen follow the theme. */
     setTheme: (dark: boolean, background: string) => tell("theme", { dark, background }),
+    /** The one picked in Settings: the app's own screens have it too. */
+    pickTheme: (theme: "system" | "light" | "dark") => tell("pickTheme", { theme }),
     /** Speak: what was heard, or "" when nothing was. */
     dictate: () => ask<string>("dictate"),
     /** The system's share sheet. */
     share: (what: { title?: string; text?: string; file?: AppFile }) => ask<void>("share", what),
+    /** Into the phone's Downloads. */
+    save: (file: AppFile) => ask<void>("save", { file }),
     /** The list of servers this app knows (and connecting to another). */
     servers: () => tell("servers"),
     /** This device was disconnected from the server: the app forgets it too. */

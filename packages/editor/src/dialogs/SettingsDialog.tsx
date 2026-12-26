@@ -950,7 +950,7 @@ function updateState(s: UpdateStatus): string {
   if (s.phase === "checking") return "Checking…";
   if (s.phase === "downloading") return `Downloading ${u?.version ?? ""}… ${Math.round((s.progress ?? 0) * 100)}%`;
   if (s.phase === "installing") return `Installing ${u?.version ?? ""}…`;
-  if (s.phase === "ready" && u) return `${u.version} is ready to install`;
+  if (s.phase === "ready" && u) return app ? `${u.version} installs when you leave the app` : `${u.version} is ready to install`;
   if (s.phase === "available" && u) return `${u.version} is available`;
   return s.checkedAt ? `Up to date · Checked ${relativeDate(s.checkedAt)}` : "Not checked yet";
 }
@@ -968,7 +968,7 @@ function UpdatesPage() {
           <>
             Download <ExternalLink aria-hidden />
           </>
-        ) : s.phase === "ready" ? (
+        ) : s.phase === "ready" && !app ? (
           "Restart to install"
         ) : (
           "Update"

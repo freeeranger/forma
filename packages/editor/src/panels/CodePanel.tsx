@@ -19,6 +19,7 @@ import { Code, type Lang } from "../ui/highlight";
 import { Button } from "@/ui/button";
 import { Segmented } from "@/ui/segmented";
 import { IconButton } from "./properties/controls";
+import { saveBlob } from "./properties/export";
 import { useChanges } from "../state/changes";
 
 function CodeBlock({ label, code, lang }: { label: string; code: string; lang: Lang }) {
@@ -53,12 +54,12 @@ export function downloadFrame(id: string) {
   const name = frameInfo(doc, id).name;
   // Images stay relative to the design (../assets/…); a <base> makes them load from this server.
   const html = exportFramePage(doc, id, { tokens: tokensCss(doc) }).replace("<head>", `<head>\n<base href="${framesBase()}">`);
-  const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${name.replace(/[^\w-]+/g, "-").replace(/^-|-$/g, "") || "frame"}.html`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const file = `${name.replace(/[^\w-]+/g, "-").replace(/^-|-$/g, "") || "frame"}.html`;
+  const { notify } = useEditor.getState();
+  saveBlob(new Blob([html], { type: "text/html" }), file).then(
+    () => notify(`Saved ${file}`),
+    (e: Error) => notify(`Couldn't save it: ${e.message}`),
+  );
 }
 
 type Mode = "classes" | "inline" | "tailwind";

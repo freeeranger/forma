@@ -42,10 +42,10 @@ export async function shareImage(ids: string[]) {
     if (navigator.canShare?.({ files: [file] })) {
       // Closing the share sheet without choosing isn't an error.
       return await navigator.share({ files: [file] }).catch((e: Error) => {
-        if (e.name !== "AbortError") saveBlob(blob, name);
+        if (e.name !== "AbortError") return saveBlob(blob, name);
       });
     }
-    saveBlob(blob, name);
+    await saveBlob(blob, name);
     notify(`Saved ${name}`);
   } catch (e) {
     notify(`Couldn't share it: ${(e as Error).message}`);

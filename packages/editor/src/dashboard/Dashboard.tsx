@@ -9,6 +9,7 @@ import { Button, buttonVariants } from "@/ui/button";
 import { api, type ServerInfo } from "../lib/api";
 import { app } from "../lib/app";
 import { usePhone } from "../lib/phone";
+import { updater, useUpdates } from "../lib/updates";
 import { CopyRow } from "../dialogs/CopyRow";
 import { AskHost, confirmDialog, promptDialog } from "../dialogs/ask";
 import { SettingsDialog } from "../dialogs/SettingsDialog";
@@ -174,7 +175,11 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
         {mine.length > 0 ? (
           grid(mine)
         ) : (
-          <Empty layout="grid" title={`No ${many} yet`} text={`Start with New ${one}, or ask your AI to make one.`} />
+          <Empty
+            layout="grid"
+            title={`No ${many} yet`}
+            text={phone ? "Tap + to start one." : `Start with New ${one}, or ask your AI to make one.`}
+          />
         )}
         {shared.length > 0 && (
           <>
@@ -222,6 +227,7 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
         </header>
       )}
       <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 max-sm:p-4 phone:pt-2 phone:pr-[calc(var(--safe-right)+(--spacing(4)))] phone:pb-[calc(var(--safe-bottom)+(--spacing(6)))] phone:pl-[calc(var(--safe-left)+(--spacing(4)))]">
+        {app && <AppUpdate />}
         {body}
         {!info.personal && (
           <section className="mt-12 flex max-w-180 flex-col gap-2.5 border-t pt-5">
@@ -323,6 +329,25 @@ function PhoneHeader({
         <Plus />
       </Button>
     </header>
+  );
+}
+
+/** In the Android app: there's a new version of it. (One that goes in by itself when you leave the app says nothing.) */
+function AppUpdate() {
+  const s = useUpdates();
+  if (!s?.update || !["available", "downloading", "installing"].includes(s.phase)) return null;
+  const { version } = s.update;
+  return (
+    <div className="mb-4 flex min-h-12 items-center gap-3 rounded-xl border py-1.5 pr-1.5 pl-3.5">
+      <p className="m-0 min-w-0 flex-1 truncate" role="status">
+        {s.phase === "available"
+          ? `Version ${version} is out`
+          : s.phase === "installing"
+            ? `Installing ${version}…`
+            : `Downloading ${version}… ${Math.round((s.progress ?? 0) * 100)}%`}
+      </p>
+      {s.phase === "available" && <Button onClick={() => updater?.installUpdate()}>Update</Button>}
+    </div>
   );
 }
 

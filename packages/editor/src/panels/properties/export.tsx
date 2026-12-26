@@ -10,6 +10,7 @@ import { create } from "zustand";
 import { Loader2 } from "@/ui/icons";
 import { layerName } from "@forma/core";
 import { apiUrl } from "../../lib/api";
+import { app, toAppFile } from "../../lib/app";
 import { doc } from "../../state/doc";
 import { setPanels, useEditor } from "../../state/store";
 import { Button } from "@/ui/button";
@@ -50,11 +51,13 @@ useSettings.subscribe((s) => {
 async function download(res: Response) {
   const cd = res.headers.get("content-disposition") ?? "";
   const name = decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(cd)?.[1] ?? "") || "Export";
-  saveBlob(await res.blob(), name);
+  await saveBlob(await res.blob(), name);
   return name;
 }
 
-export function saveBlob(blob: Blob, name: string) {
+export async function saveBlob(blob: Blob, name: string) {
+  // A web view has no downloads.
+  if (app?.can("save")) return app.save(await toAppFile(blob, name));
   const url = URL.createObjectURL(blob);
   const a = Object.assign(document.createElement("a"), { href: url, download: name });
   document.body.append(a);
