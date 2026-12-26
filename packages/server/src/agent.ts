@@ -24,7 +24,7 @@ export class AgentOrigin {
 export type AgentActivity = { ids: string[]; agent: string; label: string };
 export type AgentHistoryState = { undo: string | null; redo: string | null };
 
-export class AgentHistory extends EventEmitter<{ activity: [AgentActivity]; change: [AgentHistoryState] }> {
+export class AgentHistory extends EventEmitter<{ activity: [AgentActivity, AgentOrigin]; change: [AgentHistoryState] }> {
   private undoManager: Y.UndoManager;
   /** Label of the step being undone/redone, for the item it creates on the opposite stack. */
   private moving: unknown = null;
@@ -46,7 +46,7 @@ export class AgentHistory extends EventEmitter<{ activity: [AgentActivity]; chan
     doc.on("afterTransaction", (tr: Y.Transaction) => {
       if (!(tr.origin instanceof AgentOrigin)) return;
       const ids = touchedNodes(doc, tr);
-      if (ids.length) this.emit("activity", { ids, agent: tr.origin.agent, label: tr.origin.label });
+      if (ids.length) this.emit("activity", { ids, agent: tr.origin.agent, label: tr.origin.label }, tr.origin);
     });
   }
 

@@ -8,13 +8,15 @@
  * a local one (other websites can't drive the server from your browser).
  */
 import { createServer, type IncomingMessage } from "node:http";
-import { appendFile, mkdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { appendFile, mkdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import express, { type Request, type Response, type NextFunction, type Router } from "express";
 import { chatTurnContext } from "./chat/claudeCode";
 import { mountChat } from "./chat/routes";
 import { mountImports } from "./imports";
 import { agentName } from "./mcp";
+import { designId } from "./paths";
 import { closeRenderer } from "./render";
 import { jsonErrors, workspaceRouter } from "./routes";
 import { configDir, SettingsStore, type SettingsPatch } from "./settings";
@@ -35,6 +37,17 @@ export const localHosts = (port: number) => [`127.0.0.1:${port}`, `localhost:${p
 
 /** Settings shared by every local design (the name people see, keys for the chat and Figma). */
 export const localSettings = () => new SettingsStore(join(configDir(), "settings.json"));
+
+/** Where the chats on a local design are kept: beside the settings, by the design's folder. */
+export const localChatsDir = (dir: string) => join(configDir(), "chats", designId(dir));
+
+/** A design's folder was renamed: its chats move along. */
+export async function moveLocalChats(from: string, to: string) {
+  const [old, next] = [localChatsDir(from), localChatsDir(to)];
+  if (old === next || !existsSync(old)) return;
+  await rm(next, { recursive: true, force: true });
+  await rename(old, next);
+}
 
 /** The one person using a local server. */
 export function localUser(settings: SettingsStore): User {
@@ -127,6 +140,8 @@ export function localDesignRouter(ws: Workspace, settings: SettingsStore, allowe
           ws,
           settings: () => settings,
           context: (req) => toolContext(req, "Chat"),
+          owner: () => "local",
+          chatsDir: () => localChatsDir(ws.dir),
           claudeCodeUrl: ws.opts.mcpUrl,
         });
         mountImports(r, need, { ws, context: (req) => toolContext(req, "Import"), figmaToken: () => settings.get().figmaToken });

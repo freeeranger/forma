@@ -3,41 +3,36 @@
  * MCP agents, using the person's own API key (Anthropic, OpenAI, OpenRouter
  * or a local OpenAI-compatible model).
  *
- * Conversations live on the server in each provider's own message format,
- * appended to and never rewritten (Claude's thinking blocks must come back
- * unchanged). A whole turn is one step on the agent undo stack.
+ * This runs one turn. The model's side of a conversation is kept in each provider's
+ * own message format, appended to and never rewritten (Claude's thinking blocks must
+ * come back unchanged); chats.ts keeps the conversations. A whole turn is one step on
+ * the agent undo stack.
  */
-import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { AGENT_GUIDE, getNode, layerName, listPages } from "@forma/core";
-import { AgentOrigin } from "../agent";
+import type { AgentOrigin } from "../agent";
 import type { Provider, Settings } from "../settings";
 import { allTools, callTool, type ToolContext, type ToolOutput } from "../tools";
 import { anthropicTurn } from "./anthropic";
 import { claudeCodeTurn } from "./claudeCode";
 import { openaiTurn } from "./openai";
-import { ChatError, imageError, Steering, type ChatErrorCode, type ChatImage, type SteerMessage } from "./shared";
+import { ChatError, imageError, type ChatImage, type Steering } from "./shared";
 import { scopeContext, scopeOf } from "./scope";
 import { describeStep, type Step } from "./steps";
 
-export type ChatEvent =
-  | { type: "text"; delta: string }
-  | { type: "thinking"; delta: string }
+/** What a turn reports as it goes (chats.ts turns these into the conversation's events, core/chat.ts). */
+export type TurnEvent =
+  | { type: "text" | "thinking"; delta: string }
   /** A tool call in plain words (steps.ts): `title` when done, `doing` while it runs, `failed`, and whether it only looked. */
   | ({ type: "tool"; id: string; name: string } & Step)
   | { type: "tool-result"; id: string; ok: boolean; summary: string }
-  /** Claude Code with full access asks before using one of its tools; the editor answers (POST /api/chat/permission). */
+  /** Claude Code with full access asks before using one of its tools (answered over POST /api/chat/permission). */
   | { type: "permission"; id: string; title: string; detail: string }
   | { type: "notice"; text: string }
-  /** Messages sent while the reply ran (POST /api/chat/steer): the model read them (`steered`), or the reply
-   * ended before it could, so they go back to the person's queue (`unsteered`). */
-  | { type: "steered" | "unsteered"; ids: string[] }
-  /** The conversation's id, as the turn starts (to steer it, and continue it next time). */
-  | { type: "chat"; id: string }
-  | { type: "done"; stop: string }
-  | { type: "error"; message: string; code?: ChatErrorCode };
+  /** The model read these messages, sent while the reply ran. */
+  | { type: "steered"; ids: string[] };
 
-export type Emit = (e: ChatEvent) => void;
+export type Emit = (e: TurnEvent) => void;
 
 /** A tool as providers see it: JSON Schema input. */
 export type ChatTool = { name: string; description: string; schema: Record<string, unknown> };
@@ -98,58 +93,11 @@ export function chatTools(): ChatTool[] {
   return toolCache;
 }
 
-type Conversation = {
-  id: string;
-  provider: Provider;
-  model: string;
-  history: unknown[];
-  busy: boolean;
-  at: number;
-  /** While a reply runs: messages to steer it with. */
-  steering?: Steering;
-};
-
-/** Conversations per design, in memory. Old ones are dropped. */
-export class Conversations {
-  private map = new Map<string, Conversation>();
-
-  get(id: string | undefined, provider: Provider, model: string): { conv: Conversation; restarted: boolean } {
-    const existing = id ? this.map.get(id) : undefined;
-    if (existing && existing.provider === provider && existing.model === model) {
-      existing.at = Date.now();
-      return { conv: existing, restarted: false };
-    }
-    const conv: Conversation = {
-      id: id && /^[\w-]{8,64}$/.test(id) ? id : randomUUID(),
-      provider,
-      model,
-      history: [],
-      busy: false,
-      at: Date.now(),
-    };
-    this.map.set(conv.id, conv);
-    this.prune();
-    return { conv, restarted: !!existing || !!id };
-  }
-
-  delete(id: string) {
-    this.map.delete(id);
-  }
-
-  /** Pass a message to the reply running in this conversation. False when none is running. */
-  steer(id: string, m: SteerMessage): boolean {
-    const steering = this.map.get(id)?.steering;
-    if (!steering) return false;
-    steering.add(m);
-    return true;
-  }
-
-  private prune() {
-    if (this.map.size <= 50) return;
-    const oldest = [...this.map.values()].sort((a, b) => a.at - b.at).slice(0, this.map.size - 50);
-    for (const c of oldest) this.map.delete(c.id);
-  }
-}
+/**
+ * What the model has of a conversation: its messages in the provider's own format (for Claude Code, its
+ * session id). It belongs to one model; another one starts over.
+ */
+export type ModelState = { provider: Provider | null; model: string; history: unknown[] };
 
 /**
  * Context for the model, before the message: where the person is and what's selected, and with a
@@ -170,15 +118,20 @@ export function contextLine(ctx: ToolContext, scope: string[]): string {
   return scope.length ? `${line}\n${scopeContext(doc, scope)}` : line;
 }
 
-export type RunChatOptions = {
-  conversations: Conversations;
-  chatId?: string;
+export type TurnOptions = {
+  /** Continued, and updated as the turn goes. */
+  model: ModelState;
+  /** The conversation has replies already (so a model that starts over is worth a word). */
+  continues: boolean;
   message: string;
-  images?: ChatImage[];
+  images: ChatImage[];
   /** The person asked for this message again after discarding the previous reply ("Try again"); "undone": its changes were undone. */
   retry?: "undone" | "again";
   settings: Settings;
   ctx: ToolContext;
+  /** Every change the turn makes carries it: one step on the agent undo stack. */
+  origin: AgentOrigin;
+  steering: Steering;
   emit: Emit;
   signal: AbortSignal;
   /**
@@ -188,9 +141,9 @@ export type RunChatOptions = {
   claudeCodeUrl?: string;
 };
 
-/** Run one chat turn and stream its events. Resolves with the conversation id. */
-export async function runChat(opts: RunChatOptions): Promise<string> {
-  const { settings, emit } = opts;
+/** Run one turn. Resolves with why it stopped. */
+export async function runTurn(opts: TurnOptions): Promise<string> {
+  const { settings, emit, steering, origin, model: state } = opts;
   const provider = settings.ai.provider;
   const model = settings.ai.models[provider] || DEFAULT_MODELS[provider] || "";
   const apiKey = settings.ai.keys[provider] ?? (provider === "local" ? "local" : "");
@@ -212,29 +165,21 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
   // Claude Code's access changes its tools and working folder: that's a new conversation too.
   const access = settings.ai.access;
   const variant = provider === "claude-code" ? `${model}|${access}` : model;
-  const { conv, restarted } = opts.conversations.get(opts.chatId, provider, variant);
-  if (restarted) emit({ type: "notice", text: "Started a new conversation (the model or access changed, or the server restarted)." });
-  if (conv.busy) throw new Error("The assistant is still working on the previous message.");
-  conv.busy = true;
-  emit({ type: "chat", id: conv.id });
-  const steering = new Steering();
-  conv.steering = steering;
-  // What the model didn't get to read goes back to the person's queue, to be sent next.
-  const giveBack = () => {
-    conv.steering = undefined;
-    const left = steering.take();
-    if (left.length) emit({ type: "unsteered", ids: left.map((m) => m.id) });
-  };
+  if (state.provider !== provider || state.model !== variant) {
+    if (state.history.length) emit({ type: "notice", text: "Started a new conversation (the model or access changed)." });
+    else if (opts.continues && !state.provider)
+      emit({ type: "notice", text: "Started a new conversation: the AI doesn't have the earlier messages anymore." });
+    Object.assign(state, { provider, model: variant, history: [] });
+  }
 
   const ws = opts.ctx.ws;
-  const images = opts.images ?? [];
+  const { images } = opts;
   const again = opts.retry
     ? `\n[The person discarded your previous reply to this message${opts.retry === "undone" ? " (its changes are undone)" : ""} and asks again. Take a fresh approach.]`
     : "";
   // The selection when the message was sent is what the turn is about, whatever the person selects meanwhile.
   const scope = scopeOf(ws.doc, ws.sync.selection(opts.ctx.user?.id));
   const userText = `${contextLine(opts.ctx, scope)}${again}${images.length ? `\n[${images.length} image${images.length === 1 ? "" : "s"} attached]` : ""}\n\n${opts.message}`;
-  const origin = new AgentOrigin("Chat", opts.message.replace(/\s+/g, " ").trim().slice(0, 60));
   const ctx: ToolContext = { ...opts.ctx, origin, scope, made: new Set() };
   ws.agents.begin();
   try {
@@ -244,7 +189,7 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
         model,
         access,
         designDir: ws.dir,
-        sessionId: conv.history[0] as string | undefined,
+        sessionId: state.history[0] as string | undefined,
         system: access === "design" ? CHAT_ROLE : `${CHAT_ROLE}\n\n${fullAccessRole(ws.dir)}`,
         userText,
         images,
@@ -255,10 +200,8 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
         signal: opts.signal,
         steering,
       });
-      if (sessionId) conv.history = [sessionId];
-      giveBack();
-      emit({ type: "done", stop });
-      return conv.id;
+      if (sessionId) state.history = [sessionId];
+      return stop;
     }
     const input: TurnInput = {
       apiKey,
@@ -271,7 +214,7 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
             : settings.ai.localUrl,
       system: SYSTEM_PROMPT,
       tools: chatTools(),
-      history: conv.history,
+      history: state.history,
       userText,
       images,
       describe: (name, args) => describeStep(name, args, ws.doc),
@@ -280,22 +223,16 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
       signal: opts.signal,
       steering,
     };
-    let stop: string;
-    const mark = conv.history.length;
+    const mark = state.history.length;
     try {
-      stop = provider === "anthropic" ? await anthropicTurn(input) : await openaiTurn(input, { images: provider !== "local" });
+      return provider === "anthropic" ? await anthropicTurn(input) : await openaiTurn(input, { images: provider !== "local" });
     } catch (e) {
       const err = images.length ? imageError(e, model) : e;
       // Images the model can't read would fail every later turn too: forget this message.
-      if (err instanceof ChatError && err.code === "images") conv.history.length = mark;
+      if (err instanceof ChatError && err.code === "images") state.history.length = mark;
       throw err;
     }
-    giveBack();
-    emit({ type: "done", stop });
   } finally {
-    giveBack();
     ws.agents.end();
-    conv.busy = false;
   }
-  return conv.id;
 }

@@ -10,6 +10,7 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
 import * as Y from "yjs";
+import type { ChatSummary } from "@forma/core";
 import type { AgentActivity, AgentHistoryState, AgentStatus } from "./agent";
 
 export type Role = "edit" | "view";
@@ -39,7 +40,9 @@ export type ServerMessage =
   /** What each agent is working on right now (empty when none). */
   | { type: "agent-status"; statuses: AgentStatus[] }
   /** An agent asks editors to show these layers (select them and bring them into view). */
-  | { type: "agent-focus"; agent: string; ids: string[]; note?: string };
+  | { type: "agent-focus"; agent: string; ids: string[]; note?: string }
+  /** One of this person's chats started or finished a reply, or was deleted (only their devices hear it). */
+  | { type: "chat"; chat: ChatSummary & { deleted?: true } };
 
 export type Features = { chat: boolean; hosted: boolean; figma: boolean };
 
@@ -140,6 +143,12 @@ export class SyncHub {
   broadcast(msg: ServerMessage) {
     const text = JSON.stringify(msg);
     for (const [ws] of this.clients) if (ws.readyState === ws.OPEN) ws.send(text);
+  }
+
+  /** Only to the connections of one person. */
+  sendTo(userId: string, msg: ServerMessage) {
+    const text = JSON.stringify(msg);
+    for (const [ws, c] of this.clients) if (c.user.id === userId && ws.readyState === ws.OPEN) ws.send(text);
   }
 
   /** Close every connection (the design is being unloaded or access changed). */

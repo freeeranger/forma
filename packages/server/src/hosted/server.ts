@@ -145,7 +145,7 @@ class WorkspacePool {
   private async sweep() {
     for (const [id, e] of this.open) {
       const ws = await e.ws.catch(() => null);
-      if (ws && ws.sync.editorCount === 0 && Date.now() - e.used > IDLE_CLOSE) await this.close(id);
+      if (ws && ws.sync.editorCount === 0 && !ws.holds.size && Date.now() - e.used > IDLE_CLOSE) await this.close(id);
     }
   }
 
@@ -275,6 +275,8 @@ export async function startHosted(opts: HostedOptions) {
           ws,
           settings: (req) => settingsFor(userOf(req).id),
           context: (req) => ({ ...toolContext(ws, userOf(req), "Chat"), ...own }),
+          owner: (req) => userOf(req).id,
+          chatsDir: (userId) => db.chatsDir(userId, file.id),
           claudeCodeUrl: owner ? `${loopback}/d/${file.id}/mcp` : undefined,
           fullAccess: !!opts.fullAccess,
         });
@@ -537,6 +539,7 @@ export async function startHosted(opts: HostedOptions) {
       await db.files.save();
       await pool.close(f.id);
       await rm(db.fileDir(f.id), { recursive: true, force: true });
+      for (const id of [f.ownerId, ...Object.keys(f.members)]) await rm(db.chatsDir(id, f.id), { recursive: true, force: true });
     }
     res.json({ ok: true });
   });

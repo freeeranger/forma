@@ -112,6 +112,11 @@ export class HostedDb {
     return join(this.dir, "users", userId, "settings.json");
   }
 
+  /** A person's chats on a file (private: not in the file's folder, which others may have). */
+  chatsDir(userId: string, fileId: string) {
+    return join(this.dir, "users", userId, "chats", fileId);
+  }
+
   // ---------- users ----------
 
   userById(id: string) {

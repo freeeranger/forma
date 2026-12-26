@@ -4,18 +4,17 @@
  * routes and the same local-only rules as `forma <folder>` (local.ts).
  *
  * One origin for all of them on purpose: the editor's own preferences (panels, export settings) are
- * per origin, and a design's chat history is per path. A design's id comes from its folder, so its
- * page and its MCP URL stay the same from one launch to the next while the port does.
+ * per origin. A design's id comes from its folder, so its page, its chats and its MCP URL stay the same
+ * from one launch to the next while the port does.
  *
  * The app's start window is the editor's start page at /start, with thumbnails of the designs it
  * lists from /start/<key>/thumbnail (only folders the app hands over in `thumbnailDir`).
  */
-import { createHash } from "node:crypto";
-import { realpathSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { basename, dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import express, { type Router } from "express";
 import { closeRenderer } from "./render";
+import { designId } from "./paths";
 import { jsonErrors } from "./routes";
 import { EMPTY_THUMBNAIL, firstFrame, readFirstFrame, THUMBNAIL_CSP, thumbnailPage } from "./thumbnail";
 import {
@@ -43,29 +42,13 @@ export type OpenDesign = {
 
 type Entry = { info: Omit<OpenDesign, "name">; ws: Workspace; router: Router };
 
+export { designId };
+
 export type HostOptions = {
   /** Ports to try in order (the first free one is used; none free: any port). */
   ports?: number[];
   host?: string;
 };
-
-/** The folder's id: the same every time it's opened from the same place, before it exists and after. */
-export function designId(dir: string): string {
-  return createHash("sha256")
-    .update(realPath(resolve(dir)))
-    .digest("hex")
-    .slice(0, 12);
-}
-
-/** The path through any symlinks; for a folder not made yet, through its nearest existing parent's. */
-function realPath(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    const parent = dirname(path);
-    return parent === path ? path : join(realPath(parent), basename(path));
-  }
-}
 
 export class DesignHost {
   private readonly open = new Map<string, Entry>();

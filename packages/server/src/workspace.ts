@@ -39,6 +39,10 @@ export class Workspace {
   readonly versions: VersionStore;
   /** Goes up with every change to the design (caches of rendered layout key on it). */
   version = 0;
+  /** Work under way that keeps the design open with nobody looking at it (chat replies). */
+  readonly holds = new Set<unknown>();
+  /** Run (and waited for) before the design closes. */
+  readonly beforeClose: (() => Promise<void>)[] = [];
   private stopComponents: () => void = () => {};
   private stopGenerated: () => void = () => {};
   private stopOutlines: () => void = () => {};
@@ -168,6 +172,7 @@ export class Workspace {
 
   async close() {
     if (this.autosave) clearInterval(this.autosave);
+    for (const fn of this.beforeClose) await fn();
     await this.autoVersion();
     this.stopComponents();
     this.stopGenerated();

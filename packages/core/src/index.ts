@@ -24,3 +24,4 @@ export * from "./css";
 export * from "./svgids";
 export * from "./geometry";
 export * from "./designName";
+export * from "./chat";
