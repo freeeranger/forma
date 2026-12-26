@@ -453,18 +453,19 @@ test("hosted mode: accounts, sharing, presence, OAuth MCP, dashboard", async ({ 
       await card("Landing page").getByRole("link").focus();
       await dash.keyboard.press("Tab");
       check(
-        (await dash.evaluate(() => document.activeElement?.getAttribute("aria-label"))) === "Rename Landing page",
+        (await dash.evaluate(() => document.activeElement?.getAttribute("aria-label"))) === "More actions for Landing page",
         "card actions are keyboard reachable",
       );
       await eventually(
         () =>
           card("Landing page")
-            .locator(".dash-actions")
+            .locator(".dash-more")
             .evaluate((el) => getComputedStyle(el).opacity === "1"),
         "card actions show on focus",
         2000,
       );
       await dash.keyboard.press("Enter");
+      await dash.getByRole("menuitem", { name: "Rename…" }).press("Enter");
       const renameDialog = dash.getByRole("dialog", { name: "Rename file" });
       await renameDialog.getByLabel("Name").fill("Landing page v2");
       await dash.keyboard.press("Enter");
@@ -480,21 +481,24 @@ test("hosted mode: accounts, sharing, presence, OAuth MCP, dashboard", async ({ 
       );
 
       // Delete: cancel first, then confirm.
-      await card("Old draft").hover();
-      await dash.getByRole("button", { name: "Delete Old draft" }).click();
+      const choose = async (name: string, action: string) => {
+        await card(name).hover();
+        await dash.getByRole("button", { name: `More actions for ${name}` }).click();
+        await dash.getByRole("menuitem", { name: action }).click();
+      };
+      await choose("Old draft", "Delete…");
       await dash.getByRole("alertdialog", { name: "Delete “Old draft”?" }).getByRole("button", { name: "Cancel" }).click();
       await dash.getByRole("alertdialog").waitFor({ state: "hidden" });
       check((await card("Old draft").count()) === 1, "cancelling the delete dialog keeps the file");
-      await card("Old draft").hover();
-      await dash.getByRole("button", { name: "Delete Old draft" }).click();
+      await card("Old draft").click({ button: "right" });
+      await dash.getByRole("menuitem", { name: "Delete…" }).click();
       await dash.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
       await eventually(async () => (await card("Old draft").count()) === 0, "delete goes through the in-app confirm dialog");
       check((await a.request.get(`${base}/d/${doomedId}/thumbnail`)).status() === 404, "…and the file is gone");
 
       // A failed action is shown, not swallowed: rename a file someone deleted meanwhile.
       await a.request.delete(`${base}/api/files/${lostId}`, { headers: { origin: base } });
-      await card("Gone soon").hover();
-      await dash.getByRole("button", { name: "Rename Gone soon" }).click();
+      await choose("Gone soon", "Rename…");
       await dash.getByRole("dialog", { name: "Rename file" }).getByLabel("Name").fill("Still here?");
       await dash.getByRole("button", { name: "Rename", exact: true }).click();
       await eventually(
