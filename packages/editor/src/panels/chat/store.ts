@@ -1,85 +1,45 @@
 /**
- * The chat transcript and the streaming connection to the server's agent.
- * The server keeps the model-side conversation; this keeps what's shown, per
- * design in localStorage: the current conversation and a few past ones
- * (History), so a reload or "New chat" loses nothing. Attached images are
- * kept in full only in memory (for "Try again"); the transcript stores
- * thumbnails.
+ * The chat as this editor shows it. Conversations live on the server (packages/server/src/chat/chats.ts),
+ * where a reply runs until it's done whether or not anyone is watching. This keeps a copy of the one on
+ * screen: it attaches to the conversation, gets all of it, applies the reply's events as they come
+ * (core/chat.ts), and attaches again when the connection drops (a phone that locked, a network that changed).
  */
 import { create } from "zustand";
-import { api, apiUrl } from "../../lib/api";
+import {
+  applyChatEvent,
+  type ChatErrorCode,
+  type ChatEvent,
+  type ChatItem,
+  type ChatMessage,
+  type ChatPart,
+  type ChatSummary,
+  settleItems,
+} from "@forma/core";
+import { api, ApiError, apiUrl } from "../../lib/api";
 import { agentUndo } from "../../state/doc";
-import { useEditor } from "../../state/store";
+import { canEdit, useEditor } from "../../state/store";
 import type { Attachment } from "./images";
 import { useAiSettings } from "./settings";
-import { settle, snapshot } from "./turn";
 
-export type Part =
-  | { kind: "text"; text: string }
-  /** `start` / `ms`: when thinking began and how long it took, measured here ("Thought for 4s"). */
-  | { kind: "thinking"; text: string; start?: number; ms?: number }
-  /**
-   * A tool call in plain words (server/src/chat/steps.ts): `title` when done, `doing` while it runs,
-   * `failed`; `look`: it only looked around (shown quietly, runs of them folded together).
-   */
-  | {
-      kind: "tool";
-      id: string;
-      name?: string;
-      title: string;
-      doing?: string;
-      failed?: string;
-      look?: boolean;
-      status: "running" | "ok" | "error";
-      summary?: string;
-    }
-  /** Claude Code (full access) asks before using a tool: `title` "Run this command?", `detail` the command. */
-  | { kind: "ask"; id: string; title: string; detail: string; status: "waiting" | "allowed" | "denied" | "expired" }
-  /** A message the person sent while the reply ran (steering): on its way, or read by the model. */
-  | { kind: "steer"; id: string; text: string; status: "sending" | "read" };
-export type Item =
-  /** `images`: thumbnails of the images attached to it. */
-  | { id: string; role: "user"; text: string; images?: string[] }
-  /**
-   * `changed`: layers this turn's edits touched (for "Show" and "Undo" under the reply); `made`: which of
-   * them are new; `removed`: names of layers it deleted; `summary`: "Made Landing"; `undone`: undone from here.
-   */
-  | {
-      id: string;
-      role: "assistant";
-      parts: Part[];
-      changed?: string[];
-      made?: string[];
-      removed?: string[];
-      summary?: string;
-      undone?: boolean;
-    }
-  | { id: string; role: "notice"; text: string }
-  /** code "auth": the key was rejected; "setup": no key or model yet; "images": the model can't read images. */
-  | { id: string; role: "error"; text: string; code?: ErrorCode };
-export type ErrorCode = "auth" | "setup" | "images";
-
-type ServerEvent =
-  | { type: "text" | "thinking"; delta: string }
-  | { type: "tool"; id: string; name: string; title: string; doing?: string; failed?: string; look?: boolean }
-  | { type: "tool-result"; id: string; ok: boolean; summary: string }
-  | { type: "permission"; id: string; title: string; detail: string }
-  | { type: "notice"; text: string }
-  | { type: "steered" | "unsteered"; ids: string[] }
-  | { type: "chat"; id: string }
-  | { type: "done"; stop: string }
-  | { type: "error"; message: string; code?: ErrorCode };
+export type Part = ChatPart;
+export type Item = ChatItem;
+export type ErrorCode = ChatErrorCode;
 
 /** A message waiting to be sent after the reply under way (or handed over from elsewhere in the editor). */
 export type Queued = { id: string; text: string; images?: Attachment[] };
 
 /** A past conversation, for the History list. */
-export type PastChat = { id: string; title: string; at: number; current: boolean };
+export type PastChat = ChatSummary & { current: boolean };
 
 type ChatState = {
   items: Item[];
-  chatId: string | null;
+  /** The conversation on screen. It exists on the server once something is sent. */
+  chatId: string;
   busy: boolean;
+  /** Fetching a conversation to show. */
+  loading: boolean;
+  /** The message whose images the server still has in full. */
+  resend: string | null;
   /** Past conversations on this design, newest first (the current one included, marked). */
   history: PastChat[];
   send: (text: string, images?: Attachment[]) => Promise<void>;
@@ -87,12 +47,12 @@ type ChatState = {
   retry: (withoutImages?: boolean) => Promise<void>;
   /** "Try again" on the latest reply: undo its changes if they're still the AI's latest, then ask again. */
   regenerate: () => Promise<void>;
-  /** The latest message's images are still here in full (lost on reload): "Try again" can resend them. */
+  /** Whether a message can be sent again as it was: its images, if it had any, are still on the server. */
   canResend: (userId: string) => boolean;
   stop: () => void;
   /** Answer Claude Code's question (allow or deny what it asked to do). */
   answer: (id: string, allow: boolean) => Promise<void>;
-  /** Start a new conversation; the current one stays in History. */
+  /** Start a new conversation; the current one stays in History (and its reply goes on). */
   reset: () => void;
   open: (id: string) => void;
   remove: (id: string) => void;
@@ -118,238 +78,233 @@ type ChatState = {
   setUndone: (id: string, undone: boolean) => void;
 };
 
-type Saved = { id: string; chatId: string | null; items: Item[]; at: number };
-type Stored = { current: string; chats: Saved[] };
+/** Which conversation this browser has open on this design, and when it was last picked or used here. */
+const CURRENT = `forma-chat-current:${location.pathname}`;
+/** Browsers kept the conversations themselves before the server did: they move over once. */
+const LEGACY = [`forma-chats:${location.pathname}`, `forma-chat:${location.pathname}`];
+const uid = () => crypto.getRandomValues(new Uint32Array(3)).reduce((s, n) => s + n.toString(36).padStart(7, "0"), "");
 
-const KEY = `forma-chats:${location.pathname}`;
-/** Before History: one conversation per design. */
-const OLD_KEY = `forma-chat:${location.pathname}`;
-const MAX_CHATS = 20;
-const MAX_ITEMS = 200;
-const uid = () => Math.random().toString(36).slice(2, 10);
-
-function read(): Stored {
+type Current = { id: string; at: number };
+function readCurrent(): Current | null {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as Stored | null;
-    if (saved && Array.isArray(saved.chats)) return saved;
-    const old = JSON.parse(localStorage.getItem(OLD_KEY) ?? "null") as { items?: Item[]; chatId?: string | null } | null;
-    if (old && Array.isArray(old.items) && old.items.length) {
-      const id = uid();
-      return { current: id, chats: [{ id, chatId: old.chatId ?? null, items: old.items, at: Date.now() }] };
-    }
+    const saved = JSON.parse(localStorage.getItem(CURRENT) ?? "null") as Current | null;
+    return saved && typeof saved.id === "string" ? saved : null;
   } catch {
-    // private mode or bad data: start empty
+    return null;
   }
-  return { current: uid(), chats: [] };
+}
+function saveCurrent(id: string) {
+  try {
+    localStorage.setItem(CURRENT, JSON.stringify({ id, at: Date.now() } satisfies Current));
+  } catch {
+    // not remembered: the newest conversation opens next time
+  }
 }
 
-/** Save, dropping the oldest conversations if storage is full. */
-function write(stored: Stored) {
-  const chats = [...stored.chats].sort((a, b) => b.at - a.at).slice(0, MAX_CHATS);
-  for (let keep = chats.length; keep >= 0; keep--) {
-    try {
-      localStorage.setItem(KEY, JSON.stringify({ current: stored.current, chats: chats.slice(0, keep) }));
-      localStorage.removeItem(OLD_KEY);
-      return chats.slice(0, keep);
-    } catch {
-      // storage full: try with fewer
-    }
-  }
-  return chats;
-}
-
-/** A conversation's name: its first message. */
-const titleOf = (items: Item[]) =>
-  (items.find((it) => it.role === "user") as { text: string } | undefined)?.text.replace(/\s+/g, " ").trim() || "New chat";
-const listOf = (stored: Stored): PastChat[] =>
-  [...stored.chats]
-    .sort((a, b) => b.at - a.at)
-    .map((c) => ({ id: c.id, title: titleOf(c.items), at: c.at, current: c.id === stored.current }));
-
-let controller: AbortController | null = null;
-/** Full images of messages sent in this session, by message id (for "Try again"). */
-const sentImages = new Map<string, Attachment[]>();
-
-type SteerPart = Extract<Part, { kind: "steer" }>;
-/** Set the status of these steering messages wherever they are in the transcript. */
-const markSteer = (it: Item, ids: string[], status: SteerPart["status"]): Item =>
-  it.role === "assistant" && it.parts.some((p) => p.kind === "steer" && ids.includes(p.id))
-    ? { ...it, parts: it.parts.map((p) => (p.kind === "steer" && ids.includes(p.id) ? { ...p, status } : p)) }
-    : it;
-
-/** Thinking ends when anything else starts (or the turn ends): record how long it took. */
-const open = (p: Part) => p.kind === "thinking" && !!p.start && p.ms === undefined;
-const seal = (parts: Part[]): Part[] =>
-  parts.some(open) ? parts.map((p) => (p.kind === "thinking" && open(p) ? { ...p, ms: Date.now() - p.start! } : p)) : parts;
-
-/** Steps that can delete layers: only then does a turn's summary count layers that went missing. */
-const DELETING = new Set(["remove", "edit_pages", "restore_version", "undo"]);
-
-/** The undo label the server gives a chat turn (server/src/chat/agent.ts: AgentOrigin("Chat", first 60 characters)). */
+/** The undo label the server gives a chat turn (server/src/chat/chats.ts: AgentOrigin("Chat", first 60 characters)). */
 const turnLabel = (message: string) => `Chat: ${message.replace(/\s+/g, " ").trim().slice(0, 60)}`;
 
-export const useChat = create<ChatState>((set, get) => {
-  const initial = read();
-  const current = initial.chats.find((c) => c.id === initial.current);
-  let convId = initial.current;
-  let at = current?.at ?? Date.now();
+// ---------- the connection to a conversation ----------
 
-  const persist = () => {
-    const { items, chatId } = get();
-    const stored = read();
-    const others = stored.chats.filter((c) => c.id !== convId);
-    // An empty conversation isn't worth a row in History.
-    const chats = items.length ? [{ id: convId, chatId, items: items.slice(-MAX_ITEMS), at }, ...others] : others;
-    const kept = write({ current: convId, chats });
-    set({ history: listOf({ current: convId, chats: kept }) });
+/** The server didn't take a request: what it said, for the transcript. */
+class Refused extends Error {
+  constructor(
+    message: string,
+    /** Another device's message got there first: its reply is running. */
+    readonly busy = false,
+  ) {
+    super(message);
+  }
+}
+/** The server sends something at least every 15 seconds: longer than this means the connection is gone. */
+const SILENCE = 35_000;
+/** How long sending a message is tried when the server can't be reached. */
+const SEND_FOR = 20_000;
+
+/** Resolves after `ms`, or as soon as trying again makes sense (the network or the person came back). */
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const wake = () => {
+      if (document.visibilityState !== "visible" && !signal.aborted) return;
+      clearTimeout(timer);
+      removeEventListener("online", wake);
+      document.removeEventListener("visibilitychange", wake);
+      signal.removeEventListener("abort", wake);
+      resolve();
+    };
+    const timer = setTimeout(wake, ms);
+    addEventListener("online", wake);
+    document.addEventListener("visibilitychange", wake);
+    signal.addEventListener("abort", wake);
+  });
+
+/** Read an event stream to its end. A silent connection, or one a sleeping phone left behind, counts as ended. */
+async function readStream(res: Response, abort: () => void, onMessage: (m: ChatMessage) => void) {
+  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let heard = Date.now();
+  const check = () => Date.now() - heard > SILENCE && abort();
+  const timer = setInterval(check, 5000);
+  document.addEventListener("visibilitychange", check);
+  try {
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      heard = Date.now();
+      buf += value;
+      for (let i = buf.indexOf("\n\n"); i >= 0; i = buf.indexOf("\n\n")) {
+        const block = buf.slice(0, i);
+        buf = buf.slice(i + 2);
+        if (block.startsWith("data:")) onMessage(JSON.parse(block.slice(5)) as ChatMessage);
+      }
+    }
+  } finally {
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", check);
+  }
+}
+
+let link: AbortController | null = null;
+/** Messages this editor steered replies with: ones the model didn't read come back to its queue (and no other device's). */
+const steers = new Set<string>();
+
+export const useChat = create<ChatState>((set, get) => {
+  const show = (e: ChatEvent) => set((s) => ({ items: applyChatEvent(s.items, e) }));
+
+  /** Handle what the server sent. True: the conversation is up to date and nothing runs in it. */
+  const receive = (m: ChatMessage): boolean => {
+    if (m.type === "chat") {
+      set({ items: m.items, busy: m.running, resend: m.resend, loading: false });
+      return !m.running;
+    }
+    if (m.type === "unsteered") {
+      // The reply ended before the model read them: back to the front of the queue, in order.
+      const back = get().items.flatMap((it) =>
+        it.role === "assistant"
+          ? it.parts.flatMap((p) => (p.kind === "steer" && m.ids.includes(p.id) && steers.has(p.id) ? [{ id: p.id, text: p.text }] : []))
+          : [],
+      );
+      if (back.length) set((s) => ({ queue: [...back, ...s.queue] }));
+    }
+    // The server says the chat isn't set up: refresh settings so the panel shows the setup card.
+    if (m.type === "error" && m.code === "setup") void useAiSettings.getState().load();
+    show(m);
+    if (m.type !== "end") return false;
+    set({ busy: false });
+    return true;
   };
 
-  /** Update the assistant message being streamed. */
-  const patchLast = (fn: (parts: Part[]) => Part[]) =>
-    set((s) => {
-      const items = [...s.items];
-      const last = items[items.length - 1];
-      if (last?.role !== "assistant") items.push({ id: uid(), role: "assistant", parts: fn([]) });
-      else items[items.length - 1] = { ...last, parts: fn(last.parts) };
-      return { items };
-    });
-  const appendText = (kind: "text" | "thinking", delta: string) =>
-    patchLast((parts) => {
-      const last = parts[parts.length - 1];
-      if (last?.kind === kind) return [...parts.slice(0, -1), { ...last, text: last.text + delta }];
-      return [...seal(parts), kind === "thinking" ? { kind, text: delta, start: Date.now() } : { kind, text: delta }];
-    });
-
-  const handle = (e: ServerEvent) => {
-    switch (e.type) {
-      case "text":
-      case "thinking":
-        return appendText(e.type, e.delta);
-      case "tool":
-        return patchLast((parts) => [
-          ...seal(parts),
-          { kind: "tool", id: e.id, name: e.name, title: e.title, doing: e.doing, failed: e.failed, look: e.look, status: "running" },
-        ]);
-      case "tool-result":
-        return patchLast((parts) =>
-          parts.map((p) => (p.kind === "tool" && p.id === e.id ? { ...p, status: e.ok ? "ok" : "error", summary: e.summary } : p)),
-        );
-      case "permission":
-        return patchLast((parts) => [...seal(parts), { kind: "ask", id: e.id, title: e.title, detail: e.detail, status: "waiting" }]);
-      case "notice":
-        return set((s) => ({ items: [...s.items, { id: uid(), role: "notice", text: e.text }] }));
-      case "error":
-        // The server says the chat isn't set up: refresh settings so the panel shows the setup card.
-        if (e.code === "setup") void useAiSettings.getState().load();
-        return set((s) => ({ items: [...s.items, { id: uid(), role: "error", text: e.message, code: e.code }] }));
-      case "steered":
-        return set((s) => ({ items: s.items.map((it) => markSteer(it, e.ids, "read")) }));
-      case "unsteered": {
-        // The reply ended before the model read them: back to the front of the queue, in order.
-        const back: Queued[] = [];
-        set((s) => ({
-          items: s.items.map((it) => {
-            if (it.role !== "assistant") return it;
-            const gone = it.parts.filter((p): p is SteerPart => p.kind === "steer" && e.ids.includes(p.id));
-            back.push(...gone.map((p) => ({ id: p.id, text: p.text })));
-            return gone.length ? { ...it, parts: it.parts.filter((p) => !gone.includes(p as SteerPart)) } : it;
-          }),
-          queue: [...back, ...s.queue],
-        }));
-        return;
+  /**
+   * Follow a conversation until its reply ends (at once if none runs). `post` sends the message that starts
+   * one; the server takes it once however often it's sent, so it's sent until there's an answer. Resolves
+   * to "busy" when the conversation has another reply running already.
+   */
+  const follow = async (id: string, post?: (signal: AbortSignal) => Promise<Response>): Promise<"busy" | undefined> => {
+    link?.abort();
+    const mine = new AbortController();
+    link = mine;
+    const began = Date.now();
+    let sent = !post;
+    try {
+      for (let tries = 0; ; tries++) {
+        const attempt = new AbortController();
+        const stop = () => attempt.abort();
+        mine.signal.addEventListener("abort", stop);
+        let settled = false;
+        try {
+          const res = sent ? await fetch(apiUrl(`/api/chats/${id}/live`), { signal: attempt.signal }) : await post!(attempt.signal);
+          if (!res.ok) {
+            const error = ((await res.json().catch(() => null)) as { error?: string } | null)?.error;
+            // A proxy in front of a server that's restarting: try again.
+            if (res.status < 502) throw new Refused(error ?? res.statusText, res.status === 409);
+          } else {
+            sent = true;
+            await readStream(res, stop, (m) => {
+              if (link !== mine) return;
+              tries = 0;
+              settled = receive(m) || settled;
+            });
+          }
+        } catch (e) {
+          if (e instanceof Refused) throw e;
+        } finally {
+          mine.signal.removeEventListener("abort", stop);
+        }
+        if (link !== mine || settled) return;
+        if (!sent && Date.now() - began > SEND_FOR) throw new Refused("Couldn't reach the server. Check your connection, then try again.");
+        await pause(Math.min(8000, 400 * 2 ** tries), mine.signal);
+        if (link !== mine) return;
       }
-      case "chat":
-        return set({ chatId: e.id });
-      case "done":
-        return;
+    } catch (e) {
+      if (link !== mine) return;
+      if (!sent && e instanceof Refused && e.busy) return "busy";
+      // Reading a conversation that isn't there (deleted elsewhere): an empty one. Sending: say what's wrong.
+      set((s) => ({ items: settleItems(sent ? [] : s.items), busy: false, loading: false }));
+      if (!sent) show({ type: "error", id: uid(), message: (e as Error).message });
+    } finally {
+      if (link === mine) link = null;
     }
   };
 
-  /** Stream one turn. `again`: the user message is already in the transcript (a retry). */
-  const run = async (text: string, opts: { again?: boolean; images?: Attachment[]; retry?: "undone" | "again" } = {}) => {
-    if (get().busy || !text.trim()) return;
-    const mine = new AbortController();
-    controller = mine;
+  const post = (body: object) => (signal: AbortSignal) =>
+    fetch(apiUrl("/api/chat"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+
+  const refresh = async () => {
+    const { chats } = await api<{ chats: ChatSummary[] }>("/api/chats");
+    set({ history: chats.map((c) => ({ ...c, current: c.id === get().chatId })) });
+    return chats;
+  };
+
+  /** Show another conversation (its reply, if one runs there, streams in). */
+  const go = (id: string) => {
+    saveCurrent(id);
+    set((s) => ({ chatId: id, history: s.history.map((c) => ({ ...c, current: c.id === id })) }));
+  };
+
+  const run = async (
+    text: string,
+    opts: {
+      images?: Attachment[];
+      again?: { how: "retry" | "fresh"; withoutImages?: boolean; undone?: boolean };
+      /** The transcript up to this turn. */
+      items?: Item[];
+    } = {},
+  ) => {
+    const message = text.trim();
+    if (get().busy || !message) return;
+    const { chatId } = get();
+    const [userId, replyId] = [uid(), uid()];
     const images = opts.images ?? [];
-    const before = snapshot();
-    const userId = uid();
-    if (!opts.again && images.length) sentImages.set(userId, images);
-    at = Date.now();
+    saveCurrent(chatId);
+    // On screen at once; the server's transcript (with the same ids) takes over when it answers.
     set((s) => ({
       busy: true,
       items: [
-        ...s.items,
+        ...(opts.items ?? s.items),
         ...(opts.again
           ? []
-          : [{ id: userId, role: "user" as const, text: text.trim(), ...(images.length ? { images: images.map((i) => i.thumb) } : {}) }]),
-        { id: uid(), role: "assistant" as const, parts: [] },
+          : [{ id: userId, role: "user" as const, text: message, ...(images.length ? { images: images.map((i) => i.thumb) } : {}) }]),
+        { id: replyId, role: "assistant" as const, parts: [] },
       ],
     }));
-    const start = get().items.findLastIndex((it) => it.role === "user");
-    try {
-      const res = await fetch(apiUrl("/api/chat"), {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          chatId: get().chatId,
-          message: text.trim(),
-          ...(images.length ? { images: images.map((i) => ({ mediaType: i.mediaType, data: i.data })) } : {}),
-          ...(opts.retry ? { retry: opts.retry } : {}),
-        }),
-        signal: mine.signal,
-      });
-      if (!res.ok || !res.body)
-        throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? res.statusText);
-      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-      let buf = "";
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += value;
-        for (let i = buf.indexOf("\n\n"); i >= 0; i = buf.indexOf("\n\n")) {
-          const block = buf.slice(0, i);
-          buf = buf.slice(i + 2);
-          const data = block
-            .split("\n")
-            .filter((l) => l.startsWith("data:"))
-            .map((l) => l.slice(5).trim())
-            .join("");
-          if (data) handle(JSON.parse(data) as ServerEvent);
-        }
-      }
-    } catch (e) {
-      if (!mine.signal.aborted) handle({ type: "error", message: (e as Error).message });
-      else if (mine.signal.reason === "stop") handle({ type: "notice", text: "Stopped." });
-    } finally {
-      // A reset may have started a newer request meanwhile: only clean up after this one.
-      if (controller === mine) {
-        controller = null;
-        // Steering the model never read (the reply was stopped, or the stream broke): back to the queue.
-        const unread = get().items.flatMap((it) =>
-          it.role === "assistant"
-            ? it.parts.filter((p) => p.kind === "steer" && p.status === "sending").map((p) => (p as SteerPart).id)
-            : [],
-        );
-        if (unread.length) handle({ type: "unsteered", ids: unread });
-        set((s) => ({
-          busy: false,
-          items: s.items
-            // Drop an assistant bubble that never got content (an error or a stop came first).
-            .filter((it) => it.role !== "assistant" || it.parts.length > 0)
-            .map((it, i) => {
-              if (it.role !== "assistant") return it;
-              // Questions left unanswered when the reply ended (stopped, or failed) can't be answered anymore.
-              const parts = it.parts.map((p) => (p.kind === "ask" && p.status === "waiting" ? { ...p, status: "expired" as const } : p));
-              const sealed = { ...it, parts: seal(parts) };
-              // This turn's reply: say what it did, now that it's done.
-              if (i < start || !it.changed?.length || it.summary) return sealed;
-              const deletes = it.parts.some((p) => p.kind === "tool" && !!p.name && DELETING.has(p.name));
-              return { ...sealed, ...settle(it, before, deletes) };
-            }),
-        }));
-        persist();
-      }
-    }
+    const got = await follow(
+      chatId,
+      post({
+        chatId,
+        userId,
+        replyId,
+        ...(opts.again ? { again: opts.again } : { message }),
+        ...(images.length ? { images: images.map(({ mediaType, data, thumb }) => ({ mediaType, data, thumb })) } : {}),
+      }),
+    );
+    if (got !== "busy") return;
+    if (!opts.again) set((s) => ({ queue: [{ id: userId, text: message, ...(images.length ? { images } : {}) }, ...s.queue] }));
+    await follow(chatId);
   };
 
   /** Wait (briefly) for the server to confirm an AI undo. */
@@ -364,24 +319,79 @@ export const useChat = create<ChatState>((set, get) => {
       const unsub = useEditor.subscribe((s, prev) => s.agentHistory !== prev.agentHistory && stop());
     });
 
-  /** Stop the turn under way and leave the transcript tidy, before switching conversations. */
-  const detach = () => {
-    if (!controller) return;
-    controller.abort();
-    controller = null;
-    set((s) => ({
-      busy: false,
-      items: s.items
-        .filter((it) => it.role !== "assistant" || it.parts.length > 0)
-        .map((it) => (it.role === "assistant" && it.parts.some(open) ? { ...it, parts: seal(it.parts) } : it)),
-    }));
+  /** Conversations an earlier version kept in this browser. */
+  const importLegacy = async () => {
+    const chats: { id: string; at: number; items: Item[] }[] = [];
+    try {
+      for (const key of LEGACY) {
+        const saved = JSON.parse(localStorage.getItem(key) ?? "null") as {
+          chats?: { id: string; at: number; items: Item[] }[];
+          items?: Item[];
+        } | null;
+        if (Array.isArray(saved?.chats)) chats.push(...saved.chats.map(({ id, at, items }) => ({ id, at, items })));
+        else if (Array.isArray(saved?.items)) chats.push({ id: uid(), at: Date.now(), items: saved.items });
+      }
+    } catch {
+      // private mode or bad data: nothing to bring
+    }
+    if (chats.length) {
+      try {
+        await api("/api/chats/import", { body: { chats } });
+      } catch (e) {
+        // Unreachable: next time. Not chats: they'd never import.
+        if (!(e instanceof ApiError) || e.status !== 400) return;
+      }
+    }
+    for (const key of LEGACY) localStorage.removeItem(key);
   };
 
+  /** Once connected: the list, and the conversation this person was last in (here, or since then on another device). */
+  const start = async () => {
+    await importLegacy();
+    const chats = await refresh();
+    if (get().items.length || link) return; // something was sent already
+    const here = readCurrent();
+    const newest = chats.find((c) => c.running) ?? chats[0];
+    const id = newest && (!here || newest.at > here.at || newest.running) ? newest.id : here?.id;
+    if (!id) return;
+    set((s) => ({ chatId: id, history: s.history.map((c) => ({ ...c, current: c.id === id })) }));
+    if (!chats.some((c) => c.id === id)) return;
+    set({ loading: true });
+    void follow(id);
+  };
+  const unsubscribe = useEditor.subscribe((s) => {
+    if (!s.me) return;
+    unsubscribe();
+    if (canEdit() && s.features.chat) void start().catch(() => {});
+  });
+
+  // Another of this person's devices started a reply, or deleted a conversation.
+  useEditor.subscribe((s, prev) => {
+    const news = s.chatNews;
+    if (!news || news === prev.chatNews) return;
+    const { deleted, ...chat } = news;
+    const { chatId, items } = get();
+    set((c) => ({
+      history: [...c.history.filter((h) => h.id !== chat.id), ...(deleted ? [] : [{ ...chat, current: chat.id === chatId }])].sort(
+        (a, b) => b.at - a.at,
+      ),
+    }));
+    if (deleted || link) return;
+    // The conversation on screen; or nothing is on screen (and the chat is closed): the one that just started.
+    if (chat.id === chatId) void follow(chatId);
+    else if (chat.running && !items.length && !s.chatOpen) {
+      set((c) => ({ chatId: chat.id, history: c.history.map((h) => ({ ...h, current: h.id === chat.id })) }));
+      void follow(chat.id);
+    }
+  });
+
   return {
-    items: current?.items ?? [],
-    chatId: current?.chatId ?? null,
-    history: listOf(initial),
+    items: [],
+    chatId: uid(),
+    history: [],
     busy: false,
+    loading: false,
+    resend: null,
     queue: [],
     queuePaused: false,
     clearQueue: () => set({ queue: [] }),
@@ -403,40 +413,37 @@ export const useChat = create<ChatState>((set, get) => {
       if (!message) return;
       const { busy, chatId } = get();
       if (!busy) return get().send(message, images);
-      // Steering takes text; the conversation's id comes as the reply starts (a moment after sending).
-      if (images?.length || !chatId) return get().enqueue(message, images);
+      // Steering takes text.
+      if (images?.length) return get().enqueue(message, images);
       const id = uid();
-      patchLast((parts) => [...seal(parts), { kind: "steer", id, text: message, status: "sending" }]);
-      const res = await fetch(apiUrl("/api/chat/steer"), {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chatId, id, message }),
-      }).catch(() => null);
-      if (res?.ok) return;
-      // The reply just ended (or the server is gone): send it next instead.
-      handle({ type: "unsteered", ids: [id] });
+      steers.add(id);
+      show({ type: "steer", id, text: message });
+      try {
+        await api("/api/chat/steer", { body: { chatId, id, message } });
+      } catch {
+        // The reply just ended (or the server is gone): send it next instead.
+        if (get().items.some((it) => it.role === "assistant" && it.parts.some((p) => p.kind === "steer" && p.id === id)))
+          receive({ type: "unsteered", ids: [id] });
+      }
     },
     setUndone(id, undone) {
       set((s) => ({ items: s.items.map((it) => (it.id === id && it.role === "assistant" ? { ...it, undone } : it)) }));
-      persist();
+      void api(`/api/chats/${get().chatId}/undone`, { body: { item: id, undone } }).catch(() => {});
     },
     async retry(withoutImages = false) {
-      const { items, busy } = get();
+      const { items } = get();
       const last = items.findLastIndex((it) => it.role === "user");
-      if (busy || last < 0) return;
-      const user = items[last] as Extract<Item, { role: "user" }>;
-      // Drop the failed attempt's error and empty bubble; keep the question.
-      set({
-        items: items
-          .filter((it, i) => i <= last || (it.role !== "error" && !(it.role === "assistant" && it.parts.length === 0)))
-          .map((it) => (it === user && withoutImages ? { ...user, images: undefined } : it)),
-      });
-      if (withoutImages) sentImages.delete(user.id);
-      await run(user.text, { again: true, images: sentImages.get(user.id) });
+      const user = items[last];
+      if (user?.role !== "user") return;
+      // Drop the failed attempt's error; keep the question.
+      const kept = items
+        .filter((it, i) => i <= last || it.role !== "error")
+        .map((it) => (it === user && withoutImages ? { ...user, images: undefined } : it));
+      await run(user.text, { again: { how: "retry", withoutImages }, items: kept });
     },
     canResend: (userId) => {
       const user = get().items.find((it) => it.id === userId);
-      return user?.role === "user" && (!user.images?.length || sentImages.has(userId));
+      return user?.role === "user" && (!user.images?.length || get().resend === userId);
     },
     async regenerate() {
       const { items, busy } = get();
@@ -445,107 +452,58 @@ export const useChat = create<ChatState>((set, get) => {
       const user = items[last] as Extract<Item, { role: "user" }>;
       const reply = items.findLast((it, i) => i > last && it.role === "assistant") as Extract<Item, { role: "assistant" }> | undefined;
       // Its changes go first, but only while they're still the AI's latest step (never someone else's).
-      let retry: "undone" | "again" = reply?.undone ? "undone" : "again";
-      if (reply?.changed?.length && !reply.undone && useEditor.getState().agentHistory.undo === turnLabel(user.text)) {
+      let undone = !!reply?.undone;
+      if (reply?.changed?.length && !undone && useEditor.getState().agentHistory.undo === turnLabel(user.text)) {
         agentUndo();
         await historyChange();
-        retry = "undone";
+        undone = true;
       }
-      set({ items: items.slice(0, last + 1) });
-      await run(user.text, { again: true, images: sentImages.get(user.id), retry });
+      await run(user.text, { again: { how: "fresh", undone }, items: items.slice(0, last + 1) });
     },
     stop() {
-      if (controller) set({ queuePaused: true });
-      controller?.abort("stop");
+      if (!get().busy) return;
+      set({ queuePaused: true });
+      // The reply's stream says when it stopped. If it can't be reached, stop following it.
+      void api(`/api/chats/${get().chatId}/stop`, { method: "POST" }).catch(() => {
+        link?.abort();
+        link = null;
+        set((s) => ({ busy: false, items: settleItems(s.items) }));
+      });
     },
     async answer(id, allow) {
-      const mark = (status: "allowed" | "denied" | "expired") =>
-        set((s) => ({
-          items: s.items.map((it) =>
-            it.role === "assistant" && it.parts.some((p) => p.kind === "ask" && p.id === id)
-              ? { ...it, parts: it.parts.map((p) => (p.kind === "ask" && p.id === id ? { ...p, status } : p)) }
-              : it,
-          ),
-        }));
-      mark(allow ? "allowed" : "denied");
-      const res = await fetch(apiUrl("/api/chat/permission"), {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ id, allow }),
-      }).catch(() => null);
+      show({ type: "answered", id, status: allow ? "allowed" : "denied" });
       // The reply ended meanwhile (or the server restarted): nothing is waiting for this answer.
-      if (!res?.ok) mark("expired");
+      await api("/api/chat/permission", { body: { id, allow } }).catch(() => show({ type: "answered", id, status: "expired" }));
     },
     reset() {
-      detach();
-      persist();
-      convId = uid();
-      at = Date.now();
-      set({ items: [], chatId: null, busy: false });
-      persist();
+      link?.abort();
+      link = null;
+      set({ items: [], busy: false, loading: false, resend: null });
+      go(uid());
     },
     open(id) {
-      if (id === convId) return;
-      const target = read().chats.find((c) => c.id === id);
-      if (!target) return;
-      detach();
-      persist();
-      convId = target.id;
-      at = target.at;
-      set({ items: target.items, chatId: target.chatId, busy: false });
-      persist();
+      if (id === get().chatId) return;
+      set({ items: [], busy: false, loading: true, resend: null });
+      go(id);
+      void follow(id);
     },
     remove(id) {
-      const stored = read();
-      const target = stored.chats.find((c) => c.id === id);
+      const target = get().history.find((c) => c.id === id);
       if (!target) return;
-      if (id === convId) {
-        detach();
-        convId = uid();
-        at = Date.now();
-        set({ items: [], chatId: null, busy: false });
-      }
-      const kept = write({ current: convId, chats: stored.chats.filter((c) => c.id !== id) });
-      set({ history: listOf({ current: convId, chats: kept }) });
-      // The server forgets it only once the undo is no longer offered.
-      const forget = setTimeout(() => {
-        if (target.chatId) void api(`/api/chat/${encodeURIComponent(target.chatId)}`, { method: "DELETE" }).catch(() => {});
-      }, 10_000);
+      if (id === get().chatId) get().reset();
+      set((s) => ({ history: s.history.filter((c) => c.id !== id) }));
+      const deleted = api(`/api/chats/${id}`, { method: "DELETE" });
+      deleted.catch(() => void refresh().catch(() => {}));
       useEditor.getState().notify("Chat deleted", {
         label: "Undo",
-        run: () => {
-          clearTimeout(forget);
-          const now = read();
-          const back = write({ current: now.current, chats: [...now.chats.filter((c) => c.id !== id), target] });
-          set({ history: listOf({ current: convId, chats: back }) });
-        },
+        run: () =>
+          void deleted
+            .then(() => api(`/api/chats/${id}/restore`, { method: "POST" }))
+            .then(refresh)
+            .catch(() => useEditor.getState().notify("Couldn't bring the chat back")),
       });
     },
   };
-});
-
-// The layers each turn changes: the server reports agent edits as activity labeled "Chat" with the
-// turn's message (its first 60 characters, as in server/src/chat/agent.ts).
-useEditor.subscribe((s, prev) => {
-  if (s.agentActivity === prev.agentActivity) return;
-  const { busy, items } = useChat.getState();
-  if (!busy) return;
-  const question = (items.findLast((it) => it.role === "user") as { text: string } | undefined)?.text
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 60);
-  const ids = s.agentActivity
-    .filter((a) => !prev.agentActivity.includes(a) && a.agent === "Chat" && a.label === question)
-    .flatMap((a) => a.ids);
-  if (!ids.length) return;
-  useChat.setState((c) => {
-    const list = [...c.items];
-    const i = list.findLastIndex((it) => it.role === "assistant");
-    const turn = list[i];
-    if (turn?.role !== "assistant") return c;
-    list[i] = { ...turn, changed: [...new Set([...(turn.changed ?? []), ...ids])] };
-    return { items: list };
-  });
 });
 
 /**
@@ -575,5 +533,5 @@ export function askChat(text: string) {
 
 // A reply that finishes while the AI chat is closed (a quick ask at the selection) leaves a dot on the AI button (in the right panel's header).
 useChat.subscribe((s, prev) => {
-  if (prev.busy && !s.busy && !useEditor.getState().chatOpen) useEditor.getState().set({ chatUnseen: true });
+  if (prev.busy && !s.busy && s.chatId === prev.chatId && !useEditor.getState().chatOpen) useEditor.getState().set({ chatUnseen: true });
 });

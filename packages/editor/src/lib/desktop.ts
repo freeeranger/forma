@@ -113,8 +113,8 @@ function typing(): boolean {
 
 /**
  * A design was renamed, so its folder and its id changed (the app calls this in any of its pages: they share
- * one origin). What the editor keeps per design in the browser moves along: keys with its path (the chat
- * history), and the comments read, kept by name.
+ * one origin). What the editor keeps per design in the browser moves along: keys with its path (which chat
+ * is open), and the comments read, kept by name.
  */
 function designMoved(fromPath: string, toPath: string, fromName: string, toName: string) {
   const byName = `design.comments-read:local:${fromName}:`;

@@ -20,6 +20,7 @@ import {
 } from "electron";
 import { designNameProblem } from "@forma/core";
 import { designId, type DesignHost, type OpenDesign } from "@freeeranger/forma/src/host";
+import { moveLocalChats } from "@freeeranger/forma/src/local";
 import { LOCK_FILE, LockedError } from "@freeeranger/forma/src/lock";
 import { copyExample } from "./library";
 import { type Bounds, designName, isDesign, type State } from "./state";
@@ -355,6 +356,7 @@ export class Desk {
     }
     if (moved) {
       this.state.moved(from, to);
+      await moveLocalChats(from, to).catch((e: Error) => console.error(`[design] couldn't move the chats of ${from}: ${e.message}`));
       app.addRecentDocument(to);
       await this.moveBrowserData(fromId, designId(to), designName(from), designName(to));
     }
@@ -363,7 +365,7 @@ export class Desk {
     return moved;
   }
 
-  /** The editor keeps a few things per design in the browser (the chat history): they follow it to its new id. */
+  /** The editor keeps a few things per design in the browser (which chat is open): they follow it to its new id. */
   private async moveBrowserData(fromId: string, toId: string, fromName: string, toName: string) {
     const page = this.all().find((w) => !w.isDestroyed())?.webContents;
     const args = JSON.stringify([`/d/${fromId}/`, `/d/${toId}/`, fromName, toName]);

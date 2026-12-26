@@ -6,6 +6,7 @@
  */
 import * as Y from "yjs";
 import {
+  type ChatSummary,
   frameOf,
   framesOf,
   framesOnPage,
@@ -71,6 +72,7 @@ type ServerMessage =
   | { type: "notice"; text: string }
   | { type: "agent-status"; statuses: AgentStatus[] }
   | { type: "agent-focus"; agent: string; ids: string[]; note?: string }
+  | { type: "chat"; chat: ChatSummary & { deleted?: true } }
   | { type: "pong"; id: number };
 
 // ---------- settled: for tests (and anything that needs "the server and I agree now") ----------
@@ -78,18 +80,21 @@ type ServerMessage =
 const pongs = new Map<number, () => void>();
 let pingId = 0;
 
-/** Resolves once the server has applied everything this editor sent, and this editor has what the server sent before. */
-export function roundTrip(timeoutMs = 5000): Promise<void> {
+/**
+ * Resolves once the server has applied everything this editor sent, and this editor has what the server sent
+ * before. False if that didn't happen (not connected, or no answer in time).
+ */
+export function roundTrip(timeoutMs = 5000): Promise<boolean> {
   return new Promise((resolve) => {
-    if (socket?.readyState !== WebSocket.OPEN) return resolve();
+    if (socket?.readyState !== WebSocket.OPEN) return resolve(false);
     const id = ++pingId;
     const timer = setTimeout(() => {
       pongs.delete(id);
-      resolve();
+      resolve(false);
     }, timeoutMs);
     pongs.set(id, () => {
       clearTimeout(timer);
-      resolve();
+      resolve(true);
     });
     socket.send(JSON.stringify({ type: "ping", id }));
   });
@@ -153,6 +158,8 @@ export function connect() {
         st.notify(msg.text);
       } else if (msg.type === "agent-status") {
         st.set({ agentStatus: msg.statuses });
+      } else if (msg.type === "chat") {
+        st.set({ chatNews: msg.chat });
       } else if (msg.type === "pong") {
         pongs.get(msg.id)?.();
         pongs.delete(msg.id);
@@ -175,9 +182,32 @@ export function connect() {
     // Access was taken away (removed from the file, link revoked): start over from sign-in.
     if (e.code === 4403 && e.reason === "no access") return location.reload();
     if (stale) return;
-    setTimeout(connect, Math.min(10_000, 1000 * 2 ** retry++));
+    reconnecting = window.setTimeout(connect, Math.min(10_000, 1000 * 2 ** retry++));
   };
 }
+
+let reconnecting = 0;
+/**
+ * Back from sleep, another app or another network: connect again now rather than when the timer gets to it.
+ * A phone's connection may be gone without anyone having said so, so an open one has to answer.
+ */
+async function comeBack() {
+  if (document.visibilityState !== "visible" || stale || !session) return;
+  const was = socket;
+  if (was?.readyState === WebSocket.CONNECTING) return;
+  if (was?.readyState === WebSocket.OPEN) {
+    if ((await roundTrip(4000)) || socket !== was || was.readyState !== WebSocket.OPEN) return;
+    // Closing a dead connection takes a while to be noticed: leave it behind.
+    was.onclose = null;
+    was.close();
+    useEditor.getState().setConnected(false);
+  }
+  clearTimeout(reconnecting);
+  retry = 0;
+  connect();
+}
+addEventListener("online", () => void comeBack());
+document.addEventListener("visibilitychange", () => void comeBack());
 
 const sendUpdate = (update: Uint8Array, origin: unknown) => {
   if (origin === REMOTE) return;

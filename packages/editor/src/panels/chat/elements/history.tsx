@@ -28,7 +28,7 @@ const rowFocus =
   "outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
 /** `onOpen`: after switching to a past chat (the message box starts empty). */
-export function ChatHistory({ disabled, onOpen }: { disabled?: boolean; onOpen?: () => void }) {
+export function ChatHistory({ onOpen }: { onOpen?: () => void }) {
   const history = useChat((s) => s.history);
   const [open, setOpen] = useState(false);
   return (
@@ -37,7 +37,6 @@ export function ChatHistory({ disabled, onOpen }: { disabled?: boolean; onOpen?:
         className={cn(buttonVariants({ variant: "ghost", size: "icon-sm" }), "chat-history-btn")}
         aria-label="Chat history"
         title="Past chats"
-        disabled={disabled}
       >
         <History className="size-3.5" aria-hidden />
       </PopoverTrigger>
@@ -67,7 +66,7 @@ export function ChatHistory({ disabled, onOpen }: { disabled?: boolean; onOpen?:
                   <span className="w-full truncate text-xs text-foreground">{c.title}</span>
                   <span className="text-2xs text-muted-foreground">
                     {c.current ? "Current · " : ""}
-                    {relativeDate(c.at)}
+                    {c.running ? "Working…" : relativeDate(c.at)}
                   </span>
                 </button>
                 <button

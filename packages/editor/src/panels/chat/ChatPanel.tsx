@@ -378,7 +378,7 @@ function EmptyState({ hasSelection }: { hasSelection: boolean }) {
 }
 
 export function ChatPanel() {
-  const { items, busy, send, steer, enqueue, unqueue, stop, reset, retry, regenerate, canResend } = useChat();
+  const { items, busy, loading, send, steer, enqueue, unqueue, stop, reset, retry, regenerate, canResend } = useChat();
   const { settings, error: settingsError } = useAiSettings();
   const team = useEditor(onTeamServer);
   const hasSelection = useEditor((s) => s.selection.length > 0);
@@ -545,7 +545,7 @@ export function ChatPanel() {
           <FileText className="size-3.5" />
         </Button>
         <FollowToggle className="size-6 [&_svg]:size-3.5" />
-        <ChatHistory disabled={busy} onOpen={clearComposer} />
+        <ChatHistory onOpen={clearComposer} />
         <Button
           variant="ghost"
           size="icon-sm"
@@ -570,7 +570,7 @@ export function ChatPanel() {
         </Button>
       </header>
       <Conversation ref={conversation} label="Conversation" className="chat-body">
-        {items.length === 0 && !setup && <EmptyState hasSelection={hasSelection} />}
+        {items.length === 0 && !setup && !loading && <EmptyState hasSelection={hasSelection} />}
         {items.map((item, i) => {
           if (item.role === "user") {
             return (

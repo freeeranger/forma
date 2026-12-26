@@ -1,4 +1,4 @@
-import type { OverrideKey } from "@forma/core";
+import type { ChatSummary, OverrideKey } from "@forma/core";
 import type { SnapDraw } from "../canvas/snapping";
 import { create } from "zustand";
 import type { Features } from "../lib/api";
@@ -151,6 +151,8 @@ type EditorState = {
   quickAsk: boolean;
   /** A chat reply finished while the AI chat was closed (after a quick ask): a dot on its button. */
   chatUnseen: boolean;
+  /** What the server last said about one of this person's chats (another device may have started a reply). */
+  chatNews: (ChatSummary & { deleted?: true }) | null;
   /** Follow AI: the view follows the layers agents change (canvas/follow.ts). Remembered per browser. */
   followAI: boolean;
   /** Following is paused for a moment because the person moved the view. */
@@ -230,6 +232,7 @@ export const useEditor = create<EditorState>((set) => ({
   chatFocusRequest: 0,
   quickAsk: false,
   chatUnseen: false,
+  chatNews: null,
   followAI: loadFollowAI(),
   followPaused: false,
   commentsOpen: false,
