@@ -419,6 +419,19 @@ html:is([data-desktop="darwin"], [data-titlebar])
 html:is([data-desktop="darwin"], [data-titlebar]) :is([role="dialog"], [role="alertdialog"], #popup-layer > *) {
   -webkit-app-region: no-drag;
 }
+/* Menus, popovers and dialogs hang in empty boxes at the end of the page. With no height, just below the screen,
+   Android would take those for hidden, and what's open in them too (TalkBack): they get the page's last row. */
+@layer base {
+  #popup-layer,
+  [data-base-ui-portal] {
+    height: 1px;
+    margin-top: -1px;
+    pointer-events: none;
+  }
+  [data-base-ui-portal] > * {
+    pointer-events: auto;
+  }
+}
 html:is([data-desktop="darwin"], [data-titlebar]) .window-drag :is([role="radio"], [role="combobox"], [role="switch"]) {
   -webkit-app-region: no-drag;
 }
