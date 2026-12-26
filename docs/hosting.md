@@ -1,6 +1,62 @@
-# Hosting for a team
+# Hosting
 
-`forma serve` turns the local tool into a small multi-user server:
+Two ways to run Forma on a server: [your own](#your-own-server), for you and your devices, or [for a team](#for-a-team), with accounts.
+
+## Your own server
+
+`forma serve --personal` keeps your designs and your Claude Code on one computer that stays on, and you use both from your phone and your other computers.
+
+```sh
+forma serve --personal --tailscale
+```
+
+It prints a QR code. Scan it with your phone and press Connect. To add more devices, open Settings › Devices, or run `forma pair` on the server. Codes work once, for ten minutes. A device stays connected for a year; remove it in Settings › Devices and it's cut off right away.
+
+The chat runs the server's `claude`, so install Claude Code there and sign in once. It can only change the design. Start the server with `--full-access` if you also want to be able to give it the server's files and commands (Settings › AI chat › Access): then every connected device can use them.
+
+| Option                            |                                                                                                 |
+| --------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `--tailscale`                     | puts the server on your [Tailscale](https://tailscale.com) network over HTTPS, and nowhere else |
+| `--full-access`                   | lets you give the chat's Claude Code full access in Settings                                    |
+| `--data <dir>` (or `$FORMA_DATA`) | where designs and settings live (default `~/.local/share/forma`)                                |
+| `--port`                          | port on the server itself (default `7777`)                                                      |
+
+`--tailscale` needs two things turned on once: MagicDNS and HTTPS certificates in [Tailscale's DNS settings](https://login.tailscale.com/admin/dns), and on Linux, permission to use `tailscale serve` (`sudo tailscale set --operator=$USER`). Forma says so if one is missing. HTTPS certificates are listed publicly, so the server's name in Tailscale becomes public; the server doesn't.
+
+Without Tailscale, put your own HTTPS proxy in front and set `--public-url`, as for a team.
+
+View links work without a code, for anyone who can reach the server. Nobody but you can edit or use the chat.
+
+### Keep it running
+
+On Linux, as `~/.config/systemd/user/forma.service`:
+
+```ini
+[Unit]
+Description=Forma
+
+[Service]
+# The folders with node and claude: a service doesn't get your shell's PATH.
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env forma serve --personal --tailscale
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+```
+
+```sh
+systemctl --user enable --now forma
+sudo loginctl enable-linger $USER   # start it at boot, and keep it after you log out
+forma pair                          # a code for your first device
+```
+
+From a clone of the repository, use `node <clone>/packages/server/bin/forma.js` in place of `forma`.
+
+## For a team
+
+`forma serve` with a data folder is a small multi-user server:
 
 - **Accounts**: email and password (scrypt-hashed), sign-in sessions in HttpOnly cookies.
 - **Files**: each person's files and the ones shared with them, on a dashboard.
@@ -9,7 +65,7 @@
 - **Remote MCP with OAuth**: `https://<server>/mcp` works as a custom connector in claude.ai and ChatGPT (and any remote MCP client). People sign in and approve the app; the connector works on the file they have open, and can list and open their other files. `https://<server>/d/<file id>/mcp` is pinned to one file.
 - The built-in chat and Figma import use each person's own keys, stored on the server per person and never sent back to browsers. (Local models aren't offered on a hosted server: they'd mean the server calling into its own network.)
 
-## Running it
+### Running it
 
 ```sh
 forma serve --data /var/lib/forma --port 7777 --public-url https://forma.example.com
@@ -39,7 +95,8 @@ Headless Chromium is needed for the `render` tool and URL capture: run `npx play
 ```
 data/
   users.json            accounts
-  sessions.json         sign-in sessions (token hashes)
+  sessions.json         sign-in sessions, or your devices (token hashes)
+  pairing.json          codes for new devices (hashes only), on a personal server
   files.json            files, members, share links
   oauth.json            OAuth clients, and codes and tokens (hashes only)
   files/<id>.forma/    each file: the same folder format as local designs
@@ -55,4 +112,5 @@ Back up the data directory. Each file folder can be copied out and opened locall
 - Viewers' edits are dropped by the server, not just hidden in the UI; view-only members' agents only get read-only tools.
 - URLs that agents or people ask the server to fetch (images, pages to capture, resources a frame loads while rendering) must resolve to public addresses: no localhost, private networks or cloud metadata endpoints. Image downloads check the address they actually connect to; the headless browser used for rendering and capture checks hostnames before its own DNS lookup, so a hostile DNS server could still race that check. If that matters for your network, run the server where it can't reach internal services.
 - The editor page has a Content-Security-Policy that only allows its own scripts, and design HTML is sanitized when it's read and again when it's written out.
-- Sign-in and sign-up are rate limited.
+- Sign-in, sign-up and pairing codes are rate limited.
+- A personal server listens on `127.0.0.1` only, unless you set `--host`. Its chat may reach local models and private addresses, since the person asking owns the machine.

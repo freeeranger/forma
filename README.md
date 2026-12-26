@@ -41,7 +41,7 @@ The app keeps itself up to date. In Settings › Updates you can switch to night
 - [Using Forma](docs/guide.md)
 - [All features](docs/features.md)
 - [Connecting agents](docs/agents.md)
-- [Hosting for a team](docs/hosting.md)
+- [Hosting](docs/hosting.md), on your own server or for a team
 - [Plugins](docs/plugins.md)
 - [Building from source](docs/development.md)
 
