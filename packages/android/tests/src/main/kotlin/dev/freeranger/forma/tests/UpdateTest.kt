@@ -22,40 +22,40 @@ class UpdateTest : OnPhone() {
         phone.executeShellCommand("am force-stop $APP")
         launch()
         see("Version ${installed()}")
-        val update = see("Update to $version", 60_000)
+        see("Version $version is out", 60_000)
         shot("u1-available")
-        update.click()
+        tap("Update")
         // "Your phone isn't allowed to install apps from this source": once, for each app that does.
         val settings = phone.wait(Until.findObject(By.text(Pattern.compile("(?i)settings"))), 90_000)
         shot("u2-source")
+        val confirm = By.text(Pattern.compile("(?i)update")).pkg(Pattern.compile(".*packageinstaller"))
         if (settings != null) {
             settings.click()
             see(Pattern.compile("Allow from this source.*")).click()
-            pause(1_000)
-            shot("u3-allow")
-            phone.pressBack()
+            // Newer phones go on by themselves; others once you're back.
+            if (!phone.wait(Until.hasObject(confirm), 8_000)) phone.pressBack()
         }
-        val confirm = see(Pattern.compile("(?i)update"), 30_000)
-        shot("u4-confirm")
-        confirm.click()
+        pause(1_000)
+        shot("u3-confirm")
+        see(confirm, 30_000).click()
         arrives(120_000)
         launch()
         see("Version $version", 30_000)
-        shot("u5-updated")
+        shot("u4-updated")
     }
 
     @Test
     fun byItself() {
         phone.executeShellCommand("am force-stop $APP")
         launch()
-        see("Update to $version", 60_000)
-        shot("u6-ready")
+        see("Version $version is out", 60_000)
+        shot("u5-ready")
         phone.pressHome()
         // A minute or so after leaving; Android decides when exactly.
         arrives(10 * 60_000)
         launch()
         see("Version $version", 30_000)
-        shot("u7-updated-by-itself")
+        shot("u6-updated-by-itself")
     }
 
     private fun arrives(wait: Long) {

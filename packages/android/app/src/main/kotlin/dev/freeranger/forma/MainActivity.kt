@@ -231,7 +231,7 @@ class MainActivity : ComponentActivity(), EditorEvents {
         }
         val on = editor?.server
         val failed = trouble
-        val foot = @Composable { Foot(BuildConfig.VERSION_NAME, updateLabel(), AppUpdates::install) }
+        val foot = @Composable { Foot(BuildConfig.VERSION_NAME, updateNews(), if (updates?.optString("phase") in listOf("available", "ready")) AppUpdates::install else null) }
         when (screen) {
             Screen.Editor -> if (failed != null && on != null) {
                 TroubleScreen(on, failed, busy, ::retry, { go(Screen.Servers) }, foot)
@@ -263,13 +263,13 @@ class MainActivity : ComponentActivity(), EditorEvents {
         }
     }
 
-    private fun updateLabel(): String? {
+    private fun updateNews(): String? {
         val status = updates ?: return null
         val version = status.optJSONObject("update")?.optString("version") ?: return null
         return when (status.optString("phase")) {
-            "available", "ready" -> "Update to $version"
-            "downloading" -> "Downloading… ${(status.optDouble("progress", 0.0) * 100).toInt()}%"
-            "installing" -> "Installing…"
+            "available", "ready" -> "Version $version is out"
+            "downloading" -> "Downloading $version… ${(status.optDouble("progress", 0.0) * 100).toInt()}%"
+            "installing" -> "Installing $version…"
             else -> null
         }
     }

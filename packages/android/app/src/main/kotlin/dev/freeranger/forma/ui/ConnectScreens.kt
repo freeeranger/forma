@@ -119,12 +119,12 @@ private fun Ways(busy: Boolean, onScan: () -> Unit, onType: () -> Unit) {
     Spacer(Modifier.height(12.dp))
 }
 
-/** The version, and an update when there's one: here too, as Settings needs a server. */
+/** The version, or what there is to say about a newer one: here too, as Settings needs a server. */
 @Composable
-fun Foot(version: String, update: String?, onUpdate: () -> Unit) {
+fun Foot(version: String, news: String?, onUpdate: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Version $version", Modifier.weight(1f), Type.small, LocalColors.current.muted, if (update == null) TextAlign.Center else TextAlign.Start, 1)
-        if (update != null) Button(update, onUpdate, look = Look.Outline, height = 40.dp)
+        Text(news ?: "Version $version", Modifier.weight(1f), Type.small, LocalColors.current.muted, if (news == null) TextAlign.Center else TextAlign.Start)
+        if (onUpdate != null) Button("Update", onUpdate, Modifier.padding(start = 12.dp), Look.Outline, height = 40.dp)
     }
 }
 
