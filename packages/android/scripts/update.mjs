@@ -2,6 +2,7 @@
  * The published app updates itself, on an emulator or a phone that adb sees. It installs the nightly that's out now,
  * waits for the next one to be published and has the app get it (asking, the first time), then the one after that
  * (by itself). Publish both while this runs: `npm run nightly -w @forma/android`, from another computer.
+ *   --built   the tests are built already
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -33,7 +34,7 @@ const test = (name, version) => {
   if (!/^OK \(/m.test(out)) throw new Error(`${name} failed`);
 };
 
-run("node", [join(project, "scripts/gradle.mjs"), ":tests:assembleDebug", "-q", "--console=plain"]);
+if (!process.argv.includes("--built")) run("node", [join(project, "scripts/gradle.mjs"), ":tests:assembleDebug", "-q", "--console=plain"]);
 run(adb, ["install", "-r", "-t", join(project, "tests/build/outputs/apk/debug/tests-debug.apk")]);
 if (run(adb, ["get-serialno"]).startsWith("emulator"))
   run(adb, ["shell", "wm size 720x1600; wm density 280; settings put global hide_error_dialogs 1"]);
@@ -41,6 +42,8 @@ const first = await newest();
 const apk = join(project, "build/published.apk");
 mkdirSync(join(project, "build"), { recursive: true });
 writeFileSync(apk, Buffer.from(await (await fetch(`${NIGHTLY}.apk`)).arrayBuffer()));
+// Another build of the app, a newer one or signed with another key, would be in its way.
+spawnSync(adb, ["uninstall", "dev.freeranger.forma"], { stdio: "ignore" });
 run(adb, ["install", apk]);
 try {
   console.log(`Installed ${first.versionName}. Waiting for a newer one…`);
