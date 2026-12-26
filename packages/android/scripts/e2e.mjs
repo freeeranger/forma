@@ -8,13 +8,14 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
+import { chromium } from "playwright";
 import { env, project } from "./gradle.mjs";
 
 const arg = (name) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined);
@@ -151,6 +152,7 @@ try {
       ...["shell", "am", "instrument", "-w", "-e", "address", `localhost:${port}`, "-e", "helper", `localhost:${helperPort}`],
       ...["-e", "class", `dev.freeranger.forma.tests.${arg("--only") ?? "AppTest"}`],
       ...(arg("--camera") ? ["-e", "camera", "yes"] : []),
+      ...(existsSync(chromium.executablePath()) ? ["-e", "chromium", "yes"] : []),
       "dev.freeranger.forma.tests/androidx.test.runner.AndroidJUnitRunner",
     ],
     { stdio: ["ignore", "pipe", "inherit"] },

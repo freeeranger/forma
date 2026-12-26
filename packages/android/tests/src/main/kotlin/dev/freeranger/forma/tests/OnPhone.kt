@@ -1,6 +1,7 @@
 package dev.freeranger.forma.tests
 
 import android.content.Intent
+import android.os.Build
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
@@ -10,7 +11,6 @@ import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import java.io.File
 import java.util.regex.Pattern
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 
 /** Using the phone: what's on the screen, taps and pictures. */
@@ -38,17 +38,28 @@ abstract class OnPhone {
 
     protected fun start(intent: Intent) = instrumentation.context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
+    /** What the tool knows of a web page can be out of date: it looks again. */
+    private fun look() {
+        if (Build.VERSION.SDK_INT >= 34) instrumentation.uiAutomation.clearCache()
+    }
+
     protected fun see(what: BySelector, wait: Long = 15_000): UiObject2 {
-        val found = phone.wait(Until.findObject(what), wait)
-        if (found == null) shot("missing-${what.toString().filter { it.isLetterOrDigit() }.takeLast(40)}")
-        assertNotNull("$what is there", found)
-        return found!!
+        val until = System.currentTimeMillis() + wait
+        while (true) {
+            look()
+            phone.findObject(what)?.let { return it }
+            if (System.currentTimeMillis() > until) break
+            Thread.sleep(200)
+        }
+        shot("missing-${what.toString().filter { it.isLetterOrDigit() }.takeLast(40)}")
+        throw AssertionError("$what isn't there")
     }
 
     /** By its text, or the name it has for a screen reader. */
     protected fun see(text: Pattern, wait: Long = 15_000): UiObject2 {
         val until = System.currentTimeMillis() + wait
         while (true) {
+            look()
             phone.findObject(By.text(text))?.let { return it }
             phone.findObject(By.desc(text))?.let { return it }
             if (System.currentTimeMillis() > until) break

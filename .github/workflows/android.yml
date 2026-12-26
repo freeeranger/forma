@@ -43,6 +43,8 @@ jobs:
           java-version: 21
           cache: gradle
       - run: npm ci
+      # The server makes pictures with it.
+      - run: npx playwright install --with-deps chromium
       - run: npm run build
       - run: npm run test:unit -w @forma/android
       - run: node packages/android/scripts/gradle.mjs :app:lintRelease :app:assembleRelease :tests:assembleDebug

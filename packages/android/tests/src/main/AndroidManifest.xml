@@ -7,5 +7,17 @@
     </queries>
 
     <!-- It asks the computer for things over plain http (scripts/e2e.mjs). -->
-    <application android:usesCleartextTraffic="true" />
+    <application
+        android:label="Forma tests"
+        android:usesCleartextTraffic="true">
+        <activity
+            android:name=".Listener"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+    </application>
 </manifest>

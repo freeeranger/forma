@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.os.Build
 import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
@@ -104,9 +105,18 @@ class AppTest : OnPhone() {
 
     @Test
     fun e_newDesign() {
+        val field = By.clazz("android.widget.EditText")
         tap("New design")
-        val name = see(By.clazz("android.widget.EditText"))
-        name.text = "Pocket app"
+        // Now and then the web view doesn't tell Android what's in the first dialog, though it's there: it's opened again.
+        if (!phone.wait(Until.hasObject(field), 10_000)) {
+            shot("08-first-dialog")
+            for (i in 1..3) {
+                phone.pressBack()
+                if (phone.wait(Until.hasObject(By.text("New design").clazz("android.widget.Button")), 2_000)) break
+            }
+            tap("New design")
+        }
+        see(field).text = "Pocket app"
         shot("08-new-design")
         tap("Create")
         see(Pattern.compile("Ask .*|Describe .*"), 30_000)
@@ -244,7 +254,79 @@ class AppTest : OnPhone() {
         shot("25-scanned")
     }
 
+    @Test
+    fun n_spokenMessage() {
+        see("Pocket app").click()
+        see(Pattern.compile("Ask .*|Describe .*"), 30_000)
+        tap("Speak")
+        // Listener stands in for what listens on a phone; Android may ask which one, or whether it's that one again.
+        val once = By.text(Pattern.compile("(?i)just once"))
+        phone.wait(Until.hasObject(once), 5_000)
+        for (i in 1..5) {
+            if (!phone.hasObject(once)) break
+            phone.findObject(By.text("Forma tests"))?.click()
+            pause(700)
+            phone.findObject(once)?.takeIf { it.isEnabled }?.click()
+            pause(1_500)
+        }
+        see(Listener.SAID)
+        pause(800)
+        shot("26-spoken")
+        phone.pressBack()
+        see(Pattern.compile("Ask .*|Describe .*"))
+    }
+
+    @Test
+    fun o_picturePassedOn() {
+        assumeTrue(arguments.getString("chromium") != null)
+        see(Pattern.compile("Pocket app.*")).click()
+        pause(600)
+        shot("27-menu")
+        tap("Share as image…")
+        val sheet = By.pkg("com.android.intentresolver")
+        if (!phone.wait(Until.hasObject(sheet), 60_000)) shot("missing-share-sheet")
+        assertTrue("the share sheet opens", phone.hasObject(sheet))
+        pause(1_500)
+        shot("28-share-sheet")
+        phone.pressBack()
+        see(Pattern.compile("Ask .*|Describe .*"))
+    }
+
+    /** A tablet has the whole editor, which exports to files. */
+    @Test
+    fun p_tablet() {
+        assumeTrue(arguments.getString("chromium") != null && Build.HARDWARE == "ranchu")
+        val before = downloads()
+        val size = phone.executeShellCommand("wm size").substringAfterLast(' ').trim()
+        val density = phone.executeShellCommand("wm density").substringAfterLast(' ').trim()
+        try {
+            phone.executeShellCommand("wm size 1600x2560")
+            phone.executeShellCommand("wm density 320")
+            tap(Pattern.compile("Claude Code frame"))
+            // Closed at first, on a screen this narrow.
+            tap("Show right panel")
+            val export = see(Pattern.compile("Export Claude Code frame"), 30_000)
+            pause(1_000)
+            shot("29-tablet")
+            export.click()
+            // The file itself, not the message about it: that's gone again before Android has told of it.
+            val until = System.currentTimeMillis() + 60_000
+            while ((downloads() - before).none { it.startsWith("Claude Code frame") }) {
+                if (System.currentTimeMillis() > until) shot("missing-export")
+                assertTrue("it's in Downloads", System.currentTimeMillis() < until)
+                Thread.sleep(300)
+            }
+            pause(700)
+            shot("30-exported")
+        } finally {
+            phone.executeShellCommand("wm size $size")
+            phone.executeShellCommand("wm density $density")
+        }
+    }
+
     // ----------
+
+    private fun downloads() = phone.executeShellCommand("ls /sdcard/Download").lines().toSet()
 
     /** A drawing, shared from another app (this one). */
     private fun share() {
