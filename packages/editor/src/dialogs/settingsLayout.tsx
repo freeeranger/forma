@@ -56,7 +56,12 @@ export function Row({
         {description && <div className="m-0 text-xs text-muted-foreground">{description}</div>}
       </div>
       {children && (
-        <div className={cn("flex min-w-0 items-center gap-2", below ? "w-full" : action ? "flex-none" : "w-72 flex-none max-sm:w-full")}>
+        <div
+          className={cn(
+            "flex min-w-0 items-center gap-2",
+            below ? "w-full" : action ? "flex-none" : "w-72 flex-none max-sm:w-full phone-wide:w-56",
+          )}
+        >
           {children}
         </div>
       )}

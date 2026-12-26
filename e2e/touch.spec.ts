@@ -26,14 +26,18 @@ test("touch and pen on the canvas", async ({ call, editor: page, out }) => {
   await settle(page);
 
   const cdp = await page.context().newCDPSession(page);
-  const touch = (type: "touchStart" | "touchMove" | "touchEnd", pts: Pt[]) =>
-    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map((p, id) => ({ x: p.x, y: p.y, id })) });
-  /** One finger along a path, in steps. */
-  const swipe = async (from: Pt, to: Pt) => {
-    await touch("touchStart", [from]);
+  /** `timestamp`: when it happened, for a speed that doesn't depend on this machine's. */
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", pts: Pt[], timestamp?: number) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map((p, id) => ({ x: p.x, y: p.y, id })), timestamp });
+  /** One finger along a path, in steps; `flick`: lifted while it still moves. */
+  const swipe = async (from: Pt, to: Pt, flick = false) => {
+    const start = Date.now() / 1000;
+    const at = (i: number) => (flick ? start + i * 0.012 : undefined);
+    await touch("touchStart", [from], at(0));
     for (let i = 1; i <= 8; i++)
-      await touch("touchMove", [{ x: from.x + ((to.x - from.x) * i) / 8, y: from.y + ((to.y - from.y) * i) / 8 }]);
-    await touch("touchEnd", []);
+      await touch("touchMove", [{ x: from.x + ((to.x - from.x) * i) / 8, y: from.y + ((to.y - from.y) * i) / 8 }], at(i));
+    if (!flick) await page.waitForTimeout(150);
+    await touch("touchEnd", [], at(9));
     await settle(page);
   };
   const tap = async (p: Pt) => {
@@ -112,8 +116,17 @@ test("touch and pen on the canvas", async ({ call, editor: page, out }) => {
     const before = await frameRect();
     await swipe({ x: before.x - 30, y: before.y + 40 }, { x: before.x + 50, y: before.y + 100 });
     const after = await frameRect();
-    check(Math.abs(after.x - before.x - 80) < 2 && Math.abs(after.y - before.y - 60) < 2, "the canvas follows the finger");
+    // (From where the pan starts: a few pixels in, once it is one.)
+    check(
+      Math.abs(after.x - before.x - 80) <= 12 && Math.abs(after.y - before.y - 60) <= 10,
+      `the canvas follows the finger (${after.x - before.x}, ${after.y - before.y})`,
+    );
     check((await selected()) === "", "…and nothing gets selected");
+    await swipe({ x: after.x - 30, y: after.y + 100 }, { x: after.x + 50, y: after.y + 100 }, true);
+    await eventually(async () => (await frameRect()).x - after.x > 100, "a flick lets it run on");
+    await page.waitForTimeout(1500);
+    const far = (await frameRect()).x;
+    await swipe({ x: far - 10, y: after.y + 100 }, { x: far - 10 - (far - before.x), y: after.y + 100 });
   });
 
   await test.step("long press opens the context menu", async () => {

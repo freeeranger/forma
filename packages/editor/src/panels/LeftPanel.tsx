@@ -24,6 +24,7 @@ import { VariablesPanel } from "./VariablesPanel";
 import { useChanges } from "../state/changes";
 import { FileHeader, RailMenu } from "../app/FileMenu";
 import { ownTitleBar } from "../lib/desktop";
+import { isPhone } from "../lib/phone";
 
 const PAGE_TYPE = "application/x-design-page";
 
@@ -36,7 +37,7 @@ function run(fn: () => void) {
   }
 }
 
-function PageRow({ id, name, index }: { id: string; name: string; index: number }) {
+function PageRow({ id, name, index, onGo }: { id: string; name: string; index: number; onGo?: () => void }) {
   const current = useEditor((s) => s.page === id);
   const [renaming, setRenaming] = useState(false);
   const [drop, setDrop] = useState<"before" | "after" | null>(null);
@@ -67,7 +68,7 @@ function PageRow({ id, name, index }: { id: string; name: string; index: number 
   return (
     <li
       className={cn(
-        "page-row group/page relative flex h-7 items-center rounded-md pr-1",
+        "page-row group/page relative flex h-7 phone:h-9 items-center rounded-md pr-1",
         current ? "is-current bg-muted" : "hover:bg-muted/60",
         // Drop line between pages (the row is the positioning box).
         drop === "before" &&
@@ -75,7 +76,7 @@ function PageRow({ id, name, index }: { id: string; name: string; index: number 
         drop === "after" &&
           "after:pointer-events-none after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full after:bg-primary",
       )}
-      draggable={editable && !renaming}
+      draggable={editable && !renaming && !isPhone()}
       onDragStart={(e) => e.dataTransfer.setData(PAGE_TYPE, id)}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes(PAGE_TYPE)) return;
@@ -132,7 +133,10 @@ function PageRow({ id, name, index }: { id: string; name: string; index: number 
             current && "font-medium",
           )}
           aria-current={current ? "page" : undefined}
-          onClick={() => goToPage(id)}
+          onClick={() => {
+            goToPage(id);
+            onGo?.();
+          }}
           onDoubleClick={() => editable && setRenaming(true)}
           onKeyDown={(e) => {
             if (e.key === "F2" && editable) {
@@ -173,12 +177,13 @@ function PageRow({ id, name, index }: { id: string; name: string; index: number 
   );
 }
 
-function Pages() {
+/** `onGo`: a page was picked. */
+export function Pages({ className, onGo }: { className?: string; onGo?: () => void }) {
   useChanges(["structure"]);
   const [open, setOpen] = useState(true);
   const pages = listPages(doc);
   return (
-    <section className="flex max-h-[30%] flex-none flex-col border-b" aria-label="Pages">
+    <section className={cn("flex max-h-[30%] flex-none flex-col border-b", className)} aria-label="Pages">
       <header className="flex h-9 flex-none items-center justify-between pr-1.5 pl-1.5">
         <button
           type="button"
@@ -215,7 +220,7 @@ function Pages() {
       {open && (
         <ul className="min-h-0 overflow-y-auto px-1.5 pb-1.5">
           {pages.map((p, i) => (
-            <PageRow key={p.id} id={p.id} name={p.name} index={i} />
+            <PageRow key={p.id} id={p.id} name={p.name} index={i} onGo={onGo} />
           ))}
         </ul>
       )}

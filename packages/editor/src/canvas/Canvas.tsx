@@ -10,7 +10,10 @@ import {
 } from "react";
 import { PixelGrid } from "./PixelGrid";
 import { frameInfo, frameOf, getNode, globalFrameCss, isBoard } from "@forma/core";
-import { insertImageFile, zoomToFit } from "../commands/editing";
+import { insertImageFile, showLayer, showPage, zoomToFit, zoomToFrame } from "../commands/editing";
+import { visibleArea } from "./insets";
+import { onTap } from "./touch";
+import { isPhone } from "../lib/phone";
 import { doc, sendPresence } from "../state/doc";
 import { currentFrames } from "../state/page";
 import { EmptyState } from "../panels/EmptyState";
@@ -102,6 +105,15 @@ function commentSpot(e: ReactPointerEvent) {
   return { frame, target: hit && hit.id !== frame && !hit.label ? hit.id : null, x: world.x - f.x, y: world.y - f.y };
 }
 
+/** A frame, or a layer that takes up most of what's in view: dragging on it is meant for the canvas. */
+function fillsView(id: string): boolean {
+  if (isBoard(getNode(doc, id))) return true;
+  const r = layerRect(id);
+  if (!r) return false;
+  const a = visibleArea();
+  return r.w * r.h > a.w * a.h * 0.5 || (r.w > a.w * 0.9 && r.h > a.h * 0.5);
+}
+
 export function Canvas() {
   const viewport = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -183,7 +195,7 @@ export function Canvas() {
   useEffect(() => {
     if (!loaded || !page || fitted.current.has(page) || frames.length === 0) return;
     fitted.current.add(page);
-    requestAnimationFrame(() => zoomToFit());
+    requestAnimationFrame(() => showPage());
   }, [loaded, page, frames.length]);
 
   const onPointerDown = (e: ReactPointerEvent) => {
@@ -201,8 +213,10 @@ export function Canvas() {
 
     if (st.tool === "comment") {
       e.preventDefault(); // keep focus in the comment box that's about to open
-      st.set({ draftComment: commentSpot(e), activeComment: null });
-      return;
+      const spot = commentSpot(e);
+      const place = () => st.set({ draftComment: spot, activeComment: null });
+      // A finger may be moving the canvas to get to the spot: only a tap places it.
+      return e.pointerType === "touch" ? startPan(e, place) : place();
     }
     const editable = canEdit();
     // The shape builder takes clicks and drags across regions.
@@ -242,6 +256,19 @@ export function Canvas() {
       return startMarquee(e, null, e.shiftKey);
     }
     const target = hit.label ? hit.id : e.metaKey || e.ctrlKey ? hit.id : resolveClick(hit.id, st.selection);
+    // On a phone a design fills the screen, so there's a layer under every finger: dragging moves the canvas,
+    // except on what's selected already. A tap on that goes one layer further in, to the text itself in the end.
+    if (touch && isPhone() && !hit.label) {
+      const further = () => {
+        if (performance.now() - doubled.current < 100) return; // it was the second tap of a double one
+        const next = deeper(hit.id, st.selection);
+        if (next !== target) st.select(next);
+        else if (isTextEditable(next) && canEdit()) startTextEdit(next);
+      };
+      const mine = st.selection.includes(target);
+      if (!mine || !editable || fillsView(target)) return startPan(e, mine ? further : () => st.select(target));
+      onTap(e, further);
+    }
     // Dragging on a frame's empty background selects layers inside it.
     if (!hit.label && target === hit.id && isBoard(getNode(doc, target)) && !st.selection.includes(target) && !e.shiftKey) {
       if (touch) return startPan(e, () => st.select(target));
@@ -266,9 +293,19 @@ export function Canvas() {
   };
 
   const onDoubleClick = (e: ReactMouseEvent) => doubleClick(e.nativeEvent);
+  const doubled = useRef(Number.NEGATIVE_INFINITY);
   const doubleClick = (e: MouseEvent) => {
+    doubled.current = performance.now();
     if (useEditor.getState().vectorEdit && vectorDoubleClick(e)) return;
     const hit = hitFromEvent(e);
+    // On a phone: the canvas shows everything, a frame's name (or its background) that frame.
+    if (isPhone()) {
+      if (!hit) return zoomToFit(true);
+      if (isBoard(getNode(doc, hit.id))) return zoomToFrame(hit.id, true);
+      // Text is edited, however deep it is; anything else comes closer.
+      if (isTextEditable(hit.id) && canEdit()) return startTextEdit(hit.id);
+      return showLayer(resolveClick(hit.id, useEditor.getState().selection));
+    }
     if (!hit || hit.label) return;
     const st = useEditor.getState();
     // Double-click a selected vector, polygon or star: edit its points.

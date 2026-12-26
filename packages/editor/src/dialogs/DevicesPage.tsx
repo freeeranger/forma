@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleAlert, Plus } from "@/ui/icons";
 import { Button } from "@/ui/button";
 import { api } from "../lib/api";
+import { app } from "../lib/app";
 import { relativeDate } from "../panels/chat/elements/history";
 import { confirmDialog } from "./ask";
 import { FormError } from "./Dialog";
@@ -93,7 +94,7 @@ export function DevicesPage() {
             action
           >
             {d.current ? (
-              <form method="post" action="/logout" className="m-0">
+              <form method="post" action="/logout" className="m-0" onSubmit={() => app?.signedOut()}>
                 <Button type="submit" variant="secondary" size="sm" className="pointer-coarse:h-9">
                   Sign out
                 </Button>

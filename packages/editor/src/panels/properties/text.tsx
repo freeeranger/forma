@@ -34,7 +34,7 @@ const FONTS: Record<string, "sans-serif" | "serif" | "monospace"> = {
 };
 const FONT_NAMES = Object.keys(FONTS);
 
-const WEIGHTS = [
+export const WEIGHTS = [
   ["100", "Thin"],
   ["200", "Extra light"],
   ["300", "Light"],

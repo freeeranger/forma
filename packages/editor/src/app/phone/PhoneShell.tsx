@@ -1,0 +1,193 @@
+/**
+ * The editor on a phone (lib/phone.ts): the same canvas, chat, comments and layers as everywhere else, arranged for
+ * a hand. One bar at the top (which design, undo, preview), one at the bottom (layers, comments, asking the AI),
+ * and one sheet at a time over the canvas instead of panels beside it. What a phone is for: asking for changes,
+ * looking, commenting and small edits; the drawing tools and the full list of properties stay on the computer.
+ */
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Canvas } from "../../canvas/Canvas";
+import { FollowIndicator } from "../../canvas/FollowAI";
+import { setInsets, visibleArea } from "../../canvas/insets";
+import { getNode } from "@forma/core";
+import { makeRoom, recenter, revealSelection, showEditing } from "../../commands/editing";
+import { usePhoneLayout } from "../../lib/phone";
+import { doc } from "../../state/doc";
+import { useEditor } from "../../state/store";
+import { useChanges } from "../../state/changes";
+import { ContextMenuHost } from "../../ui/Menu";
+import { Sheet, type SheetView } from "../../ui/Sheet";
+import { AgentBar } from "../AgentBar";
+import { AskBar } from "./AskBar";
+import { commentsSheet } from "./CommentsSheet";
+import { EditBody, EditHeader } from "./EditSheet";
+import { LayersBody, LayersHeader } from "./LayersSheet";
+import { TopBar } from "./TopBar";
+
+const loadChat = () => import("../../panels/chat/ChatPanel");
+const ChatPanel = lazy(() => loadChat().then((m) => ({ default: m.ChatPanel })));
+
+const set = (p: Parameters<ReturnType<typeof useEditor.getState>["set"]>[0]) => useEditor.getState().set(p);
+export const closeComments = () => set({ commentsOpen: false, draftComment: null, activeComment: null });
+
+/** One sheet at a time: opening one puts the others away. */
+function useOneSheet() {
+  useEffect(
+    () =>
+      useEditor.subscribe((s, prev) => {
+        const commenting = s.commentsOpen || !!s.draftComment || !!s.activeComment;
+        const was = prev.commentsOpen || !!prev.draftComment || !!prev.activeComment;
+        if (s.chatOpen && !prev.chatOpen) {
+          if (commenting || s.layersOpen) s.set({ commentsOpen: false, draftComment: null, activeComment: null, layersOpen: false });
+        } else if (commenting && (!was || s.activeComment !== prev.activeComment || s.draftComment !== prev.draftComment)) {
+          if (s.chatOpen || s.layersOpen) s.set({ chatOpen: false, layersOpen: false });
+        } else if (s.layersOpen && !prev.layersOpen) {
+          if (commenting || s.chatOpen) s.set({ commentsOpen: false, draftComment: null, activeComment: null, chatOpen: false });
+        }
+      }),
+    [],
+  );
+}
+
+/** Whether the selection's sheet was last pulled down to its top row: it opens like that the next time. */
+let peeking = false;
+
+function useSheet(): SheetView | null {
+  useChanges(["structure", "comments"]);
+  const { chatOpen, commentsOpen, draftComment, activeComment, layersOpen, selection, editing, tool } = useEditor();
+  const editable = useEditor((s) => s.me?.role !== "view");
+  const [peek, setPeek] = useState(peeking);
+  if (editing) return null;
+  if (chatOpen)
+    return {
+      id: "chat",
+      label: "AI chat",
+      rest: [0.56, 0.96],
+      fill: true,
+      body: (
+        <Suspense fallback={<div className="flex-1" aria-busy />}>
+          <ChatPanel />
+        </Suspense>
+      ),
+      onClose: () => set({ chatOpen: false }),
+    };
+  if (commentsOpen || draftComment || activeComment) return commentsSheet({ draft: draftComment, active: activeComment });
+  if (layersOpen)
+    return {
+      id: "layers",
+      label: "Pages and layers",
+      rest: [0.6, 0.96],
+      header: <LayersHeader />,
+      body: <LayersBody />,
+      onClose: () => set({ layersOpen: false }),
+    };
+  const ids = selection.filter((id) => getNode(doc, id));
+  if (ids.length && editable && tool === "move")
+    return {
+      id: "edit",
+      label: "Selection",
+      rest: "content",
+      peek: true,
+      peeking: peek,
+      onPeek: (on) => {
+        peeking = on;
+        setPeek(on);
+      },
+      header: <EditHeader ids={ids} />,
+      body: <EditBody ids={ids} />,
+      onClose: () => useEditor.getState().select(null),
+    };
+  return null;
+}
+
+/** The bottom bar and the gap under it, over the canvas. */
+const BAR = 88;
+
+export function PhoneShell() {
+  const wide = usePhoneLayout() === "landscape";
+  const view = useSheet();
+  useOneSheet();
+  const editing = useEditor((s) => s.editing);
+  const selection = useEditor((s) => s.selection);
+  const [sheetHeight, setSheetHeight] = useState(0);
+
+  const covered = view && !wide ? sheetHeight : 0;
+  const right = view && wide ? Math.min(480, innerWidth * 0.52) : 0;
+  const bottom = editing ? 0 : covered || BAR;
+  // What "fit" and "show this" aim for: the canvas that isn't covered.
+  useEffect(() => {
+    setInsets({ bottom: view && wide ? 0 : bottom, right });
+    document.documentElement.style.setProperty("--covered", `${view && wide ? 0 : bottom}px`);
+    return () => {
+      setInsets(null);
+      document.documentElement.style.removeProperty("--covered");
+    };
+  }, [view, wide, bottom, right]);
+
+  // Turned: what was in view still is.
+  const last = useRef({ wide, area: null as ReturnType<typeof visibleArea> | null });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: whenever the canvas that isn't covered changes
+  useEffect(() => {
+    const before = last.current;
+    if (before.area && before.wide !== wide) recenter(before.area);
+    last.current = { wide, area: visibleArea() };
+  }, [view, wide, bottom, right]);
+
+  // The design comes out from under the chat, the comments or the layers, and goes back when they do.
+  const over = !!view && view.id !== "edit";
+  const undoRoom = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!over) {
+      undoRoom.current?.();
+      undoRoom.current = null;
+    } else if (!undoRoom.current && (wide || (sheetHeight > 0 && sheetHeight < innerHeight * 0.7))) undoRoom.current = makeRoom();
+  }, [over, wide, sheetHeight]);
+
+  // The chat's code comes once the design is up, so the sheet slides up with the chat in it.
+  useEffect(() => {
+    const t = setTimeout(() => void loadChat(), 1200);
+    return () => clearTimeout(t);
+  }, []);
+
+  // A layer picked near the bottom would be under its own sheet: the canvas moves up to show it. After the time a
+  // double tap takes, so the second tap lands where the first one did.
+  const editingSheet = view?.id === "edit";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when the selection changes or its sheet settles at another height
+  useEffect(() => {
+    if (!editingSheet) return;
+    const t = setTimeout(() => {
+      if (!document.body.matches(".is-panning, .is-dragging")) revealSelection();
+    }, 380);
+    return () => clearTimeout(t);
+  }, [selection, editingSheet, sheetHeight]);
+
+  // The text being edited, above the keyboard: once that's up (it resizes the page), or soon if there's none.
+  useEffect(() => {
+    if (!editing) return;
+    let t = window.setTimeout(() => showEditing(editing), 400);
+    const show = () => {
+      clearTimeout(t);
+      t = window.setTimeout(() => showEditing(editing), 60);
+    };
+    addEventListener("resize", show);
+    return () => {
+      clearTimeout(t);
+      removeEventListener("resize", show);
+    };
+  }, [editing]);
+
+  return (
+    <div className="phone-shell flex min-h-0 flex-1 flex-col">
+      <TopBar />
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        <main className="canvas-area @container absolute inset-0 flex" aria-label="Canvas">
+          <Canvas />
+          <FollowIndicator />
+          <AgentBar />
+          <ContextMenuHost />
+        </main>
+        <AskBar shown={!view && !editing} />
+        <Sheet view={view} side={wide} onHeight={setSheetHeight} />
+      </div>
+    </div>
+  );
+}

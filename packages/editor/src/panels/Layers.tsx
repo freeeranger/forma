@@ -83,6 +83,7 @@ import { Input } from "../ui/input";
 import { cn } from "@/lib/utils";
 import { elementChildren, hasAttr, isContainer, isTextLayer, tagOf, topLevelOnly } from "../canvas/selection";
 import { useChanges } from "../state/changes";
+import { isPhone } from "../lib/phone";
 
 const DRAG_TYPE = "application/x-design-layers";
 
@@ -187,6 +188,8 @@ type Ctx = {
   virtual: boolean;
   /** While searching: rows shown only for where the matches are (dimmed). */
   context: Set<string>;
+  /** Picking a layer does this instead of selecting it (a phone's sheet). */
+  onPick?: (id: string) => void;
 };
 
 function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx; top?: number }) {
@@ -226,6 +229,7 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
   const kind = isComponent(doc, id) || isComponentSet(doc, id) ? "component" : instanceMain(doc, id) !== undefined ? "instance" : null;
 
   const onClick = (e: ReactMouseEvent) => {
+    if (ctx.onPick) return ctx.onPick(id);
     const st = useEditor.getState();
     if (e.metaKey || e.ctrlKey) {
       st.select(selected ? st.selection.filter((s) => s !== id) : [...st.selection, id]);
@@ -323,7 +327,7 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
       aria-selected={selected}
       aria-expanded={kids.length ? open : undefined}
       className={cn(
-        "layer-row group/row relative flex h-7 cursor-pointer items-center gap-1 rounded-md pr-1 whitespace-nowrap outline-hidden",
+        "layer-row group/row relative flex h-7 phone:h-9 phone:gap-1.5 cursor-pointer items-center gap-1 rounded-md pr-1 whitespace-nowrap outline-hidden",
         "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
         frame && "is-frame font-semibold",
         kind === "component" && "is-component text-component",
@@ -346,7 +350,8 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
           ...(top !== undefined && { position: "absolute", top, left: 0, right: 0 }),
         } as CSSProperties
       }
-      draggable={editable && !renaming}
+      // On a phone a long press is the menu.
+      draggable={editable && !renaming && !isPhone()}
       onDragStart={onDragStart}
       onDragOver={onDragOver}
       onDragLeave={() => ctx.drop?.id === id && ctx.setDrop(null)}
@@ -393,6 +398,7 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
         type="button"
         className={cn(
           "grid size-4 flex-none place-items-center rounded-sm text-muted-foreground outline-hidden hover:text-foreground",
+          "phone:relative phone:before:absolute phone:before:-inset-y-2.5 phone:before:-right-2 phone:before:-left-3",
           "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring",
           !kids.length && "pointer-events-none",
         )}
@@ -464,7 +470,7 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
   );
 }
 
-export function LayersPanel() {
+export function LayersPanel({ onPick }: { onPick?: (id: string) => void }) {
   useChanges(["structure"]);
   const selection = useEditor((s) => s.selection);
   const { toggled, searching, query } = useLayerView();
@@ -618,6 +624,7 @@ export function LayersPanel() {
     dragging,
     anchor,
     context: around,
+    onPick,
   };
 
   const closeSearch = () => {
@@ -629,7 +636,7 @@ export function LayersPanel() {
     <>
       {searching && (
         <div className="layer-search sticky top-0 z-1 bg-background px-1.5 pt-1.5 pb-0.5">
-          <div className="flex h-7 items-center gap-1.5 rounded-md bg-muted px-2 has-focus-visible:outline-2 has-focus-visible:outline-solid has-focus-visible:-outline-offset-1 has-focus-visible:outline-ring">
+          <div className="flex h-7 phone:h-8 items-center gap-1.5 rounded-md bg-muted px-2 has-focus-visible:outline-2 has-focus-visible:outline-solid has-focus-visible:-outline-offset-1 has-focus-visible:outline-ring">
             <Search className="size-3.5 flex-none text-muted-foreground" aria-hidden />
             <input
               className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"

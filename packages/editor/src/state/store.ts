@@ -158,6 +158,8 @@ type EditorState = {
   /** Following is paused for a moment because the person moved the view. */
   followPaused: boolean;
   commentsOpen: boolean;
+  /** On a phone: the sheet with the pages and layers. */
+  layersOpen: boolean;
   activeComment: string | null;
   draftComment: DraftComment | null;
   dialog: Dialog;
@@ -236,6 +238,7 @@ export const useEditor = create<EditorState>((set) => ({
   followAI: loadFollowAI(),
   followPaused: false,
   commentsOpen: false,
+  layersOpen: false,
   activeComment: null,
   draftComment: null,
   dialog: null,

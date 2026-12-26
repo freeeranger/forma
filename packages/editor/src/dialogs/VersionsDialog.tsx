@@ -55,7 +55,7 @@ export function VersionsDialog() {
             aria-label="Version name"
             onChange={(e) => setName(e.target.value)}
           />
-          <Button type="submit" disabled={busy}>
+          <Button type="submit" className="phone:h-9 phone:px-3" disabled={busy}>
             Save version
           </Button>
         </form>

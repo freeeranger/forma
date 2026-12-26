@@ -7,6 +7,7 @@ import { isUnread, useUnreadCount } from "../panels/comments/unread";
 import { useEditor } from "../state/store";
 import { useChanges } from "../state/changes";
 import { useDrawnZoom } from "./motion";
+import { usePhone } from "../lib/phone";
 
 /** Canvas position of a pin (frames move, their comments move with them). */
 export function pinPosition(c: { frame: string | null; x: number; y: number }): { x: number; y: number } | null {
@@ -40,7 +41,9 @@ export function CommentPins() {
   const page = useEditor((s) => s.page);
   const zoom = useDrawnZoom(); // screen size for the drawn zoom: no re-render per camera move (motion.ts)
   // Shown with the list or the comment tool, and while a thread or a new comment is open on the canvas.
-  const visible = useEditor((s) => s.commentsOpen || s.tool === "comment" || s.activeComment !== null || s.draftComment !== null);
+  // On a phone always: reading them is what a phone is for. What's in a popover here is in its sheet there.
+  const phone = usePhone();
+  const visible = useEditor((s) => phone || s.commentsOpen || s.tool === "comment" || s.activeComment !== null || s.draftComment !== null);
   const active = useEditor((s) => s.activeComment);
   const draft = useEditor((s) => s.draftComment);
   if (!visible || !page) return null;
@@ -69,7 +72,11 @@ export function CommentPins() {
           }
           aria-label={`Comment by ${c.author}${unread ? ", unread" : ""}${c.resolved ? ", resolved" : ""}${count > 1 ? `, ${count} messages` : ""}: ${c.text}`}
           aria-expanded={open}
-          onClick={() => useEditor.getState().set({ activeComment: open ? null : c.id, draftComment: null })}
+          onClick={() =>
+            useEditor
+              .getState()
+              .set({ activeComment: open && !phone ? null : c.id, draftComment: null, ...(phone && { commentsOpen: true }) })
+          }
         >
           {c.ai ? "AI" : initials(c.author)}
           {count > 1 && (
@@ -87,7 +94,7 @@ export function CommentPins() {
             />
           )}
         </button>
-        {open && (
+        {open && !phone && (
           <div className={POPOVER} role="group" aria-label={`Comment thread by ${c.author}`}>
             <CommentThread comment={c} />
           </div>
@@ -105,9 +112,11 @@ export function CommentPins() {
           <span className={`${PIN} ${OPEN} is-draft bg-foreground text-background`} aria-hidden>
             +
           </span>
-          <div className={POPOVER}>
-            <NewComment draft={draft} />
-          </div>
+          {!phone && (
+            <div className={POPOVER}>
+              <NewComment draft={draft} />
+            </div>
+          )}
         </div>
       )}
     </>

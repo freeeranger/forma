@@ -12,6 +12,7 @@ import { Check, ChevronRight } from "@/ui/icons";
 import { create } from "zustand";
 import { cn } from "@/lib/utils";
 import { formatKeys } from "../commands/keys";
+import { isPhone } from "../lib/phone";
 
 export type MenuItem = {
   label: string;
@@ -50,7 +51,7 @@ const POPUP =
   `menu max-h-(--available-height) min-w-55 max-w-80 overflow-y-auto p-1 outline-none ${MENU_BOX} ` +
   "origin-(--transform-origin) transition-[opacity,scale] duration-100 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-none";
 export const MENU_ITEM =
-  "flex min-h-7 pointer-coarse:min-h-10 w-full cursor-default items-center gap-2 rounded-md px-2 py-1 text-left whitespace-nowrap outline-none select-none " +
+  "flex min-h-7 pointer-coarse:min-h-10 phone:min-h-9 w-full cursor-default items-center gap-2 rounded-md px-2 py-1 text-left whitespace-nowrap outline-none select-none " +
   "data-highlighted:bg-muted data-popup-open:bg-muted data-disabled:opacity-50";
 
 /**
@@ -72,7 +73,9 @@ function Row({ entry }: { entry: MenuItem }) {
         {Icon ? <Icon size={14} /> : check && entry.checked && <Check size={14} />}
       </span>
       <span className="min-w-0 flex-1 truncate">{entry.label}</span>
-      {entry.keys && <span className="ml-4 flex-none text-2xs text-muted-foreground tabular-nums">{formatKeys(entry.keys)}</span>}
+      {entry.keys && !isPhone() && (
+        <span className="ml-4 flex-none text-2xs text-muted-foreground tabular-nums">{formatKeys(entry.keys)}</span>
+      )}
       {(trailing || entry.submenu) && (
         <span className="grid w-3.5 flex-none place-items-center text-muted-foreground" aria-hidden>
           {entry.submenu ? <ChevronRight size={12} /> : checkRight && entry.checked && <Check size={14} className="text-foreground" />}
@@ -177,6 +180,18 @@ export function popupLayer(): HTMLElement {
     document.body.append(el);
   }
   return el;
+}
+
+/** Close the menu that's open, with its submenus (a phone's Back button). False: none is. */
+export function closeMenu(): boolean {
+  const open = document.querySelector<HTMLElement>(
+    "[data-open][role=menu], [data-open][role=listbox], [data-slot=popover-content][data-open]",
+  );
+  if (!open) return false;
+  (open.contains(document.activeElement) ? document.activeElement! : open).dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+  );
+  return true;
 }
 
 type PopupProps = {

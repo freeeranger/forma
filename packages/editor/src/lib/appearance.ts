@@ -8,7 +8,9 @@
  * The scale zooms the whole interface. It belongs to the desktop app, which applies it to every window and
  * remembers it; a browser has its own zoom for that.
  */
+import { useEffect } from "react";
 import { create } from "zustand";
+import { app } from "./app";
 import { desktop } from "./desktop";
 
 export type Theme = "system" | "light" | "dark";
@@ -35,11 +37,36 @@ export const useAppearance = create<{ theme: Theme; dark: boolean; scale: number
   scale: null,
 }));
 
+/** Shown behind the status bar instead of the interface (a preview's own background). */
+let behindBar: string | null = null;
+
+/** A phone's status bar continues what's under it: its color, and light or dark text on it. */
+function applyStatusBar() {
+  const color = behindBar ?? getComputedStyle(document.documentElement).getPropertyValue("--of-bg").trim();
+  if (!color) return;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", color);
+  const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(color.slice(i, i + 2), 16));
+  app?.setTheme(r * 0.299 + g * 0.587 + b * 0.114 < 140, color);
+}
+
+/** While shown: the status bar continues this color (#rrggbb). */
+export function useStatusBar(color: string) {
+  useEffect(() => {
+    behindBar = color;
+    applyStatusBar();
+    return () => {
+      behindBar = null;
+      applyStatusBar();
+    };
+  }, [color]);
+}
+
 function apply() {
   const { theme } = useAppearance.getState();
   const dark = theme === "dark" || (theme === "system" && !!systemDark?.matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   useAppearance.setState({ dark });
+  applyStatusBar();
   // The window's own buttons (drawn by the app beside the title bar) follow.
   desktop?.setDark(dark);
 }

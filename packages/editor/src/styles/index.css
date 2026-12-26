@@ -22,6 +22,11 @@
 @import "streamdown/styles.css";
 @source "../../../../node_modules/streamdown/dist/*.js";
 
+/* On a phone (lib/phone.ts), on one held upright, and on one held sideways. */
+@custom-variant phone (html[data-phone] &);
+@custom-variant phone-tall (html[data-phone="portrait"] &);
+@custom-variant phone-wide (html[data-phone="landscape"] &);
+
 :root {
   --of-bg: #ffffff;
   --of-canvas: #ececec;
@@ -47,6 +52,14 @@
   --of-mono: ui-monospace, monospace;
   --of-text-scale: 1;
   --of-code-size: 11px;
+  /* How much larger than on a computer everything is drawn (a phone's, below). */
+  --of-touch-scale: 1;
+  /* What the screen's edges keep for themselves: the status bar, the gesture bar, a camera. The Android app sets
+     these itself (packages/android), as its web view doesn't always know. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
   /* The AI's color is the app's one accent. */
   --of-ai: var(--of-accent-text);
   --of-ai-soft: var(--of-accent-soft);
@@ -148,26 +161,51 @@ html[data-theme="dark"] {
   --radius-xl: 12px;
   --radius-2xl: 16px;
 
-  --text-3xs: round(calc(10px * var(--of-text-scale)), 1px);
-  --text-3xs--line-height: round(calc(14px * var(--of-text-scale)), 1px);
-  --text-2xs: round(calc(11px * var(--of-text-scale)), 1px);
-  --text-2xs--line-height: round(calc(16px * var(--of-text-scale)), 1px);
-  --text-xs: round(calc(12px * var(--of-text-scale)), 1px);
-  --text-xs--line-height: round(calc(16px * var(--of-text-scale)), 1px);
-  --text-sm: round(calc(13px * var(--of-text-scale)), 1px);
-  --text-sm--line-height: round(calc(20px * var(--of-text-scale)), 1px);
-  --text-base: round(calc(14px * var(--of-text-scale)), 1px);
-  --text-base--line-height: round(calc(20px * var(--of-text-scale)), 1px);
-  --text-lg: round(calc(15px * var(--of-text-scale)), 1px);
-  --text-lg--line-height: round(calc(22px * var(--of-text-scale)), 1px);
-  --text-xl: round(calc(18px * var(--of-text-scale)), 1px);
-  --text-xl--line-height: round(calc(26px * var(--of-text-scale)), 1px);
+  --text-3xs: round(calc(10px * var(--of-text-scale) * var(--of-touch-scale)), 1px);
+  --text-3xs--line-height: round(calc(14px * var(--of-text-scale) * var(--of-touch-scale)), 1px);
+  --text-2xs: round(calc(11px * var(--of-text-scale) * var(--of-touch-scale)), 1px);
+  --text-2xs--line-height: round(calc(16px * var(--of-text-scale) * var(--of-touch-scale)), 1px);
+  --text-xs: round(calc(12px * var(--of-text-scale) * var(--of-touch-scale)), 1px);
+  --text-xs--line-height: round(calc(16px * var(--of-text-scale) * var(--of-touch-scale)), 1px);
+  --text-sm: round(calc(13px * var(--of-text-scale) * var(--of-touch-scale)), 1px);
+  --text-sm--line-height: round(calc(20px * var(--of-text-scale) * var(--of-touch-scale)), 1px);
+  --text-base: round(calc(14px * var(--of-text-scale) * var(--of-touch-scale)), 1px);
+  --text-base--line-height: round(calc(20px * var(--of-text-scale) * var(--of-touch-scale)), 1px);
+  --text-lg: round(calc(15px * var(--of-text-scale) * var(--of-touch-scale)), 1px);
+  --text-lg--line-height: round(calc(22px * var(--of-text-scale) * var(--of-touch-scale)), 1px);
+  --text-xl: round(calc(18px * var(--of-text-scale) * var(--of-touch-scale)), 1px);
+  --text-xl--line-height: round(calc(26px * var(--of-text-scale) * var(--of-touch-scale)), 1px);
   /* Code: its own size (Settings › Appearance), not the interface's. */
-  --text-code: var(--of-code-size);
-  --text-code--line-height: round(calc(var(--of-code-size) * 1.45), 1px);
+  --text-code: calc(var(--of-code-size) * var(--of-touch-scale));
+  --text-code--line-height: round(calc(var(--of-code-size) * var(--of-touch-scale) * 1.45), 1px);
+}
+
+/* A phone: the same interface, a quarter larger, for fingers. (After @theme: it changes the theme's own values.) */
+html[data-phone] {
+  --of-touch-scale: 1.25;
+  /* The unit every size and gap is counted in: a 28px control becomes 35px, a 16px icon 20px. */
+  --spacing: calc(0.25rem * var(--of-touch-scale));
+  --radius-sm: 5px;
+  --radius-md: 8px;
+  --radius-lg: 11px;
+  --radius-xl: 16px;
+  --radius-2xl: 22px;
 }
 
 @layer base {
+  html {
+    /* Every control has a pressed look of its own; the grey flash on a tap is the browser's. */
+    -webkit-tap-highlight-color: transparent;
+    /* The editor is an app: nothing to pull to refresh, no page to rubber-band. */
+    overscroll-behavior: none;
+  }
+  :where(button, a, summary, label, [role="button"], [role^="menuitem"], [role="tab"], [role="option"], [role="radio"]) {
+    touch-action: manipulation;
+  }
+  :where(button, [role="button"], [role="tab"]) {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
   *,
   ::before,
   ::after {
@@ -190,6 +228,10 @@ html[data-theme="dark"] {
   * {
     scrollbar-width: thin;
     scrollbar-color: color-mix(in srgb, var(--of-text) 22%, transparent) transparent;
+  }
+  /* A finger scrolls the content itself: no bars. */
+  html[data-phone] * {
+    scrollbar-width: none;
   }
   /* Number inputs step with the arrow keys; the browser's own spin buttons don't match the fields. */
   input[type="number"] {

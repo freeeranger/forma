@@ -35,15 +35,21 @@ import {
   tokensCss,
   moveFramesToPage,
   isBoard,
+  layerName,
 } from "@forma/core";
+import { promptDialog } from "../dialogs/ask";
 import { apiUrl, framesBase } from "../lib/api";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { formatKeys } from "./keys";
 import { currentFrames, goToPage } from "../state/page";
-import { canEdit } from "../state/store";
+import { type Rect, canEdit } from "../state/store";
 import { useEditor } from "../state/store";
-import { isAbsoluteEl, layerRect, layoutAxis, toScreenRect, unionRect, viewportEl } from "../canvas/geometry";
+import { intersects, isAbsoluteEl, layerRect, layoutAxis, toScreenRect, unionRect, viewportEl } from "../canvas/geometry";
 import { frameBox } from "../canvas/frameGeometry";
+import { animateCamera } from "../canvas/camera";
+import { visibleArea } from "../canvas/insets";
+import { MIN_ZOOM } from "../canvas/wheel";
+import { isPhone } from "../lib/phone";
 import { placeImage } from "../canvas/gestures";
 import { elementFor } from "../canvas/renderer";
 import { elementChildren, hasAttr, hitAtPoint, isContainer, topLevelOnly } from "../canvas/selection";
@@ -478,7 +484,19 @@ export function renameSelection() {
   const ids = selected();
   if (!ids.length || !canEdit()) return;
   if (ids.length > 1) return state().set({ dialog: "rename" });
+  if (isPhone()) return void renameOnPhone(ids[0]);
   state().set({ leftTab: "layers", renaming: ids[0], panels: { ...state().panels, left: true } });
+}
+
+/** There's no row to type in beside the canvas: it asks. */
+async function renameOnPhone(id: string) {
+  const was = layerName(doc, id);
+  const name = await promptDialog({ title: "Rename layer", label: "Name", value: was, confirm: "Rename" });
+  if (name === null || name === was || !getNode(doc, id)) return;
+  run(() => {
+    if (isBoard(getNode(doc, id))) updateFrame(doc, id, { name: name || "Frame" }, LOCAL);
+    else setAttributes(doc, id, { "data-name": name || null }, LOCAL);
+  });
 }
 
 export function toggleAttr(ids: string[], attr: "hidden" | "data-locked") {
@@ -525,8 +543,7 @@ export function selectChildren() {
 
 // ---------- camera ----------
 
-export function zoomToRects(rects: { x: number; y: number; w: number; h: number }[], maxZoom = 1) {
-  const vp = viewportEl();
+export function zoomToRects(rects: { x: number; y: number; w: number; h: number }[], maxZoom = 1, glide = false) {
   const { camera, setCamera } = state();
   const u = unionRect(rects);
   if (!u) return;
@@ -535,18 +552,89 @@ export function zoomToRects(rects: { x: number; y: number; w: number; h: number 
   const wy = (u.y - camera.y) / camera.zoom;
   const ww = u.w / camera.zoom;
   const wh = u.h / camera.zoom;
-  const pad = 64;
-  const zoom = Math.min(maxZoom, (vp.clientWidth - pad * 2) / ww, (vp.clientHeight - pad * 2) / wh);
-  setCamera({ zoom, x: vp.clientWidth / 2 - (wx + ww / 2) * zoom, y: vp.clientHeight / 2 - (wy + wh / 2) * zoom });
+  // Around the middle of what isn't covered, closer to the edges on a phone's small screen.
+  const area = visibleArea();
+  const pad = isPhone() ? 20 : 64;
+  const zoom = Math.max(MIN_ZOOM, Math.min(maxZoom, (area.w - pad * 2) / ww, (area.h - pad * 2) / wh));
+  const to = { zoom, x: area.x + area.w / 2 - (wx + ww / 2) * zoom, y: area.y + area.h / 2 - (wy + wh / 2) * zoom };
+  if (glide) animateCamera(to);
+  else setCamera(to);
 }
 
-export function zoomToFit() {
+/** A frame with its name above it, filling the view: how a phone shows a design, one frame at a time. */
+export function zoomToFrame(id: string, glide = false) {
+  const box = frameBox(id);
+  if (!box) return;
+  const r = toScreenRect(box);
+  zoomToRects([{ ...r, y: r.y - 24, h: r.h + 24 }], 2, glide);
+}
+
+/** The frame the view is on: the selection's, or the one in (or nearest to) the middle. */
+export function frameInView(): string | undefined {
+  const s = selected()[0];
+  const own = s && frameOf(doc, s);
+  if (own) return own;
+  const a = visibleArea();
+  const [cx, cy] = [a.x + a.w / 2, a.y + a.h / 2];
+  let best: { id: string; far: number } | undefined;
+  for (const id of currentFrames()) {
+    const box = frameBox(id);
+    if (!box) continue;
+    const r = toScreenRect(box);
+    const far = Math.hypot(Math.max(r.x - cx, 0, cx - r.x - r.w), Math.max(r.y - cy, 0, cy - r.y - r.h));
+    if (!best || far < best.far) best = { id, far };
+  }
+  return best?.id;
+}
+
+/** Bring a layer into view at a size where it can be seen and worked on; a frame, all of it. */
+export function showLayer(id: string) {
+  if (isBoard(getNode(doc, id))) return zoomToFrame(id, true);
+  const r = layerRect(id, viewportEl().getBoundingClientRect());
+  if (!r) return;
+  const { zoom } = state().camera;
+  zoomToRects([r], Math.max(1, Math.min(zoom, 2)), true);
+}
+
+/** On a phone: the text being edited in the middle of what the keyboard leaves, large enough to read. */
+export function showEditing(id: string) {
+  const el = elementFor(id);
+  const r = layerRect(id, viewportEl().getBoundingClientRect());
+  if (!el || !r) return;
+  const { camera } = state();
+  const a = visibleArea();
+  const pad = 20;
+  const size = Number.parseFloat(getComputedStyle(el).fontSize) || 16;
+  const [x, y, w, h] = [(r.x - camera.x) / camera.zoom, (r.y - camera.y) / camera.zoom, r.w / camera.zoom, r.h / camera.zoom];
+  const zoom = Math.max(camera.zoom, 11 / size, Math.min(16 / size, (a.w - pad * 2) / w));
+  // Longer than the screen: from where it starts.
+  const cx = w * zoom <= a.w - pad * 2 ? a.x + a.w / 2 - (x + w / 2) * zoom : a.x + pad - x * zoom;
+  const cy = h * zoom <= a.h - pad * 2 ? a.y + a.h / 2 - (y + h / 2) * zoom : a.y + pad - y * zoom;
+  animateCamera({ zoom, x: cx, y: cy });
+}
+
+/**
+ * A page's first view. On a phone frames side by side would be too small to tell apart, so it shows the one
+ * that suits the screen best: the first narrow one, or the first.
+ */
+export function showPage() {
+  const frames = currentFrames();
+  if (!isPhone() || frames.length < 2) return zoomToFit();
+  const width = (id: string) => frameBox(id)?.w ?? Number.POSITIVE_INFINITY;
+  zoomToFrame(frames.find((id) => width(id) <= 500) ?? frames[0]);
+}
+
+export function zoomToFit(glide = false) {
   // From the frames' index: frames out of view may not be drawn, and measuring them would draw them.
   const rects = currentFrames()
     .map((id) => frameBox(id))
     .filter((r): r is NonNullable<typeof r> => !!r)
     .map(toScreenRect);
-  zoomToRects(rects.map((r) => ({ ...r, y: r.y - 24, h: r.h + 24 })));
+  zoomToRects(
+    rects.map((r) => ({ ...r, y: r.y - 24, h: r.h + 24 })),
+    1,
+    glide,
+  );
 }
 
 export function zoomToSelection() {
@@ -559,18 +647,75 @@ export function zoomToSelection() {
 
 /** Pan (without zooming) so the selection is in view, if it isn't already. */
 export function revealSelection() {
-  const vp = viewportEl();
-  const vr = vp.getBoundingClientRect();
+  const vr = viewportEl().getBoundingClientRect();
   const u = unionRect(
     selected()
       .map((id) => layerRect(id, vr))
       .filter((r): r is NonNullable<typeof r> => !!r),
   );
   if (!u) return;
-  const pad = 40;
-  if (u.x >= pad && u.y >= pad && u.x + u.w <= vr.width - pad && u.y + u.h <= vr.height - pad) return;
+  const pad = isPhone() ? 12 : 40;
+  const a = visibleArea();
+  const right = a.x + a.w;
+  const bottom = a.y + a.h;
+  if (u.x >= a.x + pad && u.y >= a.y + pad && u.x + u.w <= right - pad && u.y + u.h <= bottom - pad) return;
   const { camera, setCamera } = state();
-  setCamera({ ...camera, x: camera.x + vr.width / 2 - (u.x + u.w / 2), y: camera.y + vr.height / 2 - (u.y + u.h / 2) });
+  const to = { ...camera, x: camera.x + a.x + a.w / 2 - (u.x + u.w / 2), y: camera.y + a.y + a.h / 2 - (u.y + u.h / 2) };
+  if (!isPhone()) return setCamera(to);
+  // A finger has just picked it there: move the view only as far as it takes to see the layer (its top, if it's tall).
+  const shift = (from: number, size: number, start: number, end: number) => {
+    if (from >= start + pad && from + size <= end - pad) return 0;
+    if (size > end - start - pad * 2) return from > end - 80 || from + size < start + 80 ? start + pad - from : 0;
+    return from < start + pad ? start + pad - from : end - pad - (from + size);
+  };
+  const dx = shift(u.x, u.w, a.x, right);
+  const dy = shift(u.y, u.h, a.y, bottom);
+  if (dx || dy) animateCamera({ ...camera, x: camera.x + dx, y: camera.y + dy }, 300);
+}
+
+/**
+ * On a phone: a sheet has opened over the canvas. The frame you were looking at moves out from under it, as far as
+ * there's room for it. Returns how to go back, which does nothing if the view has been moved since.
+ */
+export function makeRoom(): (() => void) | null {
+  const id = frameInView();
+  const box = id && frameBox(id);
+  if (!box) return null;
+  const r = toScreenRect(box);
+  const a = visibleArea();
+  const pad = 12;
+  const label = 24;
+  // Along each way: only where it fits, and only as far as it takes.
+  const shift = (from: number, to: number, start: number, end: number) =>
+    to - from > end - start ? 0 : from < start ? start - from : to > end ? end - to : 0;
+  const dx = shift(r.x, r.x + r.w, a.x + pad, a.x + a.w - pad);
+  const dy = shift(r.y - label, r.y + r.h, a.y + pad, a.y + a.h - pad);
+  if (!dx && !dy) return null;
+  const from = state().camera;
+  const to = { ...from, x: from.x + dx, y: from.y + dy };
+  animateCamera(to, 300);
+  return () => {
+    const now = state().camera;
+    if (now.zoom === to.zoom && now.x === to.x && now.y === to.y) animateCamera(from, 300);
+  };
+}
+
+/** The phone was turned: what could be seen of the frames in `before`, the area there was, is in the middle again. */
+export function recenter(before: Rect) {
+  const seen = currentFrames()
+    .map((id) => frameBox(id))
+    .filter((r): r is NonNullable<typeof r> => !!r)
+    .map(toScreenRect)
+    .filter((r) => intersects(r, before))
+    .map((r) => {
+      const x = Math.max(r.x, before.x);
+      const y = Math.max(r.y, before.y);
+      return { x, y, w: Math.min(r.x + r.w, before.x + before.w) - x, h: Math.min(r.y + r.h, before.y + before.h) - y };
+    });
+  const from = unionRect(seen) ?? before;
+  const a = visibleArea();
+  const { camera, setCamera } = state();
+  setCamera({ ...camera, x: camera.x + a.x + a.w / 2 - (from.x + from.w / 2), y: camera.y + a.y + a.h / 2 - (from.y + from.h / 2) });
 }
 
 export function zoomBy(factor: number) {

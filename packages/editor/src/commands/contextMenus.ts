@@ -3,8 +3,8 @@ import { PenTool } from "@/ui/icons";
 import { canEditPoints, startVectorEdit } from "../canvas/vector";
 import { isVector } from "../canvas/selection";
 import { AlignStartVertical, ArrowRightLeft, FileText, Layers, MessageSquarePlus, Pencil, Play, Trash2 } from "@/ui/icons";
-import { frameInfo, frameOf, getNode, isFrame, layerName, listPages } from "@forma/core";
-import { ClipboardPaste, Copy, SelectMatching, SquaresUnite } from "@/ui/icons";
+import { frameInfo, frameOf, getNode, isBoard, isFrame, layerName, listPages } from "@forma/core";
+import { ClipboardPaste, Copy, ImageUp, SelectMatching, SquaresUnite } from "@/ui/icons";
 import type { BoolOp } from "@forma/core";
 import { setBooleanPreview } from "../canvas/shapeBuilder";
 import { ALIGN_ACTIONS, BOOL_ACTIONS, item as anyItem, preview, togglePanels } from "./actions";
@@ -14,6 +14,8 @@ import { chainOf, hasAttr } from "../canvas/selection";
 import { canEdit, rightShown, useEditor } from "../state/store";
 import { tidy, type MenuEntry, type MenuItem } from "../ui/Menu";
 import { clientToViewport, toWorld } from "../canvas/geometry";
+import { isPhone } from "../lib/phone";
+import { shareImage } from "./shareImage";
 
 const st = () => useEditor.getState();
 /** Right-click menus list only what applies. */
@@ -99,8 +101,37 @@ export const shapeItems = (pick: (id: string) => MenuEntry | null | false) => [
   pick("shape.releaseMask"),
 ];
 
+/** The selection's menu on a phone (a long press, or ⋯ in its sheet): what small edits need, one level deep. */
+function phoneSelectionMenu(opts: { at?: { x: number; y: number }; hit?: string | null }): MenuEntry[] {
+  const ids = st().selection.filter((id) => getNode(doc, id));
+  const all = (attr: string) => ids.length > 0 && ids.every((id) => hasAttr(id, attr));
+  const frame = ids.length === 1 && isBoard(getNode(doc, ids[0]));
+  return tidy([
+    opts.at && st().features.chat && item("view.chat", { label: "Ask AI about this…" }),
+    item("ai.variations"),
+    opts.at && canEdit() && { label: "Comment here", icon: MessageSquarePlus, run: () => commentAt(opts.at!, opts.hit ?? null) },
+    "separator",
+    item("edit.copy"),
+    item("edit.paste"),
+    item("edit.duplicate"),
+    item("edit.rename"),
+    "separator",
+    !frame && item("arrange.front"),
+    !frame && item("arrange.back"),
+    item("arrange.hide", { label: all("hidden") ? "Show" : "Hide" }),
+    item("arrange.lock", { label: all("data-locked") ? "Unlock" : "Lock" }),
+    item("component.main"),
+    "separator",
+    frame && { label: "Preview", icon: Play, run: preview },
+    { label: "Share as image…", icon: ImageUp, run: () => void shareImage(ids) },
+    "separator",
+    item("edit.delete", { danger: true }),
+  ]);
+}
+
 /** The menu for the current selection. `at` and `hit` are given for the canvas (layer under the pointer). */
 export function selectionMenu(opts: { at?: { x: number; y: number }; hit?: string | null } = {}): MenuEntry[] {
+  if (isPhone()) return phoneSelectionMenu(opts);
   const ids = st().selection.filter((id) => getNode(doc, id));
   const all = (attr: string) => ids.length > 0 && ids.every((id) => hasAttr(id, attr));
   const frames = ids.filter((id) => isFrame(getNode(doc, id)));
@@ -188,13 +219,21 @@ export function selectionMenu(opts: { at?: { x: number; y: number }; hit?: strin
 export function canvasMenu(at: { x: number; y: number }): MenuEntry[] {
   const left = st().panels.left;
   const right = rightShown(st());
+  if (isPhone())
+    return tidy([
+      canEdit() && { label: "Comment here", icon: MessageSquarePlus, run: () => commentAt(at, null) },
+      item("edit.paste"),
+      "separator",
+      item("view.fit"),
+      item("view.zoom100"),
+    ]);
   return tidy([
     st().features.chat && item("view.chat", { label: "Ask AI…" }),
     "separator",
     item("edit.paste", { label: "Paste here" }),
     item("edit.selectAll"),
     "separator",
-    item("view.fit", { run: zoomToFit }),
+    item("view.fit", { run: () => zoomToFit() }),
     item("view.zoom100"),
     { label: left || right ? "Hide panels" : "Show panels", keys: "Mod+\\", run: togglePanels },
     "separator",

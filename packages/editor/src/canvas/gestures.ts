@@ -58,6 +58,7 @@ import { startTextEdit } from "./textEdit";
 import { currentFrames } from "../state/page";
 import { duplicateInPlace, revealSelection } from "../commands/editing";
 import { setGesture } from "./shield";
+import { flingCamera, stopCameraAnimation } from "./camera";
 import { lineGeometry, lineHTML, polygonPath, serializePath, starPath, vectorHTML } from "@forma/core";
 import { lineEndsOnScreen } from "./selection";
 import { constraintsOf, measure, placeStyles } from "./constraints";
@@ -88,6 +89,7 @@ export function track(
   onEnd?: (moved: boolean, ev: PointerEvent) => void,
 ) {
   current?.cancel();
+  stopCameraAnimation(); // a finger on a gliding canvas stops it
   const sx = e.clientX;
   const sy = e.clientY;
   const threshold = e.pointerType === "touch" ? TOUCH_THRESHOLD : THRESHOLD;
@@ -183,15 +185,27 @@ function drawSnapper(container: string | null) {
 /** Drag to pan. `onTap`: what a press that doesn't move does (a finger on empty canvas pans, but a tap there deselects). */
 export function startPan(e: ReactPointerEvent, onTap?: () => void) {
   const { camera, setCamera } = useEditor.getState();
+  const touch = e.pointerType === "touch";
+  // A finger starts the pan a few pixels in: from there, so the canvas doesn't jump to catch up.
+  let from: { dx: number; dy: number } | null = null;
+  /** The last moments of the pan, for the speed it's let go at. */
+  let trail: { x: number; y: number; t: number }[] = [];
   track(
     e,
-    (dx, dy) => {
+    (dx, dy, ev) => {
       setGesture("is-panning", true);
-      setCamera({ ...camera, x: camera.x + dx, y: camera.y + dy });
+      from ??= touch ? { dx, dy } : { dx: 0, dy: 0 };
+      setCamera({ ...camera, x: camera.x + dx - from.dx, y: camera.y + dy - from.dy });
+      trail = [...trail.filter((p) => ev.timeStamp - p.t < 80), { x: ev.clientX, y: ev.clientY, t: ev.timeStamp }];
     },
-    (moved) => {
+    (moved, ev) => {
       setGesture("is-panning", false);
-      if (!moved) onTap?.();
+      if (!moved) return onTap?.();
+      const first = trail[0];
+      const dt = ev.timeStamp - (first?.t ?? 0);
+      // A flick carries on (not when a second finger ended the pan to pinch, or the finger rested first).
+      if (touch && ev.type === "pointerup" && first && dt > 0 && ev.timeStamp - trail[trail.length - 1].t < 60)
+        flingCamera((ev.clientX - first.x) / dt, (ev.clientY - first.y) / dt);
     },
   );
 }

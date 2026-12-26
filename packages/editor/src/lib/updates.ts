@@ -1,17 +1,29 @@
-/** The desktop app's updates, as the menus and Settings › Updates show them. */
+/** The updates of the app this runs in (the desktop one, or the Android one), as the menus and Settings › Updates show them. */
 import { useEffect, useState } from "react";
-import { desktop, type UpdateStatus } from "./desktop";
+import { app } from "./app";
+import { desktop, type UpdatePrefs, type UpdateStatus } from "./desktop";
 import { Download, RefreshCw, type IconComponent } from "@/ui/icons";
 import { BRAND } from "@/ui/brand";
+
+type Updater = {
+  updates(): Promise<UpdateStatus | null>;
+  onUpdates(fn: (status: UpdateStatus) => void): () => void;
+  setUpdatePrefs(prefs: Partial<UpdatePrefs>): void;
+  checkForUpdates(quiet?: boolean): void;
+  installUpdate(): void;
+};
+
+/** Undefined in a browser, and in an Android app that isn't updated this way (one you built yourself). */
+export const updater: Updater | undefined = desktop ?? (app?.can("updates") ? app : undefined);
 
 /** The status, kept current (null in a browser, or until the app answers). */
 export function useUpdates(): UpdateStatus | null {
   const [status, setStatus] = useState<UpdateStatus | null>(null);
   useEffect(() => {
-    if (!desktop) return;
+    if (!updater) return;
     let live = true;
-    void desktop.updates().then((s) => live && s && setStatus(s));
-    const off = desktop.onUpdates((s) => live && setStatus(s));
+    void updater.updates().then((s) => live && s && setStatus(s));
+    const off = updater.onUpdates((s) => live && setStatus(s));
     return () => {
       live = false;
       off();
@@ -22,7 +34,7 @@ export function useUpdates(): UpdateStatus | null {
 
 /** The menu entry: check, or what's under way. */
 export function updateEntry(s: UpdateStatus | null): { label: string; icon: IconComponent; run: () => void; disabled?: boolean } {
-  const app = desktop;
+  const app = updater;
   const u = s?.update;
   if (!app || !s || !u || s.phase === "idle" || s.phase === "checking")
     return { label: "Check for updates…", icon: RefreshCw, run: () => app?.checkForUpdates(), disabled: s?.phase === "checking" };

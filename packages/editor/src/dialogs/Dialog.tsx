@@ -7,6 +7,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog as Base } from "@base-ui/react/dialog";
 import { X } from "@/ui/icons";
+import { onBack } from "@/lib/app";
+import { isPhone } from "@/lib/phone";
+import { closeMenu } from "@/ui/Menu";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 
@@ -31,6 +34,10 @@ function returnTarget() {
   return el;
 }
 
+/** On a phone held upright: from the bottom edge, as the sheets are, above the keyboard when that's open. */
+const FROM_BOTTOM =
+  "phone-tall:top-auto phone-tall:bottom-0 phone-tall:left-0 phone-tall:w-full phone-tall:max-h-[calc(100dvh-var(--safe-top)-1rem)] phone-tall:translate-none phone-tall:rounded-b-none phone-tall:pb-(--safe-bottom) phone-tall:duration-250 phone-tall:ease-[cubic-bezier(0.22,1,0.36,1)] phone-tall:data-open:zoom-in-100 phone-tall:data-open:slide-in-from-bottom";
+
 const POPUP = {
   default: "top-1/2 left-1/2 w-[min(480px,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] -translate-1/2 rounded-xl shadow-overlay",
   wide: "top-1/2 left-1/2 w-[min(760px,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] -translate-1/2 rounded-xl shadow-overlay",
@@ -41,7 +48,7 @@ const POPUP = {
   compact: "top-1/2 left-1/2 w-[min(340px,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] -translate-1/2 rounded-xl shadow-overlay",
   // A window of its own: a sidebar of pages and a page (Settings). On a phone, the whole screen.
   pages:
-    "top-1/2 left-1/2 w-[min(800px,calc(100vw-2rem))] h-[min(580px,calc(100dvh-2rem))] -translate-1/2 rounded-xl shadow-overlay max-sm:inset-0 max-sm:h-dvh max-sm:w-full max-sm:translate-none max-sm:rounded-none",
+    "top-1/2 left-1/2 w-[min(800px,calc(100vw-2rem))] h-[min(580px,calc(100dvh-2rem))] -translate-1/2 rounded-xl shadow-overlay max-sm:inset-0 max-sm:h-dvh max-sm:w-full max-sm:translate-none max-sm:rounded-none phone:inset-0 phone:h-dvh phone:w-full phone:translate-none phone:rounded-none",
 };
 const BODY = {
   default: "gap-2.5 px-4 pt-2 pb-4",
@@ -102,7 +109,13 @@ export function Dialog({
       }
     };
     window.addEventListener("keydown", onKey, true);
+    // The Back button of the Android app.
+    const offBack = onBack(() => {
+      if (!closeMenu()) close.current();
+      return true;
+    });
     return () => {
+      offBack();
       stack.splice(stack.indexOf(me), 1);
       window.removeEventListener("keydown", onKey, true);
       // Callers unmount the dialog instead of closing it, so Base UI never runs its own return.
@@ -112,7 +125,7 @@ export function Dialog({
 
   const bare = variant === "palette" || variant === "fullscreen" || variant === "pages" || variant === "compact";
   const closeButton = (
-    <Base.Close render={<Button variant="ghost" size="icon-sm" className="dialog-close" aria-label="Close" />}>
+    <Base.Close render={<Button variant="ghost" size="icon-sm" className="dialog-close phone:size-9" aria-label="Close" />}>
       <X className="size-4" />
     </Base.Close>
   );
@@ -131,6 +144,8 @@ export function Dialog({
           role={alert ? "alertdialog" : "dialog"}
           initialFocus={() =>
             box.current?.querySelector<HTMLElement>("[data-autofocus]") ??
+            // On a phone a focused field opens the keyboard over the dialog: only when it's what the dialog is for.
+            (isPhone() ? box.current : null) ??
             box.current?.querySelector<HTMLElement>("input, select, textarea, button:not(.dialog-close)") ??
             true
           }
@@ -142,6 +157,7 @@ export function Dialog({
               "duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.98] motion-reduce:animate-none",
             variant === "wide" && "is-wide",
             POPUP[variant],
+            (variant === "default" || variant === "wide") && FROM_BOTTOM,
             className,
           )}
           onKeyDown={(e) => e.stopPropagation()}
@@ -152,7 +168,7 @@ export function Dialog({
               {variant === "compact" && <div className="absolute top-2.5 right-2.5">{closeButton}</div>}
             </>
           ) : (
-            <div className="dialog-head flex flex-none items-center justify-between gap-2 pt-3 pr-2.5 pb-1 pl-4">
+            <div className="dialog-head flex flex-none items-center justify-between gap-2 pt-3 pr-2.5 pb-1 pl-4 phone:pt-2 phone:pr-1.5">
               <Base.Title className="m-0 min-w-0 truncate text-base font-semibold">{title}</Base.Title>
               {closeButton}
             </div>
@@ -212,5 +228,14 @@ export function SectionTitle({ children, className }: { children: ReactNode; cla
 
 /** The dialog's buttons, at the end: secondary first, the main action last. */
 export function DialogActions({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("flex flex-wrap items-center justify-end gap-2 pt-1", className)}>{children}</div>;
+  return (
+    <div
+      className={cn(
+        "flex flex-wrap items-center justify-end gap-2 pt-1 phone:pt-2 phone:*:h-9 phone:*:px-4 phone-tall:*:flex-1",
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
 }

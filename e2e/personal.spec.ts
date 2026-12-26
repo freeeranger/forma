@@ -3,72 +3,12 @@
  * code instead of an account, the chat uses the Claude Code on the server's machine (the fake one), devices
  * can be added and removed, and `--tailscale` puts it on the tailnet (a fake `tailscale`).
  */
-import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BrowserContext, Page } from "@playwright/test";
 import { check, eventually, expect, settle, test } from "./support/fixtures";
-import { FAKE_CLAUDE, freePort, scratchDir, SERVER_PKG } from "./support/server";
-
-const tsx = createRequire(join(SERVER_PKG, "package.json")).resolve("tsx/cli");
-const CLI = [tsx, join(SERVER_PKG, "src/cli.ts")];
-const environment = (config: string, more: Record<string, string> = {}) => ({
-  ...process.env,
-  FORMA_CONFIG_DIR: config,
-  FORMA_CLAUDE_BIN: FAKE_CLAUDE,
-  ...more,
-});
-
-async function start(data: string, { args = [] as string[], env = {} as Record<string, string>, port = 0 } = {}) {
-  port ||= await freePort();
-  const config = join(scratchDir("forma-e2e-personal"), "cfg");
-  mkdirSync(config, { recursive: true });
-  const child = spawn(process.execPath, [...CLI, "serve", "--personal", "--data", data, "--port", String(port), ...args], {
-    env: environment(config, env),
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  let output = "";
-  child.stdout.on("data", (d) => (output += String(d)));
-  child.stderr.on("data", (d) => (output += String(d)));
-  const url = `http://localhost:${port}`;
-  const ready = () =>
-    fetch(`${url}/pair`).then(
-      (r) => r.ok,
-      () => false,
-    );
-  for (const end = Date.now() + 30_000; !(await ready()); ) {
-    if (child.exitCode !== null || Date.now() > end) {
-      child.kill("SIGKILL");
-      throw new Error(`personal server didn't start (${child.exitCode}):\n${output}`);
-    }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  return {
-    port,
-    url,
-    log: () => output,
-    stop: () =>
-      new Promise<void>((done) => {
-        if (child.exitCode !== null) return done();
-        child.once("exit", () => done());
-        child.kill("SIGTERM");
-        setTimeout(() => child.kill("SIGKILL"), 5000).unref();
-      }),
-  };
-}
-
-/** Run a command to its end, without a server. */
-const cli = (args: string[], env: Record<string, string> = {}) => {
-  const r = spawnSync(process.execPath, [...CLI, ...args], {
-    env: environment(scratchDir("forma-e2e-personal-cli"), env),
-    encoding: "utf8",
-    timeout: 30_000,
-  });
-  return { ok: r.status === 0, text: `${r.stdout}${r.stderr}` };
-};
-
-const codeIn = (text: string) => /[2-9A-Z]{4}-[2-9A-Z]{4}/.exec(text)?.[0] ?? "";
+import { cli, codeIn, start } from "./support/personal";
+import { freePort, scratchDir } from "./support/server";
 
 test("personal server: pairing, Claude Code, devices", async ({ browser, out }) => {
   const data = join(scratchDir("forma-e2e-personal-data"), "data");
@@ -106,7 +46,7 @@ test("personal server: pairing, Claude Code, devices", async ({ browser, out }) 
       await a.goto(`${base}/pair/${first}`);
       await expect.soft(a.getByLabel("Code")).toHaveValue(first);
       await a.getByRole("button", { name: "Connect" }).click();
-      await a.getByRole("heading", { name: "Files" }).waitFor();
+      await a.getByRole("heading", { name: "Designs" }).waitFor();
       check(true, "the code from the link connects the device");
       const again = await fetch(`${base}/pair`, { method: "POST", body: new URLSearchParams({ code: first }), redirect: "manual" });
       check(again.status === 401, "a code works once");
@@ -127,8 +67,8 @@ test("personal server: pairing, Claude Code, devices", async ({ browser, out }) 
       check(refused.status() === 403, "…nor accepted");
       await a.keyboard.press("Escape");
 
-      await a.getByRole("button", { name: "New file" }).click();
-      await a.getByRole("dialog", { name: "New file" }).getByLabel("Name").fill("Pocket app");
+      await a.getByRole("button", { name: "New design" }).click();
+      await a.getByRole("dialog", { name: "New design" }).getByLabel("Name").fill("Pocket app");
       await a.getByRole("button", { name: "Create" }).click();
       await a.waitForURL(/\/d\/\w+/);
       await a.waitForSelector(".status.is-on");
@@ -254,7 +194,7 @@ test("personal server: pairing, Claude Code, devices", async ({ browser, out }) 
       await b.goto(`${base}/pair`);
       await b.getByLabel("Code").fill(code.toLowerCase().replace("-", " "));
       await b.getByRole("button", { name: "Connect" }).click();
-      await b.getByRole("heading", { name: "Files" }).waitFor();
+      await b.getByRole("heading", { name: "Designs" }).waitFor();
       check(true, "a typed code works in lower case and without the dash");
       await (await openDevices(b)).getByRole("button", { name: "Sign out" }).click();
       await b.waitForURL(/\/pair/);
@@ -281,7 +221,7 @@ test("personal server: full access is chosen at start", async ({ browser }) => {
     const page = await ctx.newPage();
     await page.goto(`${server.url}/pair/${codeIn(server.log())}`);
     await page.getByRole("button", { name: "Connect" }).click();
-    await page.getByRole("heading", { name: "Files" }).waitFor();
+    await page.getByRole("heading", { name: "Designs" }).waitFor();
     const saved = await page.request.put(`${server.url}/api/settings`, {
       data: { ai: { provider: "claude-code", access: "ask" } },
       headers: { origin: server.url },

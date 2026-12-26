@@ -2,15 +2,16 @@
  * Settings: a window with a sidebar of pages (general, appearance, the AI chat, your own agents over MCP, Figma
  * import) and a search over them, each page a list of rows: the setting on the left, its control on the right. Changes
  * save as you make them (a choice at once, a typed value when you leave the field or press Enter).
- * The AI chat page says whether the chat can run, the Agents page which agents have connected, and the desktop
- * app's Updates page what it's getting and how.
+ * The AI chat page says whether the chat can run, the Agents page which agents have connected, and an app's
+ * Updates page what it's getting and how.
  */
 import { useEffect, useRef, useState, type ComponentProps, type ComponentType } from "react";
 import { api } from "../lib/api";
 import { cn } from "../lib/utils";
 import { useEditor, type SettingsSection } from "../state/store";
-import { desktop, type UpdateChannel, type UpdateMode, type UpdateStatus } from "../lib/desktop";
-import { useUpdates } from "../lib/updates";
+import { app } from "../lib/app";
+import type { UpdateChannel, UpdateMode, UpdateStatus } from "../lib/desktop";
+import { updater, useUpdates } from "../lib/updates";
 import {
   claudeCodeReady,
   providerInfo,
@@ -123,7 +124,7 @@ export function SettingsDialog() {
         ]
       : []),
     { id: "figma", label: "Figma import", icon: Import, keywords: "token" },
-    ...(desktop
+    ...(updater
       ? [
           {
             id: "updates" as const,
@@ -191,7 +192,7 @@ export function SettingsDialog() {
   return (
     <Dialog title="Settings" variant="pages" onClose={close}>
       <div className="settings flex min-h-0 flex-1">
-        <div className="flex w-52 flex-none flex-col gap-1 border-r bg-muted/40 p-2 max-sm:hidden">
+        <div className="flex w-52 flex-none flex-col gap-1 border-r bg-muted/40 p-2 max-sm:hidden phone:w-[calc(var(--safe-left)+(--spacing(48)))] phone:overflow-y-auto phone:pt-[calc(var(--safe-top)+(--spacing(2)))] phone:pl-[calc(var(--safe-left)+(--spacing(2)))]">
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <Input
@@ -224,7 +225,7 @@ export function SettingsDialog() {
             {shown.length === 0 && <p className="m-0 px-2.5 py-1.5 text-sm text-muted-foreground">No matches</p>}
           </nav>
         </div>
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 flex-1 flex-col phone:pt-(--safe-top) phone:pr-(--safe-right) phone-tall:pl-(--safe-left)">
           <header className="flex h-12 flex-none items-center gap-3 pr-2.5 pl-8 max-sm:pl-2.5 pointer-coarse:h-14">
             <h2 className="m-0 min-w-0 flex-1 truncate text-base font-semibold max-sm:hidden">{current.label}</h2>
             {/* A phone has no room for the sidebar: the title is the list of pages. */}
@@ -257,8 +258,8 @@ export function SettingsDialog() {
               <X className="size-4" />
             </Button>
           </header>
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <div className="flex flex-col gap-6 px-8 pt-1 pb-8 max-sm:px-5">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div className="flex flex-col gap-6 px-8 pt-1 pb-8 max-sm:px-5 phone:**:data-[slot=button]:min-h-8 phone:pb-[calc(var(--safe-bottom)+(--spacing(8)))]">
               {error && <FormError>{error}</FormError>}
               {current.id === "appearance" ? (
                 <AppearancePage />
@@ -932,7 +933,13 @@ const CHANNELS: { value: UpdateChannel; label: string }[] = [
 ];
 
 const MODES: { value: UpdateMode; label: string; note: string }[] = [
-  { value: "auto", label: "Automatically", note: "Downloads in the background and installs when you quit." },
+  {
+    value: "auto",
+    label: "Automatically",
+    note: app
+      ? "Downloads in the background and installs when you leave the app."
+      : "Downloads in the background and installs when you quit.",
+  },
   { value: "ask", label: "Ask first", note: "Lets you know when there's a new version." },
   { value: "off", label: "Never", note: "Only when you check." },
 ];
@@ -956,7 +963,7 @@ function UpdatesPage() {
   const mode = MODES.find((m) => m.value === s.prefs.mode) ?? MODES[0];
   const action =
     u && (s.phase === "available" || s.phase === "ready") ? (
-      <Button size="sm" onClick={() => desktop?.installUpdate()}>
+      <Button size="sm" onClick={() => updater?.installUpdate()}>
         {s.manual ? (
           <>
             Download <ExternalLink aria-hidden />
@@ -968,7 +975,7 @@ function UpdatesPage() {
         )}
       </Button>
     ) : (
-      <Button variant="secondary" size="sm" disabled={busy} onClick={() => desktop?.checkForUpdates(true)}>
+      <Button variant="secondary" size="sm" disabled={busy} onClick={() => updater?.checkForUpdates(true)}>
         Check now
       </Button>
     );
@@ -979,7 +986,7 @@ function UpdatesPage() {
         description={
           <>
             <span role="status">{updateState(s)}</span>
-            {u && (
+            {u?.page && (
               <>
                 {" · "}
                 <a className="underline-offset-2 hover:text-foreground hover:underline" href={u.page} target="_blank" rel="noreferrer">
@@ -991,15 +998,19 @@ function UpdatesPage() {
             {s.manual && <span className="block">{s.manual}</span>}
           </>
         }
+        action
       >
-        <span className="flex flex-1 justify-end">{action}</span>
+        {action}
       </Row>
-      <Row title="Channel" description="Nightly is built every night from the latest changes. Expect rough edges.">
+      <Row
+        title="Channel"
+        description={`${app ? "Nightly gets the latest changes early." : "Nightly is built every night from the latest changes."} Expect rough edges.`}
+      >
         <Segmented
           label="Channel"
           value={s.prefs.channel}
           options={CHANNELS}
-          onChange={(channel) => desktop?.setUpdatePrefs({ channel })}
+          onChange={(channel) => updater?.setUpdatePrefs({ channel })}
           className="h-8 w-full text-sm"
         />
       </Row>
@@ -1012,7 +1023,7 @@ function UpdatesPage() {
             MODES.map((m) => ({
               label: m.label,
               checked: m.value === s.prefs.mode,
-              run: () => desktop?.setUpdatePrefs({ mode: m.value }),
+              run: () => updater?.setUpdatePrefs({ mode: m.value }),
             }))
           }
           className="h-8 w-full text-sm"

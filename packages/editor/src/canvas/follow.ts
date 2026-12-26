@@ -11,6 +11,8 @@ import { goToPage } from "../state/page";
 import { useEditor, type Rect } from "../state/store";
 import { animateCamera, isOwnCamera } from "./camera";
 import { layerRect, unionRect, viewportEl } from "./geometry";
+import { visibleArea } from "./insets";
+import { isPhone } from "../lib/phone";
 
 /** How long following stays paused after the person moves the view. */
 const PAUSE = 4000;
@@ -36,8 +38,7 @@ function pause() {
 
 /** Bring `ids` into view: centered, at the current zoom unless they don't fit (then zoomed out to fit). */
 function bringIntoView(ids: string[]) {
-  const vp = viewportEl();
-  const vr = vp.getBoundingClientRect();
+  const vr = viewportEl().getBoundingClientRect();
   const u = unionRect(
     ids
       .slice(0, 50)
@@ -45,17 +46,18 @@ function bringIntoView(ids: string[]) {
       .filter((r): r is Rect => !!r),
   );
   if (!u) return;
-  const w = vp.clientWidth;
-  const h = vp.clientHeight;
-  const inView = u.x >= PAD / 2 && u.y >= PAD / 2 && u.x + u.w <= w - PAD / 2 && u.y + u.h <= h - PAD / 2;
+  // What isn't covered (on a phone the chat is a sheet over the canvas).
+  const { x, y, w, h } = visibleArea();
+  const pad = isPhone() ? 16 : PAD;
+  const inView = u.x >= x + pad / 2 && u.y >= y + pad / 2 && u.x + u.w <= x + w - pad / 2 && u.y + u.h <= y + h - pad / 2;
   if (inView) return;
   const { camera } = useEditor.getState();
-  const fit = Math.min((w - PAD * 2) / (u.w / camera.zoom), (h - PAD * 2) / (u.h / camera.zoom));
+  const fit = Math.min((w - pad * 2) / (u.w / camera.zoom), (h - pad * 2) / (u.h / camera.zoom));
   const zoom = Math.max(0.05, Math.min(camera.zoom, fit));
-  // The world point at the union's center, then the camera that puts it at the viewport's center.
+  // The world point at the union's center, then the camera that puts it at the view's center.
   const cx = (u.x + u.w / 2 - camera.x) / camera.zoom;
   const cy = (u.y + u.h / 2 - camera.y) / camera.zoom;
-  animateCamera({ zoom, x: w / 2 - cx * zoom, y: h / 2 - cy * zoom });
+  animateCamera({ zoom, x: x + w / 2 - cx * zoom, y: y + h / 2 - cy * zoom });
 }
 
 function follow() {

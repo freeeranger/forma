@@ -10,6 +10,11 @@
   } catch {}
   const dark = picked === "dark" || (picked !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
   root.dataset.theme = dark ? "dark" : "light";
+  // A phone has its own layout (lib/phone.ts, which keeps this current).
+  if (matchMedia("(pointer: coarse)").matches) {
+    if (innerWidth < 600) root.dataset.phone = "portrait";
+    else if (Math.min(screen.width, screen.height) < 600) root.dataset.phone = "landscape";
+  }
 
   try {
     const fonts = JSON.parse(localStorage.getItem("forma-fonts") || "null");

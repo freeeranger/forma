@@ -26,6 +26,22 @@ export type TouchActions = {
   doubleTap: (e: PointerEvent) => void;
 };
 
+/** Call `fn` if this press turns out to be a tap: let go soon, without moving. */
+export function onTap(e: { pointerId: number; clientX: number; clientY: number; timeStamp: number }, fn: () => void) {
+  const { pointerId, clientX: x, clientY: y, timeStamp: t } = e;
+  const up = (e: PointerEvent) => {
+    if (e.pointerId !== pointerId && e.type !== "pointerdown") return;
+    removeEventListener("pointerup", up, true);
+    removeEventListener("pointercancel", up, true);
+    removeEventListener("pointerdown", up, true);
+    if (e.type === "pointerup" && Math.hypot(e.clientX - x, e.clientY - y) <= SLOP && e.timeStamp - t < LONG_PRESS) fn();
+  };
+  addEventListener("pointerup", up, true);
+  addEventListener("pointercancel", up, true);
+  // A second finger: a pinch.
+  setTimeout(() => addEventListener("pointerdown", up, true));
+}
+
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 export function attachTouch(el: HTMLElement, actions: () => TouchActions): () => void {

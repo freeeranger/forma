@@ -2,6 +2,8 @@
 import { Sparkle } from "@/ui/icons";
 import { FollowPill } from "../canvas/FollowAI";
 import { cn } from "../lib/utils";
+import { usePhone } from "../lib/phone";
+import { useChat } from "../panels/chat/store";
 import { rightShown, useEditor } from "../state/store";
 
 function AgentStatus() {
@@ -30,15 +32,19 @@ export function AgentBar() {
   const following = useEditor((s) => s.followAI);
   // With a panel hidden, its header floats in a top corner of the canvas: stay between them, or under them when narrow.
   const corners = useEditor((s) => !s.panels.left || !rightShown(s));
-  if (!working) return null;
+  // On a phone the bar at the bottom says what the chat's AI is doing: here only that the view follows it, or
+  // what another agent does.
+  const phone = usePhone();
+  const own = useChat((s) => s.busy);
+  if (!working || (phone && own && !following)) return null;
   return (
     <div
       className={cn(
         "agent-bar pointer-events-none absolute top-2.5 left-1/2 z-20 flex max-w-[calc(100%-1.5rem)] min-w-0 -translate-x-1/2 items-center gap-1.5 *:pointer-events-auto",
-        corners && "@min-[900px]:max-w-[calc(100%-36rem)] @max-[900px]:top-14",
+        corners && !phone && "@min-[900px]:max-w-[calc(100%-36rem)] @max-[900px]:top-14",
       )}
     >
-      <AgentStatus />
+      {!(phone && (own || following)) && <AgentStatus />}
       {/* While following: that it is, with Stop. The toggle itself is in the chat header (and the View menu). */}
       {following && <FollowPill />}
     </div>

@@ -32,7 +32,8 @@ export type UpdateStatus = {
   current: string;
   prefs: UpdatePrefs;
   phase: "idle" | "checking" | "available" | "downloading" | "ready" | "installing";
-  update: { version: string; channel: UpdateChannel; commit: string | null; date: string | null; page: string } | null;
+  /** `page`: what's new in it, when that's written down somewhere. */
+  update: { version: string; channel: UpdateChannel; commit: string | null; date: string | null; page: string | null } | null;
   progress: number | null;
   checkedAt: number | null;
   error: string | null;

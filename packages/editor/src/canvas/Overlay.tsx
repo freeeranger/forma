@@ -17,6 +17,7 @@ import { ROTATE_CURSOR } from "./transform";
 import { Sparkle } from "@/ui/icons";
 import type { Mark, SnapDraw } from "./snapping";
 import { withKeys } from "../commands/keys";
+import { isPhone, usePhone } from "../lib/phone";
 
 // Static class strings (the overlay re-renders often, so nothing is computed per box).
 // Class names before the utilities are hooks for tests and code.
@@ -310,6 +311,8 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
   const editable = useEditor((s) => s.me?.role !== "view");
   const chat = useEditor((s) => s.features.chat);
   const quickAsk = useEditor((s) => s.quickAsk);
+  // There the bar at the bottom and the selection's sheet ask.
+  const phone = usePhone();
   // Editing a vector's points: VectorOverlay draws instead of the box and its handles.
   const pointEditing = useEditor((s) => !!s.vectorEdit);
 
@@ -395,7 +398,7 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
       // A selected grid shows its cells; so does the grid a selected layer sits in.
       const gridEl =
         el && (getComputedStyle(el).display.includes("grid") ? el : (el.parentElement?.closest("[data-id]") as HTMLElement | null));
-      const cells = gridEl && rightTab === "design" ? gridCells(gridEl, vr) : [];
+      const cells = gridEl && rightTab === "design" && !isPhone() ? gridCells(gridEl, vr) : [];
       let line: Arrow | null = null;
       if (el && isLine(selection[0]) && getComputedStyle(el).position === "absolute") {
         const ends = lineEndsOnScreen(selection[0]);
@@ -583,20 +586,25 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
               ROTATE_ZONES.map(([corner, at]) => (
                 <div
                   key={corner}
-                  className={`rotate-zone rotate-${corner} pointer-events-auto absolute size-4 ${at}`}
+                  className={`rotate-zone rotate-${corner} pointer-events-auto absolute size-4 phone:hidden ${at}`}
                   style={{ cursor: ROTATE_CURSOR[corner] }}
                   data-rotate={corner}
                 />
               ))}
             {HANDLES.map((h) => (
-              <div key={h} className={`handle handle-${h} ${HANDLE} ${HANDLE_AT[h]}`} data-handle={h} />
+              // On a phone only the corners: between them a finger would take a handle for the layer.
+              <div
+                key={h}
+                className={`handle handle-${h} ${HANDLE} ${HANDLE_AT[h]} ${h.length === 1 ? "phone:hidden" : ""}`}
+                data-handle={h}
+              />
             ))}
           </div>
         )}
 
         {sizeOf && !editing && !pointEditing && !(snap && labelsUnder(snap, sizeOf, m.cam)) && (
           <div
-            className="size-label absolute -translate-x-1/2 translate-y-2 rounded-sm bg-primary px-1.5 text-2xs leading-4.5 whitespace-nowrap text-primary-foreground tabular-nums"
+            className="size-label phone:[body:not(.is-dragging)_&]:hidden absolute -translate-x-1/2 translate-y-2 rounded-sm bg-primary px-1.5 text-2xs leading-4.5 whitespace-nowrap text-primary-foreground tabular-nums"
             style={{ left: sizeOf.x + sizeOf.w / 2, top: sizeOf.y + sizeOf.h }}
           >
             {m.line
@@ -605,6 +613,7 @@ export function Overlay({ viewport }: { viewport: RefObject<HTMLDivElement | nul
           </div>
         )}
         {chat &&
+          !phone &&
           editable &&
           !editing &&
           !pointEditing &&

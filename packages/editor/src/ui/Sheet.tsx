@@ -1,0 +1,387 @@
+/**
+ * The phone's sheet: one surface that slides up from the bottom, over the canvas and beside nothing. The canvas
+ * behind it stays live (it isn't a dialog). There's one at a time: showing something else keeps the surface and
+ * changes what's in it.
+ *
+ * It rests at a few heights and moves between them on a spring that a finger can catch at any moment: by its top
+ * row, or by its content once that's scrolled to its start. Letting go carries the finger's speed on. Pulled below
+ * its lowest height it goes away. While a field in it has the keyboard, it takes all the room there is.
+ *
+ * On a phone held sideways it's a column at the right instead.
+ */
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
+
+export type SheetView = {
+  /** What's shown: another id is other content, and starts at its own height. */
+  id: string;
+  label: string;
+  /**
+   * The heights it rests at, as parts of the room there is; `content`: as tall as what's in it (up to half the
+   * room, and more when pulled up).
+   */
+  rest: number[] | "content";
+  /** It can also rest with only its top row showing. */
+  peek?: boolean;
+  /** It starts there (else at its lowest height above that). */
+  peeking?: boolean;
+  /** It came to rest with only its top row showing, or no longer. */
+  onPeek?: (on: boolean) => void;
+  /** The top row: the sheet is moved by it (as it is by anything in the body marked `data-sheet-grip`). */
+  header?: ReactNode;
+  body: ReactNode;
+  footer?: ReactNode;
+  /** The body scrolls itself and fills the sheet (the chat). */
+  fill?: boolean;
+  onClose: () => void;
+};
+
+/** Critically damped, settling in about a third of a second. */
+const STIFFNESS = 420;
+const DAMPING = 2 * Math.sqrt(STIFFNESS);
+/** Faster than this (px/s), a flick goes to the next height whichever is nearer. */
+const FLICK = 450;
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Fields and sliders move themselves, not the sheet. */
+const KEEPS_FINGER = "input, textarea, select, [contenteditable], [role=slider], [data-slot=slider], .react-colorful, [data-keep-finger]";
+
+export function Sheet({
+  view,
+  side,
+  onHeight,
+}: {
+  /** What to show; null: nothing (it slides away). */
+  view: SheetView | null;
+  /** A column at the right, on a phone held sideways. */
+  side: boolean;
+  /** Where it's heading: how much of the canvas it will cover, in pixels. */
+  onHeight?: (height: number) => void;
+}) {
+  // What was shown stays while it slides away.
+  const [shown, setShown] = useState(view);
+  if (view && view !== shown) setShown(view);
+  const box = useRef<HTMLElement>(null);
+  const head = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const foot = useRef<HTMLDivElement>(null);
+  /** Its height with only the top row showing. */
+  const topRow = useRef(0);
+  const live = useRef({ view, side, onHeight });
+  live.current = { view, side, onHeight };
+
+  /** The sheet as it is on screen, outside React: it changes every frame of a drag. */
+  const s = useRef({ at: 0, target: 0, speed: 0, raf: 0, room: 0, typing: false, dragging: false, last: 0, id: null as string | null });
+
+  /** The heights it can rest at now, lowest first, and the one it can't be shorter than (below that it slides out). */
+  const heights = useCallback(() => {
+    const v = live.current.view;
+    const room = s.current.room;
+    if (!v || !room) return { rests: [] as number[], floor: 0, start: 0 };
+    const top = head.current?.offsetHeight ?? 0;
+    const safe = Number.parseFloat(getComputedStyle(box.current!).paddingBottom) || 0;
+    const most = room - 8;
+    let rests: number[];
+    if (v.rest === "content") {
+      const full = top + (content.current?.offsetHeight ?? 0) + (foot.current?.offsetHeight ?? 0) + safe;
+      rests = full <= room * 0.5 ? [full] : [Math.round(room * 0.5), Math.min(full, Math.round(room * 0.92))];
+    } else rests = v.rest.map((r) => Math.round(room * r));
+    if (s.current.typing) return { rests: [v.rest === "content" ? Math.min(most, Math.max(...rests)) : most], floor: 0, start: 0 };
+    rests = [...new Set(rests.map((r) => Math.min(most, r)))];
+    const floor = rests[0];
+    topRow.current = top + safe;
+    return v.peek ? { rests: [top + safe, ...rests], floor, start: v.peeking ? 0 : 1 } : { rests, floor, start: 0 };
+  }, []);
+
+  const draw = useCallback(
+    (at: number) => {
+      const el = box.current;
+      if (!el) return;
+      s.current.at = at;
+      if (live.current.side) {
+        el.style.height = "";
+        el.style.transform = "";
+        return;
+      }
+      const { floor } = heights();
+      const low = Math.min(floor || at, s.current.room);
+      el.style.height = `${Math.round(Math.max(at, low))}px`;
+      el.style.transform = `translateY(${Math.max(0, low - at)}px)`;
+      // Down to its top row, what's under that fades out: a row cut in half looks broken.
+      if (scroller.current && live.current.view?.peek) {
+        const shut = topRow.current;
+        const o = low > shut ? Math.min(1, Math.max(0, (at - shut) / Math.min(80, low - shut))) : 1;
+        scroller.current.style.opacity = String(o);
+        scroller.current.style.visibility = o ? "" : "hidden";
+      }
+    },
+    [heights],
+  );
+
+  const move = useCallback(
+    (target: number, speed = 0, then?: () => void) => {
+      const st = s.current;
+      st.target = target;
+      st.speed = speed;
+      live.current.onHeight?.(target);
+      cancelAnimationFrame(st.raf);
+      if (calm() || document.hidden) {
+        draw(target);
+        return then?.();
+      }
+      st.last = performance.now();
+      const step = (now: number) => {
+        // Small steps, so a slow frame doesn't overshoot.
+        for (let left = Math.min(64, now - st.last) / 1000; left > 0; left -= 0.004) {
+          const dt = Math.min(0.004, left);
+          st.speed += (-STIFFNESS * (st.at - st.target) - DAMPING * st.speed) * dt;
+          st.at += st.speed * dt;
+        }
+        st.last = now;
+        if (Math.abs(st.at - st.target) < 0.5 && Math.abs(st.speed) < 20) {
+          st.raf = 0;
+          st.speed = 0;
+          draw(st.target);
+          return then?.();
+        }
+        draw(st.at);
+        st.raf = requestAnimationFrame(step);
+      };
+      st.raf = requestAnimationFrame(step);
+    },
+    [draw],
+  );
+
+  const showing = view !== null;
+  const id = view?.id ?? null;
+  // Opened, changed or closed.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when what's shown changes, not on every render of it
+  useLayoutEffect(() => {
+    const st = s.current;
+    st.room = box.current?.parentElement?.clientHeight ?? 0;
+    if (!showing) {
+      st.id = null;
+      st.typing = false;
+      const gone = () => !live.current.view && setShown(null);
+      if (side) {
+        live.current.onHeight?.(0);
+        gone();
+      } else move(0, st.speed, gone);
+      return;
+    }
+    if (st.id === id) return;
+    st.id = id;
+    st.typing = isField(document.activeElement) && !!box.current?.contains(document.activeElement);
+    if (scroller.current) scroller.current.scrollTop = 0;
+    const { rests, start } = heights();
+    if (st.at === 0) draw(0);
+    move(rests[Math.min(start, rests.length - 1)] ?? 0);
+  }, [showing, id, side]);
+
+  // The room changed (the keyboard, turning the phone), or a sheet as tall as its content got other content.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: watches the elements of what's shown
+  useEffect(() => {
+    if (!shown) return;
+    const st = s.current;
+    const room = box.current!.parentElement!;
+    let index = -1;
+    const fit = () => {
+      const before = st.room;
+      st.room = room.clientHeight;
+      if (!live.current.view || st.dragging) return;
+      const { rests } = heights();
+      if (!rests.length) return;
+      // It stays at the height it was (its lowest, its next…), at that height's new size.
+      const near = nearest(rests, st.target);
+      const next = st.typing ? rests.length - 1 : index >= 0 && index < rests.length ? index : near;
+      if (Math.abs(rests[next] - st.target) < 1 && st.room === before) return;
+      if (st.room < before && st.at > st.room) draw(st.room - 8);
+      move(rests[next]);
+    };
+    const ro = new ResizeObserver(() => {
+      if (!st.typing && !st.dragging) index = nearest(heights().rests, st.target);
+      fit();
+    });
+    ro.observe(room);
+    if (content.current) ro.observe(content.current);
+    const typing = (on: boolean) => {
+      if (st.typing === on) return;
+      st.typing = on;
+      fit();
+    };
+    const el = box.current!;
+    const focus = (e: FocusEvent) => isField(e.target) && typing(true);
+    const blur = (e: FocusEvent) => isField(e.target) && !isField(e.relatedTarget) && typing(false);
+    el.addEventListener("focusin", focus);
+    el.addEventListener("focusout", blur);
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("focusin", focus);
+      el.removeEventListener("focusout", blur);
+    };
+  }, [shown?.id, !!shown]);
+
+  // Dragging. Touch events, not pointer events: the content's own scrolling has to be told not to start.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: listens once per element; the rest is read live
+  useEffect(() => {
+    const el = box.current;
+    if (!el || side) return;
+    const st = s.current;
+    let start: { x: number; y: number; at: number; grip: boolean; list: Element | null } | null = null;
+    let trail: { y: number; t: number }[] = [];
+
+    const down = (e: TouchEvent) => {
+      start = null;
+      if (e.touches.length !== 1) return;
+      const t = e.target as Element;
+      const grip = !!head.current?.contains(t) || !!t.closest("[data-sheet-grip]");
+      if (!grip && t.closest(KEEPS_FINGER)) return;
+      start = { x: e.touches[0].clientX, y: e.touches[0].clientY, at: st.at, grip, list: scrollerOf(t, el) };
+      trail = [];
+      // Caught mid-flight: it stops under the finger.
+      if (st.raf && grip) {
+        cancelAnimationFrame(st.raf);
+        st.raf = 0;
+        start.at = st.at;
+      }
+    };
+    const drag = (e: TouchEvent) => {
+      if (!start) return;
+      const { clientX: x, clientY: y } = e.touches[0];
+      if (!st.dragging) {
+        const dy = y - start.y;
+        if (Math.abs(dy) < 2 && Math.abs(x - start.x) < 2) return;
+        const sideways = Math.abs(x - start.x) > Math.abs(dy);
+        const top = Math.max(...heights().rests);
+        const atStart = !start.list || start.list.scrollTop <= 0;
+        const mine = !sideways && (start.grip || (dy > 0 && atStart) || (dy < 0 && st.at < top - 1 && !start.list));
+        if (!mine || !e.cancelable) {
+          start = null;
+          return;
+        }
+        st.dragging = true;
+        cancelAnimationFrame(st.raf);
+        st.raf = 0;
+        start = { ...start, y, at: st.at };
+      }
+      e.preventDefault();
+      const top = Math.max(...heights().rests);
+      const at = start.at - (y - start.y);
+      // Past its tallest it gives a little, and less the further it's pulled.
+      draw(at > top ? top + (1 - 1 / ((at - top) / 120 + 1)) * 60 : Math.max(0, at));
+      trail = [...trail.filter((p) => e.timeStamp - p.t < 100), { y, t: e.timeStamp }];
+    };
+    const up = (e: TouchEvent) => {
+      if (!st.dragging) return;
+      st.dragging = false;
+      start = null;
+      const first = trail[0];
+      const last = trail[trail.length - 1];
+      const rested = !last || e.timeStamp - last.t > 80;
+      const speed = rested || last.t === first.t ? 0 : (-(last.y - first.y) / (last.t - first.t)) * 1000;
+      const { rests } = heights();
+      const stops = [0, ...rests];
+      const next =
+        speed > FLICK
+          ? (stops.find((h) => h > st.at) ?? stops[stops.length - 1])
+          : speed < -FLICK
+            ? (stops.findLast((h) => h < st.at) ?? 0)
+            : stops[nearest(stops, st.at + speed * 0.12)];
+      const v = live.current.view;
+      if (next === 0) {
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        s.current.speed = speed;
+        v?.onClose();
+        return;
+      }
+      if (v?.peek) v.onPeek?.(next === rests[0]);
+      move(next, speed);
+    };
+    el.addEventListener("touchstart", down, { passive: true });
+    el.addEventListener("touchmove", drag, { passive: false });
+    el.addEventListener("touchend", up);
+    el.addEventListener("touchcancel", up);
+    return () => {
+      st.dragging = false;
+      el.removeEventListener("touchstart", down);
+      el.removeEventListener("touchmove", drag);
+      el.removeEventListener("touchend", up);
+      el.removeEventListener("touchcancel", up);
+    };
+  }, [!!shown, side]);
+
+  useEffect(() => () => cancelAnimationFrame(s.current.raf), []);
+
+  /** The grip as a button: the next height up, or back to the lowest. */
+  const toggle = () => {
+    const { rests } = heights();
+    const v = live.current.view;
+    if (!v || !rests.length) return;
+    const now = nearest(rests, s.current.target);
+    const next = now < rests.length - 1 ? now + 1 : 0;
+    if (v.peek) v.onPeek?.(next === 0 && rests.length > 1);
+    move(rests[next]);
+  };
+
+  if (!shown) return null;
+  const v = view ?? shown;
+  return (
+    <section
+      ref={box}
+      // `sheet`: a test hook. It starts below the edge; `draw` places it.
+      className={cn(
+        "sheet absolute z-40 flex flex-col overflow-hidden bg-background text-xs shadow-overlay",
+        side
+          ? "inset-y-0 right-0 w-[min(24rem,52%)] pr-(--safe-right) animate-in fade-in-0 slide-in-from-right-4 duration-200 motion-reduce:slide-in-from-right-0"
+          : "inset-x-0 bottom-0 rounded-t-2xl pb-(--safe-bottom) will-change-transform",
+        !view && "pointer-events-none",
+      )}
+      style={side ? undefined : { transform: "translateY(100%)" }}
+      aria-label={v.label}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.defaultPrevented) return;
+        e.stopPropagation();
+        v.onClose();
+      }}
+    >
+      <div ref={head} className="sheet-head flex-none touch-none">
+        {!side && (
+          <button
+            type="button"
+            className="group/grip relative flex h-4 w-full items-end justify-center outline-none before:absolute before:inset-x-0 before:-top-1 before:-bottom-1"
+            aria-label="Change the height"
+            onClick={toggle}
+          >
+            <span className="h-1 w-9 rounded-full bg-foreground/20 transition-colors group-active/grip:bg-foreground/40 group-focus-visible/grip:bg-ring" />
+          </button>
+        )}
+        {v.header}
+      </div>
+      {v.fill ? (
+        <div key={v.id} className="flex min-h-0 flex-1 flex-col animate-in fade-in-0 duration-150">
+          {v.body}
+        </div>
+      ) : (
+        <div ref={scroller} key={v.id} className="min-h-0 flex-1 overflow-y-auto overscroll-contain animate-in fade-in-0 duration-150">
+          <div ref={content}>{v.body}</div>
+        </div>
+      )}
+      {v.footer && (
+        <div ref={foot} className="flex-none">
+          {v.footer}
+        </div>
+      )}
+    </section>
+  );
+}
+
+const isField = (t: EventTarget | null) => t instanceof HTMLElement && t.matches("input:not([type=checkbox], [type=range]), textarea");
+
+const nearest = (list: number[], to: number) => list.reduce((best, v, i) => (Math.abs(v - to) < Math.abs(list[best] - to) ? i : best), 0);
+
+/** The scrolling element a touch is in, inside the sheet; null if there's nothing to scroll there. */
+function scrollerOf(from: Element, within: Element): Element | null {
+  for (let el: Element | null = from; el && el !== within; el = el.parentElement)
+    if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) return el;
+  return null;
+}

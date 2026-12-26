@@ -196,6 +196,8 @@ import {
   CircleArrowUp01Icon,
   Resize02Icon,
   PencilEdit02Icon,
+  Mic01Icon,
+  ImageUploadIcon,
 } from "@hugeicons/core-free-icons";
 
 export type IconProps = Omit<HugeiconsProps, "icon" | "ref">;
@@ -381,6 +383,8 @@ export const Scale = make(SquareArrowExpand01Icon, "Scale");
 export const FlipHorizontal = make(FlipHorizontalIcon, "FlipHorizontal");
 export const FlipVertical = make(FlipVerticalIcon, "FlipVertical");
 export const Pipette = make(PipetteIcon, "Pipette");
+export const Mic = make(Mic01Icon, "Mic");
+export const ImageUp = make(ImageUploadIcon, "ImageUp");
 export const Ruler = make(RulerIcon, "Ruler");
 export const SearchReplace = make(SearchReplaceIcon, "SearchReplace");
 export const PixelGrid = make(GridIcon, "PixelGrid");

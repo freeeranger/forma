@@ -53,6 +53,9 @@ import { PermissionCard } from "./elements/permission";
 import { ToolGroup, type ToolPart } from "./elements/tool";
 import { TurnChanges } from "./elements/turn-changes";
 import { useChanges } from "../../state/changes";
+import { app } from "../../lib/app";
+import { isPhone, usePhone } from "../../lib/phone";
+import { speak, useIncoming } from "./incoming";
 
 /** Text parts in order, thinking as Reasoning, each run of tool calls as one group. */
 function AssistantView({
@@ -377,7 +380,13 @@ function EmptyState({ hasSelection }: { hasSelection: boolean }) {
   );
 }
 
+/** The last request to focus the message box that was answered. */
+let focusedFor = 0;
+/** Kept in this browser: the AI chat was set up when it was last open. */
+const WORKED = "forma-chat-ready";
+
 export function ChatPanel() {
+  const phone = usePhone();
   const { items, busy, loading, send, steer, enqueue, unqueue, stop, reset, retry, regenerate, canResend } = useChat();
   const { settings, error: settingsError } = useAiSettings();
   const team = useEditor(onTeamServer);
@@ -413,6 +422,17 @@ export function ChatPanel() {
     input.current?.focus();
   };
 
+  // Pictures shared to the Android app from another one, and a message spoken into it.
+  const incoming = useIncoming();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: takes what came in once
+  useEffect(() => {
+    if (!incoming.files.length && !incoming.text) return;
+    const { files, text: said } = useIncoming.getState();
+    useIncoming.setState({ files: [], text: "" });
+    if (files.length) void attach(files);
+    if (said) setText((t) => (t.trim() ? `${t.trimEnd()} ${said}` : said));
+  }, [incoming]);
+
   // Fresh settings each time the panel opens: they may have changed in another tab or through the API.
   const [fresh, setFresh] = useState(false);
   useEffect(() => {
@@ -429,15 +449,26 @@ export function ChatPanel() {
     if (lastError && settings?.ai.provider === "claude-code") void useAiSettings.getState().checkClaudeCode(true);
   }, [lastError]);
 
-  // null while settings load; a failed load falls back to the plain chat (the server will say what's wrong).
-  const ready = settingsError ? true : fresh && settings ? isReady(settings, team) : null;
+  // null while settings load, unless the chat worked the last time: then you can write right away, and if it's no
+  // longer set up that shows in a moment. A failed load falls back to the plain chat (the server will say what's wrong).
+  const [worked] = useState(() => localStorage.getItem(WORKED) !== null);
+  const known = fresh && settings ? isReady(settings, team) : null;
+  useEffect(() => {
+    if (known) localStorage.setItem(WORKED, "1");
+    else if (known === false) localStorage.removeItem(WORKED);
+  }, [known]);
+  const ready = settingsError ? true : (known ?? (worked || null));
   const setup = !!settings && (fixing || ready === false);
   const composer = ready !== null && !setup;
 
   // Focus the message box when the chat opens, when it comes back after setup, and when asked (a shortcut);
   // while the chat needs setting up, the setup card's first field instead.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: focuses the message box on each request (focusRequest is the trigger)
+  // On a phone only when asked: the keyboard would cover what the chat was opened to read.
   useEffect(() => {
+    if (isPhone()) {
+      if (focusRequest === focusedFor) return;
+      if (composer) focusedFor = focusRequest;
+    }
     if (composer) input.current?.focus();
     else if (setup)
       document.querySelector<HTMLElement>(".chat-setup [data-autofocus], .chat-setup :is(.chat-setup-provider, input)")?.focus();
@@ -505,7 +536,7 @@ export function ChatPanel() {
   return (
     // Plain keys pressed in the panel (arrows to scroll, Backspace…) shouldn't reach the canvas shortcuts.
     <aside
-      className="chat-panel relative flex min-w-0 flex-1 flex-col overflow-hidden border-l bg-background"
+      className="chat-panel relative flex min-w-0 flex-1 flex-col overflow-hidden border-l phone:border-l-0 bg-background"
       aria-label="AI chat"
       onKeyDown={(e) => !e.metaKey && !e.ctrlKey && e.key !== "Escape" && e.stopPropagation()}
       // Images dropped anywhere on the chat attach to the next message.
@@ -530,21 +561,29 @@ export function ChatPanel() {
           </span>
         </div>
       )}
-      <header className="chat-head flex h-11 flex-none items-center gap-0.5 border-b pr-1.5 pl-3">
-        <h2 className="mr-auto flex min-w-0 items-center gap-1.5 text-xs font-medium">
-          <Sparkle className="size-3.5 text-ai" aria-hidden />
+      {/* On a phone it's the top row of a sheet, which it moves; the brief and Follow AI are in the main menu there. */}
+      <header
+        className="chat-head flex h-11 flex-none items-center gap-0.5 border-b pr-1.5 pl-3 phone:touch-none phone:border-b-0 phone:pl-3.5 phone:[&_button]:size-8 phone:[&_button_svg]:size-4"
+        data-sheet-grip={phone || undefined}
+      >
+        <h2 className="mr-auto flex min-w-0 items-center gap-1.5 text-xs font-medium phone:text-sm phone:font-semibold">
+          {!phone && <Sparkle className="size-3.5 text-ai" aria-hidden />}
           AI
         </h2>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Design brief"
-          title="Design brief: what the AI reads before every change"
-          onClick={() => useEditor.getState().set({ dialog: "brief" })}
-        >
-          <FileText className="size-3.5" />
-        </Button>
-        <FollowToggle className="size-6 [&_svg]:size-3.5" />
+        {!phone && (
+          <>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Design brief"
+              title="Design brief: what the AI reads before every change"
+              onClick={() => useEditor.getState().set({ dialog: "brief" })}
+            >
+              <FileText className="size-3.5" />
+            </Button>
+            <FollowToggle className="size-6 [&_svg]:size-3.5" />
+          </>
+        )}
         <ChatHistory onOpen={clearComposer} />
         <Button
           variant="ghost"
@@ -660,8 +699,19 @@ export function ChatPanel() {
           busy={busy}
           waiting={busy && last?.role === "assistant" && last.parts.length === 0}
           placeholder={
-            busy ? "Steer, or queue with Alt+Enter…" : hasSelection ? "Ask about the selection…" : "Describe a design or a change…"
+            phone
+              ? busy
+                ? "Add to it…"
+                : hasSelection
+                  ? "Ask about the selection"
+                  : "Ask for a change"
+              : busy
+                ? "Steer, or queue with Alt+Enter…"
+                : hasSelection
+                  ? "Ask about the selection…"
+                  : "Describe a design or a change…"
           }
+          onSpeak={app?.can("dictate") ? () => void speak() : undefined}
           tray={queue.length > 0 && <QueueTray queue={queue} busy={busy} paused={queuePaused} onSend={sendQueued} onEdit={editQueued} />}
           toolbar={
             <>

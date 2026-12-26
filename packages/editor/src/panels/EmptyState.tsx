@@ -7,6 +7,7 @@ import { useState, type KeyboardEvent } from "react";
 import { ArrowUp, FileText } from "@/ui/icons";
 import { briefText } from "@forma/core";
 import { doc } from "../state/doc";
+import { usePhone } from "../lib/phone";
 import { canEdit, useEditor } from "../state/store";
 import { useChanges } from "../state/changes";
 import { Button } from "../ui/button";
@@ -31,6 +32,7 @@ function BriefButton() {
 }
 
 export function EmptyState() {
+  const phone = usePhone();
   const editable = canEdit();
   const chat = useEditor((s) => s.features.chat) && editable;
   const [text, setText] = useState("");
@@ -55,7 +57,13 @@ export function EmptyState() {
       className="empty-state absolute top-1/2 left-1/2 flex w-[min(560px,calc(100%-32px))] -translate-1/2 cursor-auto flex-col items-start gap-1.5"
       onPointerDown={(e) => e.stopPropagation()}
     >
-      {chat ? (
+      {chat && phone ? (
+        // The bottom bar is where you ask.
+        <div className="flex w-full flex-col items-center gap-1 text-center">
+          <p className="m-0 text-base font-medium">What do you want to design?</p>
+          <BriefButton />
+        </div>
+      ) : chat ? (
         <>
           <div className="relative w-full rounded-xl bg-background shadow-overlay">
             <Textarea

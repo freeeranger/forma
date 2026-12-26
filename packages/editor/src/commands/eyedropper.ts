@@ -6,12 +6,14 @@
  * the desktop app). Elsewhere it takes the color of the layer you click (its fill, or a text
  * layer's text color).
  */
-import { getNode, nodesOf, setStyles, styleOf } from "@forma/core";
+import { getNode, nodesOf, setStyles, styleOf, tokensCss } from "@forma/core";
+import { colorTokens, toHex } from "../panels/properties/model";
 import { changeCount } from "../state/changes";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { canEdit, useEditor } from "../state/store";
 import { hitAtPoint, isTextLayer, topLevelOnly } from "../canvas/selection";
 import { elementFor } from "../canvas/renderer";
+import { isPhone } from "../lib/phone";
 
 type EyeDropperCtor = new () => { open: (o?: { signal?: AbortSignal }) => Promise<{ sRGBHex: string }> };
 const native = () => (window as unknown as { EyeDropper?: EyeDropperCtor }).EyeDropper;
@@ -63,16 +65,17 @@ async function pick(): Promise<string | null> {
   return pickFromLayer();
 }
 
-const HINT = "Click a layer to take its color";
+const hint = () => `${isPhone() ? "Tap" : "Click"} a layer to take its color`;
 
 /** Without screen sampling: the next click on the canvas takes that layer's color (Escape cancels). */
 function pickFromLayer(): Promise<string | null> {
-  state().notify(HINT);
+  const text = hint();
+  state().notify(text);
   document.documentElement.classList.add("is-picking-color");
   return new Promise((resolve) => {
     const done = (hex: string | null) => {
       document.documentElement.classList.remove("is-picking-color");
-      if (state().toast?.text === HINT) useEditor.setState({ toast: null });
+      if (state().toast?.text === text) useEditor.setState({ toast: null });
       window.removeEventListener("pointerdown", down, true);
       window.removeEventListener("keydown", key, true);
       resolve(hex);
@@ -144,12 +147,43 @@ export function remember(color: string) {
 }
 
 const COLOR = /#[0-9a-f]{8}\b|#[0-9a-f]{6}\b|#[0-9a-f]{3}\b|rgba?\([^)]*\)|hsla?\([^)]*\)/gi;
-let docColors: { key: number; list: string[] } = { key: -1, list: [] };
+let docColors: { key: number; list: [string, number][] } = { key: -1, list: [] };
+
+const VAR = /var\((--[\w-]+)\)/g;
+
+/**
+ * The colors this design uses most, most used first: `value` is how it writes them (a hex, or `var(--name)` for a
+ * variable). Variables nothing uses yet come last.
+ */
+export function palette(limit = 20): { hex: string; value: string }[] {
+  const vars = new Map<string, string>();
+  for (const t of colorTokens(tokensCss(doc))) {
+    const hex = toHex(t.value);
+    if (hex) vars.set(`var(${t.name})`, hex);
+  }
+  const uses = new Map<string, number>();
+  for (const [, n] of nodesOf(doc)) {
+    if (n.get("type") !== "element") continue;
+    for (const [, v] of styleOf(n)?.entries() ?? [])
+      for (const m of String(v).match(VAR) ?? []) if (vars.has(m)) uses.set(m, (uses.get(m) ?? 0) + 1);
+  }
+  const all = [
+    ...[...vars].map(([value, hex]) => ({ value, hex, uses: uses.get(value) ?? 0 })),
+    ...countColors().map(([hex, n]) => ({ value: hex, hex, uses: n })),
+  ].sort((a, b) => b.uses - a.uses);
+  const seen = new Set<string>();
+  return all.filter((c) => !seen.has(c.hex) && seen.add(c.hex)).slice(0, limit);
+}
 
 /** The colors this design uses most (from its layers' styles), most used first. */
-export function documentColors(limit = 16): string[] {
+export const documentColors = (limit = 16): string[] =>
+  countColors()
+    .slice(0, limit)
+    .map(([c]) => c);
+
+function countColors(): [string, number][] {
   const key = changeCount(["any"]);
-  if (docColors.key === key) return docColors.list.slice(0, limit);
+  if (docColors.key === key) return docColors.list;
   const counts = new Map<string, number>();
   for (const [, n] of nodesOf(doc)) {
     if (n.get("type") !== "element") continue;
@@ -163,7 +197,7 @@ export function documentColors(limit = 16): string[] {
       }
     }
   }
-  const list = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
+  const list = [...counts.entries()].sort((a, b) => b[1] - a[1]);
   docColors = { key, list };
-  return list.slice(0, limit);
+  return list;
 }

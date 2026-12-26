@@ -38,6 +38,10 @@ import { TitleBar } from "./TitleBar";
 import { PanelActions } from "./PanelActions";
 import { Tools } from "./Tools";
 import { useShortcuts } from "./shortcuts";
+import { PhonePreview } from "./phone/PhonePreview";
+import { PhoneShell } from "./phone/PhoneShell";
+import { isPhone, usePhone } from "../lib/phone";
+import { useApp } from "./useApp";
 import { useChanges } from "../state/changes";
 
 // The chat (and its Markdown renderer) loads when it's first opened, not with the editor.
@@ -58,7 +62,7 @@ function Dialogs() {
   }, [dialog]);
   switch (dialog) {
     case "preview":
-      return <PreviewDialog />;
+      return isPhone() ? <PhonePreview /> : <PreviewDialog />;
     case "versions":
       return <VersionsDialog />;
     case "import":
@@ -130,8 +134,9 @@ function canvasWithLeftOpen(s: ReturnType<typeof useEditor.getState>) {
  * there's room, unless the person changed it themselves in the meantime. The
  * right panel and the chat are never hidden for room; docks shrink instead (Dock.tsx).
  */
-function useRoomForCanvas() {
+function useRoomForCanvas(phone: boolean) {
   useEffect(() => {
+    if (phone) return; // no side panels there
     const { panels } = useEditor.getState();
     if (innerWidth < 900 && panels.right) setPanels({ right: false });
     if (innerWidth < 640 && panels.left) setPanels({ left: false });
@@ -174,7 +179,7 @@ function useRoomForCanvas() {
       unsub();
       window.removeEventListener("resize", check);
     };
-  }, []);
+  }, [phone]);
 }
 
 function pasteRecovered(html: string) {
@@ -190,8 +195,10 @@ function pasteRecovered(html: string) {
 
 export function App() {
   useShortcuts();
+  useApp();
   useEffect(() => installFollowAI(), []);
-  useRoomForCanvas();
+  const phone = usePhone();
+  useRoomForCanvas(phone);
   const chatOpen = useEditor((s) => s.chatOpen);
   const panels = useEditor((s) => s.panels);
   const right = useEditor(rightShown);
@@ -236,6 +243,22 @@ export function App() {
     if (editing && !getNode(doc, editing)) setEditing(null);
   }, [version]);
 
+  const hosts = (
+    <>
+      <Dialogs />
+      <AskHost />
+      <CommentNotifier />
+      <Toast />
+    </>
+  );
+  if (phone)
+    return (
+      <div className="flex h-full flex-col">
+        <PhoneShell />
+        {hosts}
+      </div>
+    );
+
   return (
     <div className="flex h-full flex-col">
       {ownTitleBar && <TitleBar />}
@@ -275,10 +298,7 @@ export function App() {
       </div>
       {/* In the desktop app on a Mac: the window's buttons sit here, and the corner moves the window. */}
       <div className="window-corner window-drag" aria-hidden />
-      <Dialogs />
-      <AskHost />
-      <CommentNotifier />
-      <Toast />
+      {hosts}
       <TooltipHost />
     </div>
   );

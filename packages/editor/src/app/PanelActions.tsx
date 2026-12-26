@@ -38,7 +38,7 @@ function ZoomSlider() {
       </Button>
       <div className="relative flex-1">
         <span
-          className="pointer-events-none absolute top-1/2 h-2.5 w-px -translate-x-1/2 -translate-y-1/2 bg-foreground/30"
+          className="pointer-events-none absolute top-1/2 h-2.5 w-px -translate-1/2 bg-foreground/30"
           style={{ left: `${(AT_100 / STEPS) * 100}%` }}
           aria-hidden
         />
@@ -98,7 +98,7 @@ export function ZoomMenu() {
 
 const AVATAR = "-ml-1.5 grid size-6.5 flex-none place-items-center rounded-full border-2 border-background text-2xs font-bold first:ml-0";
 
-function Avatars() {
+export function Avatars() {
   const peers = useEditor((s) => s.peers);
   const me = useEditor((s) => s.me);
   const page = useEditor((s) => s.page);

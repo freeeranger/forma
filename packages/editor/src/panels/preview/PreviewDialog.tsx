@@ -38,33 +38,20 @@ const TRANSITIONS: Record<string, string> = {
   "slide-up": "motion-safe:animate-[preview-slide-up_0.3s_ease-out]",
 };
 
-function pageHtml(frameId: string) {
+export function pageHtml(frameId: string) {
   const html = exportFramePage(doc, frameId, { tokens: tokensCss(doc), fluid: true, prototype: true });
   return html.replace("<head>", `<head>\n<base href="${framesBase()}">`).replace("</style>", "[data-link] { cursor: pointer; }\n</style>");
 }
 
-export function PreviewDialog() {
+/** The frame being shown and those before it, and following the links between them. */
+export function usePlayer() {
   const start = useEditor((s) => s.previewFrame);
   useChanges(["any"]); // live: edits show up in the preview
   const [frame, setFrame] = useState(start);
   const [history, setHistory] = useState<string[]>([]);
-  const [width, setWidth] = useState<number | null>(null);
   const [anim, setAnim] = useState("");
-  const [stage, setStage] = useState({ w: 0, h: 0 });
   const iframe = useRef<HTMLIFrameElement>(null);
-  const close = () => useEditor.getState().set({ dialog: null, previewFrame: null });
-
   useEffect(() => setFrame(start), [start]);
-  useEffect(() => {
-    if (frame && width === null) setWidth(frameInfo(doc, frame).width ?? 1440);
-  }, [frame, width]);
-  // A callback ref: the dialog's portal mounts the stage after this component's first effects.
-  const stageRef = useCallback((el: HTMLDivElement | null) => {
-    if (!el) return;
-    const ro = new ResizeObserver(() => setStage({ w: el.clientWidth, h: el.clientHeight }));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
 
   const valid = frame && isBoard(getNode(doc, frame)) ? frame : null;
   const navigate = (to: string, transition: string) => {
@@ -86,6 +73,47 @@ export function PreviewDialog() {
     });
     d.addEventListener("submit", (e) => e.preventDefault());
   };
+  return {
+    /** Null: it no longer exists. */
+    frame: valid,
+    iframe,
+    onLoad,
+    /** The transition's class. */
+    anim,
+    /** Go to a frame picked by hand: the way there is forgotten. */
+    pick: (id: string) => {
+      setHistory([]);
+      setAnim("");
+      setFrame(id);
+    },
+    /** To the frame before (undefined: there's none). */
+    back: history.length
+      ? () => {
+          setHistory(history.slice(0, -1));
+          setAnim("");
+          setFrame(history[history.length - 1]);
+        }
+      : undefined,
+  };
+}
+
+export const closePreview = () => useEditor.getState().set({ dialog: null, previewFrame: null });
+
+export function PreviewDialog() {
+  const { frame: valid, iframe, onLoad, anim, pick, back } = usePlayer();
+  const [width, setWidth] = useState<number | null>(null);
+  const [stage, setStage] = useState({ w: 0, h: 0 });
+
+  useEffect(() => {
+    if (valid && width === null) setWidth(frameInfo(doc, valid).width ?? 1440);
+  }, [valid, width]);
+  // A callback ref: the dialog's portal mounts the stage after this component's first effects.
+  const stageRef = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    const ro = new ResizeObserver(() => setStage({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const w = width ?? 1440;
   const scale = stage.w ? Math.min(1, (stage.w - 32) / w) : 1;
@@ -100,25 +128,13 @@ export function PreviewDialog() {
   );
 
   return (
-    <Dialog title="Preview" onClose={close} variant="fullscreen" className="preview">
+    <Dialog title="Preview" onClose={closePreview} variant="fullscreen" className="preview">
       <div
         className="preview-bar titlebar-end window-drag flex flex-none flex-wrap items-center gap-2 border-b bg-background py-2 pr-3 pl-3 [html[data-desktop=darwin]:not([data-fullscreen])_&]:pl-[80px]"
         role="group"
         aria-label="Preview controls"
       >
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Back"
-          title="Back"
-          disabled={!history.length}
-          onClick={() => {
-            const prev = history[history.length - 1];
-            setHistory((h) => h.slice(0, -1));
-            setAnim("");
-            setFrame(prev);
-          }}
-        >
+        <Button variant="ghost" size="icon" aria-label="Back" title="Back" disabled={!back} onClick={back}>
           <ArrowLeft className="size-4" />
         </Button>
         <Select
@@ -127,11 +143,7 @@ export function PreviewDialog() {
           label="Frame"
           data-autofocus
           options={frames.map((f) => ({ value: f.id, label: f.label }))}
-          onChange={(v) => {
-            setHistory([]);
-            setAnim("");
-            setFrame(v);
-          }}
+          onChange={pick}
         />
         <Segmented
           label="Device width"
@@ -167,7 +179,7 @@ export function PreviewDialog() {
             <ExternalLink aria-hidden /> Open in tab
           </Button>
         )}
-        <Button variant="ghost" size="icon" aria-label="Close preview" title="Close (Esc)" onClick={close}>
+        <Button variant="ghost" size="icon" aria-label="Close preview" title="Close (Esc)" onClick={closePreview}>
           <X className="size-4" />
         </Button>
       </div>

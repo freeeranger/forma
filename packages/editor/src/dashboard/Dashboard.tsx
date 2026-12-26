@@ -3,10 +3,12 @@
  * for a team, how to connect an AI (a personal server has that, and its devices, in Settings).
  */
 import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
-import { ExternalLink, LogOut, MoreHorizontal, Pencil, Plus, Share2, Trash2 } from "@/ui/icons";
+import { ChevronDown, ExternalLink, LogOut, MoreHorizontal, Pencil, Plus, Settings, Share2, Trash2 } from "@/ui/icons";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/ui/button";
 import { api, type ServerInfo } from "../lib/api";
+import { app } from "../lib/app";
+import { usePhone } from "../lib/phone";
 import { CopyRow } from "../dialogs/CopyRow";
 import { AskHost, confirmDialog, promptDialog } from "../dialogs/ask";
 import { SettingsDialog } from "../dialogs/SettingsDialog";
@@ -15,6 +17,7 @@ import { useEditor } from "../state/store";
 import { Toast } from "../app/Toast";
 import { relativeDate } from "../panels/chat/elements/history";
 import { BRAND, Mark, Wordmark } from "../ui/brand";
+import { Dot } from "../dialogs/settingsLayout";
 import { ContextMenuHost, type MenuEntry, MenuButton, openContextMenu, tidy } from "../ui/Menu";
 import { TooltipHost } from "../ui/Tooltip";
 import { Empty } from "./Empty";
@@ -39,6 +42,13 @@ const copy = (text: string) =>
     () => notify("Couldn't copy. Select the text and copy it instead."),
   );
 const failed = (what: string) => (e: Error) => notify(`${what}: ${e.message}`);
+const openSettings = () => useEditor.getState().set({ dialog: "settings", settingsSection: null });
+
+/** The server's own name: a machine's on a private network ("studio" of studio.tail1234.ts.net), or its address. */
+function serverName(publicUrl: string) {
+  const { hostname, host } = new URL(publicUrl);
+  return hostname.endsWith(".ts.net") || hostname.endsWith(".local") ? hostname.split(".")[0] : host;
+}
 
 export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted" }> }) {
   const [files, setFiles] = useState<FileView[] | null>(null);
@@ -47,36 +57,45 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const dialog = useEditor((s) => s.dialog);
+  const phone = usePhone();
+  // One person's own are designs, as in the desktop app; a team shares files.
+  const [one, many, Many] = info.personal ? ["design", "designs", "Designs"] : ["file", "files", "Files"];
 
-  const load = () => {
-    setError("");
+  /** `quiet`: again, over a list that's there: failing leaves it. */
+  const load = (quiet = false) => {
+    if (!quiet) setError("");
     api<{ files: FileView[] }>("/api/files", { global: true })
       .then((r) => setFiles([...r.files].sort((a, b) => b.updatedAt - a.updatedAt)))
-      .catch((e: Error) => setError(e.message));
+      .catch((e: Error) => !quiet && setError(e.message));
     api<{ connections: Connection[] }>("/api/connections", { global: true })
       .then((r) => setConnections(r.connections))
       .catch(() => {});
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: loads the files once, on mount
   useEffect(() => {
-    document.title = `Files · ${BRAND}`;
+    document.title = `${Many} · ${BRAND}`;
     load();
+    app?.ready("start");
+    // Back from somewhere else: what changed there shows.
+    const back = () => document.visibilityState === "visible" && load(true);
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
   }, []);
 
   const create = async () => {
-    const name = await promptDialog({ title: "New file", label: "Name", value: "Untitled", confirm: "Create" });
+    const name = await promptDialog({ title: `New ${one}`, label: "Name", value: "Untitled", confirm: "Create" });
     if (name === null) return;
     setCreating(true);
     try {
       const r = await api<{ file: FileView }>("/api/files", { global: true, body: { name } });
       location.assign(r.file.url);
     } catch (e) {
-      failed("Couldn't create the file")(e as Error);
+      failed(`Couldn't create the ${one}`)(e as Error);
       setCreating(false);
     }
   };
   const rename = async (f: FileView) => {
-    const name = await promptDialog({ title: "Rename file", label: "Name", value: f.name, confirm: "Rename" });
+    const name = await promptDialog({ title: `Rename ${one}`, label: "Name", value: f.name, confirm: "Rename" });
     if (name === null || name === f.name) return;
     await api<{ file: FileView }>(`/api/files/${f.id}`, { method: "PATCH", global: true, body: { name } })
       .then((r) => setFiles((all) => all?.map((x) => (x.id === f.id ? { ...x, name: r.file.name } : x)) ?? all))
@@ -125,9 +144,9 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
   if (error) {
     body = (
       <div className="flex flex-col items-center gap-1 px-4 py-16 text-center" role="alert">
-        <p className="m-0 font-semibold">Couldn't load your files</p>
+        <p className="m-0 font-semibold">Couldn't load your {many}</p>
         <p className="m-0 max-w-[46ch] text-muted-foreground">{error}</p>
-        <Button variant="secondary" className="mt-3" onClick={load}>
+        <Button variant="secondary" className="mt-3" onClick={() => load()}>
           Try again
         </Button>
       </div>
@@ -136,7 +155,7 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
     body = (
       <ul className={GRID} aria-busy="true">
         <li className="sr-only" role="status">
-          Loading files…
+          Loading {many}…
         </li>
         {[0, 1, 2].map((i) => (
           <li key={i} className="flex min-w-0 flex-col gap-2 motion-safe:animate-pulse" aria-hidden="true">
@@ -155,7 +174,7 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
         {mine.length > 0 ? (
           grid(mine)
         ) : (
-          <Empty layout="grid" title="No files yet" text="Start with New file, or ask your AI to make one." />
+          <Empty layout="grid" title={`No ${many} yet`} text={`Start with New ${one}, or ask your AI to make one.`} />
         )}
         {shared.length > 0 && (
           <>
@@ -169,34 +188,40 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
 
   return (
     <div className="flex h-full flex-col bg-background text-sm">
-      <header className="flex h-12 flex-none items-center gap-2 border-b pr-3 pl-5 max-sm:pr-2 max-sm:pl-4 pointer-coarse:h-14">
-        <Mark className="size-6" />
-        <Wordmark className="h-3 max-sm:hidden" />
-        <span className="mx-1.5 h-4 w-px bg-border" aria-hidden />
-        <h1 className="m-0 min-w-0 flex-1 truncate text-sm font-semibold">Files</h1>
-        <Button
-          variant="ghost"
-          className="pointer-coarse:h-9 pointer-coarse:px-3"
-          onClick={() => useEditor.getState().set({ dialog: "settings", settingsSection: null })}
-        >
-          Settings
-        </Button>
-        {/* On a personal server each device signs out from the list of devices (Settings). */}
-        {!info.personal && (
-          <>
-            <span className="max-w-50 truncate text-xs text-muted-foreground max-sm:hidden">{info.user?.name}</span>
-            <form method="post" action="/logout" className="m-0">
-              <Button type="submit" variant="outline" className="pointer-coarse:h-9 pointer-coarse:px-3">
-                Sign out
-              </Button>
-            </form>
-          </>
-        )}
-        <Button className="dash-new pointer-coarse:h-9 pointer-coarse:px-3" disabled={creating} onClick={() => void create()}>
-          <Plus aria-hidden /> New file
-        </Button>
-      </header>
-      <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 max-sm:p-4">
+      {phone ? (
+        <PhoneHeader
+          title={Many}
+          server={serverName(info.publicUrl)}
+          creating={creating}
+          label={`New ${one}`}
+          onNew={() => void create()}
+        />
+      ) : (
+        <header className="flex h-12 flex-none items-center gap-2 border-b pr-3 pl-5 max-sm:pr-2 max-sm:pl-4 pointer-coarse:h-14">
+          <Mark className="size-6" />
+          <Wordmark className="h-3 max-sm:hidden" />
+          <span className="mx-1.5 h-4 w-px bg-border" aria-hidden />
+          <h1 className="m-0 min-w-0 flex-1 truncate text-sm font-semibold">{Many}</h1>
+          <Button variant="ghost" className="pointer-coarse:h-9 pointer-coarse:px-3" onClick={openSettings}>
+            Settings
+          </Button>
+          {/* On a personal server each device signs out from the list of devices (Settings). */}
+          {!info.personal && (
+            <>
+              <span className="max-w-50 truncate text-xs text-muted-foreground max-sm:hidden">{info.user?.name}</span>
+              <form method="post" action="/logout" className="m-0">
+                <Button type="submit" variant="outline" className="pointer-coarse:h-9 pointer-coarse:px-3">
+                  Sign out
+                </Button>
+              </form>
+            </>
+          )}
+          <Button className="dash-new pointer-coarse:h-9 pointer-coarse:px-3" disabled={creating} onClick={() => void create()}>
+            <Plus aria-hidden /> New {one}
+          </Button>
+        </header>
+      )}
+      <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 max-sm:p-4 phone:pt-2 phone:pr-[calc(var(--safe-right)+(--spacing(4)))] phone:pb-[calc(var(--safe-bottom)+(--spacing(6)))] phone:pl-[calc(var(--safe-left)+(--spacing(4)))]">
         {body}
         {!info.personal && (
           <section className="mt-12 flex max-w-180 flex-col gap-2.5 border-t pt-5">
@@ -248,8 +273,61 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
   );
 }
 
+/** The top of the page on a phone: where you are, and in the Android app which of your servers this is. */
+function PhoneHeader({
+  title,
+  server,
+  creating,
+  label,
+  onNew,
+}: {
+  title: string;
+  server: string;
+  creating: boolean;
+  label: string;
+  onNew: () => void;
+}) {
+  return (
+    <header className="flex flex-none items-start gap-1 pt-[calc(var(--safe-top)+(--spacing(3)))] pr-[calc(var(--safe-right)+(--spacing(4)))] pb-3 pl-[calc(var(--safe-left)+(--spacing(4)))]">
+      <div className="flex min-w-0 flex-1 flex-col items-start">
+        <h1 className="m-0 max-w-full truncate text-2xl font-semibold tracking-tight">{title}</h1>
+        {app && (
+          <button
+            type="button"
+            className="-mx-2 flex h-8 max-w-full items-center gap-2 rounded-md px-2 text-sm text-muted-foreground active:bg-muted"
+            aria-label={`Connected to ${server}. Switch server`}
+            onClick={() => app?.servers()}
+          >
+            <Dot tone="ok" />
+            <span className="min-w-0 truncate">{server}</span>
+            <ChevronDown className="size-3 flex-none" aria-hidden />
+          </button>
+        )}
+      </div>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="size-9 [&_svg:not([class*='size-'])]:size-4.5"
+        aria-label="Settings"
+        onClick={openSettings}
+      >
+        <Settings />
+      </Button>
+      <Button
+        size="icon"
+        className="dash-new size-9 [&_svg:not([class*='size-'])]:size-4.5"
+        aria-label={label}
+        disabled={creating}
+        onClick={onNew}
+      >
+        <Plus />
+      </Button>
+    </header>
+  );
+}
+
 const GRID = "m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-x-4 gap-y-5 p-0 max-sm:grid-cols-2 max-sm:gap-x-3";
-const THUMB = "dash-thumb aspect-4/3 rounded-lg border bg-canvas transition-[border-color] duration-100";
+const THUMB = "dash-thumb aspect-4/3 rounded-lg phone:rounded-xl border bg-canvas transition-[border-color] duration-100";
 
 /** A file as a card: its first frame, its name, and what to do with it in a menu (the ⋯ button, or a right-click). */
 function FileCard({

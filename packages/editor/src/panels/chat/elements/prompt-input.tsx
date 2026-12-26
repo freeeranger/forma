@@ -9,7 +9,7 @@
  * above the text. Queued messages sit in a tray on top of the box.
  */
 import { useLayoutEffect, useRef, type ClipboardEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { ArrowUp, ChevronDown, CircleAlert, Clock, CornerDownRight, ImagePlus, LoaderCircle, Square, X } from "@/ui/icons";
+import { ArrowUp, ChevronDown, CircleAlert, Clock, CornerDownRight, ImagePlus, LoaderCircle, Mic, Square, X } from "@/ui/icons";
 import { cn } from "@/lib/utils";
 import { MenuButton } from "../../../ui/Menu";
 import { Button } from "@/ui/button";
@@ -37,6 +37,7 @@ export function PromptInput({
   maxAttachments = 4,
   error,
   tray,
+  onSpeak,
 }: {
   inputRef: RefObject<HTMLTextAreaElement | null>;
   value: string;
@@ -61,6 +62,8 @@ export function PromptInput({
   error?: string;
   /** Shown on top of the box (the queued messages). */
   tray?: ReactNode;
+  /** Say it instead of typing (the Android app). */
+  onSpeak?: () => void;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   // Grow with the text, up to a limit (then it scrolls). Measured, since field-sizing isn't everywhere yet.
@@ -96,7 +99,7 @@ export function PromptInput({
 
   return (
     <form
-      className="chat-input flex-none px-2.5 pt-1 pb-2.5"
+      className="chat-input flex-none px-2.5 pt-1 pb-2.5 phone:pt-0 phone:pb-2"
       onSubmit={(e) => {
         e.preventDefault();
         onSubmit();
@@ -147,11 +150,12 @@ export function PromptInput({
           rows={1}
           placeholder={placeholder}
           aria-label="Message"
+          enterKeyHint="send"
           aria-keyshortcuts={busy && onQueue ? "Enter Alt+Enter" : "Enter"}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={onKey}
           onPaste={onPaste}
-          className="field-sizing-fixed min-h-10 overflow-y-auto rounded-lg border-0 bg-transparent px-2.5 pt-2 pb-1 text-sm/relaxed hover:border-0 focus-visible:bg-transparent"
+          className="field-sizing-fixed min-h-10 phone:min-h-9 overflow-y-auto rounded-lg border-0 bg-transparent px-2.5 pt-2 pb-1 text-sm/relaxed hover:border-0 focus-visible:bg-transparent"
           style={{ maxHeight: MAX_HEIGHT }}
         />
         {/* biome-ignore lint/a11y/noStaticElementInteractions: a click between the buttons focuses the text */}
@@ -169,7 +173,7 @@ export function PromptInput({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                className="chat-attach size-6 flex-none text-muted-foreground [&_svg]:size-3.5"
+                className="chat-attach size-6 phone:size-7 flex-none text-muted-foreground [&_svg]:size-3.5"
                 aria-label="Attach images"
                 title={
                   attachments.length >= maxAttachments
@@ -197,9 +201,29 @@ export function PromptInput({
           )}
           {toolbar}
           <span className="flex-1" />
+          {onSpeak && !busy && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="size-7 flex-none text-muted-foreground [&_svg]:size-4"
+              aria-label="Speak"
+              onClick={onSpeak}
+            >
+              <Mic aria-hidden />
+            </Button>
+          )}
           {busy ? (
             <>
-              <Button type="button" variant="outline" size="icon-sm" aria-label="Stop" title="Stop (Esc)" onClick={onStop}>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                className="phone:size-7"
+                aria-label="Stop"
+                title="Stop (Esc)"
+                onClick={onStop}
+              >
                 {waiting ? (
                   <LoaderCircle className="spin size-3.5 animate-spin" aria-hidden />
                 ) : (
@@ -212,7 +236,7 @@ export function PromptInput({
             <Button
               type="submit"
               size="icon-sm"
-              className="disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
+              className="phone:size-7 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
               aria-label="Send"
               title="Send (Enter)"
               disabled={!value.trim()}
@@ -231,13 +255,13 @@ function SplitSend({ empty, onSteer, onQueue }: { empty: boolean; onSteer: () =>
   return (
     <div
       className={cn(
-        "chat-send-split flex h-6 flex-none items-center rounded-md",
+        "chat-send-split flex h-6 phone:h-7 flex-none items-center rounded-md",
         empty ? "bg-muted text-muted-foreground" : "bg-primary text-primary-foreground",
       )}
     >
       <button
         type="submit"
-        className="grid h-6 w-6 place-items-center rounded-l-md outline-none enabled:hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring"
+        className="grid size-6 phone:size-7 place-items-center rounded-l-md outline-none enabled:hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring"
         aria-label="Steer"
         title="Steer: it reads this at its next step (Enter)"
         disabled={empty}
@@ -246,7 +270,7 @@ function SplitSend({ empty, onSteer, onQueue }: { empty: boolean; onSteer: () =>
       </button>
       <MenuButton
         className={cn(
-          "relative grid h-6 w-4.5 place-items-center rounded-r-md outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring",
+          "relative grid h-6 w-4.5 phone:h-7 phone:w-6 place-items-center rounded-r-md outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring",
           "before:absolute before:inset-y-0 before:left-0 before:w-px",
           empty
             ? "before:bg-border hover:text-foreground aria-expanded:text-foreground"

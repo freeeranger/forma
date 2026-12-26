@@ -41,3 +41,32 @@ export function animateCamera(to: Camera, ms = 380) {
   mine = from;
   frame = requestAnimationFrame(step);
 }
+
+/** After a flick: how much of its speed a pan keeps per millisecond (a phone's own scrolling is about this). */
+const FRICTION = 0.9975;
+/** Slower than this (px/ms) a finger has stopped before it lifts, and a glide is over. */
+const STILL = 0.05;
+
+/** Let the canvas run on after a flick at `vx`, `vy` px/ms, until it slows down or something else moves the camera. */
+export function flingCamera(vx: number, vy: number) {
+  stopCameraAnimation();
+  if (reduceMotion() || Math.hypot(vx, vy) < 0.2) return;
+  const { setCamera } = useEditor.getState();
+  let last = performance.now();
+  let k = 1;
+  mine = useEditor.getState().camera;
+  const step = (now: number) => {
+    const { camera } = useEditor.getState();
+    if (camera !== mine) return stopCameraAnimation();
+    const dt = Math.min(48, now - last);
+    last = now;
+    const next = k * FRICTION ** dt;
+    // The distance covered while slowing down over this frame.
+    const run = (k - next) / -Math.log(FRICTION);
+    k = next;
+    mine = { ...camera, x: camera.x + vx * run, y: camera.y + vy * run };
+    setCamera(mine);
+    frame = Math.hypot(vx, vy) * k > STILL ? requestAnimationFrame(step) : 0;
+  };
+  frame = requestAnimationFrame(step);
+}

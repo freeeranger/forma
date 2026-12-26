@@ -439,7 +439,7 @@ export function Checkbox({ checked, onChange, label }: { checked: boolean | type
 const CHECKER = "repeating-conic-gradient(#d8d8d8 0 25%, #fff 0 50%) 0 0 / 8px 8px";
 
 /** A color chip over a checkerboard, so transparency shows. */
-const swatchStyle = (color: string): CSSProperties => ({ background: `linear-gradient(${color}, ${color}), ${CHECKER}` });
+export const swatchStyle = (color: string): CSSProperties => ({ background: `linear-gradient(${color}, ${color}), ${CHECKER}` });
 
 /** A row of color chips in the picker (document colors, recent ones). */
 function Swatches({ title, colors, current, onPick }: { title: string; colors: string[]; current?: string; onPick: (c: string) => void }) {

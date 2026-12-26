@@ -23,13 +23,13 @@ import { cs, same, str } from "./shared";
 
 // ---------- padding ----------
 
-function paddingOf(id: string) {
+export function paddingOf(id: string) {
   const s = cs(id);
   if (!s) return [0, 0, 0, 0];
   return [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map((v) => round(parseFloat(v) || 0));
 }
 
-function paddingShorthand([t, r, b, l]: number[]) {
+export function paddingShorthand([t, r, b, l]: number[]) {
   if (t === r && r === b && b === l) return `${t}px`;
   if (t === b && r === l) return `${t}px ${r}px`;
   return `${t}px ${r}px ${b}px ${l}px`;

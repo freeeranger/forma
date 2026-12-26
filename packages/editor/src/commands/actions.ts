@@ -98,6 +98,7 @@ import {
   deleteSelection,
   detachSelection,
   duplicate,
+  frameInView,
   goToMain,
   group,
   pasteFromClipboard,
@@ -186,6 +187,7 @@ import { currentFrames } from "../state/page";
 import { openPreview } from "../panels/preview/PreviewDialog";
 import { canEdit, rightShown, setFollowAI, setPanels, useEditor, type Tool } from "../state/store";
 import type { MenuItem } from "../ui/Menu";
+import { isPhone } from "../lib/phone";
 
 export type ActionGroup = "Tools" | "Insert" | "Edit" | "Arrange" | "Shape" | "Components" | "View" | "File";
 export type Action = {
@@ -214,7 +216,7 @@ const selectionFrame = () => {
 };
 
 export function preview() {
-  const frame = selectionFrame();
+  const frame = isPhone() ? frameInView() : selectionFrame();
   if (frame) openPreview(frame);
   else st().notify("Add a frame to preview.");
 }
@@ -923,7 +925,7 @@ export const ACTIONS: Action[] = [
     run: () => zoomTo(1),
     aliases: "actual size",
   },
-  { id: "view.fit", label: "Zoom to fit", group: "View", keys: "Shift+1", icon: Maximize, run: zoomToFit },
+  { id: "view.fit", label: "Zoom to fit", group: "View", keys: "Shift+1", icon: Maximize, run: () => zoomToFit(isPhone()) },
   {
     id: "view.guides",
     label: "Layout guides",
