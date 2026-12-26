@@ -10,7 +10,7 @@ import { ArrowUp, Sparkle } from "@/ui/icons";
 import { doc } from "../state/doc";
 import { useEditor, type Rect } from "../state/store";
 import { askChat, useChat } from "../panels/chat/store";
-import { isReady, useAiSettings } from "../panels/chat/settings";
+import { isReady, onTeamServer, useAiSettings } from "../panels/chat/settings";
 
 const WIDTH = 320;
 const close = () => useEditor.getState().set({ quickAsk: false });
@@ -19,7 +19,7 @@ async function ask(text: string) {
   const ai = useAiSettings.getState();
   if (!ai.settings) await ai.load();
   const { settings } = useAiSettings.getState();
-  if (settings && isReady(settings, !!useEditor.getState().hosted)) void useChat.getState().steer(text);
+  if (settings && isReady(settings, onTeamServer(useEditor.getState()))) void useChat.getState().steer(text);
   else askChat(text);
 }
 

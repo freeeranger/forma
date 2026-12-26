@@ -39,8 +39,9 @@ const POPUP = {
   fullscreen: "inset-0 bg-canvas",
   // Small, with no title row: the content introduces itself (About).
   compact: "top-1/2 left-1/2 w-[min(340px,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] -translate-1/2 rounded-xl shadow-overlay",
-  // A window of its own: a sidebar of pages and a page (Settings).
-  pages: "top-1/2 left-1/2 w-[min(800px,calc(100vw-2rem))] h-[min(580px,calc(100dvh-2rem))] -translate-1/2 rounded-xl shadow-overlay",
+  // A window of its own: a sidebar of pages and a page (Settings). On a phone, the whole screen.
+  pages:
+    "top-1/2 left-1/2 w-[min(800px,calc(100vw-2rem))] h-[min(580px,calc(100dvh-2rem))] -translate-1/2 rounded-xl shadow-overlay max-sm:inset-0 max-sm:h-dvh max-sm:w-full max-sm:translate-none max-sm:rounded-none",
 };
 const BODY = {
   default: "gap-2.5 px-4 pt-2 pb-4",

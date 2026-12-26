@@ -1,7 +1,11 @@
-/** Sharing a hosted file: links (view or edit), members by email, and the MCP URL for AI connectors. */
+/**
+ * Sharing a hosted file: links (view or edit), members by email, and the MCP URL for AI connectors.
+ * A personal server has no accounts to share with, so only view links.
+ */
 import { useEffect, useState } from "react";
 import { Copy, Trash2 } from "@/ui/icons";
 import { api } from "../lib/api";
+import { useEditor } from "../state/store";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
@@ -54,6 +58,7 @@ export function ShareDialog({
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"edit" | "view">("edit");
   const [error, setError] = useState("");
+  const personal = !!useEditor((s) => s.hosted?.personal);
   const base = `/api/files/${fileId}`;
 
   useEffect(() => {
@@ -80,61 +85,75 @@ export function ShareDialog({
         <Hint>{error || "Loading…"}</Hint>
       ) : (
         <>
-          <SectionTitle>People</SectionTitle>
-          <ul className="member-list m-0 flex list-none flex-col p-0">
-            <li className={ROW}>
-              <Person name={sharing.owner.name} email={sharing.owner.email} />
-              <span className="text-muted-foreground">Owner</span>
-            </li>
-            {sharing.members.map((m) => (
-              <li key={m.id} className={ROW}>
-                <Person name={m.name} email={m.email} />
-                {isOwner ? (
-                  <span className="flex flex-none items-center gap-1">
-                    <Access
-                      value={m.role}
-                      label={`${m.name}'s access`}
-                      onChange={(role) => void act(() => api(`${base}/members`, { global: true, body: { email: m.email, role } }))}
-                    />
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Remove ${m.name}`}
-                      title="Remove"
-                      onClick={() => void act(() => api(`${base}/members/${m.id}`, { method: "DELETE", global: true }))}
-                    >
-                      <Trash2 />
-                    </Button>
-                  </span>
-                ) : (
-                  <span className="text-muted-foreground">{m.role === "edit" ? "Can edit" : "Can view"}</span>
-                )}
-              </li>
-            ))}
-          </ul>
-          {isOwner && (
-            <form
-              className="flex gap-1.5"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void act(() => api(`${base}/members`, { global: true, body: { email, role } })).then(() => setEmail(""));
-              }}
-            >
-              <Input
-                type="email"
-                required
-                placeholder="Add by email"
-                aria-label="Email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-              <Select className="flex-none" value={role} label="Access" options={ACCESS} onChange={(v) => setRole(v as "edit" | "view")} />
-              <Button type="submit">Add</Button>
-            </form>
+          {!personal && (
+            <>
+              <SectionTitle>People</SectionTitle>
+              <ul className="member-list m-0 flex list-none flex-col p-0">
+                <li className={ROW}>
+                  <Person name={sharing.owner.name} email={sharing.owner.email} />
+                  <span className="text-muted-foreground">Owner</span>
+                </li>
+                {sharing.members.map((m) => (
+                  <li key={m.id} className={ROW}>
+                    <Person name={m.name} email={m.email} />
+                    {isOwner ? (
+                      <span className="flex flex-none items-center gap-1">
+                        <Access
+                          value={m.role}
+                          label={`${m.name}'s access`}
+                          onChange={(role) => void act(() => api(`${base}/members`, { global: true, body: { email: m.email, role } }))}
+                        />
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Remove ${m.name}`}
+                          title="Remove"
+                          onClick={() => void act(() => api(`${base}/members/${m.id}`, { method: "DELETE", global: true }))}
+                        >
+                          <Trash2 />
+                        </Button>
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">{m.role === "edit" ? "Can edit" : "Can view"}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {isOwner && (
+                <form
+                  className="flex gap-1.5"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void act(() => api(`${base}/members`, { global: true, body: { email, role } })).then(() => setEmail(""));
+                  }}
+                >
+                  <Input
+                    type="email"
+                    required
+                    placeholder="Add by email"
+                    aria-label="Email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                  <Select
+                    className="flex-none"
+                    value={role}
+                    label="Access"
+                    options={ACCESS}
+                    onChange={(v) => setRole(v as "edit" | "view")}
+                  />
+                  <Button type="submit">Add</Button>
+                </form>
+              )}
+            </>
           )}
 
-          <SectionTitle className="mt-3">Links</SectionTitle>
-          <Hint small>View links work without an account. Edit links ask people to sign in, then add them as editors.</Hint>
+          <SectionTitle className={personal ? undefined : "mt-3"}>Links</SectionTitle>
+          <Hint small>
+            {personal
+              ? "View links work without a code, for anyone who can reach your server. With Tailscale, that's only people on your network."
+              : "View links work without an account. Edit links ask people to sign in, then add them as editors."}
+          </Hint>
           {sharing.shares.length > 0 && (
             <ul className="member-list m-0 flex list-none flex-col p-0">
               {sharing.shares.map((s) => (
@@ -176,15 +195,19 @@ export function ShareDialog({
               <Button variant="outline" onClick={() => void act(() => api(`${base}/shares`, { global: true, body: { role: "view" } }))}>
                 New view link
               </Button>
-              <Button variant="outline" onClick={() => void act(() => api(`${base}/shares`, { global: true, body: { role: "edit" } }))}>
-                New edit link
-              </Button>
+              {!personal && (
+                <Button variant="outline" onClick={() => void act(() => api(`${base}/shares`, { global: true, body: { role: "edit" } }))}>
+                  New edit link
+                </Button>
+              )}
             </div>
           )}
 
           <SectionTitle className="mt-3">AI connectors</SectionTitle>
           <Hint small>
-            Add this URL as a custom connector in claude.ai or ChatGPT (or any remote MCP client). You'll sign in and approve access.
+            {personal
+              ? "Add this URL to any MCP client on your devices. You'll approve access in the browser."
+              : "Add this URL as a custom connector in claude.ai or ChatGPT (or any remote MCP client). You'll sign in and approve access."}
           </Hint>
           <CopyRow code={mcpUrl} onCopy={() => void copy(mcpUrl, "Connector URL")} />
           {error && <FormError>{error}</FormError>}

@@ -35,7 +35,7 @@ export type RightTab = "design" | "prototype" | "code";
 export type Dialog =
   "preview" | "versions" | "import" | "settings" | "share" | "shortcuts" | "palette" | "brief" | "rename" | "about" | null;
 /** The page Settings opens at (null: the first one). */
-export type SettingsSection = "appearance" | "general" | "ai" | "agents" | "updates" | "figma";
+export type SettingsSection = "appearance" | "general" | "ai" | "devices" | "agents" | "updates" | "figma";
 /** Which side panels show, and their widths (remembered per browser). */
 /**
  * `leftRail`: the left panel shown as a narrow icon rail (its tabs open as flyouts over the canvas).
@@ -132,8 +132,8 @@ type EditorState = {
   /** This editor's identity and rights, from the server's hello. */
   me: { client: string; user: User; role: "edit" | "view" } | null;
   features: Features;
-  /** Hosted mode details (null when running locally). */
-  hosted: { publicUrl: string; user: (User & { email: string }) | null } | null;
+  /** Hosted mode details (null when running locally). `personal`: one person's own server, not a team's. */
+  hosted: { publicUrl: string; personal: { fullAccess: boolean } | null; user: (User & { email: string }) | null } | null;
   peers: Peer[];
   agentHistory: { undo: string | null; redo: string | null };
   agentActivity: AgentActivity[];

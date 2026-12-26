@@ -33,6 +33,7 @@ import {
   isReady,
   modelLabel,
   modelOf,
+  onTeamServer,
   providersFor,
   useAiSettings,
   type Settings as AiSettings,
@@ -217,14 +218,14 @@ function ErrorView({
 }
 
 /** The model in use, and a quick switch between models of providers that are set up. */
-function ModelMenu({ settings, hosted }: { settings: AiSettings; hosted: boolean }) {
+function ModelMenu({ settings, team }: { settings: AiSettings; team: boolean }) {
   const current = settings.ai.provider;
   const model = modelOf(settings);
   const name = currentLabel(settings);
 
   const items = (): MenuEntry[] => [
-    ...providersFor(hosted)
-      .filter((p) => isReady(settings, hosted, p.id))
+    ...providersFor(team)
+      .filter((p) => isReady(settings, team, p.id))
       .flatMap((p): MenuEntry[] => {
         const pick = (m: string): MenuEntry => ({
           label: m ? modelLabel(m) : "Default model",
@@ -379,7 +380,7 @@ function EmptyState({ hasSelection }: { hasSelection: boolean }) {
 export function ChatPanel() {
   const { items, busy, send, steer, enqueue, unqueue, stop, reset, retry, regenerate, canResend } = useChat();
   const { settings, error: settingsError } = useAiSettings();
-  const hosted = !!useEditor((s) => s.hosted);
+  const team = useEditor(onTeamServer);
   const hasSelection = useEditor((s) => s.selection.length > 0);
   const focusRequest = useEditor((s) => s.chatFocusRequest);
   const [text, setText] = useState("");
@@ -429,7 +430,7 @@ export function ChatPanel() {
   }, [lastError]);
 
   // null while settings load; a failed load falls back to the plain chat (the server will say what's wrong).
-  const ready = settingsError ? true : fresh && settings ? isReady(settings, hosted) : null;
+  const ready = settingsError ? true : fresh && settings ? isReady(settings, team) : null;
   const setup = !!settings && (fixing || ready === false);
   const composer = ready !== null && !setup;
 
@@ -639,7 +640,7 @@ export function ChatPanel() {
           <SetupCard
             key={settings.ai.provider}
             settings={settings}
-            hosted={hosted}
+            team={team}
             fix={fixing && ready !== false}
             onDone={() => setFixing(false)}
           />
@@ -665,7 +666,7 @@ export function ChatPanel() {
           toolbar={
             <>
               <ContextChip />
-              {settings && <ModelMenu settings={settings} hosted={hosted} />}
+              {settings && <ModelMenu settings={settings} team={team} />}
             </>
           }
           attachments={attachments}

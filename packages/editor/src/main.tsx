@@ -29,7 +29,7 @@ async function boot() {
     return render(<Start />);
   }
   const info = await api<ServerInfo>("/api/info", { global: true });
-  if (info.mode === "hosted") useEditor.getState().set({ hosted: { publicUrl: info.publicUrl, user: info.user } });
+  if (info.mode === "hosted") useEditor.getState().set({ hosted: { publicUrl: info.publicUrl, personal: info.personal, user: info.user } });
   if (info.mode === "hosted" && !fileId) {
     if (!info.user) return location.assign(`/login?next=${encodeURIComponent(location.pathname)}`);
     return render(<Dashboard info={info} />);

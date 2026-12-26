@@ -1,8 +1,8 @@
 /**
  * The chat's inline setup: pick a provider, paste a key (or a local server's
  * URL), optionally a model. Shown instead of the composer until the chat can
- * run, and again when the server rejects the key. When Claude Code is on this
- * computer and signed in, it's one button ("Use Claude Code"); the form is
+ * run, and again when the server rejects the key. When Claude Code is on the
+ * server's machine and signed in, it's one button ("Use Claude Code"); the form is
  * behind "Other providers…".
  */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -23,6 +23,7 @@ import {
   type Settings,
 } from "./settings";
 import { ModelPicker } from "./ModelPicker";
+import { useEditor } from "../../state/store";
 import { Code } from "../../ui/highlight";
 
 const INSTALL_URL = "https://code.claude.com/docs/en/setup";
@@ -62,12 +63,13 @@ function ClaudeCodeState({ status, id }: { status: ClaudeCodeStatus | null; id: 
     </Button>
   );
   let body: ReactNode;
-  if (!status) body = <p className="m-0">Looking for Claude Code on this computer…</p>;
+  if (!status) body = <p className="m-0">Looking for Claude Code…</p>;
   else if (!status.installed) {
     body = (
       <>
         <p className="m-0">
-          Claude Code isn't installed on this computer. <ExtLink href={INSTALL_URL}>Install it</ExtLink>, sign in, then check again.
+          Claude Code isn't installed on {useEditor.getState().hosted ? "your server" : "this computer"}.{" "}
+          <ExtLink href={INSTALL_URL}>Install it</ExtLink>, sign in, then check again.
         </p>
         {again}
       </>
@@ -129,7 +131,7 @@ function QuickStart({ status, onOthers, onDone }: { status: ClaudeCodeStatus; on
         </h3>
         <p className="m-0 flex gap-1.5 text-xs/normal text-muted-foreground" role="status">
           <span className="mt-1.5 size-1.5 flex-none rounded-full bg-ok" aria-hidden />
-          <span title="It runs on this computer; design never sees your credentials.">
+          <span title="It signs in by itself; Forma never sees your credentials.">
             Claude Code {status.version}, signed in {status.authMethod === "claude.ai" ? "with your Claude plan" : "with an API key"}
           </span>
         </p>
@@ -154,22 +156,23 @@ function QuickStart({ status, onOthers, onDone }: { status: ClaudeCodeStatus; on
 
 export function SetupCard({
   settings,
-  hosted,
+  team,
   fix,
   onDone,
 }: {
   settings: Settings;
-  hosted: boolean;
+  /** A server shared with others: only providers with a key (see providersFor). */
+  team: boolean;
   /** Opened from a rejected key: says so, and can be cancelled. */
   fix?: boolean;
   onDone?: () => void;
 }) {
-  const offered = providersFor(hosted);
+  const offered = providersFor(team);
   const claudeCode = useAiSettings((s) => s.claudeCode);
-  // Nothing set up yet and Claude Code is ready on this computer: that's the easiest start.
+  // Nothing set up yet and Claude Code is ready: that's the easiest start.
   const fresh = settings.ai.provider === "anthropic" && !Object.values(settings.ai.keys).some(Boolean);
   const [provider, setProvider] = useState<Provider>(
-    !hosted && fresh && claudeCodeReady(claudeCode)
+    !team && fresh && claudeCodeReady(claudeCode)
       ? "claude-code"
       : offered.some((p) => p.id === settings.ai.provider)
         ? settings.ai.provider
@@ -188,7 +191,7 @@ export function SetupCard({
   }, [fix]);
   // Claude Code ready and nothing else chosen: offer it as one click, the form behind "Other providers…".
   const [others, setOthers] = useState(false);
-  const quick = !hosted && !fix && !others && claudeCodeReady(claudeCode) && (fresh || settings.ai.provider === "claude-code");
+  const quick = !team && !fix && !others && claudeCodeReady(claudeCode) && (fresh || settings.ai.provider === "claude-code");
   useEffect(() => {
     if (others) providerField.current?.querySelector("button")?.focus();
   }, [others]);
@@ -266,7 +269,7 @@ export function SetupCard({
             className="chat-setup-provider"
             label="Provider"
             value={info.label}
-            // A hosted server can't run things on your machine.
+            // A team's server can't run things on your machine.
             items={() =>
               offered.map((x) => ({
                 label: x.label,

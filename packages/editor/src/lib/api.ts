@@ -53,6 +53,8 @@ export type ServerInfo =
   | { mode: "local"; name: string; mcpUrl: string; user: { id: string; name: string; color: string }; features: Features }
   | {
       mode: "hosted";
+      /** One person's own server (forma serve --personal): their devices, and the Claude Code on that machine. */
+      personal: { fullAccess: boolean } | null;
       publicUrl: string;
       mcpUrl: string;
       allowSignup: boolean;

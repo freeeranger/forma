@@ -5,7 +5,7 @@
  * The AI chat page says whether the chat can run, the Agents page which agents have connected, and the desktop
  * app's Updates page what it's getting and how.
  */
-import { useEffect, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type ComponentType } from "react";
 import { api } from "../lib/api";
 import { cn } from "../lib/utils";
 import { useEditor, type SettingsSection } from "../state/store";
@@ -14,6 +14,7 @@ import { useUpdates } from "../lib/updates";
 import {
   claudeCodeReady,
   providerInfo,
+  onTeamServer,
   providersFor,
   useAiSettings,
   type Access,
@@ -32,7 +33,6 @@ import {
   CircleArrowUp,
   ChevronDown,
   Contrast,
-  Copy,
   ExternalLink,
   Import,
   Minus,
@@ -40,21 +40,25 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
+  Smartphone,
   Sparkle,
   Trash2,
   X,
 } from "@/ui/icons";
-import { Button } from "@/ui/button";
-import { Code, type Lang } from "@/ui/highlight";
+import { Button, buttonVariants } from "@/ui/button";
+import type { Lang } from "@/ui/highlight";
 import { Input } from "@/ui/input";
 import { Picker } from "@/ui/picker";
 import { Segmented } from "@/ui/segmented";
+import { MenuButton } from "../ui/Menu";
+import { DevicesPage } from "./DevicesPage";
 import { Dialog, FormError } from "./Dialog";
+import { CopyField, Dot, Row, Section } from "./settingsLayout";
 
 type Page = {
   id: SettingsSection;
   label: string;
-  icon: ComponentType<{ className?: string }>;
+  icon: ComponentType<{ className?: string; size?: number }>;
   keywords: string;
 };
 
@@ -70,8 +74,10 @@ const matches = (p: Page, q: string) => {
 
 export function SettingsDialog() {
   const st = useEditor.getState();
-  const hosted = !!useEditor((s) => s.hosted);
-  // Agents connect to a design: the dashboard (no design open) has no Agents page.
+  const server = useEditor((s) => s.hosted);
+  const hosted = !!server;
+  const personal = !!server?.personal && !!server.user;
+  // Agents connect to a design (a team's dashboard shows how itself), or to everything on a personal server.
   const design = !!useEditor((s) => s.server);
   const pages: Page[] = [
     ...(!hosted
@@ -96,7 +102,17 @@ export function SettingsDialog() {
       icon: Sparkle,
       keywords: "model provider claude code api key anthropic openai gpt openrouter local ollama lm studio",
     },
-    ...(design
+    ...(personal
+      ? [
+          {
+            id: "devices" as const,
+            label: "Devices",
+            icon: Smartphone,
+            keywords: "phone tablet connect pair qr code add remove sign out",
+          },
+        ]
+      : []),
+    ...(design || personal
       ? [
           {
             id: "agents" as const,
@@ -175,7 +191,7 @@ export function SettingsDialog() {
   return (
     <Dialog title="Settings" variant="pages" onClose={close}>
       <div className="settings flex min-h-0 flex-1">
-        <div className="flex w-52 flex-none flex-col gap-1 border-r bg-muted/40 p-2">
+        <div className="flex w-52 flex-none flex-col gap-1 border-r bg-muted/40 p-2 max-sm:hidden">
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <Input
@@ -209,8 +225,20 @@ export function SettingsDialog() {
           </nav>
         </div>
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-12 flex-none items-center gap-3 pr-2.5 pl-8">
-            <h2 className="m-0 min-w-0 flex-1 truncate text-base font-semibold">{current.label}</h2>
+          <header className="flex h-12 flex-none items-center gap-3 pr-2.5 pl-8 max-sm:pl-2.5 pointer-coarse:h-14">
+            <h2 className="m-0 min-w-0 flex-1 truncate text-base font-semibold max-sm:hidden">{current.label}</h2>
+            {/* A phone has no room for the sidebar: the title is the list of pages. */}
+            <MenuButton
+              label={`${current.label}, choose a page`}
+              className={cn(
+                buttonVariants({ variant: "ghost", size: "lg" }),
+                "settings-page-menu mr-auto text-base font-semibold sm:hidden pointer-coarse:h-10",
+              )}
+              items={() => pages.map((p) => ({ label: p.label, icon: p.icon, checked: p.id === current.id, run: () => setPage(p.id) }))}
+            >
+              {current.label}
+              <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
+            </MenuButton>
             <span role="status" className="flex items-center gap-1 text-xs text-muted-foreground">
               {saved > 0 && (
                 <>
@@ -218,12 +246,19 @@ export function SettingsDialog() {
                 </>
               )}
             </span>
-            <Button variant="ghost" size="icon-sm" className="dialog-close" aria-label="Close" title="Close" onClick={close}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="dialog-close pointer-coarse:size-10"
+              aria-label="Close"
+              title="Close"
+              onClick={close}
+            >
               <X className="size-4" />
             </Button>
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto">
-            <div className="flex flex-col gap-6 px-8 pt-1 pb-8">
+            <div className="flex flex-col gap-6 px-8 pt-1 pb-8 max-sm:px-5">
               {error && <FormError>{error}</FormError>}
               {current.id === "appearance" ? (
                 <AppearancePage />
@@ -234,7 +269,9 @@ export function SettingsDialog() {
               ) : current.id === "general" ? (
                 <GeneralPage s={s} save={save} />
               ) : current.id === "ai" ? (
-                <AiPage s={s} save={save} hosted={hosted} />
+                <AiPage s={s} save={save} />
+              ) : current.id === "devices" ? (
+                <DevicesPage />
               ) : current.id === "agents" ? (
                 <AgentsPage hosted={hosted} />
               ) : (
@@ -361,54 +398,7 @@ function AppearancePage() {
   );
 }
 
-// ---------- layout ----------
-
-/** A run of rows under an optional small heading. */
-function Section({ title, action, children }: { title?: string; action?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="flex flex-col">
-      {(title || action) && (
-        <div className="flex h-8 items-center justify-between gap-2 border-b">
-          {title && <h3 className="m-0 text-xs font-medium text-muted-foreground">{title}</h3>}
-          {action}
-        </div>
-      )}
-      <div className="flex flex-col divide-y">{children}</div>
-    </section>
-  );
-}
-
-/**
- * One setting: its name (and, rarely, a short note) on the left, the control in a fixed column on
- * the right (`below`: under it, for things as wide as a command). `htmlFor` makes the name the
- * control's label.
- */
-function Row({
-  title,
-  description,
-  htmlFor,
-  below,
-  children,
-}: {
-  title: ReactNode;
-  description?: ReactNode;
-  htmlFor?: string;
-  below?: boolean;
-  children?: ReactNode;
-}) {
-  const Title = htmlFor ? "label" : "p";
-  return (
-    <div className={cn("flex min-h-12 gap-x-6 gap-y-2 py-2", below ? "flex-col py-3" : "items-center")}>
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <Title htmlFor={htmlFor} className="m-0 flex min-w-0 items-center gap-2 text-sm">
-          {title}
-        </Title>
-        {description && <div className="m-0 text-xs text-muted-foreground">{description}</div>}
-      </div>
-      {children && <div className={cn("flex min-w-0 items-center gap-2", below ? "w-full" : "w-72 flex-none")}>{children}</div>}
-    </div>
-  );
-}
+// ---------- fields ----------
 
 /**
  * A text field that saves when you leave it or press Enter, if it changed. `clearOnSave`: for
@@ -490,42 +480,6 @@ function SecretField({
   );
 }
 
-/** Code to paste somewhere, with a copy button. */
-function CopyField({ code, lang, label }: { code: string; lang: Lang; label: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    await navigator.clipboard.writeText(code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
-  return (
-    <div className="flex min-h-8 w-full min-w-0 items-start rounded-md bg-muted pl-2.5">
-      <Code code={code} lang={lang} className="min-w-0 flex-1 py-1.5 text-code/5 wrap-anywhere whitespace-pre-wrap select-all" />
-      <Button
-        variant="ghost"
-        size="icon"
-        className="flex-none text-muted-foreground"
-        aria-label={`Copy ${label}`}
-        title={copied ? "Copied" : "Copy"}
-        onClick={() => void copy()}
-      >
-        {copied ? <Check /> : <Copy />}
-      </Button>
-    </div>
-  );
-}
-
-/** A small round dot for a state: ready (green), not yet, or checking. */
-const Dot = ({ tone }: { tone: "ok" | "off" | "busy" }) => (
-  <span
-    aria-hidden
-    className={cn(
-      "size-2 flex-none rounded-full",
-      tone === "ok" ? "bg-ok" : tone === "off" ? "bg-destructive" : "animate-pulse bg-muted-foreground motion-reduce:animate-none",
-    )}
-  />
-);
-
 // ---------- pages ----------
 
 const linkClass = "text-primary-text underline-offset-2 hover:underline";
@@ -548,7 +502,11 @@ const ACCESS: Record<Access, string> = {
   all: "Full, never ask",
 };
 
-function AiPage({ s, save, hosted }: { s: Settings; save: Save; hosted: boolean }) {
+function AiPage({ s, save }: { s: Settings; save: Save }) {
+  const hosted = useEditor((x) => x.hosted);
+  const team = onTeamServer({ hosted });
+  // A personal server decides at start whether the chat may use its files and commands (--full-access).
+  const fullAccess = !hosted || !!hosted.personal?.fullAccess;
   const provider = s.ai.provider;
   const p = providerInfo(provider);
   return (
@@ -558,9 +516,9 @@ function AiPage({ s, save, hosted }: { s: Settings; save: Save; hosted: boolean 
           id="settings-provider"
           label="Provider"
           value={p.label}
-          // A hosted server can't run things on your machine.
+          // A team's server can't run things on your machine.
           items={() =>
-            providersFor(hosted).map((x) => ({
+            providersFor(team).map((x) => ({
               label: x.label,
               checked: x.id === provider,
               run: () => void save({ ai: { provider: x.id } }),
@@ -568,7 +526,7 @@ function AiPage({ s, save, hosted }: { s: Settings; save: Save; hosted: boolean 
           }
         />
       </Row>
-      {provider === "claude-code" && !hosted && <ClaudeCodeStatus />}
+      {provider === "claude-code" && !team && <ClaudeCodeStatus />}
       <Row title="Model" htmlFor="settings-model">
         <ModelPicker
           key={provider}
@@ -588,7 +546,7 @@ function AiPage({ s, save, hosted }: { s: Settings; save: Save; hosted: boolean 
           />
         </Row>
       )}
-      {provider === "claude-code" && !hosted && (
+      {provider === "claude-code" && fullAccess && (
         <Row
           title="Access"
           htmlFor="settings-access"
@@ -804,9 +762,17 @@ async function connect(c: Client) {
 }
 
 function AgentsPage({ hosted }: { hosted: boolean }) {
-  const mcpUrl = useEditor((s) => s.server?.mcpUrl) || `${location.origin}/mcp`;
+  const server = useEditor((s) => s.hosted);
+  const mcpUrl = useEditor((s) => s.server?.mcpUrl) || `${server?.publicUrl ?? location.origin}/mcp`;
   const design = useEditor((s) => s.server?.name) ?? "";
   const agents = useAgents(hosted);
+  if (server?.personal)
+    return (
+      <>
+        <AgentsList clients={signedIn(clientsFor(mcpUrl, serverName(design)))} mcpUrl={mcpUrl} everything={!design} />
+        <ConnectedApps />
+      </>
+    );
   if (hosted)
     return (
       <Section>
@@ -818,9 +784,66 @@ function AgentsPage({ hosted }: { hosted: boolean }) {
   return <AgentsList clients={clientsFor(mcpUrl, serverName(design))} agents={agents} mcpUrl={mcpUrl} />;
 }
 
-type AgentsProps = { clients: Client[]; agents: Agent[] | null; mcpUrl: string };
+/**
+ * The clients that work with a personal server, which asks each to sign in: all but Claude Desktop, whose
+ * bridge can't. Agents sign in from the browser, and say how.
+ */
+const signedIn = (clients: Client[]) =>
+  clients
+    .filter((c) => c.id !== "claude-desktop")
+    .map((c) => ({
+      ...c,
+      hint: c.id === "claude-code" ? "Run it in a terminal, then use /mcp in Claude Code to sign in." : `${c.hint} Sign in when it asks.`,
+    }));
 
-const seen = (agents: Agent[] | null, c: Client) => (c.agent ? agents?.find((a) => a.name === c.agent) : undefined);
+type App = { clientId: string; name: string };
+
+/** Agents that signed in to a personal server, and taking that back. */
+function ConnectedApps() {
+  const [apps, setApps] = useState<App[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api<{ connections: App[] }>("/api/connections", { global: true }).then(
+      (r) => setApps(r.connections),
+      () => {},
+    );
+  }, []);
+  const disconnect = (a: App) =>
+    api(`/api/connections/${a.clientId}`, { method: "DELETE", global: true }).then(
+      () => setApps((all) => all.filter((x) => x.clientId !== a.clientId)),
+      (e: Error) => setError(`Couldn't disconnect ${a.name}: ${e.message}`),
+    );
+  if (!apps.length) return null;
+  return (
+    <Section title="Signed in">
+      {apps.map((a) => (
+        <Row key={a.clientId} title={<span className="truncate">{a.name}</span>} action>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="pointer-coarse:h-9"
+            aria-label={`Disconnect ${a.name}`}
+            onClick={() => void disconnect(a)}
+          >
+            Disconnect
+          </Button>
+        </Row>
+      ))}
+      {error && <FormError>{error}</FormError>}
+    </Section>
+  );
+}
+
+type AgentsProps = {
+  clients: Client[];
+  /** null: not known yet. Left out where the server can't tell. */
+  agents?: Agent[] | null;
+  mcpUrl: string;
+  /** The address reaches every design, not the open one. */
+  everything?: boolean;
+};
+
+const seen = (agents: Agent[] | null | undefined, c: Client) => (c.agent ? agents?.find((a) => a.name === c.agent) : undefined);
 
 /** "● Connected · 2 min ago" */
 const Connected = ({ at }: { at: number }) => (
@@ -830,7 +853,7 @@ const Connected = ({ at }: { at: number }) => (
 );
 
 /** Every client a row: whether it has connected, its one action, and what that copies (the chevron). */
-function AgentsList({ clients, agents, mcpUrl }: AgentsProps) {
+function AgentsList({ clients, agents, mcpUrl, everything }: AgentsProps) {
   const [open, setOpen] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const run = async (c: Client) => {
@@ -845,7 +868,7 @@ function AgentsList({ clients, agents, mcpUrl }: AgentsProps) {
   return (
     <>
       <Section>
-        <Row title="Address" description="This design, for any MCP client." below>
+        <Row title="Address" description={everything ? "All your designs, for any MCP client." : "This design, for any MCP client."} below>
           <CopyField code={mcpUrl} lang="text" label="the address" />
         </Row>
       </Section>
@@ -855,8 +878,12 @@ function AgentsList({ clients, agents, mcpUrl }: AgentsProps) {
           const expanded = open === c.id;
           return (
             <div key={c.id} className="flex flex-col">
-              <Row title={c.label} description={a ? <Connected at={a.lastSeen} /> : c.agent && "Not connected"}>
-                <div className="ml-auto flex items-center gap-1">
+              <Row
+                title={c.label}
+                description={a ? <Connected at={a.lastSeen} /> : agents !== undefined && c.agent && "Not connected"}
+                action
+              >
+                <div className="flex items-center gap-1">
                   <Button variant="secondary" size="sm" onClick={() => void run(c)}>
                     {copied === c.id ? (
                       <>

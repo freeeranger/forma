@@ -50,7 +50,7 @@ const POPUP =
   `menu max-h-(--available-height) min-w-55 max-w-80 overflow-y-auto p-1 outline-none ${MENU_BOX} ` +
   "origin-(--transform-origin) transition-[opacity,scale] duration-100 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-none";
 export const MENU_ITEM =
-  "flex min-h-7 w-full cursor-default items-center gap-2 rounded-md px-2 py-1 text-left whitespace-nowrap outline-none select-none " +
+  "flex min-h-7 pointer-coarse:min-h-10 w-full cursor-default items-center gap-2 rounded-md px-2 py-1 text-left whitespace-nowrap outline-none select-none " +
   "data-highlighted:bg-muted data-popup-open:bg-muted data-disabled:opacity-50";
 
 /**

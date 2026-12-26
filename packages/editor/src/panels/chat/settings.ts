@@ -9,7 +9,7 @@ import { api } from "../../lib/api";
 export type Provider = "anthropic" | "openai" | "openrouter" | "local" | "claude-code";
 /** What Claude Code may do in the chat (server/src/settings.ts): the design only, or everything, asking first or not. */
 export type Access = "design" | "ask" | "edits" | "all";
-/** The person's own Claude Code CLI, as the server finds it (local mode only). */
+/** The person's own Claude Code CLI, as the server finds it (local mode and personal servers). */
 export type ClaudeCodeStatus = { installed: boolean; version?: string; loggedIn?: boolean; authMethod?: string; hosted?: boolean };
 export type Settings = {
   ai: {
@@ -37,7 +37,7 @@ export type SettingsPatch = {
 /**
  * `models`: the newest of each family, offered first; the first is the server's default for
  * that provider (server/src/chat/agent.ts). `more`: older versions, behind "More models".
- * `localOnly`: runs on this computer, so a hosted server never offers it.
+ * `localOnly`: runs on the server's own machine, so a team's server never offers it.
  */
 const CLAUDE = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"];
 const OLDER_CLAUDE = [
@@ -69,8 +69,7 @@ export const PROVIDERS: {
     models: CLAUDE,
     more: OLDER_CLAUDE,
     localOnly: true,
-    keyHint:
-      "Runs the Claude Code installed on this computer, with its own sign-in. Uses your Claude plan; design never sees your credentials.",
+    keyHint: "Runs your own Claude Code, with its own sign-in. Uses your Claude plan; Forma never sees your credentials.",
   },
   {
     id: "anthropic",
@@ -108,8 +107,11 @@ export const PROVIDERS: {
 ];
 export const providerInfo = (p: Provider) => PROVIDERS.find((x) => x.id === p)!;
 
+/** On a server shared with others? Yours, locally or as a personal server, can also run what's on its machine. */
+export const onTeamServer = (s: { hosted: { personal: unknown } | null }) => !!s.hosted && !s.hosted.personal;
+
 /** Providers this server can offer. */
-export const providersFor = (hosted: boolean) => PROVIDERS.filter((p) => !hosted || !p.localOnly);
+export const providersFor = (team: boolean) => PROVIDERS.filter((p) => !team || !p.localOnly);
 
 /** The model the server will use: the saved one, else the provider's default ("" = Claude Code picks). */
 export const modelOf = (s: Settings, p: Provider = s.ai.provider) =>
@@ -118,10 +120,10 @@ export const modelOf = (s: Settings, p: Provider = s.ai.provider) =>
 /** Claude Code is usable: installed and signed in (in its own way; we only ask it). */
 export const claudeCodeReady = (st: ClaudeCodeStatus | null) => !!st?.installed && !!st.loggedIn;
 
-/** Can the chat run with these settings? Local servers need no key; nothing local runs when hosted. */
-export function isReady(s: Settings, hosted: boolean, p: Provider = s.ai.provider) {
-  if (p === "claude-code") return !hosted && claudeCodeReady(useAiSettings.getState().claudeCode);
-  if (p === "local") return !hosted && !!modelOf(s, p);
+/** Can the chat run with these settings? Local servers need no key; nothing local runs on a team's server. */
+export function isReady(s: Settings, team: boolean, p: Provider = s.ai.provider) {
+  if (p === "claude-code") return !team && claudeCodeReady(useAiSettings.getState().claudeCode);
+  if (p === "local") return !team && !!modelOf(s, p);
   return !!s.ai.keys[p] && !!modelOf(s, p);
 }
 
