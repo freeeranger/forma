@@ -4,7 +4,8 @@
  *   data/users.json      accounts (scrypt password hashes)
  *   data/files.json      files, their members and share links
  *   data/oauth.json      OAuth clients, codes and tokens (tokens stored as hashes)
- *   data/sessions.json   sign-in sessions (hashed)
+ *   data/sessions.json   sign-in sessions (hashed); on a personal server, its devices
+ *   data/pairing.json    a personal server's codes for new devices (hashed; see pairing.ts)
  *   data/files/<id>.forma/   each file's design folder
  *   data/users/<id>/settings.json   each person's settings (API keys)
  *
@@ -32,7 +33,15 @@ export type FileRecord = {
   createdAt: number;
   updatedAt: number;
 };
-export type SessionRecord = { userId: string; expires: number };
+export type SessionRecord = {
+  userId: string;
+  expires: number;
+  /** Personal server: the device this session is ("Chrome on Android"). */
+  device?: string;
+  createdAt?: number;
+  lastSeen?: number;
+};
+export type Device = { id: string; name: string; current: boolean; createdAt: number; lastSeen: number };
 
 export const newToken = (bytes = 32) => randomBytes(bytes).toString("base64url");
 export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -133,12 +142,28 @@ export class HostedDb {
 
   // ---------- sessions ----------
 
-  async createSession(userId: string, days = 30): Promise<string> {
+  /** The one person of a personal server: no email and no password (devices connect with a code). */
+  async owner(name: string): Promise<UserRecord> {
+    const found = this.users.data.users[0];
+    if (found) return found;
+    const user: UserRecord = { id: shortId(), email: "", name, password: "", createdAt: Date.now() };
+    this.users.data.users.push(user);
+    await this.users.save();
+    return user;
+  }
+
+  /** Was this folder made by a personal server? null: nobody uses it yet. */
+  get personal(): boolean | null {
+    const users = this.users.data.users;
+    return users.length ? users.length === 1 && !users[0].email : null;
+  }
+
+  async createSession(userId: string, days = 30, device?: string): Promise<string> {
     const token = newToken();
     const sessions = this.sessions.data.sessions;
     const now = Date.now();
     for (const [k, s] of Object.entries(sessions)) if (s.expires < now) delete sessions[k];
-    sessions[hashToken(token)] = { userId, expires: now + days * 86_400_000 };
+    sessions[hashToken(token)] = { userId, expires: now + days * 86_400_000, ...(device ? { device, createdAt: now, lastSeen: now } : {}) };
     await this.sessions.save();
     return token;
   }
@@ -153,6 +178,40 @@ export class HostedDb {
   async endSession(token: string) {
     delete this.sessions.data.sessions[hashToken(token)];
     await this.sessions.save();
+  }
+
+  // ---------- devices (personal server) ----------
+
+  /** A device is a session; its id is a piece of the token's hash, which gives nothing away. */
+  devices(token: string | undefined): Device[] {
+    const mine = token && hashToken(token);
+    return Object.entries(this.sessions.data.sessions)
+      .filter(([, s]) => s.device && s.expires > Date.now())
+      .map(([hash, s]) => ({
+        id: hash.slice(0, 16),
+        name: s.device!,
+        current: hash === mine,
+        createdAt: s.createdAt ?? 0,
+        lastSeen: s.lastSeen ?? 0,
+      }))
+      .sort((a, b) => Number(b.current) - Number(a.current) || b.lastSeen - a.lastSeen);
+  }
+
+  async removeDevice(id: string): Promise<boolean> {
+    const sessions = this.sessions.data.sessions;
+    const hash = Object.keys(sessions).find((h) => h.slice(0, 16) === id && sessions[h].device);
+    if (!hash) return false;
+    delete sessions[hash];
+    await this.sessions.save();
+    return true;
+  }
+
+  /** Note that a device was used (saved at most every ten minutes). */
+  touch(token: string | undefined) {
+    const s = token ? this.sessions.data.sessions[hashToken(token)] : undefined;
+    if (!s?.device || Date.now() - (s.lastSeen ?? 0) < 600_000) return;
+    s.lastSeen = Date.now();
+    this.sessions.save().catch((e: Error) => console.error(`[design] couldn't save sessions.json: ${e.message}`));
   }
 
   // ---------- files ----------

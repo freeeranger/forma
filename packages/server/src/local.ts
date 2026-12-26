@@ -123,7 +123,12 @@ export function localDesignRouter(ws: Workspace, settings: SettingsStore, allowe
       },
       allowedHosts: allowedHosts(),
       extend: (r, need) => {
-        mountChat(r, need, { ws, settings: () => settings, context: (req) => toolContext(req, "Chat") });
+        mountChat(r, need, {
+          ws,
+          settings: () => settings,
+          context: (req) => toolContext(req, "Chat"),
+          claudeCodeUrl: ws.opts.mcpUrl,
+        });
         mountImports(r, need, { ws, context: (req) => toolContext(req, "Import"), figmaToken: () => settings.get().figmaToken });
       },
     }),

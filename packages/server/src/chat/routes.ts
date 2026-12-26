@@ -17,6 +17,10 @@ export type ChatMount = {
   ws: Workspace;
   settings: (req: Request) => SettingsStore;
   context: (req: Request) => ToolContext;
+  /** Where this machine's Claude Code reaches the design (its MCP URL); leave out where it isn't offered. */
+  claudeCodeUrl?: string;
+  /** false: Claude Code gets the design's tools only, whatever the settings say (a personal server without --full-access). */
+  fullAccess?: boolean;
 };
 
 export function mountChat(router: Router, need: (role: Role) => RequestHandler, opts: ChatMount) {
@@ -32,6 +36,7 @@ export function mountChat(router: Router, need: (role: Role) => RequestHandler, 
     } catch (e) {
       return void res.status(400).json({ error: (e as Error).message });
     }
+    const settings = opts.settings(req).get();
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
     const send = (e: ChatEvent) => res.write(`data: ${JSON.stringify(e)}\n\n`);
     const abort = new AbortController();
@@ -44,7 +49,7 @@ export function mountChat(router: Router, need: (role: Role) => RequestHandler, 
         message,
         images,
         retry: req.body?.retry === "undone" || req.body?.retry === "again" ? req.body.retry : undefined,
-        settings: opts.settings(req).get(),
+        settings: opts.fullAccess === false ? { ...settings, ai: { ...settings.ai, access: "design" } } : settings,
         ctx: opts.context(req),
         emit: (e) => {
           if (e.type === "done")
@@ -52,6 +57,7 @@ export function mountChat(router: Router, need: (role: Role) => RequestHandler, 
           else send(e);
         },
         signal: abort.signal,
+        claudeCodeUrl: opts.claudeCodeUrl,
       });
       send({ type: "chat", id });
       send({ type: "done", stop: abort.signal.aborted ? "stopped" : stop });
@@ -72,9 +78,9 @@ export function mountChat(router: Router, need: (role: Role) => RequestHandler, 
     res.json({ ok: true });
   });
 
-  // Is the person's Claude Code installed and signed in? Only ever true when running locally.
+  // Is the person's Claude Code installed and signed in? Never asked on a team's server.
   router.get("/api/chat/claude-code", need("edit"), async (req, res) => {
-    if (!opts.context(req).allowPrivateUrls) return void res.json({ installed: false, hosted: true });
+    if (!opts.claudeCodeUrl) return void res.json({ installed: false, hosted: true });
     res.json(await claudeCodeStatus(req.query.fresh === "1"));
   });
 

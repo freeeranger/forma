@@ -19,6 +19,14 @@ const HELP = `
     and a remote MCP endpoint with OAuth for claude.ai and ChatGPT connectors.
     Put it behind HTTPS (a reverse proxy) and set --public-url to its address.
 
+  forma serve --personal [--tailscale] [--full-access] [--data <dir>]
+    Your own server: your designs and the Claude Code on this machine, from your phone and other computers.
+    Devices connect with a code instead of an account. --tailscale puts it on your Tailscale network.
+    --full-access lets the chat's Claude Code use files and commands on this machine, if you pick that in Settings.
+
+  forma pair [--data <dir>]
+    Makes a code to connect another device to the personal server running here.
+
   forma mcp-stdio [http://localhost:7777/mcp] [--token <t>]
     Bridges stdio to a running Forma server, for MCP clients that only start stdio servers.
 
@@ -71,17 +79,41 @@ async function main() {
     return;
   }
   if (args[0] === "serve") {
-    const data = flag("--data") ?? process.env.FORMA_DATA;
+    const personal = bool("--personal");
+    const tailscale = bool("--tailscale");
+    const fullAccess = bool("--full-access");
+    if (fullAccess && !personal) throw new Error("--full-access works only with --personal.");
+    const { personalDataDir } = await import("./hosted/pairing");
+    const data = flag("--data") ?? process.env.FORMA_DATA ?? (personal ? personalDataDir() : undefined);
     if (!data) throw new Error("forma serve needs --data <dir> (where accounts and files are stored).");
+    let publicUrl = flag("--public-url") ?? process.env.FORMA_PUBLIC_URL;
+    if (tailscale) {
+      if (publicUrl || host) throw new Error("--tailscale sets the address itself: leave out --public-url and --host.");
+      const { serveOnTailnet } = await import("./hosted/tailscale");
+      publicUrl = await serveOnTailnet(port);
+    }
     const { startHosted } = await import("./hosted/server");
     await startHosted({
       dataDir: resolve(data),
       port,
-      host: host ?? "0.0.0.0",
-      publicUrl: flag("--public-url") ?? process.env.FORMA_PUBLIC_URL ?? `http://localhost:${port}`,
+      // A personal server is reached through Tailscale or a proxy on this machine, unless --host says otherwise.
+      host: host ?? (personal || tailscale ? "127.0.0.1" : "0.0.0.0"),
+      publicUrl: publicUrl ?? `http://localhost:${port}`,
       dev: bool("--dev"),
       allowSignup: !bool("--no-signup"),
+      personal,
+      fullAccess,
     });
+    return;
+  }
+  if (args[0] === "pair") {
+    const { PairingCodes, personalDataDir } = await import("./hosted/pairing");
+    const { lockedBy } = await import("./lock");
+    const dir = resolve(flag("--data") ?? process.env.FORMA_DATA ?? personalDataDir());
+    const url = lockedBy(dir);
+    if (!url) throw new Error(`No personal server is running on ${dir}. Start it with forma serve --personal, or say where with --data.`);
+    const { printPairing } = await import("./hosted/server");
+    printPairing(url, new PairingCodes(dir).create());
     return;
   }
   const dev = bool("--dev");

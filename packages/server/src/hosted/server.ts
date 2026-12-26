@@ -11,20 +11,27 @@
  *   claude.ai and ChatGPT connect to either URL as a custom connector.
  *
  * Run it behind HTTPS and set --public-url; cookies are Secure then.
+ *
+ * Personal (`--personal`): the same server for one person and their devices. There are no accounts:
+ * devices connect with a code (pairing.ts), and the chat can use the Claude Code on this machine, like
+ * local mode. View links still work for others; nobody else can sign in, edit or use the chat.
  */
 import { createServer, type IncomingMessage } from "node:http";
 import { appendFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import express, { type NextFunction, type Request, type Response, type Router } from "express";
 import { rateLimit } from "express-rate-limit";
+import { renderSVG, renderUnicodeCompact } from "uqr";
 import { mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js";
+import { chatTurnContext, claudeCodeStatus } from "../chat/claudeCode";
 import { mountChat } from "../chat/routes";
 import { acquireLock } from "../lock";
 import { mountImports } from "../imports";
 import { agentName, serveMcp } from "../mcp";
 import { closeRenderer } from "../render";
 import { jsonErrors, workspaceRouter, type Access } from "../routes";
+import { localSettings } from "../local";
 import { SettingsStore, type SettingsPatch } from "../settings";
 import { serveEditor } from "../static";
 import { colorFor, guestUser, type User } from "../sync";
@@ -32,14 +39,28 @@ import type { FileAccess, ToolContext } from "../tools";
 import { Workspace } from "../workspace";
 import { HostedDb, newToken, verifyPassword, type FileRecord, type Role, type UserRecord } from "./db";
 import { DesignOAuth, SCOPE } from "./oauth";
-import { consentPage, joinPage, loginPage, messagePage, safeNext, signupPage } from "./pages";
+import { consentPage, joinPage, loginPage, messagePage, pairPage, safeNext, signupPage } from "./pages";
+import { CODE_MINUTES, deviceName, osUserName, PairingCodes, pairUrl, showCode } from "./pairing";
 import { EMPTY_THUMBNAIL, firstFrame, readFirstFrame, THUMBNAIL_CSP, thumbnailPage } from "../thumbnail";
 
-export type HostedOptions = { dataDir: string; port: number; host: string; publicUrl: string; dev?: boolean; allowSignup?: boolean };
+export type HostedOptions = {
+  dataDir: string;
+  port: number;
+  host: string;
+  publicUrl: string;
+  dev?: boolean;
+  allowSignup?: boolean;
+  /** For one person and their devices (see the top of this file). */
+  personal?: boolean;
+  /** Personal: let the chat's Claude Code be given full access (files, commands) in Settings. */
+  fullAccess?: boolean;
+};
 
 const SESSION = "design_session";
 const shareCookie = (fileId: string) => `design_share_${fileId}`;
 const IDLE_CLOSE = 15 * 60 * 1000;
+/** How long a personal server's device stays connected. */
+const DEVICE_DAYS = 365;
 
 function cookies(header: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
@@ -141,8 +162,18 @@ export async function startHosted(opts: HostedOptions) {
   // One server per data folder, for the same reason as one per design (see lock.ts).
   await acquireLock(opts.dataDir, opts.publicUrl);
   const db = await HostedDb.open(opts.dataDir);
+  // The two kinds of server don't mix: a team's accounts would all get the owner's Claude Code, or be locked out.
+  if (opts.personal && db.personal === false)
+    throw new Error(
+      `${opts.dataDir} belongs to a server with accounts. Give --personal another --data folder, or start it without --personal.`,
+    );
+  if (!opts.personal && db.personal) throw new Error(`${opts.dataDir} belongs to a personal server. Start it with --personal.`);
+  const owner = opts.personal ? await db.owner(localSettings().get().name ?? osUserName()) : null;
+  const pairing = new PairingCodes(opts.dataDir);
   const oauth = new DesignOAuth(opts.dataDir);
-  const allowSignup = opts.allowSignup !== false;
+  const allowSignup = !owner && opts.allowSignup !== false;
+  /** Where programs on this machine reach the server. */
+  const loopback = `http://${["0.0.0.0", "::", "localhost"].includes(opts.host) ? "127.0.0.1" : opts.host.includes(":") ? `[${opts.host}]` : opts.host}:${opts.port}`;
 
   const settingsCache = new Map<string, SettingsStore>();
   const settingsFor = (userId: string) => {
@@ -238,14 +269,18 @@ export async function startHosted(opts: HostedOptions) {
           if (!u) throw new Error("Sign in first.");
           return u;
         };
+        // On a personal server the person asking owns the machine: its local models and private addresses are theirs.
+        const own = { allowPrivateUrls: !!owner };
         mountChat(router, need, {
           ws,
           settings: (req) => settingsFor(userOf(req).id),
-          context: (req) => toolContext(ws, userOf(req), "Chat"),
+          context: (req) => ({ ...toolContext(ws, userOf(req), "Chat"), ...own }),
+          claudeCodeUrl: owner ? `${loopback}/d/${file.id}/mcp` : undefined,
+          fullAccess: !!opts.fullAccess,
         });
         mountImports(router, need, {
           ws,
-          context: (req) => toolContext(ws, userOf(req), "Import"),
+          context: (req) => ({ ...toolContext(ws, userOf(req), "Import"), ...own }),
           figmaToken: (req) => settingsFor(userOf(req).id).get().figmaToken,
         });
       },
@@ -303,6 +338,12 @@ export async function startHosted(opts: HostedOptions) {
   });
   app.all(
     "/d/:id/mcp",
+    // A chat turn of the owner's Claude Code: its token (one turn, this design only) is its way in.
+    async (req, res, next) => {
+      const turn = owner ? chatTurnContext(req) : undefined;
+      if (!turn || turn.ws !== (await pool.peek(String(req.params.id)))) return next();
+      await serveMcp(turn, req, res);
+    },
     (req, res, next) => bearer(`/d/${req.params.id}/mcp`)(req, res, next),
     async (req, res) => {
       const user = mcpUser(req);
@@ -325,6 +366,31 @@ export async function startHosted(opts: HostedOptions) {
   };
   const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false });
   const form = express.urlencoded({ extended: false, limit: "16kb" });
+
+  // Personal: a code instead of an account.
+  if (owner) {
+    app.get(["/login", "/signup"], (req, res) => void res.redirect(302, `/pair?next=${encodeURIComponent(safeNext(req.query.next))}`));
+    app.post(["/login", "/signup"], (_req, res) => void res.status(404).end());
+    app.get("/pair{/:code}", (req, res) => {
+      const next = safeNext(req.query.next);
+      if (sessionUser(req)) return void res.redirect(302, next);
+      const code = req.params.code ? showCode(req.params.code) : undefined;
+      res.set("cache-control", "no-store").type("html").send(pairPage({ next, code }));
+    });
+    // A click, not just opening the link: a chat app previewing the link would use the code up.
+    app.post("/pair", limiter, form, async (req, res) => {
+      const next = safeNext(req.body.next);
+      const code = String(req.body.code ?? "").slice(0, 20);
+      if (!pairing.redeem(code))
+        return void res
+          .status(401)
+          .type("html")
+          .send(pairPage({ next, code, error: `That code doesn't work. Codes work once, for ${CODE_MINUTES} minutes.` }));
+      const token = await db.createSession(owner.id, DEVICE_DAYS, deviceName(req.headers["user-agent"]));
+      res.setHeader("set-cookie", `${SESSION}=${token}; ${cookieFlags}; Max-Age=${DEVICE_DAYS * 86400}`);
+      res.redirect(303, next);
+    });
+  }
 
   app.get("/login", (req, res) => void res.type("html").send(loginPage({ next: safeNext(req.query.next), allowSignup })));
   app.post("/login", limiter, form, async (req, res) => {
@@ -426,8 +492,10 @@ export async function startHosted(opts: HostedOptions) {
 
   api.get("/info", (req, res) => {
     const user = sessionUser(req);
+    if (owner) db.touch(cookies(req.headers.cookie)[SESSION]);
     res.json({
       mode: "hosted",
+      personal: owner ? { fullAccess: !!opts.fullAccess } : null,
       publicUrl,
       mcpUrl: `${publicUrl}/mcp`,
       user: user ? { ...toUser(user), email: user.email } : null,
@@ -503,6 +571,8 @@ export async function startHosted(opts: HostedOptions) {
     const f = ownerOnly(req, res);
     if (!f) return;
     const role: Role = req.body?.role === "edit" ? "edit" : "view";
+    // Editing needs an account, and a personal server has only its owner.
+    if (owner && role === "edit") return void res.status(400).json({ error: "A personal server only has view links." });
     f.shares.push({ token: newToken(18), role, createdAt: Date.now(), createdBy: (res.locals.user as UserRecord).id });
     await db.files.save();
     await revalidate(f.id);
@@ -539,11 +609,29 @@ export async function startHosted(opts: HostedOptions) {
   api.put("/settings", requireUser, async (req, res) => {
     try {
       const patch = { ...(req.body as SettingsPatch), name: undefined };
+      if (owner && !opts.fullAccess && patch.ai?.access && patch.ai.access !== "design")
+        return void res.status(403).json({ error: "Start the server with --full-access to allow this." });
       res.json(await settingsFor((res.locals.user as UserRecord).id).update(patch));
     } catch (e) {
       res.status(400).json({ error: (e as Error).message });
     }
   });
+  if (owner) {
+    // Settings can be open with no design open (the dashboard).
+    api.get("/chat/claude-code", requireUser, async (req, res) => void res.json(await claudeCodeStatus(req.query.fresh === "1")));
+    api.get("/devices", requireUser, (req, res) => void res.json({ devices: db.devices(cookies(req.headers.cookie)[SESSION]) }));
+    api.post("/devices/code", requireUser, (_req, res) => {
+      const code = pairing.create();
+      const url = pairUrl(publicUrl, code);
+      res.json({ code, url, qr: renderSVG(url, { border: 2 }), minutes: CODE_MINUTES });
+    });
+    api.delete("/devices/:id", requireUser, async (req, res) => {
+      if (!(await db.removeDevice(String(req.params.id)))) return void res.status(404).json({ error: "No such device." });
+      // Whatever it has open closes now, not when it reloads.
+      for (const [, ws] of await pool.loaded()) ws.sync.revalidate();
+      res.json({ ok: true });
+    });
+  }
   api.get(
     "/connections",
     requireUser,
@@ -656,7 +744,9 @@ export async function startHosted(opts: HostedOptions) {
     server.once("error", reject);
     server.listen(opts.port, opts.host, () => resolveListen());
   });
-  console.log(`
+  if (owner) printPersonal(opts, publicUrl, db.devices(undefined).length ? null : pairing.create());
+  else
+    console.log(`
   design (hosted)  data: ${opts.dataDir}
 
   Open     ${publicUrl}
@@ -672,4 +762,38 @@ export async function startHosted(opts: HostedOptions) {
   process.on("SIGINT", () => void shutdown());
   process.on("SIGTERM", () => void shutdown());
   return { server, close: shutdown };
+}
+
+/** What `forma serve --personal` says once it's up; with no device connected yet, how to connect the first. */
+function printPersonal(opts: HostedOptions, publicUrl: string, code: string | null) {
+  console.log(`
+  Forma, just for you
+  Open      ${publicUrl}
+  Designs   ${join(opts.dataDir, "files")}`);
+  if (code) printPairing(publicUrl, code);
+  else console.log("\n  Connect another device: forma pair\n");
+}
+
+/** A code for one new device, with its link as a QR code to scan. */
+export function printPairing(publicUrl: string, code: string) {
+  const url = pairUrl(publicUrl, code);
+  // "localhost" on a phone is the phone: a QR code would lead nowhere.
+  if (["localhost", "127.0.0.1"].includes(new URL(publicUrl).hostname))
+    return console.log(`
+  Open this to connect a browser on this computer. It works once, for ${CODE_MINUTES} minutes.
+
+  Link      ${url}
+  Code      ${code}
+
+  Other devices can't reach this address: start with --tailscale, or --public-url and your own proxy.
+`);
+  const qr = renderUnicodeCompact(url, { border: 2 }).replace(/^/gm, "  ");
+  console.log(`
+  Scan this to connect your phone, or open the link. It works once, for ${CODE_MINUTES} minutes.
+
+${qr}
+
+  Link      ${url}
+  Code      ${code}
+`);
 }

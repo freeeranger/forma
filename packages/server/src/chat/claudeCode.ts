@@ -1,5 +1,5 @@
 /**
- * The "Claude Code" chat provider (local mode only): runs the person's own
+ * The "Claude Code" chat provider (local mode and personal servers): runs the person's own
  * installed `claude` CLI headless, on whatever login it already has (their
  * Claude plan or their own key), pointed at this design's MCP server.
  *
@@ -7,7 +7,8 @@
  * with their own subscription, but not apps that handle Claude credentials.
  * So this never reads, stores or passes credentials: it starts the program,
  * and the person signs in through Claude Code itself (`claude auth login`).
- * Hosted servers never offer it (that would run Claude for other people).
+ * A team's server never offers it (that would run Claude for other people); a personal server has one person,
+ * who it belongs to.
  *
  * The spawned Claude Code reaches the design through MCP like any agent. Its
  * requests carry a per-turn token so the server attributes them to this chat

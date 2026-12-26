@@ -10,7 +10,7 @@ import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-/** "claude-code" runs the person's own Claude Code CLI (local mode only; it has no key here). */
+/** "claude-code" runs the person's own Claude Code CLI (not on a team's server; it has no key here). */
 export const PROVIDERS = ["anthropic", "openai", "openrouter", "local", "claude-code"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 
@@ -31,7 +31,7 @@ export type Settings = {
     keys: Partial<Record<Provider, string>>;
     /** OpenAI-compatible endpoint for local models (Ollama, LM Studio, llama.cpp…). */
     localUrl: string;
-    /** Claude Code's access (local mode only). */
+    /** Claude Code's access (a personal server allows only "design" unless started with --full-access). */
     access: Access;
   };
   figmaToken?: string;

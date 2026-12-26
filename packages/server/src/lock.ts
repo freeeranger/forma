@@ -76,6 +76,16 @@ export async function acquireLock(dir: string, url: string): Promise<() => void>
   throw new LockedError(`Couldn't take the lock ${file}.`);
 }
 
+/** The address of the server running on this folder, from its lock. null: none is. */
+export function lockedBy(dir: string): string | null {
+  try {
+    const info = JSON.parse(readFileSync(join(dir, LOCK_FILE), "utf8")) as LockInfo;
+    return info.host === hostname() && alive(info.pid) ? info.url : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Remove the lock only if it's still ours. */
 function releaseFile(file: string) {
   try {

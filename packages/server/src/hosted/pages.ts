@@ -36,6 +36,7 @@ main {
 .brand { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; font-weight: 600; letter-spacing: -0.01em; }
 .brand svg { flex: none; width: auto; height: 20px; }
 .brand svg + svg { width: auto; height: 12px; fill: currentColor; }
+html { -webkit-tap-highlight-color: transparent; }
 .head { display: flex; flex-direction: column; gap: 4px; }
 h1 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 p, ul { margin: 0; color: var(--muted); }
@@ -48,6 +49,7 @@ input {
   border: 1px solid transparent; border-radius: 6px; background: var(--fill); color: var(--text);
   font: 400 13px/20px var(--font); outline: none; transition: border-color 0.1s, background-color 0.1s;
 }
+input::placeholder { color: var(--muted); opacity: 1; }
 input:focus-visible, input:focus { border-color: var(--accent); background: var(--bg); }
 input[aria-invalid="true"]:not(:focus) { border-color: var(--danger-text); }
 .stack { display: flex; flex-direction: column; gap: 6px; }
@@ -69,9 +71,11 @@ a { color: var(--accent-text); text-underline-offset: 2px; border-radius: 4px; }
   button:hover:not(:disabled) { background: var(--accent-hover); }
   button.secondary:hover:not(:disabled) { background: var(--fill); }
 }
-/* Phones zoom into inputs set smaller than 16px. */
-@media (pointer: coarse) { input { font-size: 16px; } }
+/* Phones zoom into inputs set smaller than 16px; fingers need bigger buttons. */
+@media (pointer: coarse) { input { font-size: 16px; } input, button { height: 44px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+input.code { height: 44px; text-align: center; font: 500 20px/28px ui-monospace, monospace; letter-spacing: 0.08em; text-transform: uppercase; }
+code { color: var(--text); font: 12px/18px ui-monospace, monospace; overflow-wrap: anywhere; }
 .error { color: var(--danger-text); }
 .alt { text-align: center; }
 `;
@@ -102,6 +106,20 @@ ${error(opts.error)}
 <label>Password<input name="password" type="password" autocomplete="current-password" required${invalid(opts.error)}></label>
 <button>Sign in</button></form>
 ${opts.allowSignup ? `<p class="alt">New here? <a href="/signup?next=${encodeURIComponent(opts.next)}">Create an account</a></p>` : ""}`,
+  );
+}
+
+/** A personal server: a code signs this device in (hosted/pairing.ts). The code comes filled in from a link or QR code. */
+export function pairPage(opts: { next: string; code?: string; error?: string }): string {
+  return page(
+    "Connect this device",
+    `${head("Connect this device", opts.code && !opts.error ? "It gets your designs and the AI on your server." : "Enter the code your Forma server shows.")}
+${error(opts.error)}
+<form method="post" action="/pair">
+<input type="hidden" name="next" value="${esc(opts.next)}">
+<label>Code<input class="code" name="code" required maxlength="20" placeholder="ABCD-EFGH" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" value="${esc(opts.code ?? "")}"${opts.code && !opts.error ? "" : " autofocus"}${invalid(opts.error)}></label>
+<button>Connect</button></form>
+<p class="alt">No code? Run <code>forma pair</code> on the server, or open Settings › Devices where you're already connected.</p>`,
   );
 }
 

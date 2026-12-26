@@ -181,6 +181,11 @@ export type RunChatOptions = {
   ctx: ToolContext;
   emit: Emit;
   signal: AbortSignal;
+  /**
+   * Where the Claude Code on this machine reaches the design's MCP endpoint. Missing on a team server,
+   * which doesn't offer Claude Code: it would run on one person's plan for everybody.
+   */
+  claudeCodeUrl?: string;
 };
 
 /** Run one chat turn and stream its events. Resolves with the conversation id. */
@@ -189,12 +194,12 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
   const provider = settings.ai.provider;
   const model = settings.ai.models[provider] || DEFAULT_MODELS[provider] || "";
   const apiKey = settings.ai.keys[provider] ?? (provider === "local" ? "local" : "");
-  // A local model or Claude Code means "a program on this machine": fine locally. On a hosted server the
+  // A local model or Claude Code means "a program on this machine": fine on your own. On a team's server the
   // first would let people make the server call into its own network, the second would run Claude for others.
   if (provider === "local" && !opts.ctx.allowPrivateUrls)
     throw new ChatError("Local models aren't available on hosted servers. Choose Anthropic, OpenAI or OpenRouter.", "setup");
-  if (provider === "claude-code" && !opts.ctx.allowPrivateUrls)
-    throw new ChatError("Claude Code works only when you run design on your own computer.", "setup");
+  if (provider === "claude-code" && !opts.claudeCodeUrl)
+    throw new ChatError("Claude Code works only when you run Forma on your own computer, or on a personal server.", "setup");
   if (provider !== "claude-code") {
     if (!model) throw new ChatError(`Choose a model for ${provider} in chat settings.`, "setup");
     if (!apiKey)
@@ -244,7 +249,7 @@ export async function runChat(opts: RunChatOptions): Promise<string> {
         userText,
         images,
         // The server listens on 127.0.0.1; "localhost" may resolve to ::1 first.
-        mcpUrl: ws.opts.mcpUrl.replace("//localhost:", "//127.0.0.1:"),
+        mcpUrl: opts.claudeCodeUrl!.replace("//localhost:", "//127.0.0.1:"),
         ctx,
         emit,
         signal: opts.signal,
