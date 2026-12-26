@@ -100,9 +100,12 @@ export function Dialog({
     // Our own Escape (capture, before anything else): dialogs opened from different places
     // (a prompt over Version history) aren't nested in React, and only the top one may close.
     const onKey = (e: KeyboardEvent) => {
-      // A list or menu opened from the dialog (a select, a combobox) has the focus: Escape closes that first.
+      // A list or menu opened from the dialog (a select, a combobox) has the focus, or is about to get it from what
+      // opened it: Escape closes that first.
       const target = e.target instanceof Element ? e.target : null;
-      const inPopup = !!target && !box.current?.contains(target) && !!target.closest("[role=listbox], [role=menu], [data-side]");
+      const inPopup = box.current?.contains(target)
+        ? !!target?.closest("[aria-haspopup][aria-expanded=true]")
+        : !!target?.closest("[role=listbox], [role=menu], [data-side]");
       if (e.key === "Escape" && isTop() && !inPopup) {
         e.stopPropagation();
         close.current();
@@ -130,7 +133,8 @@ export function Dialog({
     </Base.Close>
   );
   return (
-    <Base.Root open onOpenChange={(open) => !open && isTop() && close.current()}>
+    // Escape is handled above: here it could be meant for a list that just opened.
+    <Base.Root open onOpenChange={(open, { reason }) => !open && reason !== "escape-key" && isTop() && close.current()}>
       <Base.Portal>
         <Base.Backdrop
           className={cn(

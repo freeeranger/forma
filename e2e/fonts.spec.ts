@@ -52,6 +52,7 @@ test("fonts: family and size for the interface and for code @browsers", async ({
   // Escape closes an open list, not Settings.
   await dialog.locator("#settings-font-ui").click();
   await expect(page.getByRole("listbox")).toBeVisible();
+  await expect(search).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("listbox")).toHaveCount(0);
   await expect(dialog).toBeVisible();
