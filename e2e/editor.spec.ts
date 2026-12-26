@@ -6,7 +6,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator } from "@playwright/test";
-import { check, eventually, openEditor, settle, test, titled } from "./support/fixtures";
+import { check, eventually, isError, openEditor, settle, test, titled } from "./support/fixtures";
 import { seedSmokeCard } from "./support/seed";
 
 test.use({ viewport: { width: 1400, height: 860 } });
@@ -22,7 +22,7 @@ test("the editing loop @browsers", async ({ server, mcp, call, page, out }) => {
 
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  page.on("console", (m) => isError(m) && errors.push(m.text()));
   await openEditor(page, server.url);
   await page.screenshot({ path: join(out, "e2e-1-loaded.png") });
 

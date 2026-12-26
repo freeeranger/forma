@@ -7,7 +7,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
-import { check, eventually, openEditor, settle, test } from "./support/fixtures";
+import { check, eventually, isError, openEditor, settle, test } from "./support/fixtures";
 import { seedSmokeCard } from "./support/seed";
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -110,7 +110,7 @@ test("pages, variables, components, comments, chat, preview, versions, plugins @
     if (browserName === "chromium") await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    page.on("console", (m) => m.type() === "error" && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
+    page.on("console", (m) => isError(m) && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
     await openEditor(page, base);
     const shot = (name: string) => page.screenshot({ path: join(out, `features-${name}.png`) });
 

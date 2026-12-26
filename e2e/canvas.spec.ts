@@ -8,7 +8,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator } from "@playwright/test";
-import { check, eventually as eventually5s, expect, openEditor, settle, test, choose } from "./support/fixtures";
+import { check, choose, eventually as eventually5s, expect, isError, openEditor, settle, test } from "./support/fixtures";
 
 test.use({ viewport: { width: 1400, height: 860 } });
 
@@ -85,7 +85,7 @@ test("align, distribute and export @browsers", async ({ call, page, server, out 
 
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  page.on("console", (m) => isError(m) && errors.push(m.text()));
   await openEditor(page, base);
   await eventually(async () => (await page.locator(".frame-host").count()) === 4, "the test design renders");
   await settle(page);

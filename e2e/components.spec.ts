@@ -8,7 +8,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { check, eventually, mcpClient, openEditor, settle, test, choose } from "./support/fixtures";
+import { check, choose, eventually, isError, mcpClient, openEditor, settle, test } from "./support/fixtures";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -75,7 +75,7 @@ it("variants and component properties @browsers", async ({ server, e2e: mcp, pag
   // Console errors count too: listen before the editor loads.
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => m.type() === "error" && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
+  page.on("console", (m) => isError(m) && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
   await openEditor(page, server.url);
 
   const selectLayer = async (name: string) => {

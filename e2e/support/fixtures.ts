@@ -12,7 +12,7 @@
  *    Use it after an action instead of sleeping.
  */
 import { mkdirSync } from "node:fs";
-import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import { test as base, expect, type ConsoleMessage, type Locator, type Page } from "@playwright/test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { startServer, type DesignServer, type ServerOptions } from "./server";
@@ -43,6 +43,9 @@ export async function settle(page: Page) {
     if (fn) await fn();
   });
 }
+
+/** An error in the page's console. Safari's word on a viewport setting that's there for Android isn't one. */
+export const isError = (m: ConsoleMessage) => m.type() === "error" && !/"interactive-widget" not recognized/.test(m.text());
 
 /** A soft check: reported, and the scenario goes on. */
 export function check(ok: unknown, what: string) {

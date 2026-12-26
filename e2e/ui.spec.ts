@@ -6,7 +6,7 @@
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { check, eventually as eventually5s, expect, openEditor, settle, test } from "./support/fixtures";
+import { check, eventually as eventually5s, expect, isError, openEditor, settle, test } from "./support/fixtures";
 
 test.use({ viewport: { width: 1400, height: 860 } });
 
@@ -52,7 +52,7 @@ test("menus, panels, keyboard and in-app dialogs @browsers", async ({ mcp, page,
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => {
-    if (m.type() !== "error" || /Failed to load resource/.test(m.text())) return;
+    if (!isError(m) || /Failed to load resource/.test(m.text())) return;
     errors.push(m.text());
   });
   await openEditor(page, server.url);
