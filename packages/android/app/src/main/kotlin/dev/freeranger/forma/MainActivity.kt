@@ -3,12 +3,14 @@ package dev.freeranger.forma
 import android.Manifest
 import android.app.Activity
 import android.app.UiModeManager
+import android.content.ClipboardManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -36,6 +38,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.core.graphics.Insets
 import androidx.core.graphics.toColorInt
 import androidx.core.net.toUri
@@ -46,11 +50,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewFeature
-import dev.freeranger.forma.ui.AddressScreen
+import dev.freeranger.forma.ui.AddScreen
+import dev.freeranger.forma.ui.Attempt
+import dev.freeranger.forma.ui.CodeScreen
 import dev.freeranger.forma.ui.ConfirmServer
 import dev.freeranger.forma.ui.Cover
 import dev.freeranger.forma.ui.Foot
 import dev.freeranger.forma.ui.FormaTheme
+import dev.freeranger.forma.ui.Help
 import dev.freeranger.forma.ui.OutdatedScreen
 import dev.freeranger.forma.ui.ScanScreen
 import dev.freeranger.forma.ui.ServersScreen
@@ -71,7 +78,7 @@ import org.json.JSONObject
 
 /** The app: the editor of the server you're on, and over it the few screens a server can't show itself. */
 class MainActivity : ComponentActivity(), EditorEvents {
-    private enum class Screen { Editor, Servers, Scan, Address }
+    private enum class Screen { Editor, Servers, Add, Code, Scan }
 
     private val app get() = application as FormaApp
 
@@ -87,6 +94,16 @@ class MainActivity : ComponentActivity(), EditorEvents {
     private var problem by mutableStateOf<String?>(null)
     private var notice by mutableStateOf<String?>(null)
     private var connecting by mutableStateOf<Job?>(null)
+
+    /** The server's name, as it's being typed. */
+    private var name by mutableStateOf(TextFieldValue())
+
+    /** The server that wants a code. */
+    private var asking by mutableStateOf<Server?>(null)
+
+    /** What couldn't be reached with Tailscale off: tried again once it's on. */
+    private var waiting by mutableStateOf<Target?>(null)
+    private var tailscale by mutableStateOf(true)
 
     /** A link from another app asks to connect to a server: you're asked first. */
     private var offered by mutableStateOf<Target?>(null)
@@ -129,6 +146,7 @@ class MainActivity : ComponentActivity(), EditorEvents {
         ViewCompat.setOnApplyWindowInsetsListener(holder, ::inset)
         onBackPressedDispatcher.addCallback(this, back)
 
+        tailscale = Tailscale.on(this)
         path = state?.getString("path") ?: "/"
         val last = app.servers.all.value.firstOrNull()?.takeIf { !outdated }
         if (last != null) open(last, path) else screen = Screen.Servers
@@ -174,6 +192,7 @@ class MainActivity : ComponentActivity(), EditorEvents {
         editor?.onResume()
         showing()
         if (trouble != null) retry()
+        again()
     }
 
     override fun onPause() {
@@ -226,37 +245,39 @@ class MainActivity : ComponentActivity(), EditorEvents {
             while (trouble != null && screen == Screen.Editor) {
                 delay(5_000)
                 val on = editor?.server ?: break
-                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && Connect.answers(on) && trouble != null) open(on, path)
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && Connect.check(on) != null && trouble != null) open(on, path)
             }
         }
         val on = editor?.server
         val failed = trouble
         val foot = @Composable { Foot(BuildConfig.VERSION_NAME, updateNews(), if (updates?.optString("phase") in listOf("available", "ready")) AppUpdates::install else null) }
+        val help = if (tailscale) null else Help(if (Tailscale.installed(this)) "Open Tailscale" else "Get Tailscale") { launch(Tailscale.open(this)) }
+        val attempt = Attempt(busy, problem, help.takeIf { waiting != null })
         when (screen) {
             Screen.Editor -> if (failed != null && on != null) {
-                TroubleScreen(on, failed, busy, ::retry, { go(Screen.Servers) }, foot)
+                TroubleScreen(on, failed, busy, help.takeIf { failed == Trouble.Unreachable && Tailscale.has(on.host) }, ::retry, { go(Screen.Servers) }, foot)
             } else {
                 Cover()
             }
             Screen.Servers -> if (servers.isEmpty()) {
-                Welcome(notice, problem, busy, { go(Screen.Scan) }, { go(Screen.Address) }, foot)
+                Welcome(notice, name, ::typing, attempt, ::typed, { go(Screen.Scan) }, foot)
             } else {
                 ServersScreen(
                     servers = servers,
                     current = on.takeIf { trouble == null },
                     notice = notice,
-                    problem = problem,
-                    busy = busy,
                     onBack = if (on != null) ({ go(Screen.Editor) }) else null,
                     onOpen = { if (it == on && trouble == null) go(Screen.Editor) else open(it) },
                     onForget = ::forget,
-                    onScan = { go(Screen.Scan) },
-                    onType = { go(Screen.Address) },
+                    onAdd = { go(Screen.Add) },
                     foot = foot,
                 )
             }
-            Screen.Scan -> ScanScreen(problem, busy, { go(Screen.Servers) }, { go(Screen.Address) }, ::scanned)
-            Screen.Address -> AddressScreen(problem, busy, { go(Screen.Servers) }, ::typed)
+            Screen.Add -> AddScreen(name, ::typing, attempt, { go(Screen.Servers) }, ::typed, { go(Screen.Scan) })
+            Screen.Code -> asking?.let { server ->
+                CodeScreen(server, attempt, { go(start) }) { connect(Target(listOf(server.url), it)) }
+            }
+            Screen.Scan -> ScanScreen(problem, busy, { go(start) }, { go(start) }, ::scanned)
         }
         offered?.let { target ->
             ConfirmServer(target.origins.first().substringAfter("://"), { offered = null; connect(target) }, { offered = null })
@@ -274,11 +295,15 @@ class MainActivity : ComponentActivity(), EditorEvents {
         }
     }
 
+    /** Where a server's name is typed. */
+    private val start get() = if (app.servers.all.value.isEmpty()) Screen.Servers else Screen.Add
+
     private fun go(to: Screen) {
         problem = null
+        waiting = null
         connecting?.cancel()
         connecting = null
-        if (to == Screen.Scan || to == Screen.Address || to == Screen.Editor) notice = null
+        if (to == Screen.Add || to == Screen.Editor) notice = null
         if (to != Screen.Editor) {
             WindowCompat.getInsetsController(window, holder).hide(WindowInsetsCompat.Type.ime())
             editor?.clearFocus()
@@ -292,7 +317,8 @@ class MainActivity : ComponentActivity(), EditorEvents {
             val on = editor
             when {
                 offered != null -> offered = null
-                screen == Screen.Scan || screen == Screen.Address -> go(Screen.Servers)
+                screen == Screen.Scan || screen == Screen.Code -> go(start)
+                screen == Screen.Add -> go(Screen.Servers)
                 screen == Screen.Servers && on != null -> go(Screen.Editor)
                 screen == Screen.Editor && trouble == null && !covered && on != null -> on.back { if (!it) moveTaskToBack(true) }
                 else -> moveTaskToBack(true)
@@ -330,7 +356,7 @@ class MainActivity : ComponentActivity(), EditorEvents {
     // ---------- Servers ----------
 
     private fun open(server: Server, at: String = "/") {
-        app.servers.use(server)
+        for (same in app.servers.use(server)) app.scope.launch { Connect.leave(same) }
         val here = editor?.takeIf { it.server == server } ?: run {
             drop()
             darkPage = null
@@ -360,9 +386,9 @@ class MainActivity : ComponentActivity(), EditorEvents {
         // It covers the page until there's an answer: "Connecting…" on the button, not a flash of the mark.
         if (connecting?.isActive == true) return
         connecting = lifecycleScope.launch {
-            val there = Connect.answers(on.server)
+            val there = Connect.check(on.server)
             connecting = null
-            if (there && editor === on && screen == Screen.Editor) open(on.server, path)
+            if (there != null && editor === on && screen == Screen.Editor) open(on.server, path)
         }
     }
 
@@ -386,37 +412,73 @@ class MainActivity : ComponentActivity(), EditorEvents {
         connect(target)
     }
 
-    private fun typed(address: String, code: String) {
-        val target = Target.parse(address)
-        val given = Target.code(code)
-        when {
-            target == null -> problem = "That isn't an address."
-            given == null && code.isNotBlank() -> problem = "A code has 8 letters and numbers."
-            else -> connect(if (given == null) target else target.copy(code = given))
+    private fun typing(now: TextFieldValue) {
+        // Another name: what was wrong with the last one is history.
+        if (now.text != name.text) {
+            problem = null
+            waiting = null
         }
+        name = now
     }
 
-    private fun connect(target: Target) {
+    private fun typed() {
+        val target = Target.parse(name.text)
+        if (target == null) problem = "That isn't a computer's name or address." else connect(target)
+    }
+
+    private fun connect(target: Target, tries: Int = 1) {
         if (connecting != null) return
         problem = null
+        waiting = null
         connecting = lifecycleScope.launch {
             try {
-                val server = Connect.connect(this@MainActivity, target)
+                val server = patiently(tries) { Connect.connect(this@MainActivity, target) }
                 connecting = null
                 screens.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                name = TextFieldValue()
                 open(server)
+            } catch (e: NeedsCode) {
+                connecting = null
+                go(Screen.Code)
+                asking = e.server
             } catch (e: ConnectError) {
                 connecting = null
                 problem = e.message
-                if (screen == Screen.Editor) screen = Screen.Servers
+                if (e.tailscale) waiting = target
+                if (screen == Screen.Editor || screen == Screen.Servers) screen = start
             }
         }
+    }
+
+    private suspend fun <T> patiently(tries: Int, act: suspend () -> T): T {
+        repeat(tries - 1) {
+            try {
+                return act()
+            } catch (_: ConnectError) {
+                delay(1_000)
+            }
+        }
+        return act()
+    }
+
+    /** Tailscale is on now: what was waiting for it. (It takes a moment to find computers by name.) */
+    private fun again() {
+        val target = waiting ?: return
+        if (tailscale && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) connect(target, tries = 5)
     }
 
     private val online = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = runOnUiThread {
             if (trouble != null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) retry()
         }
+
+        override fun onCapabilitiesChanged(network: Network, now: NetworkCapabilities) = runOnUiThread {
+            if (tailscale == Tailscale.on(now)) return@runOnUiThread
+            tailscale = !tailscale
+            again()
+        }
+
+        override fun onLost(network: Network) = runOnUiThread { tailscale = Tailscale.on(this@MainActivity) }
     }
 
     // ---------- From other apps ----------
@@ -424,8 +486,7 @@ class MainActivity : ComponentActivity(), EditorEvents {
     private fun take(intent: Intent) {
         when (intent.action) {
             Intent.ACTION_VIEW -> {
-                val target = intent.dataString?.let(Target::parse) ?: return
-                if (target.code != null) offered = target
+                offered = intent.dataString?.let(Target::parse) ?: return
             }
             OPEN_CHAT -> {
                 val server = app.servers.all.value.find { it.url == intent.getStringExtra("server") } ?: return
@@ -475,7 +536,18 @@ class MainActivity : ComponentActivity(), EditorEvents {
     override fun onPage(url: String) {
         path = url.toUri().path ?: "/"
         showing()
+        rename()
     }
+
+    /** Added before servers said what they're called: it's asked, once. */
+    private fun rename() {
+        val server = editor?.server?.takeIf { it.personal && it.given == null } ?: return
+        if (renamed == server) return
+        renamed = server
+        lifecycleScope.launch { Connect.check(server)?.takeIf { it == server && it.given != null }?.let(app.servers::name) }
+    }
+
+    private var renamed: Server? = null
 
     override fun onLoaded() {
         // A page without the editor's scripts (a team server's sign-in) doesn't say it's ready.
@@ -501,7 +573,8 @@ class MainActivity : ComponentActivity(), EditorEvents {
         val server = editor?.server ?: return
         app.servers.forget(server)
         drop()
-        notice = if (leaving) null else "${server.name} doesn't know this phone any more. Connect it again with a new code."
+        notice = if (leaving) null else "This phone was disconnected from ${server.name}. You can connect it again."
+        name = (server.given ?: server.address).let { TextFieldValue(it, TextRange(it.length)) }
         problem = null
         screen = Screen.Servers
     }
@@ -562,6 +635,11 @@ class MainActivity : ComponentActivity(), EditorEvents {
                 answer.value()
             }
             "dictate" -> dictate(answer)
+            // Pages that came over plain http can't read it themselves.
+            "paste" -> {
+                val copied = getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+                answer.value(JSONObject().put("html", copied?.htmlText.orEmpty()).put("text", copied?.text?.toString().orEmpty()))
+            }
             "share" -> file(answer) { Files.shareIntent(this, body) }?.let(::launch)
             "save" -> lifecycleScope.launch {
                 try {

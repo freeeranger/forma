@@ -11,22 +11,36 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** A Forma server this phone is connected to. [url] is its origin: "https://studio.tail1234.ts.net". */
-data class Server(val url: String, /** One person's own (paired with a code), not a team's (with accounts). */ val personal: Boolean) {
+class Server(
+    val url: String,
+    /** One person's own, not a team's (with accounts). */
+    val personal: Boolean,
+    /** What it says it's called (not every server does). */
+    val given: String? = null,
+) {
     /** What it's called: a machine's name on a private network, else its address. */
-    val name = nameOf(url)
+    val name = given ?: nameOf(url)
 
     /** Its address, as you'd type it. */
     val address = url.substringAfter("://")
+    val host = URI(url).host.orEmpty()
+
+    override fun equals(other: Any?) = other is Server && other.url == url
+
+    override fun hashCode() = url.hashCode()
 
     companion object {
         /** As the page says it (serverName in packages/editor/src/dashboard/Dashboard.tsx). */
         fun nameOf(url: String): String {
             val uri = URI(url)
             val host = uri.host.orEmpty()
-            return if (host.endsWith(".ts.net") || host.endsWith(".local")) host.substringBefore('.') else uri.authority.orEmpty()
+            return if (host.endsWith(".ts.net") || host.endsWith(".local") || '.' !in host) host.substringBefore('.') else uri.authority.orEmpty()
         }
     }
 }
+
+/** A text, or null when there's none (Android's own answers "null"). */
+fun JSONObject.text(name: String): String? = if (isNull(name)) null else getString(name)
 
 /** The servers this phone knows, the one used last first. Their sessions are the web view's cookies. */
 class Servers(context: Context) {
@@ -35,25 +49,33 @@ class Servers(context: Context) {
     private val _all = MutableStateFlow(read())
     val all: StateFlow<List<Server>> = _all.asStateFlow()
 
-    /** Connected to it (again): it's the one to open from now on. */
-    fun use(server: Server) = write(listOf(server) + _all.value.filter { it.url != server.url })
+    /** Connected to it (again): it's the one to open from now on. The same one at another address makes way, and is returned. */
+    fun use(server: Server): List<Server> {
+        val known = _all.value.find { it == server && server.given == null } ?: server
+        val (same, others) = (_all.value - server).partition { it.given != null && it.given == known.given && URI(it.url).port == URI(server.url).port }
+        write(listOf(known) + others)
+        return same
+    }
 
-    fun forget(server: Server) = write(_all.value.filter { it.url != server.url })
+    fun forget(server: Server) = write(_all.value - server)
+
+    /** What it's called now. */
+    fun name(server: Server) = write(_all.value.map { if (it == server) server else it })
 
     private fun write(servers: List<Server>) {
         _all.value = servers
         val list = JSONArray()
-        for (s in servers) list.put(JSONObject().put("url", s.url).put("personal", s.personal))
+        for (s in servers) list.put(JSONObject().put("url", s.url).put("personal", s.personal).putOpt("name", s.given))
         saved.edit().putString("all", list.toString()).apply()
     }
 
     private fun read(): List<Server> {
         val list = JSONArray(saved.getString("all", null) ?: return emptyList())
-        return List(list.length()) { i -> list.getJSONObject(i).let { Server(it.getString("url"), it.getBoolean("personal")) } }
+        return List(list.length()) { i -> list.getJSONObject(i).let { Server(it.getString("url"), it.getBoolean("personal"), it.text("name")) } }
     }
 }
 
-/** Where to look for a server, best guess first, and the code that connects this phone to it. */
+/** Where to look for a server, best guess first, and the code that connects this phone to it (not every phone needs one). */
 data class Target(val origins: List<String>, val code: String?) {
     companion object {
         private const val PORT = 7777

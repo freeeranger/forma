@@ -16,6 +16,8 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <queries>
+        <!-- To say what's missing when it isn't there or off, and open it. -->
+        <package android:name="com.tailscale.ipn" />
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>

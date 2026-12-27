@@ -21,17 +21,22 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** Why connecting didn't work, in words for whoever is holding the phone. */
-class ConnectError(message: String) : Exception(message)
+class ConnectError(message: String, /** Turning on Tailscale may be all it takes. */ val tailscale: Boolean = false) : Exception(message)
+
+/** [server] is there, but doesn't know whose phone this is: it wants a code. */
+class NeedsCode(val server: Server) : Exception()
 
 /** Finding a server and connecting this phone to it (packages/server/src/hosted/pairing.ts). */
 object Connect {
-    /** Look for the server at [target] and connect to it with the code. The session ends up in the web view's cookies. */
+    /**
+     * Look for the server at [target] and connect to it. On your own Tailscale network the server knows the phone is
+     * yours; anywhere else it wants the code. The session ends up in the web view's cookies.
+     */
     suspend fun connect(context: Context, target: Target): Server {
-        val server = find(target.origins)
+        val server = find(context, target.origins)
         // A team's server asks who you are itself, on its own page.
         if (!server.personal) return server
-        val code = target.code ?: fail("Enter the code too. The server makes one with forma pair.")
-        val cookies = pair(server, code, phoneName(context))
+        val cookies = pair(server, target.code, phoneName(context))
         val jar = CookieManager.getInstance()
         for (cookie in cookies) withContext(Dispatchers.Main) { suspendCancellableCoroutine { done -> jar.setCookie(server.url, cookie) { done.resume(Unit) } } }
         withContext(Dispatchers.IO) { jar.flush() }
@@ -42,27 +47,47 @@ object Connect {
     fun phoneName(context: Context): String =
         Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
 
-    private suspend fun find(origins: List<String>): Server = withContext(Dispatchers.IO) {
+    private suspend fun find(context: Context, origins: List<String>): Server = withContext(Dispatchers.IO) {
         var first: Exception? = null
-        for (origin in origins) {
+        for (origin in origins + full(origins, Tailscale.domains(context))) {
             try {
                 return@withContext look(origin)
             } catch (e: ConnectError) {
                 throw e
             } catch (e: Exception) {
                 first = first ?: e
+                // Nothing there at all: another port won't answer either.
+                if (e is SocketTimeoutException) break
             }
         }
         val host = URI(origins.first()).host
+        val missing = first is UnknownHostException
+        // Off, Tailscale's names and numbers lead nowhere. A name alone may be one of them.
+        if ((missing || first is IOException) && !Tailscale.on(context) && (Tailscale.has(host) || missing && '.' !in host)) {
+            throw ConnectError(
+                when {
+                    Tailscale.installed(context) -> "Tailscale is off on this phone. Turn it on, and Forma connects to $host by itself."
+                    Tailscale.has(host) -> "This phone needs Tailscale to reach $host."
+                    else -> "Can't find $host. If that computer uses Tailscale, this phone needs it too."
+                },
+                tailscale = true,
+            )
+        }
         fail(
             when (first) {
-                is UnknownHostException -> if (host.endsWith(".ts.net")) "Can't find $host. Is Tailscale on, on this phone?" else "Can't find $host."
+                is UnknownHostException -> "Can't find $host. Is the name right?"
                 is ConnectException, is SocketTimeoutException -> "$host doesn't answer. Is Forma running there, and is this phone on the same network?"
                 is SSLException -> "Can't make a secure connection to $host."
-                is JSONException -> "That's not a Forma server."
+                is JSONException -> "$host isn't a Forma server."
                 else -> "Can't reach $host."
             },
         )
+    }
+
+    /** A computer's name with the network's behind it: not every phone looks for that itself. */
+    fun full(origins: List<String>, domains: List<String>): List<String> = domains.flatMap { domain ->
+        origins.map(::URI).filter { it.scheme == "http" && it.host.none { c -> c == '.' || c == ':' } }
+            .map { "http://${it.host}.$domain${if (it.port == -1) "" else ":${it.port}"}" }
     }
 
     /** What's at this address, as the editor asks it (GET /api/info). */
@@ -79,18 +104,19 @@ object Connect {
             if (info.getString("mode") != "hosted") fail("That's a design open on a computer. The app needs a server: forma serve --personal.")
             val url = origin(info.getString("publicUrl"))
             if (local(url) && !local(origin)) fail("This server only answers on its own computer. Start it with --tailscale to use it from a phone.")
-            return Server(url, personal = !info.isNull("personal"))
+            val personal = info.optJSONObject("personal")
+            return Server(url, personal != null, personal?.optJSONObject("tailscale")?.text("name"))
         } finally {
             connection.disconnect()
         }
     }
 
-    private suspend fun pair(server: Server, code: String, phone: String): List<String> = withContext(Dispatchers.IO) {
+    private suspend fun pair(server: Server, code: String?, phone: String): List<String> = withContext(Dispatchers.IO) {
         val connection = try {
             open("${server.url}/pair").apply {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-                outputStream.use { it.write("code=${encode(code)}&device=${encode(phone)}".toByteArray()) }
+                outputStream.use { it.write("code=${encode(code.orEmpty())}&device=${encode(phone)}".toByteArray()) }
                 responseCode
             }
         } catch (_: IOException) {
@@ -99,7 +125,7 @@ object Connect {
         try {
             when (connection.responseCode) {
                 302, 303 -> connection.headerFields.filterKeys { it.equals("Set-Cookie", ignoreCase = true) }.values.flatten()
-                401 -> fail("That code doesn't work. Codes work once, for 10 minutes.")
+                401 -> if (code == null) throw NeedsCode(server) else fail("That code doesn't work. Codes work once, for 10 minutes.")
                 429 -> fail("Too many tries. Wait a few minutes.")
                 else -> fail("${server.name} couldn't connect this phone (${connection.responseCode}).")
             }
@@ -108,13 +134,12 @@ object Connect {
         }
     }
 
-    /** Whether [server] is there again. */
-    suspend fun answers(server: Server): Boolean = withContext(Dispatchers.IO) {
+    /** [server] as it is now, or null when it's not there. */
+    suspend fun check(server: Server): Server? = withContext(Dispatchers.IO) {
         try {
             look(server.url)
-            true
         } catch (_: Exception) {
-            false
+            null
         }
     }
 

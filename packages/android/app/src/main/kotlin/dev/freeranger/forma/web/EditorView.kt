@@ -111,7 +111,7 @@ class EditorView(private val activity: MainActivity, val server: Server, dark: B
 
     /** What the page knows before its first script: that it's in the app, and where the system's bars are. */
     private fun introduce(dark: Boolean) {
-        val can = JSONArray().put("share").put("save")
+        val can = JSONArray().put("share").put("save").put("paste")
         if (activity.canDictate) can.put("dictate")
         if (activity.canUpdate) can.put("updates")
         val info = JSONObject().put("version", BuildConfig.VERSION_NAME).put("device", activity.phoneName).put("dark", dark).put("can", can)

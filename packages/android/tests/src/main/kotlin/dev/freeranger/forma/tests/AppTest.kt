@@ -65,15 +65,15 @@ class AppTest : OnPhone() {
 
     @Test
     fun b_connectByAddress() {
-        tap("Enter an address")
         field(0).text = address
-        field(1).text = "ABCD-2345"
         shot("03-address")
         tap("Connect")
+        // The server isn't on Tailscale here, so it can't know the phone: it wants a code. That goes in by itself.
+        see("Enter the code")
+        field(0).text = "ABCD-2345"
         see(Pattern.compile("That code doesn't work.*"))
         shot("04-wrong-code")
-        field(1).text = ask("code").lowercase()
-        tap("Connect")
+        field(0).text = ask("code").lowercase()
         see("Designs", 40_000)
         pause(1_500)
         shot("05-designs")
@@ -92,12 +92,18 @@ class AppTest : OnPhone() {
     @Test
     fun d_scan() {
         tap(Pattern.compile("Connected to .*Switch server"))
+        tap("Add server")
+        shot("07-add")
         tap("Scan code")
         allow("While using the app")
         see(Pattern.compile("Point it at the code.*|The camera can't be used.*"))
         pause(2_500)
         shot("07-scan")
         phone.pressBack()
+        see("Add server")
+        // The keyboard goes first.
+        phone.pressBack()
+        if (!phone.wait(Until.hasObject(By.text("Servers")), 2_000)) phone.pressBack()
         see("Servers")
         phone.pressBack()
         see("Designs")
@@ -245,10 +251,11 @@ class AppTest : OnPhone() {
         assumeTrue(arguments.getString("camera") != null)
         ask("show")
         tap(Pattern.compile("Connected to .*Switch server"))
+        tap("Add server")
         tap("Scan code")
         // It's this server again: the app opens it, and the camera goes away.
-        if (!phone.wait(Until.gone(By.text("Enter an address")), 30_000)) shot("missing-scan")
-        assertTrue("the code was read", phone.wait(Until.gone(By.text("Enter an address")), 1_000))
+        if (!phone.wait(Until.gone(By.text("Type the name instead")), 30_000)) shot("missing-scan")
+        assertTrue("the code was read", phone.wait(Until.gone(By.text("Type the name instead")), 1_000))
         see("Designs", 60_000)
         pause(1_000)
         shot("25-scanned")

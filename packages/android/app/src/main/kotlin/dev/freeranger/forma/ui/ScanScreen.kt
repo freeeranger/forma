@@ -83,10 +83,10 @@ fun ScanScreen(problem: String?, busy: Boolean, onBack: () -> Unit, onType: () -
         allowed -> Camera(problem, busy, onBack, onType, onFound)
         refused -> Page {
             Bar("Scan code", onBack)
-            Text("Forma needs the camera to read the code on your server's screen. You can also type it in.", Modifier.weight(1f), color = LocalColors.current.muted)
+            Text("Forma needs the camera to read the code on your server's screen. You can also type that computer's name.", Modifier.weight(1f), color = LocalColors.current.muted)
             Button("Open app settings", { context.startActivity(appSettings(context)) }, Modifier.fillMaxWidth())
             Spacer(Modifier.height(10.dp))
-            Button("Enter an address", onType, Modifier.fillMaxWidth(), Look.Secondary)
+            Button("Type the name instead", onType, Modifier.fillMaxWidth(), Look.Secondary)
             Spacer(Modifier.height(16.dp))
         }
         // Android's own question is up.
@@ -166,7 +166,7 @@ private fun Camera(problem: String?, busy: Boolean, onBack: () -> Unit, onType: 
                 )
             }
             Spacer(Modifier.height(20.dp))
-            Button("Enter an address", onType, Modifier.fillMaxWidth(), Look.Glass)
+            Button("Type the name instead", onType, Modifier.fillMaxWidth(), Look.Glass)
             Spacer(Modifier.height(16.dp))
         }
     }

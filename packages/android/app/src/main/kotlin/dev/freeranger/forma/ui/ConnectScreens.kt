@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -35,7 +36,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -57,6 +58,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import dev.freeranger.forma.Server
+import dev.freeranger.forma.Tailscale
+import dev.freeranger.forma.Target
 import dev.freeranger.forma.web.Trouble
 
 /** A screen of the app's own: the background, clear of the bars and the keyboard, no wider than it reads well. */
@@ -73,16 +76,66 @@ fun Cover() {
     Box(Modifier.fillMaxSize().background(LocalColors.current.background), Alignment.Center) { Mark(72.dp) }
 }
 
+/** What to do about a problem, when it's something else than trying again. */
+class Help(val label: String, val go: () -> Unit)
+
+/** How the connecting goes. */
+class Attempt(val busy: Boolean, val problem: String?, val help: Help?)
+
 @Composable
-private fun Problem(text: String?) {
-    if (text == null) return
-    Text(text, Modifier.padding(bottom = 16.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = LocalColors.current.dangerText)
+private fun Problem(attempt: Attempt) {
+    if (attempt.problem == null) return
+    // With something to do about it, it's a step on the way.
+    val color = if (attempt.help == null) LocalColors.current.dangerText else LocalColors.current.muted
+    Text(attempt.problem, Modifier.padding(bottom = 16.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = color)
+}
+
+/** What scrolls on a page. With the keyboard up, or a problem, its end stays in view: that's where the button to press is. */
+@Composable
+private fun ColumnScope.Scroll(attempt: Attempt, arrangement: Arrangement.Vertical = Arrangement.Top, content: @Composable ColumnScope.() -> Unit) {
+    val scroll = rememberScrollState()
+    val end = WindowInsets.ime.getBottom(LocalDensity.current) > 0 || attempt.problem != null
+    LaunchedEffect(end, scroll.maxValue) { if (end) scroll.scrollTo(scroll.maxValue) }
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll), arrangement, content = content)
+}
+
+/** Where the server is: a computer's name is enough. Or its code, to scan. */
+@Composable
+private fun Where(name: TextFieldValue, onName: (TextFieldValue) -> Unit, attempt: Attempt, onConnect: () -> Unit, onScan: () -> Unit, modifier: Modifier = Modifier) {
+    val ready = !attempt.busy && name.text.isNotBlank()
+    Field(
+        "Computer name or address",
+        name,
+        onName,
+        "studio",
+        modifier,
+        KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+        KeyboardActions(onGo = { if (ready) onConnect() }),
+    )
+    Spacer(Modifier.height(16.dp))
+    Problem(attempt)
+    if (attempt.help != null) {
+        Button(attempt.help.label, attempt.help.go, Modifier.fillMaxWidth())
+    } else {
+        Button(if (attempt.busy) "Connecting…" else "Connect", onConnect, Modifier.fillMaxWidth(), enabled = ready)
+    }
+    Spacer(Modifier.height(10.dp))
+    Button("Scan code", onScan, Modifier.fillMaxWidth(), Look.Secondary, icon = Icons.Scan, enabled = !attempt.busy)
+    Spacer(Modifier.height(16.dp))
 }
 
 /** The first time: what this needs, and the way in. */
 @Composable
-fun Welcome(notice: String?, problem: String?, busy: Boolean, onScan: () -> Unit, onType: () -> Unit, foot: @Composable () -> Unit) = Page {
-    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+fun Welcome(
+    notice: String?,
+    name: TextFieldValue,
+    onName: (TextFieldValue) -> Unit,
+    attempt: Attempt,
+    onConnect: () -> Unit,
+    onScan: () -> Unit,
+    foot: @Composable () -> Unit,
+) = Page {
+    Scroll(attempt, Arrangement.Center) {
         Spacer(Modifier.height(24.dp))
         Mark(56.dp)
         Spacer(Modifier.height(28.dp))
@@ -91,14 +144,13 @@ fun Welcome(notice: String?, problem: String?, busy: Boolean, onScan: () -> Unit
         if (notice != null) {
             Text(notice, color = LocalColors.current.muted)
         } else {
-            Text("Your designs and the AI stay on your own computer. Start Forma there, then scan the code it shows.", color = LocalColors.current.muted)
+            Text("Your designs and the AI stay on your own computer. Start Forma there, then type that computer's name here.", color = LocalColors.current.muted)
             Spacer(Modifier.height(16.dp))
             Command("forma serve --personal --tailscale")
         }
         Spacer(Modifier.height(24.dp))
+        Where(name, onName, attempt, onConnect, onScan)
     }
-    Problem(problem)
-    Ways(busy, onScan, onType)
     foot()
 }
 
@@ -111,12 +163,52 @@ private fun Command(text: String) = SelectionContainer {
     )
 }
 
+/** Another server. */
 @Composable
-private fun Ways(busy: Boolean, onScan: () -> Unit, onType: () -> Unit) {
-    Button(if (busy) "Connecting…" else "Scan code", onScan, Modifier.fillMaxWidth(), icon = Icons.Scan.takeIf { !busy }, enabled = !busy)
-    Spacer(Modifier.height(10.dp))
-    Button("Enter an address", onType, Modifier.fillMaxWidth(), Look.Secondary, enabled = !busy)
-    Spacer(Modifier.height(12.dp))
+fun AddScreen(name: TextFieldValue, onName: (TextFieldValue) -> Unit, attempt: Attempt, onBack: () -> Unit, onConnect: () -> Unit, onScan: () -> Unit) {
+    val field = remember { FocusRequester() }
+    LaunchedEffect(Unit) { field.requestFocus() }
+    Page {
+        Bar("Add server", onBack)
+        Scroll(attempt) { Where(name, onName, attempt, onConnect, onScan, Modifier.focusRequester(field)) }
+    }
+}
+
+/** [server] doesn't know whose phone this is. */
+@Composable
+fun CodeScreen(server: Server, attempt: Attempt, onBack: () -> Unit, onCode: (String) -> Unit) {
+    var code by remember { mutableStateOf(TextFieldValue()) }
+    val field = remember { FocusRequester() }
+    val given = Target.code(code.text)
+    val ready = !attempt.busy && given != null
+    val go = { if (ready) onCode(given) }
+    LaunchedEffect(Unit) { field.requestFocus() }
+    // Nothing is left to do once it's all there.
+    LaunchedEffect(given) { go() }
+    Page {
+        Bar("Enter the code", onBack)
+        Scroll(attempt) {
+            Text(
+                "To let this phone in, ${server.name} wants a code. Run “forma pair” there, or open Settings › Devices where you're already connected.",
+                color = LocalColors.current.muted,
+            )
+            Spacer(Modifier.height(20.dp))
+            Field(
+                "Code",
+                code,
+                { code = it.copy(text = it.text.uppercase()) },
+                "ABCD-EFGH",
+                Modifier.focusRequester(field),
+                KeyboardOptions(KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
+                KeyboardActions(onGo = { go() }),
+                mono = true,
+            )
+            Spacer(Modifier.height(16.dp))
+            Problem(attempt)
+            Button(if (attempt.busy) "Connecting…" else "Connect", go, Modifier.fillMaxWidth(), enabled = ready)
+            Spacer(Modifier.height(16.dp))
+        }
+    }
 }
 
 /** The version, or what there is to say about a newer one: here too, as Settings needs a server. */
@@ -135,13 +227,10 @@ fun ServersScreen(
     /** The one the app is on. */
     current: Server?,
     notice: String?,
-    problem: String?,
-    busy: Boolean,
     onBack: (() -> Unit)?,
     onOpen: (Server) -> Unit,
     onForget: (Server) -> Unit,
-    onScan: () -> Unit,
-    onType: () -> Unit,
+    onAdd: () -> Unit,
     foot: @Composable () -> Unit,
 ) {
     var asking by remember { mutableStateOf<Server?>(null) }
@@ -152,14 +241,14 @@ fun ServersScreen(
             for (server in servers) ServerRow(server, server == current, { onOpen(server) }, { asking = server })
         }
         Spacer(Modifier.height(12.dp))
-        Problem(problem)
-        Ways(busy, onScan, onType)
+        Button("Add server", onAdd, Modifier.fillMaxWidth())
+        Spacer(Modifier.height(12.dp))
         foot()
     }
     asking?.let { server ->
         Ask(
             title = "Remove “${server.name}”?",
-            text = if (server.personal) "Its designs stay on the server. This phone needs a new code to come back." else "Its designs stay on the server.",
+            text = "Its designs stay on the server.",
             confirm = "Remove",
             onConfirm = {
                 asking = null
@@ -213,54 +302,24 @@ fun Bar(title: String, onBack: (() -> Unit)?) {
     }
 }
 
-@Composable
-fun AddressScreen(problem: String?, busy: Boolean, onBack: () -> Unit, onConnect: (address: String, code: String) -> Unit) {
-    var address by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
-    var code by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
-    val first = remember { FocusRequester() }
-    val ready = !busy && address.text.isNotBlank()
-    val go = { if (ready) onConnect(address.text, code.text) }
-    LaunchedEffect(Unit) { first.requestFocus() }
-    Page {
-        Bar("Enter an address", onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Field(
-                "Address",
-                address,
-                { address = it },
-                "studio.tail1234.ts.net",
-                Modifier.focusRequester(first),
-                KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
-            )
-            Spacer(Modifier.height(16.dp))
-            Field(
-                "Code",
-                code,
-                { code = it.copy(text = it.text.uppercase()) },
-                "ABCD-EFGH",
-                keyboard = KeyboardOptions(KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
-                actions = KeyboardActions(onGo = { go() }),
-                mono = true,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text("Settings › Devices shows a code, and so does forma pair on the server.", style = Type.small, color = LocalColors.current.muted)
-            Spacer(Modifier.height(20.dp))
-            Problem(problem)
-            Button(if (busy) "Connecting…" else "Connect", go, Modifier.fillMaxWidth(), enabled = ready)
-            Spacer(Modifier.height(16.dp))
-        }
-    }
-}
-
 /** The server's page didn't come. */
 @Composable
-fun TroubleScreen(server: Server, trouble: Trouble, busy: Boolean, onRetry: () -> Unit, onServers: () -> Unit, foot: @Composable () -> Unit) = Page {
+fun TroubleScreen(
+    server: Server,
+    trouble: Trouble,
+    busy: Boolean,
+    /** Tailscale is off on this phone, and the server is on it. */
+    tailscale: Help?,
+    onRetry: () -> Unit,
+    onServers: () -> Unit,
+    foot: @Composable () -> Unit,
+) = Page {
     val (title, text) = when (trouble) {
         Trouble.Unreachable -> "Can't reach ${server.name}" to
-            if (server.address.substringBefore(':').endsWith(".ts.net")) {
-                "Check that Tailscale is on, on this phone and on the server, and that the server is running."
-            } else {
-                "Check that the server is running, and that this phone is on the same network."
+            when {
+                tailscale != null -> "Tailscale is off on this phone. Forma connects by itself once it's on."
+                Tailscale.has(server.host) -> "Check that ${server.name} is on and connected to Tailscale, and that Forma is running there."
+                else -> "Check that the server is running, and that this phone is on the same network."
             }
         Trouble.NotRunning -> "Forma isn't running on ${server.name}" to "The computer answers, but Forma on it doesn't. Start it there."
         Trouble.Insecure -> "The connection to ${server.name} isn't secure" to "The certificate it shows isn't valid, so the app won't open it."
@@ -272,7 +331,11 @@ fun TroubleScreen(server: Server, trouble: Trouble, busy: Boolean, onRetry: () -
         Spacer(Modifier.height(8.dp))
         Text(text, color = LocalColors.current.muted)
     }
-    Button(if (busy) "Connecting…" else "Try again", onRetry, Modifier.fillMaxWidth(), enabled = !busy)
+    if (tailscale != null) {
+        Button(tailscale.label, tailscale.go, Modifier.fillMaxWidth())
+    } else {
+        Button(if (busy) "Connecting…" else "Try again", onRetry, Modifier.fillMaxWidth(), enabled = !busy)
+    }
     Spacer(Modifier.height(10.dp))
     Button("Servers", onServers, Modifier.fillMaxWidth(), Look.Secondary)
     Spacer(Modifier.height(12.dp))

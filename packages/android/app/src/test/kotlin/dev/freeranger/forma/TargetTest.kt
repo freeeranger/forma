@@ -1,7 +1,9 @@
 package dev.freeranger.forma
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TargetTest {
@@ -16,6 +18,7 @@ class TargetTest {
     fun `a browser hands the link over`() {
         val target = Target.parse("forma://pair?link=https%3A%2F%2Fstudio.tail1234.ts.net%2Fpair%2F7KQFM2XA")
         assertEquals(Target(listOf("https://studio.tail1234.ts.net"), "7KQFM2XA"), target)
+        assertEquals(Target(listOf("http://studio:7777"), null), Target.parse("forma://pair?link=http%3A%2F%2Fstudio%3A7777%2Fpair"))
         assertNull(Target.parse("forma://pair"))
         assertNull(Target.parse("forma://pair?link=%"))
         assertNull(Target.parse("forma://pair?link=forma%3A%2F%2Fpair%3Flink%3Dx"))
@@ -55,7 +58,23 @@ class TargetTest {
     fun `a server is called by its machine on a private network`() {
         assertEquals("studio", Server.nameOf("https://studio.tail1234.ts.net"))
         assertEquals("studio", Server.nameOf("http://studio.local:7777"))
+        assertEquals("studio", Server.nameOf("http://studio:7777"))
         assertEquals("forma.example.com", Server.nameOf("https://forma.example.com"))
         assertEquals("192.168.1.5:7777", Server.nameOf("http://192.168.1.5:7777"))
+    }
+
+    @Test
+    fun `a computer's name is looked for on the phone's network too`() {
+        val origins = Target.parse("Oracle")!!.origins
+        assertEquals(listOf("http://oracle:7777", "https://oracle"), origins)
+        assertEquals(listOf("http://oracle.tail1234.ts.net:7777"), Connect.full(origins, listOf("tail1234.ts.net")))
+        assertEquals(listOf("http://oracle.lan"), Connect.full(listOf("http://oracle"), listOf("lan")))
+        for (whole in listOf("studio.tail1234.ts.net", "100.64.0.1", "[fd7a::1]")) assertEquals(emptyList<String>(), Connect.full(Target.parse(whole)!!.origins, listOf("lan")))
+    }
+
+    @Test
+    fun `what's on Tailscale is told by its address`() {
+        for (host in listOf("studio.tail1234.ts.net", "100.64.0.1", "100.127.255.254")) assertTrue(host, Tailscale.has(host))
+        for (host in listOf("studio", "studio.local", "100.128.0.1", "192.168.1.5", "100.64.0", "example.com")) assertFalse(host, Tailscale.has(host))
     }
 }
