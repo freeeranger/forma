@@ -1,6 +1,7 @@
 /**
  * Connecting devices to a personal server (`forma serve --personal`). There's no password: a short code,
- * made on the server's own machine or on a device that's already connected, signs one new device in.
+ * made on the server's own machine or on a device that's already connected, signs one new device in. (On the owner's
+ * Tailscale network their own devices don't even need that: see tailscale.ts.)
  *
  * Codes are kept (hashed) in data/pairing.json, read on every use, so `forma pair` can make one while the
  * server runs. Each works once and for ten minutes; attempts are rate limited (hosted/server.ts).
@@ -68,7 +69,7 @@ export const showCode = (code: string) => {
 };
 
 /** The link that connects a device: short, since it's a QR code too, and sometimes typed. */
-export const pairUrl = (publicUrl: string, code: string) => `${publicUrl.replace(/\/+$/, "")}/pair/${normal(code)}`;
+export const pairUrl = (publicUrl: string, code: string) => `${publicUrl.replace(/\/+$/, "")}/pair${code && `/${normal(code)}`}`;
 
 /** Where a personal server keeps its designs when --data isn't given. */
 export const personalDataDir = () => join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"), "forma");

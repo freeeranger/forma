@@ -49,12 +49,17 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   return data as T;
 }
 
+/** One person's own server (forma serve --personal): their devices, and the Claude Code on that machine. */
+export type Personal = {
+  fullAccess: boolean;
+  /** On their Tailscale network: the machine's name there, and whether their own devices connect without a code. */
+  tailscale: { name: string; open: boolean } | null;
+};
 export type ServerInfo =
   | { mode: "local"; name: string; mcpUrl: string; user: { id: string; name: string; color: string }; features: Features }
   | {
       mode: "hosted";
-      /** One person's own server (forma serve --personal): their devices, and the Claude Code on that machine. */
-      personal: { fullAccess: boolean } | null;
+      personal: Personal | null;
       publicUrl: string;
       mcpUrl: string;
       allowSignup: boolean;

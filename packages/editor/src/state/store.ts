@@ -1,7 +1,7 @@
 import type { ChatSummary, OverrideKey } from "@forma/core";
 import type { SnapDraw } from "../canvas/snapping";
 import { create } from "zustand";
-import type { Features } from "../lib/api";
+import type { Features, Personal } from "../lib/api";
 
 export type Camera = { x: number; y: number; zoom: number };
 export type Tool =
@@ -133,7 +133,7 @@ type EditorState = {
   me: { client: string; user: User; role: "edit" | "view" } | null;
   features: Features;
   /** Hosted mode details (null when running locally). `personal`: one person's own server, not a team's. */
-  hosted: { publicUrl: string; personal: { fullAccess: boolean } | null; user: (User & { email: string }) | null } | null;
+  hosted: { publicUrl: string; personal: Personal | null; user: (User & { email: string }) | null } | null;
   peers: Peer[];
   agentHistory: { undo: string | null; redo: string | null };
   agentActivity: AgentActivity[];

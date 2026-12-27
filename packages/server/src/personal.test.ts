@@ -37,6 +37,7 @@ test("only the newest codes are kept, and a broken file means no codes", () => {
 
 test("the link carries the code", () => {
   assert.equal(pairUrl("https://box.example.ts.net:8443/", "ABCD-EFGH"), "https://box.example.ts.net:8443/pair/ABCDEFGH");
+  assert.equal(pairUrl("http://box:7777", ""), "http://box:7777/pair");
   assert.equal(showCode("abcdefgh"), "ABCD-EFGH");
   assert.equal(showCode("abc"), "ABC");
 });

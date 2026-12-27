@@ -21,7 +21,8 @@ const HELP = `
 
   forma serve --personal [--tailscale] [--full-access] [--data <dir>]
     Your own server: your designs and the Claude Code on this machine, from your phone and other computers.
-    Devices connect with a code instead of an account. --tailscale puts it on your Tailscale network.
+    Devices connect with a code instead of an account. --tailscale puts it on your Tailscale network, where your
+    own devices connect without one.
     --full-access lets the chat's Claude Code use files and commands on this machine, if you pick that in Settings.
 
   forma pair [--data <dir>]
@@ -86,23 +87,21 @@ async function main() {
     const { personalDataDir } = await import("./hosted/pairing");
     const data = flag("--data") ?? process.env.FORMA_DATA ?? (personal ? personalDataDir() : undefined);
     if (!data) throw new Error("forma serve needs --data <dir> (where accounts and files are stored).");
-    let publicUrl = flag("--public-url") ?? process.env.FORMA_PUBLIC_URL;
-    if (tailscale) {
-      if (publicUrl || host) throw new Error("--tailscale sets the address itself: leave out --public-url and --host.");
-      const { serveOnTailnet } = await import("./hosted/tailscale");
-      publicUrl = await serveOnTailnet(port);
-    }
+    const publicUrl = flag("--public-url") ?? process.env.FORMA_PUBLIC_URL;
+    if (tailscale && (publicUrl || host)) throw new Error("--tailscale sets the address itself: leave out --public-url and --host.");
+    const tailnet = tailscale ? await (await import("./hosted/tailscale")).joinTailnet(port) : undefined;
     const { startHosted } = await import("./hosted/server");
     await startHosted({
       dataDir: resolve(data),
       port,
       // A personal server is reached through Tailscale or a proxy on this machine, unless --host says otherwise.
-      host: host ?? (personal || tailscale ? "127.0.0.1" : "0.0.0.0"),
-      publicUrl: publicUrl ?? `http://localhost:${port}`,
+      host: tailnet && !tailnet.https ? tailnet.address : (host ?? (personal || tailscale ? "127.0.0.1" : "0.0.0.0")),
+      publicUrl: tailnet?.url ?? publicUrl ?? `http://localhost:${port}`,
       dev: bool("--dev"),
       allowSignup: !bool("--no-signup"),
       personal,
       fullAccess,
+      tailnet,
     });
     return;
   }

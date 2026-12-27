@@ -39,8 +39,10 @@ import type { FileAccess, ToolContext } from "../tools";
 import { Workspace } from "../workspace";
 import { HostedDb, newToken, verifyPassword, type FileRecord, type Role, type UserRecord } from "./db";
 import { DesignOAuth, SCOPE } from "./oauth";
+import { authRouter } from "./oauthRouter";
 import { consentPage, joinPage, loginPage, messagePage, pairPage, safeNext, signupPage } from "./pages";
 import { CODE_MINUTES, deviceName, osUserName, PairingCodes, pairUrl, showCode } from "./pairing";
+import type { Tailnet } from "./tailscale";
 import { EMPTY_THUMBNAIL, firstFrame, readFirstFrame, THUMBNAIL_CSP, thumbnailPage } from "../thumbnail";
 
 export type HostedOptions = {
@@ -54,6 +56,8 @@ export type HostedOptions = {
   personal?: boolean;
   /** Personal: let the chat's Claude Code be given full access (files, commands) in Settings. */
   fullAccess?: boolean;
+  /** Its place on the owner's Tailscale network (--tailscale). */
+  tailnet?: Tailnet;
 };
 
 const SESSION = "design_session";
@@ -159,6 +163,12 @@ export async function startHosted(opts: HostedOptions) {
   const publicUrl = opts.publicUrl.replace(/\/+$/, "");
   const base = new URL(publicUrl);
   const secure = base.protocol === "https:";
+  const { tailnet } = opts;
+  /** Where our own pages can be: on a tailnet without HTTPS, at any of the machine's names. */
+  const origins = new Set([base.origin, ...(tailnet && !tailnet.https ? tailnet.origins : [])]);
+  /** Where someone finds us: at the machine's name, or at its address for a device that can't look names up. */
+  const here = (req: Request) =>
+    tailnet && !tailnet.https && req.headers.host === `${tailnet.address}:${opts.port}` ? `http://${req.headers.host}` : publicUrl;
   // One server per data folder, for the same reason as one per design (see lock.ts).
   await acquireLock(opts.dataDir, opts.publicUrl);
   const db = await HostedDb.open(opts.dataDir);
@@ -291,13 +301,14 @@ export async function startHosted(opts: HostedOptions) {
 
   const app = express();
   app.disable("x-powered-by");
-  app.set("trust proxy", "loopback");
+  // Listening on the tailnet itself, nothing is in front that could say who's asking.
+  app.set("trust proxy", tailnet && !tailnet.https ? false : "loopback");
   app.use((req, res, next) => {
     res.set({ "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
     // Cookie-authenticated writes must come from our own pages (SameSite=Lax covers most of this; Origin covers the rest).
     const origin = req.headers.origin;
     const bearerOrOAuth = /^\/(mcp|d\/[^/]+\/mcp|token|register|revoke)$/.test(req.path);
-    if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && origin && origin !== base.origin && !bearerOrOAuth) {
+    if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && origin && !origins.has(origin) && !bearerOrOAuth) {
       return void res.status(403).json({ error: "Cross-site request refused." });
     }
     next();
@@ -305,7 +316,7 @@ export async function startHosted(opts: HostedOptions) {
 
   // OAuth authorization server + metadata for the account-level MCP endpoint.
   app.use(
-    mcpAuthRouter({
+    (owner || tailnet ? authRouter : mcpAuthRouter)({
       provider: oauth,
       issuerUrl: base,
       resourceServerUrl: new URL("/mcp", base),
@@ -371,26 +382,39 @@ export async function startHosted(opts: HostedOptions) {
 
   // Personal: a code instead of an account.
   if (owner) {
+    /**
+     * The owner's own devices are known from Tailscale and need no code. With full access they do: then a device
+     * that gets in can have the whole machine, and other programs on your devices can ask to get in too.
+     */
+    const known = async (req: Request) => {
+      if (!tailnet || opts.fullAccess) return false;
+      // Through `tailscale serve`, which says who asks, and no other proxy that may be in front.
+      if (tailnet.https && req.headers.host !== base.host) return false;
+      return tailnet.mine(req.ip?.replace(/^::ffff:/, ""));
+    };
     app.get(["/login", "/signup"], (req, res) => void res.redirect(302, `/pair?next=${encodeURIComponent(safeNext(req.query.next))}`));
     app.post(["/login", "/signup"], (_req, res) => void res.status(404).end());
-    app.get("/pair{/:code}", (req, res) => {
+    app.get("/pair{/:code}", async (req, res) => {
       const next = safeNext(req.query.next);
       if (sessionUser(req)) return void res.redirect(302, next);
       const code = req.params.code ? showCode(req.params.code) : undefined;
       // On an Android phone the link can go to the app instead. (`app=no`: it isn't there, the phone came back.)
       const android = /Android/.test(req.headers["user-agent"] ?? "") && req.query.app !== "no";
-      const app = code && android ? pairUrl(publicUrl, code) : undefined;
-      res.set("cache-control", "no-store").type("html").send(pairPage({ next, code, app }));
+      const mine = await known(req);
+      const app = android && (code || mine) ? pairUrl(here(req), code ?? "") : undefined;
+      res.set("cache-control", "no-store").type("html").send(pairPage({ next, code, app, mine }));
     });
     // A click, not just opening the link: a chat app previewing the link would use the code up.
     app.post("/pair", limiter, form, async (req, res) => {
       const next = safeNext(req.body.next);
       const code = String(req.body.code ?? "").slice(0, 20);
-      if (!pairing.redeem(code))
+      if (!pairing.redeem(code) && !(await known(req)))
         return void res
           .status(401)
           .type("html")
-          .send(pairPage({ next, code, error: `That code doesn't work. Codes work once, for ${CODE_MINUTES} minutes.` }));
+          .send(
+            pairPage({ next, code, error: code ? `That code doesn't work. Codes work once, for ${CODE_MINUTES} minutes.` : undefined }),
+          );
       // The Android app says which phone it's on; a browser only what its User-Agent tells.
       const name = String(req.body.device ?? "")
         .replace(/\s+/g, " ")
@@ -505,8 +529,11 @@ export async function startHosted(opts: HostedOptions) {
     if (owner) db.touch(cookies(req.headers.cookie)[SESSION]);
     res.json({
       mode: "hosted",
-      personal: owner ? { fullAccess: !!opts.fullAccess } : null,
-      publicUrl,
+      // `tailscale`: the machine's name there, and whether the owner's devices connect without a code.
+      personal: owner
+        ? { fullAccess: !!opts.fullAccess, tailscale: tailnet ? { name: tailnet.name, open: !opts.fullAccess } : null }
+        : null,
+      publicUrl: here(req),
       mcpUrl: `${publicUrl}/mcp`,
       user: user ? { ...toUser(user), email: user.email } : null,
       allowSignup,
@@ -631,9 +658,9 @@ export async function startHosted(opts: HostedOptions) {
     // Settings can be open with no design open (the dashboard).
     api.get("/chat/claude-code", requireUser, async (req, res) => void res.json(await claudeCodeStatus(req.query.fresh === "1")));
     api.get("/devices", requireUser, (req, res) => void res.json({ devices: db.devices(cookies(req.headers.cookie)[SESSION]) }));
-    api.post("/devices/code", requireUser, (_req, res) => {
+    api.post("/devices/code", requireUser, (req, res) => {
       const code = pairing.create();
-      const url = pairUrl(publicUrl, code);
+      const url = pairUrl(here(req), code);
       res.json({ code, url, qr: renderSVG(url, { border: 2 }), minutes: CODE_MINUTES });
     });
     api.delete("/devices/:id", requireUser, async (req, res) => {
@@ -738,7 +765,7 @@ export async function startHosted(opts: HostedOptions) {
       const file = m ? db.file(m[1]) : undefined;
       const origin = req.headers.origin;
       const access = file ? accessTo(req, file) : null;
-      if (!file || !access || (origin && origin !== base.origin && !opts.dev)) return void socket.destroy();
+      if (!file || !access || (origin && !origins.has(origin) && !opts.dev)) return void socket.destroy();
       const ws = await pool.get(file.id);
       const recheck = () => {
         const f = db.file(file.id);
@@ -755,6 +782,15 @@ export async function startHosted(opts: HostedOptions) {
     server.once("error", reject);
     server.listen(opts.port, opts.host, () => resolveListen());
   });
+  // With HTTPS on, the machine's plain address still says where to go: it's what you'd type.
+  if (tailnet?.https) {
+    const plain = createServer((req, res) => {
+      if (/^\/api\/info(\?|$)/.test(req.url ?? "")) return void app(req, res);
+      res.writeHead(302, { location: `${publicUrl}${req.url ?? "/"}` }).end();
+    });
+    plain.on("error", (e) => console.error(`[design] ${tailnet.address}:${opts.port} isn't available: ${e.message}`));
+    plain.listen(opts.port, tailnet.address);
+  }
   if (owner) printPersonal(opts, publicUrl, db.devices(undefined).length ? null : pairing.create());
   else
     console.log(`
@@ -777,19 +813,23 @@ export async function startHosted(opts: HostedOptions) {
 
 /** What `forma serve --personal` says once it's up; with no device connected yet, how to connect the first. */
 function printPersonal(opts: HostedOptions, publicUrl: string, code: string | null) {
+  const { tailnet } = opts;
   console.log(`
   Forma, just for you
   Open      ${publicUrl}
   Designs   ${join(opts.dataDir, "files")}`);
+  if (tailnet?.why) console.log(`\n  Over plain http, which Tailscale encrypts. For https, ${tailnet.why}.`);
   if (code) printPairing(publicUrl, code);
+  else if (tailnet) console.log(`\n  Connect another device: open the Forma app there and type ${tailnet.name}, or go to ${publicUrl}\n`);
   else console.log("\n  Connect another device: forma pair\n");
 }
 
 /** A code for one new device, with its link as a QR code to scan. */
 export function printPairing(publicUrl: string, code: string) {
   const url = pairUrl(publicUrl, code);
+  const { hostname } = new URL(publicUrl);
   // "localhost" on a phone is the phone: a QR code would lead nowhere.
-  if (["localhost", "127.0.0.1"].includes(new URL(publicUrl).hostname))
+  if (["localhost", "127.0.0.1"].includes(hostname))
     return console.log(`
   Open this to connect a browser on this computer. It works once, for ${CODE_MINUTES} minutes.
 
@@ -799,12 +839,13 @@ export function printPairing(publicUrl: string, code: string) {
   Other devices can't reach this address: start with --tailscale, or --public-url and your own proxy.
 `);
   const qr = renderUnicodeCompact(url, { border: 2 }).replace(/^/gm, "  ");
+  const typed = hostname.endsWith(".ts.net") ? ` and type ${hostname.split(".")[0]}` : "";
   console.log(`
-  Scan this to connect your phone, or open the link. It works once, for ${CODE_MINUTES} minutes.
+  To connect your phone, open the Forma app there${typed}${typed ? ", or" : " and"} scan this:
 
 ${qr}
 
   Link      ${url}
-  Code      ${code}
+  Code      ${code}   (works once, for ${CODE_MINUTES} minutes)
 `);
 }

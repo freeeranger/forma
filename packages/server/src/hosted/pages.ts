@@ -114,23 +114,31 @@ ${opts.allowSignup ? `<p class="alt">New here? <a href="/signup?next=${encodeURI
   );
 }
 
-/** A personal server: a code signs this device in (hosted/pairing.ts). The code comes filled in from a link or QR code. */
-export function pairPage(opts: { next: string; code?: string; error?: string; app?: string }): string {
+/**
+ * A personal server: a code signs this device in (hosted/pairing.ts), filled in from a link or QR code. `mine`: Tailscale
+ * says it's the owner's device, so one press does.
+ */
+export function pairPage(opts: { next: string; code?: string; error?: string; app?: string; mine?: boolean }): string {
   // `app`: the link, for the Android app (packages/android); without the app the phone comes back here.
   const q = (s: string) => encodeURIComponent(s);
   const open =
     opts.app &&
     `intent://pair?link=${q(opts.app)}#Intent;scheme=forma;package=dev.freeranger.forma;S.browser_fallback_url=${q(`${opts.app}?app=no`)};end`;
+  const ready = opts.mine || (opts.code && !opts.error);
   return page(
     "Connect this device",
-    `${head("Connect this device", opts.code && !opts.error ? "It gets your designs and the AI on your server." : "Enter the code your Forma server shows.")}
+    `${head("Connect this device", ready ? "It gets your designs and the AI on your server." : "Enter the code your Forma server shows.")}
 ${error(opts.error)}
 <form method="post" action="/pair">
 <input type="hidden" name="next" value="${esc(opts.next)}">
-<label>Code<input class="code" name="code" required maxlength="20" placeholder="ABCD-EFGH" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" value="${esc(opts.code ?? "")}"${opts.code && !opts.error ? "" : " autofocus"}${invalid(opts.error)}></label>
+${
+  opts.mine
+    ? `<input type="hidden" name="code" value="${esc(opts.code ?? "")}">`
+    : `<label>Code<input class="code" name="code" required maxlength="20" placeholder="ABCD-EFGH" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" value="${esc(opts.code ?? "")}"${ready ? "" : " autofocus"}${invalid(opts.error)}></label>`
+}
 <button>Connect</button></form>
 ${open ? `<a class="button" href="${esc(open)}">Open in the app</a>` : ""}
-<p class="alt">No code? Run <code>forma pair</code> on the server, or open Settings › Devices where you're already connected.</p>`,
+${opts.mine ? "" : `<p class="alt">No code? Run <code>forma pair</code> on the server, or open Settings › Devices where you're already connected.</p>`}`,
   );
 }
 

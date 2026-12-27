@@ -4,6 +4,7 @@ import { CircleAlert, Plus } from "@/ui/icons";
 import { Button } from "@/ui/button";
 import { api } from "../lib/api";
 import { app } from "../lib/app";
+import { useEditor } from "../state/store";
 import { relativeDate } from "../panels/chat/elements/history";
 import { confirmDialog } from "./ask";
 import { FormError } from "./Dialog";
@@ -17,7 +18,10 @@ const fetchDevices = () => api<{ devices: Device[] }>("/api/devices", { global: 
 /** An address that means "this computer", wherever it's opened. */
 const onlyHere = (url: string) => ["localhost", "127.0.0.1"].includes(new URL(url).hostname);
 
+const useTailscale = () => useEditor((s) => s.hosted?.personal?.tailscale);
+
 export function DevicesPage() {
+  const tailscale = useTailscale();
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
@@ -29,7 +33,9 @@ export function DevicesPage() {
   const remove = async (d: Device) => {
     const ok = await confirmDialog({
       title: `Remove “${d.name}”?`,
-      message: "It's disconnected right away and needs a new code to come back.",
+      message: tailscale?.open
+        ? "It's disconnected right away. A lost device should leave your Tailscale network too, or it can connect again."
+        : "It's disconnected right away and needs a new code to come back.",
       confirm: "Remove",
       danger: true,
     });
@@ -119,6 +125,7 @@ export function DevicesPage() {
 
 /** The code, until it has let a device in or run out. */
 function AddDevice({ known, onConnected }: { known: Device[]; onConnected: (all: Device[], added: Device) => void }) {
+  const tailscale = useTailscale();
   const [pair, setPair] = useState<PairCode | null>(null);
   const [expired, setExpired] = useState(false);
   const [error, setError] = useState("");
@@ -180,7 +187,16 @@ function AddDevice({ known, onConnected }: { known: Device[]; onConnected: (all:
         <div className="size-40 flex-none rounded-lg bg-muted max-sm:size-52 max-sm:self-center" aria-hidden />
       )}
       <div className="flex min-w-0 flex-1 flex-col gap-3">
-        <p className="m-0 text-sm">Scan this with your phone, or open the link on another device.</p>
+        <p className="m-0 text-sm">
+          {tailscale ? (
+            <>
+              Open the Forma app on your phone and type <strong className="font-semibold">{tailscale.name}</strong>, or scan this. On a
+              computer, open the link.
+            </>
+          ) : (
+            "Scan this with your phone, or open the link on another device."
+          )}
+        </p>
         <CopyField code={pair?.url ?? " "} lang="text" label="the link" />
         <p className="m-0 text-xs text-muted-foreground">
           {pair && (

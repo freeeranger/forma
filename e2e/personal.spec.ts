@@ -265,7 +265,7 @@ test("personal server: full access is chosen at start", async ({ browser }) => {
   }
 });
 
-test("personal server: --tailscale", async () => {
+test("personal server: --tailscale", async ({ browser, out }) => {
   const dir = scratchDir("forma-e2e-tailscale");
   const bin = join(dir, "tailscale");
   const state = join(dir, "state.json");
@@ -278,6 +278,11 @@ const fs = require("node:fs");
 const args = process.argv.slice(2);
 const s = JSON.parse(fs.readFileSync(${JSON.stringify(state)}, "utf8"));
 if (args[0] === "status") console.log(JSON.stringify(s.status));
+else if (args[0] === "whois") {
+  const user = s.users?.[args[2]];
+  if (!user) { console.error("peer not found"); process.exit(1); }
+  console.log(JSON.stringify({ Node: { User: user } }));
+}
 else if (args[1] === "status") console.log(JSON.stringify(s.serve ?? {}));
 else if (s.denied) { console.error("Access denied: serve config denied"); process.exit(1); }
 else fs.appendFileSync(${JSON.stringify(calls)}, args.join(" ") + "\\n");
@@ -285,41 +290,177 @@ else fs.appendFileSync(${JSON.stringify(calls)}, args.join(" ") + "\\n");
   );
   chmodSync(bin, 0o755);
   const env = { FORMA_TAILSCALE_BIN: bin };
-  const status = { BackendState: "Running", Self: { DNSName: "box.example.ts.net." }, CertDomains: ["box.example.ts.net"] };
+  // 127.0.0.2 is this machine on the network, and 127.0.0.1 another device there.
+  const address = "127.0.0.2";
+  const status = {
+    BackendState: "Running",
+    Self: { DNSName: "box.example.ts.net.", TailscaleIPs: [address, "::2"], UserID: 7 },
+    CertDomains: ["box.example.ts.net"],
+    CurrentTailnet: { MagicDNSEnabled: true },
+  };
   const set = (s: object) => writeFileSync(state, JSON.stringify(s));
   const data = join(dir, "data");
   const port = await freePort();
-  const attempt = () => cli(["serve", "--personal", "--tailscale", "--data", data, "--port", String(port)], env);
+  const run = (args: string[] = []) => start(data, { args: ["--tailscale", ...args], env, port, host: address });
+  const pair = (url: string, body: Record<string, string>, headers: Record<string, string> = {}) =>
+    fetch(`${url}/pair`, { method: "POST", body: new URLSearchParams(body), headers, redirect: "manual" });
+  const cookie = (r: Response) => r.headers.get("set-cookie") ?? "";
 
   set({ status: { ...status, BackendState: "Stopped" } });
-  check(/tailscale up/.test(attempt().text), "says when Tailscale isn't connected");
-  set({ status: { ...status, CertDomains: null } });
-  check(/HTTPS certificates/.test(attempt().text), "says when the network has no HTTPS certificates");
-  set({ status, denied: true });
-  check(/--operator/.test(attempt().text), "says how to let it use tailscale serve");
-  check(!existsSync(calls), "…and changes nothing in those cases");
+  const stopped = cli(["serve", "--personal", "--tailscale", "--data", data, "--port", String(port)], env);
+  check(/tailscale up/.test(stopped.text), "says when Tailscale isn't connected");
 
-  // Something else already has 443.
-  set({
-    status,
-    serve: { TCP: { 443: { HTTPS: true } }, Web: { "box.example.ts.net:443": { Handlers: { "/": { Proxy: "http://127.0.0.1:3000" } } } } },
-  });
-  const server = await start(data, { args: ["--tailscale"], env, port });
-  try {
-    check(
-      existsSync(calls) && readFileSync(calls, "utf8").trim() === `serve --bg --https=8443 http://127.0.0.1:${port}`,
-      "serves on the next free port, leaving what's there alone",
-    );
-    await eventually(() => server.log().includes("https://box.example.ts.net:8443/pair/"), "prints the address for the phone");
-    check(/[█▀▄]/.test(server.log()), "…as a QR code too");
-    const r = await fetch(`${server.url}/pair`, {
-      method: "POST",
-      body: new URLSearchParams({ code: codeIn(server.log()) }),
-      headers: { origin: "https://box.example.ts.net:8443" },
-      redirect: "manual",
+  /** Browsers have no clipboard for scripts over plain http. (Here they would: it's this computer.) */
+  async function copying(url: string) {
+    const ctx = await browser.newContext({ viewport: { width: 1400, height: 860 }, colorScheme: "dark" });
+    await ctx.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, "clipboard", { value: undefined, configurable: true });
+      delete (window as { ClipboardItem?: unknown }).ClipboardItem;
     });
-    check(r.status === 303 && /; Secure/.test(r.headers.get("set-cookie") ?? ""), "over HTTPS the session cookie is Secure");
-  } finally {
-    await server.stop();
+    const page = await ctx.newPage();
+    await page.goto(url);
+    await page.getByRole("button", { name: "Connect" }).click();
+    await page.getByRole("button", { name: "Settings" }).click();
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await settings.getByRole("button", { name: "Devices" }).click();
+    await settings.getByRole("button", { name: "Add device" }).click();
+    await settings.getByRole("img", { name: /QR code/ }).waitFor();
+    check(/type box, or scan this/.test(await settings.innerText()), "Settings says what to type on a phone");
+    await page.screenshot({ path: join(out, "tailscale-add-device.png") });
+    const link = await settings.locator(".settings-add-device code").first().innerText();
+    await settings.getByRole("button", { name: "Copy the link" }).click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "New design" }).click();
+    const field = page.getByRole("dialog", { name: "New design" }).getByLabel("Name");
+    await field.fill("");
+    await field.press("ControlOrMeta+V");
+    check((await field.inputValue()) === link && link.includes("/pair/"), "copying works over plain http");
+    await field.fill("Copies");
+    await page.getByRole("button", { name: "Create" }).click();
+    await page.waitForSelector(".status.is-on");
+    const boxes = page.locator("[data-name=Card]");
+    await page.evaluate(() => {
+      const html = '<div data-name="Card" style="width: 200px; height: 100px; background: #3391f5"></div>';
+      return navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html]), "text/plain": html })]);
+    });
+    await page.keyboard.press("ControlOrMeta+V");
+    await eventually(async () => (await boxes.count()) >= 1, "…of layers too");
+    const before = await boxes.count();
+    await boxes.first().click({ button: "right" });
+    await page
+      .getByRole("menuitem", { name: /^Copy(?! as| style)/ })
+      .first()
+      .click();
+    await page.getByRole("menu").waitFor({ state: "detached" });
+    await page.keyboard.press("ControlOrMeta+V");
+    await eventually(async () => (await boxes.count()) > before, "…from the menu");
+    await page.screenshot({ path: join(out, "tailscale-copies.png") });
+    await ctx.close();
   }
+
+  await test.step("without HTTPS certificates", async () => {
+    set({ status: { ...status, CertDomains: null }, users: { "127.0.0.1": 7 } });
+    const server = await run();
+    const ctx = await browser.newContext({ ...devices["Pixel 7"], colorScheme: "dark" });
+    try {
+      await eventually(() => /type box\b/.test(server.log()), "says what to type on the phone");
+      check(/HTTPS Certificates/.test(server.log()), "…and how to get https");
+      check(!existsSync(calls), "nothing in Tailscale is changed");
+      const info = async (host: string) => (await (await fetch(`${server.url}/api/info`, { headers: { host } })).json()).publicUrl;
+      // fetch doesn't let its Host be changed: the number it was asked at, then.
+      check((await info(`box:${port}`)) === `http://${address}:${port}`, "it's at whichever address you have it");
+
+      // The app: an address, and that's it.
+      const known = await pair(server.url, { device: "Studio phone" });
+      check(
+        known.status === 303 && /design_session=/.test(cookie(known)) && !/Secure/.test(cookie(known)),
+        "your own device needs no code",
+      );
+      check((await pair(server.url, {}, { origin: "http://evil.example" })).status === 403, "…but another site can't ask for it");
+
+      const phone = await ctx.newPage();
+      await phone.goto(server.url);
+      await phone.waitForURL(/\/pair/);
+      check((await phone.getByLabel("Code").count()) === 0, "a browser isn't asked for one either");
+      const link = await phone.getByRole("link", { name: "Open in the app" }).getAttribute("href");
+      check(link!.includes(`link=${encodeURIComponent(`http://${address}:${port}/pair`)}#`), "…and can hand over to the app");
+      await phone.screenshot({ path: join(out, "tailscale-known.png") });
+      await phone.getByRole("button", { name: "Connect" }).tap();
+      await phone.getByRole("heading", { name: "Designs" }).waitFor();
+      check(true, "one press connects it");
+      const meta = await (await fetch(`${server.url}/.well-known/oauth-authorization-server`)).json();
+      check(meta.issuer === `http://box.example.ts.net:${port}/`, "agents can sign in, without https too");
+
+      await copying(server.url);
+
+      set({ status: { ...status, CertDomains: null }, users: { "127.0.0.1": 8 } });
+      check((await pair(server.url, {})).status === 401, "someone else's device on the network needs a code");
+      await phone.context().clearCookies();
+      await phone.goto(server.url);
+      await phone.getByLabel("Code").waitFor();
+      check(true, "…and is asked for one");
+      check(
+        (await pair(server.url, { code: codeIn(cli(["pair", "--data", data], env).text) })).status === 303,
+        "…which forma pair still makes",
+      );
+      set({ status: { ...status, CertDomains: null }, users: { "100.64.0.9": 7 } });
+      check((await pair(server.url, {})).status === 401, "so does one Tailscale doesn't know");
+      check((await pair(server.url, {}, { "x-forwarded-for": "100.64.0.9" })).status === 401, "…whoever it says it is");
+    } finally {
+      await ctx.close();
+      await server.stop();
+    }
+  });
+
+  await test.step("with full access", async () => {
+    set({ status: { ...status, CertDomains: null }, users: { "127.0.0.1": 7 } });
+    const server = await run(["--full-access"]);
+    try {
+      check((await pair(server.url, {})).status === 401, "with full access every device needs a code");
+    } finally {
+      await server.stop();
+    }
+  });
+
+  await test.step("not allowed to use tailscale serve", async () => {
+    set({ status, denied: true });
+    const server = await run();
+    try {
+      await eventually(() => /--operator/.test(server.log()), "says how to allow it, and starts without");
+    } finally {
+      await server.stop();
+    }
+  });
+
+  await test.step("over HTTPS", async () => {
+    // Something else already has 443.
+    set({
+      status,
+      users: { "100.64.0.9": 7 },
+      serve: {
+        TCP: { 443: { HTTPS: true } },
+        Web: { "box.example.ts.net:443": { Handlers: { "/": { Proxy: "http://127.0.0.1:3000" } } } },
+      },
+    });
+    const server = await start(data, { args: ["--tailscale"], env, port });
+    const https = "https://box.example.ts.net:8443";
+    try {
+      check(
+        existsSync(calls) && readFileSync(calls, "utf8").trim() === `serve --bg --https=8443 http://127.0.0.1:${port}`,
+        "serves on the next free port, leaving what's there alone",
+      );
+      await eventually(() => server.log().includes(https), "prints the address");
+      const code = codeIn(cli(["pair", "--data", data], env).text);
+      const r = await pair(server.url, { code }, { origin: https });
+      check(r.status === 303 && /; Secure/.test(cookie(r)), "over HTTPS the session cookie is Secure");
+      // What's typed is the machine's name, which has no https of its own.
+      const typed = `http://${address}:${port}`;
+      check((await (await fetch(`${typed}/api/info`)).json()).publicUrl === https, "the plain address says where it is");
+      const moved = await fetch(`${typed}/pair`, { redirect: "manual" });
+      check(moved.status === 302 && moved.headers.get("location") === `${https}/pair`, "…and leads there");
+      check((await pair(server.url, {}, { "x-forwarded-for": "100.64.0.9" })).status === 401, "who's asking is taken from Tailscale only");
+    } finally {
+      await server.stop();
+    }
+  });
 });

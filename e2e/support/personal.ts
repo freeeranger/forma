@@ -15,7 +15,10 @@ const environment = (config: string, more: Record<string, string> = {}) => ({
 });
 
 /** A personal server on `data`, once it answers. */
-export async function start(data: string, { args = [] as string[], env = {} as Record<string, string>, port = 0 } = {}) {
+export async function start(
+  data: string,
+  { args = [] as string[], env = {} as Record<string, string>, port = 0, host = "localhost" } = {},
+) {
   port ||= await freePort();
   const config = join(scratchDir("forma-e2e-personal"), "cfg");
   mkdirSync(config, { recursive: true });
@@ -26,7 +29,7 @@ export async function start(data: string, { args = [] as string[], env = {} as R
   let output = "";
   child.stdout.on("data", (d) => (output += String(d)));
   child.stderr.on("data", (d) => (output += String(d)));
-  const url = `http://localhost:${port}`;
+  const url = `http://${host}:${port}`;
   const ready = () =>
     fetch(`${url}/pair`).then(
       (r) => r.ok,

@@ -10,20 +10,26 @@ Two ways to run Forma on a server: [your own](#your-own-server), for you and you
 forma serve --personal --tailscale
 ```
 
-It prints a QR code. Scan it with your phone's camera and press Connect, or with [the Android app](#the-android-app). To add more devices, open Settings › Devices, or run `forma pair` on the server. Codes work once, for ten minutes. A device stays connected for a year; remove it in Settings › Devices and it's cut off right away.
+With `--tailscale` it's on your [Tailscale](https://tailscale.com) network and nowhere else. On your phone, open [the Android app](#the-android-app), type the computer's name and press Connect. In a browser, open `http://<name>:7777`. Your own devices need no code, as Tailscale tells the server whose they are.
+
+Any other device needs a code: a tagged one, someone else's, or any at all without `--tailscale` or with `--full-access`. Settings › Devices shows one, and so does `forma pair` on the server, both with a QR code to scan. Codes work once, for ten minutes.
+
+A device stays connected for a year. Remove it in Settings › Devices and it's cut off right away. If you lost it, remove it from your Tailscale network too: while it's there it can connect again.
 
 On a phone the editor has a layout of its own: look around, ask the AI, comment, and change colors, sizes and text. A reply goes on when you lock the phone or lose the connection, and every device shows the same chats.
 
 The chat runs the server's `claude`, so install Claude Code there and sign in once. It can only change the design. Start the server with `--full-access` if you also want to be able to give it the server's files and commands (Settings › AI chat › Access): then every connected device can use them.
 
-| Option                            |                                                                                                 |
-| --------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `--tailscale`                     | puts the server on your [Tailscale](https://tailscale.com) network over HTTPS, and nowhere else |
-| `--full-access`                   | lets you give the chat's Claude Code full access in Settings                                    |
-| `--data <dir>` (or `$FORMA_DATA`) | where designs and settings live (default `~/.local/share/forma`)                                |
-| `--port`                          | port on the server itself (default `7777`)                                                      |
+| Option                            |                                                                  |
+| --------------------------------- | ---------------------------------------------------------------- |
+| `--tailscale`                     | puts the server on your Tailscale network, and nowhere else      |
+| `--full-access`                   | lets you give the chat's Claude Code full access in Settings     |
+| `--data <dir>` (or `$FORMA_DATA`) | where designs and settings live (default `~/.local/share/forma`) |
+| `--port`                          | port on the server itself (default `7777`)                       |
 
-`--tailscale` needs two things turned on once: MagicDNS and HTTPS certificates in [Tailscale's DNS settings](https://login.tailscale.com/admin/dns), and on Linux, permission to use `tailscale serve` (`sudo tailscale set --operator=$USER`). Forma says so if one is missing. HTTPS certificates are listed publicly, so the server's name in Tailscale becomes public; the server doesn't.
+`--tailscale` needs nothing set up. The address is plain `http`, which Tailscale encrypts between your devices. A browser gives such a page less, though: pasting takes the keyboard (Ctrl or Cmd+V), not the menu. For `https`, turn on MagicDNS and HTTPS certificates in [Tailscale's DNS settings](https://login.tailscale.com/admin/dns), and on Linux allow `tailscale serve` (`sudo tailscale set --operator=$USER`); Forma uses it from its next start. HTTPS certificates are listed publicly, so the server's name in Tailscale becomes public; the server doesn't.
+
+Over `https` the server hears who's asking from `tailscale serve` on the same computer, so another account on that computer could pass for one of your devices. If you share the computer, stay with `http`.
 
 Without Tailscale, put your own HTTPS proxy in front and set `--public-url`, as for a team.
 
@@ -35,7 +41,7 @@ It's the same editor, plus what a page in a browser can't do: it scans the serve
 
 Get the [nightly build](https://apps.t.freeranger.dev/forma-nightly.apk) and open it on the phone; Android asks once to allow installing it. After that the app updates itself (Settings › Updates).
 
-With `--tailscale`, the phone needs the Tailscale app, turned on and signed in to the same network.
+With `--tailscale`, the phone needs the Tailscale app, signed in as you and turned on. Forma says so when it's off, and connects once it's on.
 
 ### Keep it running
 
@@ -59,7 +65,6 @@ WantedBy=default.target
 ```sh
 systemctl --user enable --now forma
 sudo loginctl enable-linger $USER   # start it at boot, and keep it after you log out
-forma pair                          # a code for your first device
 ```
 
 From a clone of the repository, use `node <clone>/packages/server/bin/forma.js` in place of `forma`.

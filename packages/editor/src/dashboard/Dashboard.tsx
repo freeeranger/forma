@@ -45,13 +45,16 @@ const copy = (text: string) =>
 const failed = (what: string) => (e: Error) => notify(`${what}: ${e.message}`);
 const openSettings = () => useEditor.getState().set({ dialog: "settings", settingsSection: null });
 
+type HostedInfo = Extract<ServerInfo, { mode: "hosted" }>;
+
 /** The server's own name: a machine's on a private network ("studio" of studio.tail1234.ts.net), or its address. */
-function serverName(publicUrl: string) {
+function serverName({ personal, publicUrl }: HostedInfo) {
   const { hostname, host } = new URL(publicUrl);
+  if (personal?.tailscale) return personal.tailscale.name;
   return hostname.endsWith(".ts.net") || hostname.endsWith(".local") ? hostname.split(".")[0] : host;
 }
 
-export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted" }> }) {
+export function Dashboard({ info }: { info: HostedInfo }) {
   const [files, setFiles] = useState<FileView[] | null>(null);
   const [connections, setConnections] = useState<Connection[]>([]);
   const [sharing, setSharing] = useState<FileView | null>(null);
@@ -194,13 +197,7 @@ export function Dashboard({ info }: { info: Extract<ServerInfo, { mode: "hosted"
   return (
     <div className="flex h-full flex-col bg-background text-sm">
       {phone ? (
-        <PhoneHeader
-          title={Many}
-          server={serverName(info.publicUrl)}
-          creating={creating}
-          label={`New ${one}`}
-          onNew={() => void create()}
-        />
+        <PhoneHeader title={Many} server={serverName(info)} creating={creating} label={`New ${one}`} onNew={() => void create()} />
       ) : (
         <header className="flex h-12 flex-none items-center gap-2 border-b pr-3 pl-5 max-sm:pr-2 max-sm:pl-4 pointer-coarse:h-14">
           <Mark className="size-6" />
