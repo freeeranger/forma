@@ -63,6 +63,15 @@ test("text, arrows and shapes straight on the canvas, outside frames", async ({ 
       `…and a rectangle is a rectangle, not a frame (${rect?.style})`,
     );
     check(!(await labels()).some((l) => l === "Arrow" || l === "Rectangle"), "…neither has a frame label");
+    // Copied and pasted while it's selected.
+    const rects = page.locator(".layer-row", { hasText: "Rectangle" });
+    await page.keyboard.press("ControlOrMeta+C");
+    await page.keyboard.press("ControlOrMeta+V");
+    await settle(page);
+    check((await rects.count()) === 2, "a copy of it goes on the canvas too");
+    await page.keyboard.press("ControlOrMeta+Z");
+    await settle(page);
+    check((await rects.count()) === 1, "…and away with undo");
     await page.keyboard.press("Escape");
     await settle(page);
     await page.screenshot({ path: join(out, "free-layers.png") });

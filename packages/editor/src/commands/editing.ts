@@ -146,7 +146,9 @@ function pasteTarget(): { parentId: string; index?: number } | null {
   const last = sel[sel.length - 1];
   if (!last) return null;
   if (isBoard(getNode(doc, last))) return { parentId: last };
-  const parent = parentOf(getNode(doc, last)!)!;
+  // A free layer has no parent: next to it is the canvas.
+  const parent = parentOf(getNode(doc, last)!);
+  if (!parent) return null;
   return { parentId: parent, index: childrenOf(getNode(doc, parent)!)!.toArray().indexOf(last) + 1 };
 }
 
