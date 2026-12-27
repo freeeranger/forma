@@ -14,7 +14,8 @@ test.use({ viewport: { width: 1400, height: 860 } });
 test("the editing loop @browsers", async ({ server, mcp, call, page, out }) => {
   await seedSmokeCard(mcp.raw);
   const dir = server.design;
-  const frameFile = join(dir, "frames", readdirSync(join(dir, "frames"))[0]);
+  // Not the hidden file a save goes through.
+  const frameFile = join(dir, "frames", readdirSync(join(dir, "frames")).find((f) => /^[^.].*\.html$/.test(f))!);
   const disk = () => readFileSync(frameFile, "utf8");
   /** Wait for the saved file to satisfy a condition. */
   const onDisk = (pred: (html: string) => boolean, what: string) => eventually(() => pred(disk()), what, 5000);

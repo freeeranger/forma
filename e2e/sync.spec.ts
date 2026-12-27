@@ -76,7 +76,7 @@ test("disk edits merge live, restarts keep unsent edits", async ({ browser, out 
     };
 
     await test.step("a frame file edited on disk while someone edits in the editor", async () => {
-      const file = join(dir, "frames", readdirSync(join(dir, "frames"))[0]);
+      const file = join(dir, "frames", readdirSync(join(dir, "frames")).find((f) => /^[^.].*\.html$/.test(f))!);
       const onDisk = readFileSync(file, "utf8");
       writeFileSync(file, onDisk.replace(">Body<", ">Edited on disk<"));
       await editText("Title", "Arrival Documents");
