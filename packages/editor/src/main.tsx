@@ -2,6 +2,7 @@ import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { api, ApiError, fileId, installBase, type ServerInfo } from "./lib/api";
 import { installAppearance } from "./lib/appearance";
+import { installClipboard } from "./lib/clipboard";
 import { installFonts } from "./lib/fonts";
 import { desktop, installDesktop } from "./lib/desktop";
 import { App } from "./app/App";
@@ -21,6 +22,7 @@ const BootError = ({ children }: { children: ReactNode }) => (
 async function boot() {
   installBase();
   installDesktop();
+  installClipboard();
   installAppearance();
   installFonts();
   // The desktop app's start window.

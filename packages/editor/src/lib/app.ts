@@ -84,6 +84,8 @@ function bridge(port: Port, info: Info) {
     share: (what: { title?: string; text?: string; file?: AppFile }) => ask<void>("share", what),
     /** Into the phone's Downloads. */
     save: (file: AppFile) => ask<void>("save", { file }),
+    /** What's on the phone's clipboard. */
+    paste: () => ask<{ html: string; text: string }>("paste"),
     /** The list of servers this app knows (and connecting to another). */
     servers: () => tell("servers"),
     /** This device was disconnected from the server: the app forgets it too. */
