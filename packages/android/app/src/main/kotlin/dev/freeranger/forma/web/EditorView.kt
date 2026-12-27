@@ -16,6 +16,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.BackEventCompat
 import androidx.core.graphics.Insets
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebSettingsCompat
@@ -40,7 +41,22 @@ enum class Trouble {
     Insecure,
 }
 
+/** What Back did. */
+enum class Went {
+    /** Closed something in the page. */
+    Inside,
+
+    /** The designs are on their way. */
+    ToDesigns,
+
+    /** There's nowhere to go from here. */
+    Nowhere,
+}
+
 interface EditorEvents {
+    /** A design is opened from the list, which is still on screen. */
+    fun onOpening()
+
     /** Another page is on its way, or came by itself (a design opened from the list). */
     fun onPage(url: String)
 
@@ -111,7 +127,7 @@ class EditorView(private val activity: MainActivity, val server: Server, dark: B
 
     /** What the page knows before its first script: that it's in the app, and where the system's bars are. */
     private fun introduce(dark: Boolean) {
-        val can = JSONArray().put("share").put("save").put("paste")
+        val can = JSONArray().put("share").put("save").put("paste").put("back")
         if (activity.canDictate) can.put("dictate")
         if (activity.canUpdate) can.put("updates")
         val info = JSONObject().put("version", BuildConfig.VERSION_NAME).put("device", activity.phoneName).put("dark", dark).put("can", can)
@@ -159,18 +175,32 @@ class EditorView(private val activity: MainActivity, val server: Server, dark: B
     /** The page the web view is on, if it's one of the server's. */
     val path: String? get() = url?.takeIf { !failed && origin(it) == server.url }?.let { Uri.parse(it).path }
 
-    /** Back: the page's own first (a dialog, a sheet), then to the designs. `handled` is false when there's nowhere to go. */
-    fun back(handled: (Boolean) -> Unit) {
+    /** The Back gesture while it's held: `start`, `move` and `cancel`. The page says whether there's something to close in it. */
+    fun hold(phase: String, at: BackEventCompat? = null) {
+        val body = JSONObject().put("phase", phase)
+        if (at != null) {
+            val edge = when (at.swipeEdge) {
+                BackEventCompat.EDGE_LEFT -> "left"
+                BackEventCompat.EDGE_RIGHT -> "right"
+                else -> "none"
+            }
+            body.put("progress", at.progress.toDouble()).put("edge", edge)
+        }
+        bridge.send("back", body)
+    }
+
+    /** Back: the page's own first (a dialog, a sheet), then to the designs. */
+    fun back(then: (Went) -> Unit) {
         evaluateJavascript("!!(window.formaBack && window.formaBack())") { did ->
             val at = path
             when {
-                did == "true" -> handled(true)
-                at == null || at == "/" -> handled(false)
+                did == "true" -> then(Went.Inside)
+                at == null || at == "/" -> then(Went.Nowhere)
                 else -> {
+                    then(Went.ToDesigns)
                     val list = copyBackForwardList()
                     val before = list.getItemAtIndex(list.currentIndex - 1)?.url
                     if (before != null && Uri.parse(before).path == "/" && origin(before) == server.url) goBack() else open("/")
-                    handled(true)
                 }
             }
         }
@@ -180,7 +210,10 @@ class EditorView(private val activity: MainActivity, val server: Server, dark: B
         private fun ours(uri: Uri) = (uri.scheme == "http" || uri.scheme == "https") && origin(uri.toString()) == server.url
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            if (ours(request.url)) return false
+            if (ours(request.url)) {
+                if (request.isForMainFrame && path == "/" && request.url.path.orEmpty().startsWith("/d/")) events.onOpening()
+                return false
+            }
             if (request.isForMainFrame) events.onLink(request.url)
             // In a frame: a design's preview, which shows what it links to.
             return request.isForMainFrame

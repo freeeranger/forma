@@ -1,5 +1,6 @@
 package dev.freeranger.forma.ui
 
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -37,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +63,19 @@ import dev.freeranger.forma.Server
 import dev.freeranger.forma.Tailscale
 import dev.freeranger.forma.Target
 import dev.freeranger.forma.web.Trouble
+import kotlin.coroutines.cancellation.CancellationException
+
+/** This screen shows behind another one that Back is leaving: nothing in it starts yet. */
+val LocalUnder = staticCompositionLocalOf { false }
+
+/** A field that has the keyboard as soon as its screen is in front. */
+@Composable
+private fun first(): FocusRequester {
+    val field = remember { FocusRequester() }
+    val under = LocalUnder.current
+    LaunchedEffect(under) { if (!under) field.requestFocus() }
+    return field
+}
 
 /** A screen of the app's own: the background, clear of the bars and the keyboard, no wider than it reads well. */
 @Composable
@@ -166,8 +181,7 @@ private fun Command(text: String) = SelectionContainer {
 /** Another server. */
 @Composable
 fun AddScreen(name: TextFieldValue, onName: (TextFieldValue) -> Unit, attempt: Attempt, onBack: () -> Unit, onConnect: () -> Unit, onScan: () -> Unit) {
-    val field = remember { FocusRequester() }
-    LaunchedEffect(Unit) { field.requestFocus() }
+    val field = first()
     Page {
         Bar("Add server", onBack)
         Scroll(attempt) { Where(name, onName, attempt, onConnect, onScan, Modifier.focusRequester(field)) }
@@ -178,11 +192,10 @@ fun AddScreen(name: TextFieldValue, onName: (TextFieldValue) -> Unit, attempt: A
 @Composable
 fun CodeScreen(server: Server, attempt: Attempt, onBack: () -> Unit, onCode: (String) -> Unit) {
     var code by remember { mutableStateOf(TextFieldValue()) }
-    val field = remember { FocusRequester() }
+    val field = first()
     val given = Target.code(code.text)
     val ready = !attempt.busy && given != null
     val go = { if (ready) onCode(given) }
-    LaunchedEffect(Unit) { field.requestFocus() }
     // Nothing is left to do once it's all there.
     LaunchedEffect(given) { go() }
     Page {
@@ -361,7 +374,16 @@ fun ConfirmServer(address: String, onConfirm: () -> Unit, onCancel: () -> Unit) 
 
 @Composable
 private fun Ask(title: String, text: String, confirm: String, onConfirm: () -> Unit, onCancel: () -> Unit, look: Look = Look.Danger) = Dialog(onCancel) {
-    Column(Modifier.widthIn(max = 400.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LocalColors.current.background).padding(20.dp)) {
+    val leaving = remember { Leaving() }
+    PredictiveBackHandler { gesture ->
+        try {
+            gesture.collect(leaving::hold)
+            leaving.leave(onCancel)
+        } catch (_: CancellationException) {
+            leaving.stay()
+        }
+    }
+    Column(Modifier.leavingDialog(leaving).widthIn(max = 400.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LocalColors.current.background).padding(20.dp)) {
         Text(title, style = Type.heading)
         Spacer(Modifier.height(6.dp))
         Text(text, color = LocalColors.current.muted)

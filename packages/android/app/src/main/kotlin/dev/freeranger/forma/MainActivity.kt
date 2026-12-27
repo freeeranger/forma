@@ -22,7 +22,9 @@ import android.view.ViewTreeObserver
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.Toast
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
@@ -32,12 +34,22 @@ import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVis
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.core.graphics.Insets
@@ -46,6 +58,7 @@ import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -58,15 +71,20 @@ import dev.freeranger.forma.ui.Cover
 import dev.freeranger.forma.ui.Foot
 import dev.freeranger.forma.ui.FormaTheme
 import dev.freeranger.forma.ui.Help
+import dev.freeranger.forma.ui.Leaving
+import dev.freeranger.forma.ui.LocalUnder
 import dev.freeranger.forma.ui.OutdatedScreen
 import dev.freeranger.forma.ui.ScanScreen
 import dev.freeranger.forma.ui.ServersScreen
 import dev.freeranger.forma.ui.TroubleScreen
 import dev.freeranger.forma.ui.Welcome
+import dev.freeranger.forma.ui.leaving
 import dev.freeranger.forma.web.Bridge
+import dev.freeranger.forma.web.Designs
 import dev.freeranger.forma.web.EditorEvents
 import dev.freeranger.forma.web.EditorView
 import dev.freeranger.forma.web.Trouble
+import dev.freeranger.forma.web.Went
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -84,7 +102,8 @@ class MainActivity : ComponentActivity(), EditorEvents {
 
     private lateinit var holder: FrameLayout
     private lateinit var screens: ComposeView
-    private var editor: EditorView? = null
+    private lateinit var designs: Designs
+    private var editor by mutableStateOf<EditorView?>(null)
 
     private var screen by mutableStateOf(Screen.Editor)
 
@@ -113,13 +132,17 @@ class MainActivity : ComponentActivity(), EditorEvents {
 
     /** What the page has behind the status bar: whether that's dark. */
     private var darkPage: Boolean? = null
+    private var pageColor: Int? = null
 
     /** Kept for a page that can take them: pictures shared to the app, and the chat of a tapped notification. */
     private var pictures: List<Uri> = emptyList()
     private var chat: String? = null
 
     /** The path to go back to when the page has to be loaded again. */
-    private var path = "/"
+    private var path by mutableStateOf("/")
+
+    /** Whether Back has something to close in the page (null: it hasn't said). */
+    private var inside by mutableStateOf<Boolean?>(null)
 
     /** You disconnected this phone yourself. */
     private var leaving = false
@@ -139,12 +162,17 @@ class MainActivity : ComponentActivity(), EditorEvents {
         window.isNavigationBarContrastEnforced = false
         holder = FrameLayout(this)
         screens = ComposeView(this).apply { setContent { FormaTheme { Screens() } } }
+        val behind = ImageView(this)
+        designs = Designs(window, holder, behind)
         val root = FrameLayout(this)
+        root.addView(behind, MATCH_PARENT, MATCH_PARENT)
         root.addView(holder, MATCH_PARENT, MATCH_PARENT)
         root.addView(screens, MATCH_PARENT, MATCH_PARENT)
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(holder, ::inset)
         onBackPressedDispatcher.addCallback(this, back)
+        // With nothing of ours to go back from, Back is Android's: it shows what's behind the app during the gesture.
+        lifecycleScope.launch { snapshotFlow { goesBack }.collect { back.isEnabled = it } }
 
         tailscale = Tailscale.on(this)
         path = state?.getString("path") ?: "/"
@@ -225,7 +253,6 @@ class MainActivity : ComponentActivity(), EditorEvents {
     private fun Screens() {
         if (outdated) return OutdatedScreen()
         val servers by app.servers.all.collectAsStateWithLifecycle()
-        val busy = connecting != null
         val covering = screen != Screen.Editor || covered || trouble != null
         LaunchedEffect(covering, screen, trouble) {
             if (covering) {
@@ -240,6 +267,9 @@ class MainActivity : ComponentActivity(), EditorEvents {
             }
             bars()
         }
+        // What fades away once the page is there: what was in front of it last.
+        var last by remember { mutableStateOf(screen) }
+        if (covering) last = screen
         LaunchedEffect(trouble, screen) {
             // The server may be on its way back: starting again, or the phone's connection is.
             while (trouble != null && screen == Screen.Editor) {
@@ -248,12 +278,37 @@ class MainActivity : ComponentActivity(), EditorEvents {
                 if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && Connect.check(on) != null && trouble != null) open(on, path)
             }
         }
+        val under = under
+        Box(Modifier.fillMaxSize()) {
+            // Keyed, so that the one Back goes to is the same one afterwards.
+            for (at in listOfNotNull(under, if (covering) screen else last).distinct()) key(at) {
+                if (at == under) {
+                    // The page itself is behind these screens.
+                    if (at != Screen.Editor || covered || trouble != null) {
+                        CompositionLocalProvider(LocalUnder provides true) {
+                            Box(Modifier.fillMaxSize().clearAndSetSemantics {}) { Show(at, servers) }
+                        }
+                    }
+                    Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = front.dim) })
+                } else {
+                    Box(Modifier.fillMaxSize().leaving(front)) { Show(at, servers) }
+                }
+            }
+        }
+        offered?.let { target ->
+            ConfirmServer(target.origins.first().substringAfter("://"), { offered = null; connect(target) }, { offered = null })
+        }
+    }
+
+    @Composable
+    private fun Show(at: Screen, servers: List<Server>) {
+        val busy = connecting != null
         val on = editor?.server
         val failed = trouble
         val foot = @Composable { Foot(BuildConfig.VERSION_NAME, updateNews(), if (updates?.optString("phase") in listOf("available", "ready")) AppUpdates::install else null) }
         val help = if (tailscale) null else Help(if (Tailscale.installed(this)) "Open Tailscale" else "Get Tailscale") { launch(Tailscale.open(this)) }
         val attempt = Attempt(busy, problem, help.takeIf { waiting != null })
-        when (screen) {
+        when (at) {
             Screen.Editor -> if (failed != null && on != null) {
                 TroubleScreen(on, failed, busy, help.takeIf { failed == Trouble.Unreachable && Tailscale.has(on.host) }, ::retry, { go(Screen.Servers) }, foot)
             } else {
@@ -278,9 +333,6 @@ class MainActivity : ComponentActivity(), EditorEvents {
                 CodeScreen(server, attempt, { go(start) }) { connect(Target(listOf(server.url), it)) }
             }
             Screen.Scan -> ScanScreen(problem, busy, { go(start) }, { go(start) }, ::scanned)
-        }
-        offered?.let { target ->
-            ConfirmServer(target.origins.first().substringAfter("://"), { offered = null; connect(target) }, { offered = null })
         }
     }
 
@@ -312,18 +364,105 @@ class MainActivity : ComponentActivity(), EditorEvents {
         showing()
     }
 
+    // ---------- Back ----------
+
+    /** Where Back goes from a screen of the app's own. */
+    private val before get() = when (screen) {
+        Screen.Scan, Screen.Code -> start
+        Screen.Add -> Screen.Servers
+        Screen.Servers -> Screen.Editor.takeIf { editor != null }
+        Screen.Editor -> null
+    }
+
+    /** Whether Back does something in the app, rather than leave it. */
+    private val goesBack
+        get() = if (screen == Screen.Editor) trouble == null && !covered && !designs.away && (path != "/" || inside != false) else before != null
+
+    /** What the gesture that's going on moves. (Something open in the page moves by itself.) */
+    private enum class Held { Nothing, Screen, Page, Design }
+
+    private var held = Held.Nothing
+
+    /** The screen that shows behind the one that's being left. */
+    private var under by mutableStateOf<Screen?>(null)
+    private val front = Leaving()
+
     private val back = object : OnBackPressedCallback(true) {
-        override fun handleOnBackPressed() {
-            val on = editor
-            when {
-                offered != null -> offered = null
-                screen == Screen.Scan || screen == Screen.Code -> go(start)
-                screen == Screen.Add -> go(Screen.Servers)
-                screen == Screen.Servers && on != null -> go(Screen.Editor)
-                screen == Screen.Editor && trouble == null && !covered && on != null -> on.back { if (!it) moveTaskToBack(true) }
-                else -> moveTaskToBack(true)
+        /** The gesture's last. */
+        private var at: BackEventCompat? = null
+
+        override fun handleOnBackStarted(backEvent: BackEventCompat) {
+            front.finish()
+            at = backEvent
+            under = before
+            held = if (under != null) Held.Screen else Held.Page
+            if (held == Held.Page) editor?.hold("start")
+        }
+
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+            at = backEvent
+            when (held) {
+                Held.Screen -> front.hold(backEvent)
+                Held.Page -> editor?.hold("move", backEvent)
+                Held.Design -> designs.hold(backEvent, darkPage, pageColor ?: getColor(R.color.background))
+                Held.Nothing -> {}
             }
         }
+
+        override fun handleOnBackCancelled() {
+            when (held) {
+                Held.Screen -> front.stay { under = null }
+                Held.Page -> editor?.hold("cancel")
+                Held.Design -> designs.stay()
+                Held.Nothing -> {}
+            }
+            held = Held.Nothing
+        }
+
+        override fun handleOnBackPressed() {
+            val what = held
+            held = Held.Nothing
+            val from = screen
+            val to = before
+            when {
+                what == Held.Screen && to != null && to == under -> front.leave {
+                    // Uncovered already: there's nothing left to fade away.
+                    if (to == Screen.Editor && !covered && trouble == null) screens.alpha = 0f
+                    under = null
+                    // Unless something else came up in the meantime (the camera found a code).
+                    if (screen == from) go(to)
+                    front.reset()
+                }
+                to != null -> go(to)
+                else -> page(what == Held.Design)
+            }
+        }
+
+        private fun page(moved: Boolean) {
+            val on = editor
+            if (on == null || trouble != null || covered || designs.away) {
+                moveTaskToBack(true)
+                return
+            }
+            if (moved) designs.leave()
+            on.back {
+                if (moved && it != Went.ToDesigns) designs.stay()
+                if (it == Went.Nowhere) moveTaskToBack(true)
+            }
+        }
+
+        /** The page has nothing to close: on a design, that's what Back leaves. */
+        fun nothingInside() {
+            if (held != Held.Page || path == "/") return
+            held = Held.Design
+            at?.let(::handleOnBackProgressed)
+        }
+    }
+
+    override fun onOpening() {
+        if (screens.isVisible) return
+        // A menu or a dialog that did it is still closing.
+        if (inside == false) designs.remember(darkPage) else holder.postDelayed({ if (path == "/" && !screens.isVisible) designs.remember(darkPage) }, 120)
     }
 
     /** The page is told where the bars are and draws under them; the keyboard makes it shorter. */
@@ -360,6 +499,7 @@ class MainActivity : ComponentActivity(), EditorEvents {
         val here = editor?.takeIf { it.server == server } ?: run {
             drop()
             darkPage = null
+            pageColor = null
             EditorView(this, server, dark, this).also {
                 editor = it
                 it.setSafe(safe, dark)
@@ -368,8 +508,10 @@ class MainActivity : ComponentActivity(), EditorEvents {
         }
         leaving = false
         path = at
+        inside = null
         trouble = null
         covered = true
+        designs.reset()
         go(Screen.Editor)
         here.open(at)
     }
@@ -377,6 +519,7 @@ class MainActivity : ComponentActivity(), EditorEvents {
     private fun drop() {
         val old = editor ?: return
         editor = null
+        designs.forget()
         holder.removeView(old)
         old.destroy()
     }
@@ -534,7 +677,9 @@ class MainActivity : ComponentActivity(), EditorEvents {
     // ---------- The page ----------
 
     override fun onPage(url: String) {
-        path = url.toUri().path ?: "/"
+        val at = url.toUri().path ?: "/"
+        if (at != path) inside = null
+        path = at
         showing()
         rename()
     }
@@ -551,21 +696,24 @@ class MainActivity : ComponentActivity(), EditorEvents {
 
     override fun onLoaded() {
         // A page without the editor's scripts (a team server's sign-in) doesn't say it's ready.
+        val at = path
         lifecycleScope.launch {
             delay(1_200)
-            uncover()
+            if (at == path) uncover()
         }
     }
 
     private fun uncover() {
         if (trouble != null) return
         covered = false
+        if (path == "/") designs.arrived()
         showing()
     }
 
     override fun onTrouble(trouble: Trouble) {
         this.trouble = trouble
         covered = false
+        designs.arrived()
         showing()
     }
 
@@ -599,7 +747,10 @@ class MainActivity : ComponentActivity(), EditorEvents {
             }
             "theme" -> {
                 darkPage = body.getBoolean("dark")
-                body.optString("background").takeIf { it.matches(COLOR) }?.let { holder.setBackgroundColor(it.toColorInt()) }
+                body.optString("background").takeIf { it.matches(COLOR) }?.let {
+                    pageColor = it.toColorInt()
+                    holder.setBackgroundColor(it.toColorInt())
+                }
                 bars()
                 answer.value()
             }
@@ -613,6 +764,11 @@ class MainActivity : ComponentActivity(), EditorEvents {
                         else -> UiModeManager.MODE_NIGHT_AUTO
                     },
                 )
+                answer.value()
+            }
+            "back" -> {
+                inside = body.getBoolean("inside")
+                if (inside == false) back.nothingInside()
                 answer.value()
             }
             "tick" -> {

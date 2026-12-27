@@ -51,6 +51,12 @@ android {
         buildConfig = true
     }
 
+    testOptions.unitTests {
+        isIncludeAndroidResources = true
+        // Robolectric reaches into the JDK.
+        all { it.jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED") }
+    }
+
     packaging.resources.excludes += "/META-INF/{AL2.0,LGPL2.1,versions/**}"
 
     // AppUpdates: over the updater where there is one, else a stand-in that says there's none.
@@ -83,4 +89,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     testImplementation("junit:junit:4.13.2")
+    // The activity itself on a computer, without an emulator (BackTest).
+    testImplementation("org.robolectric:robolectric:4.17")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
 }
