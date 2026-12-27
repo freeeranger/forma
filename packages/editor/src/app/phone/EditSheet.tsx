@@ -2,7 +2,7 @@
  * What's selected, on a phone: the few things worth changing with a thumb. Its text or picture, colors, corners,
  * spacing, and copying or deleting it. Everything else is on the computer, or a sentence to the AI.
  */
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { HexAlphaColorPicker } from "react-colorful";
 import { attrsOf, childrenOf, getNode, isBoard, layerName, parentOf, setAttributes } from "@forma/core";
 import {
@@ -21,6 +21,8 @@ import {
   Trash2,
   X,
 } from "@/ui/icons";
+import { onBack as onPhoneBack } from "@/lib/back";
+import { ASIDE, surface } from "@/lib/leaving";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/ui/button";
 import { Segmented } from "@/ui/segmented";
@@ -195,8 +197,16 @@ function AnyColor({ paint, onBack }: { paint: Paint; onBack: () => void }) {
     if (paint.hex) remember(paint.hex);
     onBack();
   };
+  const box = useRef<HTMLDivElement>(null);
+  const live = useRef(back);
+  live.current = back;
+  // The phone's Back goes where the arrow does.
+  useEffect(() => {
+    const leaving = surface(() => [box.current], { ways: [ASIDE] });
+    return onPhoneBack(() => ({ go: () => live.current(), leaving }));
+  }, []);
   return (
-    <div className="flex flex-col gap-3 px-3.5 pt-0.5 pb-3.5">
+    <div ref={box} className="flex flex-col gap-3 px-3.5 pt-0.5 pb-3.5">
       <div className="-ml-2 flex items-center gap-1">
         <Button variant="ghost" size="icon-lg" aria-label="Back" onClick={back}>
           <ArrowLeft />

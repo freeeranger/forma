@@ -70,7 +70,8 @@ function useSheet(): SheetView | null {
       ),
       onClose: () => set({ chatOpen: false }),
     };
-  if (commentsOpen || draftComment || activeComment) return commentsSheet({ draft: draftComment, active: activeComment });
+  if (commentsOpen || draftComment || activeComment)
+    return commentsSheet({ draft: draftComment, active: activeComment, listed: commentsOpen });
   if (layersOpen)
     return {
       id: "layers",

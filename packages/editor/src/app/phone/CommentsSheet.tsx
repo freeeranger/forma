@@ -143,7 +143,15 @@ function List() {
 
 const titleOf = (target: string | null) => (target && getNode(doc, target) ? `Comment on ${layerName(doc, target)}` : "Comment");
 
-export function commentsSheet({ draft, active }: { draft: DraftComment | null; active: string | null }): SheetView {
+export function commentsSheet({
+  draft,
+  active,
+  listed,
+}: {
+  draft: DraftComment | null;
+  active: string | null;
+  listed: boolean;
+}): SheetView {
   if (draft)
     return {
       id: "comment-new",
@@ -156,6 +164,7 @@ export function commentsSheet({ draft, active }: { draft: DraftComment | null; a
       ),
       body: <Draft draft={draft} />,
       onClose: toList,
+      onBack: toList,
     };
   const c = active ? readComment(doc, active) : undefined;
   if (c)
@@ -171,6 +180,8 @@ export function commentsSheet({ draft, active }: { draft: DraftComment | null; a
       ),
       body: <Thread id={c.id} />,
       onClose: close,
+      // From a pin it was opened by itself.
+      onBack: listed ? toList : undefined,
     };
   return {
     id: "comments",

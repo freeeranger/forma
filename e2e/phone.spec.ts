@@ -3,7 +3,7 @@
  * layers, the preview; held upright and sideways; and in the Android app, whose bridge is stood in for here.
  */
 import { join } from "node:path";
-import { devices, type Page } from "@playwright/test";
+import { type BrowserContext, devices, type Page } from "@playwright/test";
 import { check, eventually, expect, inFrames, settle, test } from "./support/fixtures";
 import { codeIn, start } from "./support/personal";
 import { scratchDir } from "./support/server";
@@ -178,59 +178,71 @@ test("the editor on a phone", async ({ call, server, browser, out }) => {
   await ctx.close();
 });
 
+/** What packages/android gives the page before its scripts run (Bridge.kt), and what the app does with it. */
+async function inApp(ctx: BrowserContext) {
+  await ctx.addInitScript(() => {
+    type Message = { id: number; type: string };
+    const w = window as unknown as Record<string, unknown>;
+    const sent: Message[] = [];
+    const status = {
+      current: "1.2.0",
+      prefs: { channel: "nightly", mode: "auto" },
+      phase: "available",
+      update: { version: "1.3.0", channel: "nightly", commit: null, date: null, page: null },
+      progress: null,
+      checkedAt: Date.now(),
+      error: null,
+      manual: null,
+    };
+    const port = {
+      onmessage: null as ((e: { data: string }) => void) | null,
+      postMessage(text: string) {
+        const m = JSON.parse(text) as Message;
+        sent.push(m);
+        const value = m.type === "updates" ? status : null;
+        queueMicrotask(() => port.onmessage?.({ data: JSON.stringify({ id: m.id, value }) }));
+      },
+    };
+    w.formaApp = port;
+    w.formaAppInfo = { version: "1.2.0", device: "Pixel 9", dark: true, can: ["dictate", "share", "save", "back", "updates"] };
+    w.sent = sent;
+    w.fromApp = (event: object) => port.onmessage?.({ data: JSON.stringify(event) });
+  });
+  const page = await ctx.newPage();
+  /** What the page told the app. */
+  const sent = (type: string) =>
+    page.evaluate((t) => (window as unknown as { sent: { type: string }[] }).sent.filter((m) => m.type === t), type) as Promise<
+      Record<string, unknown>[]
+    >;
+  const tell = (event: object) => page.evaluate((e) => (window as unknown as { fromApp(e: object): void }).fromApp(e), event);
+  /** The Back button, and the end of the gesture. */
+  const back = () => page.evaluate(() => (window as unknown as { formaBack(): boolean }).formaBack());
+  /** The gesture, held: how far the finger is. */
+  const hold = async (...progress: number[]) => {
+    await tell({ event: "back", phase: "start" });
+    for (const p of progress) await tell({ event: "back", phase: "move", progress: p, edge: "left" });
+  };
+  const giveUp = () => tell({ event: "back", phase: "cancel" });
+  return { page, sent, tell, back, hold, giveUp };
+}
+
 test("a personal server in the Android app", async ({ browser, out }) => {
   const server = await start(join(scratchDir("forma-e2e-phone-data"), "data"));
   const ctx = await browser.newContext(PHONE);
   try {
-    // What packages/android gives the page before its scripts run (Bridge.kt).
-    await ctx.addInitScript(() => {
-      type Message = { id: number; type: string };
-      const w = window as unknown as Record<string, unknown>;
-      const sent: Message[] = [];
-      const status = {
-        current: "1.2.0",
-        prefs: { channel: "nightly", mode: "auto" },
-        phase: "available",
-        update: { version: "1.3.0", channel: "nightly", commit: null, date: null, page: null },
-        progress: null,
-        checkedAt: Date.now(),
-        error: null,
-        manual: null,
-      };
-      const port = {
-        onmessage: null as ((e: { data: string }) => void) | null,
-        postMessage(text: string) {
-          const m = JSON.parse(text) as Message;
-          sent.push(m);
-          const value = m.type === "updates" ? status : null;
-          queueMicrotask(() => port.onmessage?.({ data: JSON.stringify({ id: m.id, value }) }));
-        },
-      };
-      w.formaApp = port;
-      w.formaAppInfo = { version: "1.2.0", device: "Pixel 9", dark: true, can: ["dictate", "share", "save", "updates"] };
-      w.sent = sent;
-      w.fromApp = (event: object) => port.onmessage?.({ data: JSON.stringify(event) });
-    });
-    const page = await ctx.newPage();
-    const sent = (type: string) =>
-      page.evaluate((t) => (window as unknown as { sent: { type: string }[] }).sent.filter((m) => m.type === t), type) as Promise<
-        Record<string, unknown>[]
-      >;
-    const back = () => page.evaluate(() => (window as unknown as { formaBack(): boolean }).formaBack());
-
+    const { page, sent, tell, back, hold, giveUp } = await inApp(ctx);
     await eventually(() => codeIn(server.log()), "the first start prints a code");
     await page.goto(`${server.url}/pair/${codeIn(server.log())}`);
     await page.getByRole("button", { name: "Connect" }).tap();
     await page.getByRole("heading", { name: "Designs" }).waitFor();
-    check((await sent("ready"))[0]?.page === "start", "the list of designs tells the app it's up");
+    await eventually(async () => (await sent("ready"))[0]?.page === "start", "the list of designs tells the app it's up");
     check((await sent("theme")).at(-1)?.dark === true, "…and which theme it's in");
     await page.getByRole("button", { name: /Switch server/ }).tap();
     check((await sent("servers")).length === 1, "the server's name opens the app's list of servers");
     check(await page.getByText("Version 1.3.0 is out").isVisible(), "a new version is offered above the designs");
     await page.screenshot({ path: join(out, "designs.png") });
 
-    const scheme = (dark: boolean) =>
-      page.evaluate((d) => (window as unknown as { fromApp(e: object): void }).fromApp({ event: "scheme", dark: d }), dark);
+    const scheme = (dark: boolean) => tell({ event: "scheme", dark });
     const shown = () => page.locator("html").getAttribute("data-theme");
     await scheme(false);
     check((await shown()) === "light" && (await sent("theme")).at(-1)?.dark === false, "the page turns light with the app");
@@ -246,8 +258,24 @@ test("a personal server in the Android app", async ({ browser, out }) => {
     await page.getByRole("radio", { name: "Stable" }).tap();
     check((await sent("updatePrefs"))[0]?.channel === "stable", "…where the channel is picked too");
     await page.screenshot({ path: join(out, "updates.png") });
-    check((await back()) === true && (await page.getByRole("dialog").count()) === 0, "the phone's Back closes Settings");
-    check((await back()) === false, "…and then is the app's");
+    const inside = async () => (await sent("back")).at(-1)?.inside;
+    check((await inside()) === true, "with Settings open, Back is the page's");
+    check((await back()) === true && (await page.getByRole("dialog").count()) === 0, "it closes them");
+    await eventually(async () => (await inside()) === false, "…and then is Android's");
+    check((await back()) === false, "there's nothing left to go back from");
+    await page.getByRole("button", { name: "New design" }).tap();
+    const ask = page.getByRole("dialog", { name: "New design" });
+    await page.waitForTimeout(400);
+    const top = (await ask.boundingBox())!.y;
+    await hold(0.3, 1);
+    const down = (await ask.boundingBox())!.y - top;
+    check(down > 15 && down <= 56, `a dialog at the bottom comes down a little under the gesture (${down})`);
+    await page.screenshot({ path: join(out, "back-dialog.png") });
+    await giveUp();
+    await eventually(async () => (await ask.boundingBox())!.y === top, "…and goes back up when it's given up");
+    await hold(1);
+    check((await back()) === true, "the end of the gesture closes it");
+    await eventually(async () => (await ask.count()) === 0 && (await inside()) === false, "…from where it was");
 
     await page.getByRole("button", { name: "New design" }).tap();
     await page.getByRole("dialog", { name: "New design" }).getByLabel("Name").fill("Pocket app");
@@ -262,13 +290,8 @@ test("a personal server in the Android app", async ({ browser, out }) => {
     await chat.getByRole("button", { name: "Send" }).tap();
     await eventually(async () => (await sent("watchChat"))[0]?.name === "Pocket app", "a reply under way is the app's to watch");
     await eventually(() => chat.getByText("Made a frame").isVisible(), "…and is answered", 30_000);
-    await page.evaluate(() => {
-      const data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-      (window as unknown as { fromApp(e: object): void }).fromApp({
-        event: "attach",
-        files: [{ name: "shot.png", type: "image/png", data }],
-      });
-    });
+    const data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    await tell({ event: "attach", files: [{ name: "shot.png", type: "image/png", data }] });
     await eventually(
       async () => (await chat.locator(".chat-input img").count()) === 1,
       "a picture shared to the app is on the next message",
@@ -284,8 +307,186 @@ test("a personal server in the Android app", async ({ browser, out }) => {
     await page.getByRole("menuitem", { name: "Settings…" }).tap();
     await page.getByRole("radio", { name: "Light" }).tap();
     check((await sent("pickTheme")).at(-1)?.theme === "light", "a picked theme is the app's too");
+
+    // More designs than fit: back from one of them, the list is where it was.
+    const urls = await page.evaluate(() =>
+      Promise.all(
+        Array.from({ length: 12 }, (_, i) =>
+          fetch("/api/files", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: `More ${i}` }),
+          }),
+        ),
+      ).then((all) => all.map((r) => r.status)),
+    );
+    check(
+      urls.every((status) => status < 300),
+      `there are more designs (${urls.join(" ")})`,
+    );
+    await page.goto(server.url);
+    await page.getByText("More 0").waitFor();
+    const list = page.locator("main");
+    await list.evaluate((el) => el.scrollTo(0, 300));
+    await page.waitForTimeout(400);
+    await page.getByText("More 5").tap();
+    await page.waitForURL(/\/d\/\w+/);
+    await page.waitForSelector(".status.is-on");
+    await page.goBack();
+    await page.getByText("More 5").waitFor();
+    check((await list.evaluate((el) => el.scrollTop)) === 300, "back from a design, the list is where it was");
   } finally {
     await ctx.close();
     await server.stop();
   }
+});
+
+test("the Back gesture in the Android app", async ({ call, server, browser, out }) => {
+  await call("draw", { look: false, done: true, x: 0, y: 0, html: CARD });
+  const ctx = await browser.newContext(PHONE);
+  const { page, sent, back, hold, giveUp } = await inApp(ctx);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const shot = (name: string) => page.screenshot({ path: join(out, `back-${name}.png`) });
+  const top = async () => Math.round((await sheet(page).boundingBox())!.y);
+  const inside = async () => (await sent("back")).at(-1)?.inside;
+  const rested = () => page.waitForTimeout(500);
+  await page.goto(server.url);
+  await page.waitForSelector(".status.is-on");
+  await settle(page);
+
+  await test.step("nothing open: the design is the app's to move", async () => {
+    await hold(0.5);
+    check((await inside()) === false, "the page says there's nothing to close in it");
+    await giveUp();
+    check((await back()) === false, "Back leaves the design");
+  });
+
+  await test.step("a sheet comes down a little, and no more", async () => {
+    await page.locator(".ask-field").tap();
+    await page.locator(".chat-panel").waitFor();
+    await rested();
+    const at = await top();
+    await hold(0.1);
+    check((await inside()) === true, "with the chat open Back is the page's");
+    const early = (await top()) - at;
+    await hold(0.1, 0.5, 1);
+    const most = (await top()) - at;
+    check(early > 5 && most > early && most <= 56, `it follows the finger, a little (${early}, then ${most})`);
+    await shot("chat");
+    await giveUp();
+    await eventually(async () => (await top()) === at, "given up, it goes back up");
+    await hold(1);
+    check((await back()) === true, "let go, it closes");
+    await eventually(async () => (await sheet(page).count()) === 0, "…all the way");
+  });
+
+  await test.step("in a sheet: the color picker, then the selection", async () => {
+    await tapLayer(page, "Card");
+    await sheet(page).getByRole("button", { name: "Deselect" }).waitFor();
+    await rested();
+    await sheet(page)
+      .getByRole("button", { name: /^Another/ })
+      .first()
+      .tap();
+    const picker = page.locator(".react-colorful");
+    await picker.waitFor();
+    await rested();
+    const at = await top();
+    const left = (await picker.boundingBox())!.x;
+    await hold(1);
+    const moved = (await picker.boundingBox())!.x - left;
+    check(moved > 5 && moved <= 20 && (await top()) === at, `the picker moves aside in its sheet (${moved})`);
+    await shot("picker");
+    await back();
+    await eventually(async () => (await picker.count()) === 0, "it's back to what's selected");
+    check(await sheet(page).getByRole("button", { name: "Deselect" }).isVisible(), "…which stays selected");
+    await rested();
+    await hold(1);
+    await shot("selection");
+    await back();
+    await eventually(async () => (await sheet(page).count()) === 0, "then that's let go of");
+  });
+
+  await test.step("a thread goes back to the list", async () => {
+    await page.getByRole("button", { name: "Comments" }).tap();
+    await sheet(page).getByRole("button", { name: "Close comments" }).waitFor();
+    await rested();
+    await tapLayer(page, "Card", 60, 40);
+    await sheet(page).getByRole("textbox").fill("Too dark?");
+    await sheet(page)
+      .getByRole("button", { name: /^(Post|Comment|Send)/ })
+      .tap();
+    await sheet(page).getByRole("button", { name: "All comments" }).waitFor();
+    await rested();
+    await hold(1);
+    await back();
+    await eventually(() => sheet(page).getByRole("heading", { name: "Comments" }).isVisible(), "the list is there again");
+    await hold(1);
+    await back();
+    await eventually(async () => (await sheet(page).count()) === 0, "…and closes next");
+  });
+
+  await test.step("a menu, and a full screen", async () => {
+    await page.getByRole("button", { name: /main menu/ }).tap();
+    const menu = page.getByRole("menu").first();
+    await menu.waitFor();
+    await page.waitForTimeout(250);
+    const width = (await menu.boundingBox())!.width;
+    await hold(1);
+    const smaller = (await menu.boundingBox())!.width / width;
+    check(smaller < 0.97 && smaller > 0.9, `a menu shrinks slightly (${smaller.toFixed(3)})`);
+    await shot("menu");
+    await giveUp();
+    await eventually(async () => (await menu.boundingBox())!.width === width, "…and is itself again");
+    await page.getByRole("menuitem", { name: "Settings…" }).tap();
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await settings.waitFor();
+    await rested();
+    await hold(0.2, 1);
+    const r = (await settings.boundingBox())!;
+    const { width: w, height: h } = page.viewportSize()!;
+    check(r.width / w > 0.9 && r.width / w < 0.95 && r.x > 0 && r.x + r.width < w, "Settings draw back from the edges");
+    check(r.height / h > 0.9, "…and still fill most of the screen");
+    await shot("settings");
+    await page.locator(".settings-page-menu").waitFor();
+    check((await back()) === true, "they close");
+    await eventually(async () => (await settings.count()) === 0, "…when the finger lifts");
+    await page.getByRole("button", { name: "Preview" }).tap();
+    await page.getByRole("button", { name: "Close preview" }).waitFor();
+    await rested();
+    await hold(1);
+    await shot("preview");
+    // Twice in a row: the second one doesn't wait for the first to be gone.
+    check((await back()) === true && (await back()) === false, "Back twice closes the preview, then leaves the design");
+    await eventually(async () => (await page.getByRole("dialog").count()) === 0, "nothing stays behind");
+  });
+
+  await test.step("without motion", async () => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("button", { name: "Pages and layers" }).tap();
+    await page.waitForTimeout(200);
+    const at = await top();
+    await hold(1);
+    check((await top()) === at, "nothing moves under the gesture");
+    await back();
+    await eventually(async () => (await sheet(page).count()) === 0, "it still closes");
+  });
+
+  await test.step("held sideways", async () => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.setViewportSize({ width: 892, height: 412 });
+    await page.getByRole("button", { name: "Pages and layers" }).tap();
+    await rested();
+    const x = (await sheet(page).boundingBox())!.x;
+    await hold(1);
+    const moved = (await sheet(page).boundingBox())!.x - x;
+    check(moved > 5 && moved <= 20, `the column moves aside (${moved})`);
+    await shot("sideways");
+    await back();
+    await eventually(async () => (await sheet(page).count()) === 0, "…and goes");
+  });
+
+  check(errors.length === 0, `no page errors (${errors.join("; ")})`);
+  await ctx.close();
 });

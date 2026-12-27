@@ -1,24 +1,22 @@
 /** The editor's side of the Android app: what it sends here, what it's told, and its Back button. */
 import { useEffect } from "react";
-import { app, fromAppFile, onBack } from "../lib/app";
-import { closeMenu } from "../ui/Menu";
+import { app, fromAppFile } from "../lib/app";
+import { type Back, onBack } from "../lib/back";
 import { stopTextEdit } from "../canvas/textEdit";
 import { useIncoming } from "../panels/chat/incoming";
 import { useChat } from "../panels/chat/store";
 import { useEditor } from "../state/store";
 
-/** Back closes what's open, the last thing first, before it leaves the design. (Dialogs do their own.) */
-function back(): boolean {
+/** What Back closes before it leaves the design, the last thing first. (Menus, dialogs and a phone's sheets do their own.) */
+function back(): Back | null {
   const s = useEditor.getState();
-  if (closeMenu()) return true;
-  if (s.editing) stopTextEdit();
-  else if (s.chatOpen) s.set({ chatOpen: false });
-  else if (s.activeComment || s.draftComment) s.set({ activeComment: null, draftComment: null, commentsOpen: s.commentsOpen });
-  else if (s.commentsOpen) s.set({ commentsOpen: false });
-  else if (s.layersOpen) s.set({ layersOpen: false });
-  else if (s.selection.length) s.select(null);
-  else return false;
-  return true;
+  const set = (p: Parameters<typeof s.set>[0]): Back => ({ go: () => s.set(p) });
+  if (s.editing) return { go: stopTextEdit };
+  if (s.chatOpen) return set({ chatOpen: false });
+  if (s.activeComment || s.draftComment) return set({ activeComment: null, draftComment: null });
+  if (s.commentsOpen) return set({ commentsOpen: false });
+  if (s.layersOpen) return set({ layersOpen: false });
+  return s.selection.length ? { go: () => s.select(null) } : null;
 }
 
 export function useApp() {
@@ -26,7 +24,7 @@ export function useApp() {
     if (!app) return;
     const app_ = app;
     const off = [
-      onBack(back),
+      onBack(back, true),
       app.on("attach", ({ files }) => {
         useIncoming.setState({ files: files.map(fromAppFile) });
         useEditor.getState().set({ chatOpen: true });

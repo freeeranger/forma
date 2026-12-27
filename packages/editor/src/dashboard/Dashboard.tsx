@@ -2,12 +2,13 @@
  * Hosted mode home: your files and the ones shared with you, as the desktop app's start window shows designs;
  * for a team, how to connect an AI (a personal server has that, and its devices, in Settings).
  */
-import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, ExternalLink, LogOut, MoreHorizontal, Pencil, Plus, Settings, Share2, Trash2 } from "@/ui/icons";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/ui/button";
 import { api, type ServerInfo } from "../lib/api";
 import { app } from "../lib/app";
+import { tellBack } from "../lib/back";
 import { usePhone } from "../lib/phone";
 import { updater, useUpdates } from "../lib/updates";
 import { CopyRow } from "../dialogs/CopyRow";
@@ -79,12 +80,33 @@ export function Dashboard({ info }: { info: HostedInfo }) {
   useEffect(() => {
     document.title = `${Many} · ${BRAND}`;
     load();
-    app?.ready("start");
     // Back from somewhere else: what changed there shows.
     const back = () => document.visibilityState === "visible" && load(true);
     document.addEventListener("visibilitychange", back);
     return () => document.removeEventListener("visibilitychange", back);
   }, []);
+  useEffect(tellBack, []);
+
+  const list = useRef<HTMLElement>(null);
+  const there = files !== null || error !== "";
+  // Back from a design, the list is where it was. (The history entry keeps the place: opened anew it starts at the top.)
+  useLayoutEffect(() => {
+    if (!there) return;
+    const el = list.current!;
+    const { scroll } = (history.state ?? {}) as { scroll?: number };
+    if (scroll) el.scrollTop = scroll;
+    let t = 0;
+    const keep = () => {
+      clearTimeout(t);
+      t = window.setTimeout(() => history.replaceState({ ...history.state, scroll: el.scrollTop }, ""), 120);
+    };
+    el.addEventListener("scroll", keep, { passive: true });
+    app?.ready("start");
+    return () => {
+      clearTimeout(t);
+      el.removeEventListener("scroll", keep);
+    };
+  }, [there]);
 
   const create = async () => {
     const name = await promptDialog({ title: `New ${one}`, label: "Name", value: "Untitled", confirm: "Create" });
@@ -223,7 +245,10 @@ export function Dashboard({ info }: { info: HostedInfo }) {
           </Button>
         </header>
       )}
-      <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 max-sm:p-4 phone:pt-2 phone:pr-[calc(var(--safe-right)+(--spacing(4)))] phone:pb-[calc(var(--safe-bottom)+(--spacing(6)))] phone:pl-[calc(var(--safe-left)+(--spacing(4)))]">
+      <main
+        ref={list}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 max-sm:p-4 phone:pt-2 phone:pr-[calc(var(--safe-right)+(--spacing(4)))] phone:pb-[calc(var(--safe-bottom)+(--spacing(6)))] phone:pl-[calc(var(--safe-left)+(--spacing(4)))]"
+      >
         {app && <AppUpdate />}
         {body}
         {!info.personal && (

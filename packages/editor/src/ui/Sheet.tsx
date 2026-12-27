@@ -10,6 +10,8 @@
  * On a phone held sideways it's a column at the right instead.
  */
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { onBack } from "@/lib/back";
+import { ASIDE, calm, dropOf, type Leaving, surface } from "@/lib/leaving";
 import { cn } from "@/lib/utils";
 
 export type SheetView = {
@@ -34,6 +36,8 @@ export type SheetView = {
   /** The body scrolls itself and fills the sheet (the chat). */
   fill?: boolean;
   onClose: () => void;
+  /** Where a phone's Back goes instead of closing it: from a thread to the list. */
+  onBack?: () => void;
 };
 
 /** Critically damped, settling in about a third of a second. */
@@ -41,7 +45,6 @@ const STIFFNESS = 420;
 const DAMPING = 2 * Math.sqrt(STIFFNESS);
 /** Faster than this (px/s), a flick goes to the next height whichever is nearer. */
 const FLICK = 450;
-const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** Fields and sliders move themselves, not the sheet. */
 const KEEPS_FINGER = "input, textarea, select, [contenteditable], [role=slider], [data-slot=slider], .react-colorful, [data-keep-finger]";
 
@@ -177,6 +180,43 @@ export function Sheet({
     if (st.at === 0) draw(0);
     move(rests[Math.min(start, rests.length - 1)] ?? 0);
   }, [showing, id, side]);
+
+  // The phone's Back closes it, or goes back in it.
+  useEffect(() => {
+    if (!showing) return;
+    const st = s.current;
+    /** Where it was when the finger came down. */
+    let from: number | null = null;
+    const down: Leaving = {
+      hint(amount) {
+        if (calm()) return;
+        if (from === null) {
+          cancelAnimationFrame(st.raf);
+          st.raf = 0;
+          from = st.at;
+        }
+        // Caught while it's still coming up, it waits there.
+        const most = Math.min(from, st.target - dropOf(st.target));
+        draw(Math.max(most, from - amount * dropOf(st.target)));
+      },
+      stay() {
+        if (from !== null) move(st.target);
+        from = null;
+      },
+      // Closing it takes it down from where it is.
+      leave(done) {
+        from = null;
+        done();
+      },
+    };
+    const away = surface(() => [box.current], { ways: [ASIDE] });
+    const back = surface(() => [scroller.current], { ways: [ASIDE] });
+    return onBack(() => {
+      const { view, side } = live.current;
+      if (!view) return null;
+      return view.onBack ? { go: view.onBack, leaving: back } : { go: view.onClose, leaving: side ? away : down };
+    });
+  }, [showing, draw, move]);
 
   // The room changed (the keyboard, turning the phone), or a sheet as tall as its content got other content.
   // biome-ignore lint/correctness/useExhaustiveDependencies: watches the elements of what's shown

@@ -182,16 +182,18 @@ export function popupLayer(): HTMLElement {
   return el;
 }
 
-/** Close the menu that's open, with its submenus (a phone's Back button). False: none is. */
-export function closeMenu(): boolean {
-  const open = document.querySelector<HTMLElement>(
-    "[data-open][role=menu], [data-open][role=listbox], [data-slot=popover-content][data-open]",
-  );
-  if (!open) return false;
+/** The menus, lists and popovers that are open: a submenu after its menu. */
+export const openMenus = () => [
+  ...document.querySelectorAll<HTMLElement>("[data-open][role=menu], [data-open][role=listbox], [data-slot=popover-content][data-open]"),
+];
+
+/** Close the menu that's open, with its submenus (a phone's Back button). */
+export function closeMenu() {
+  const [open] = openMenus();
+  if (!open) return;
   (open.contains(document.activeElement) ? document.activeElement! : open).dispatchEvent(
     new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
   );
-  return true;
 }
 
 type PopupProps = {

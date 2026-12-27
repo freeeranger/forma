@@ -1,0 +1,122 @@
+/**
+ * How things close under the phone's Back gesture (lib/back.ts). While it's held they show the beginning of their
+ * closing and never more than that: a sheet comes down a little, a full screen draws back from its edges, a dialog or
+ * a menu shrinks slightly. Android's own do the same.
+ */
+
+/** The side of the screen the finger came from (none: a button). */
+export type Edge = "left" | "right" | "none";
+
+export type Leaving = {
+  /** Show some of it: 0 is as it was, 1 as far as a held gesture takes it. */
+  hint(amount: number, edge: Edge): void;
+  /** Given up: back to how it was. */
+  stay(): void;
+  /** The rest of the way; `done` once it's off the screen. */
+  leave(done: () => void): void;
+};
+
+export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** How far something as tall as this comes down. */
+export const dropOf = (height: number) => Math.min(56, Math.round(height * 0.14));
+
+const OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
+const REST: Keyframe = { transform: "none", opacity: 1 };
+
+/** How one element goes: where a held gesture takes it, and where it ends up. */
+type Way = { rest?: Keyframe; hint: Keyframe; gone: Keyframe };
+
+/** By what it is: the whole screen, something at the bottom edge, or something in the middle. */
+function wayOf(el: HTMLElement, edge: Edge): Way {
+  const r = el.getBoundingClientRect();
+  const wide = r.width >= innerWidth - 1;
+  if (wide && r.height >= innerHeight - 1) {
+    // Toward where the finger is going, and still clear of the screen's edge.
+    const x = Math.max(0, innerWidth * 0.04 - 8) * (edge === "left" ? 1 : edge === "right" ? -1 : 0);
+    return {
+      rest: { ...REST, borderRadius: "0px" },
+      hint: { transform: `translateX(${x}px) scale(0.92)`, opacity: 1, borderRadius: "28px" },
+      gone: { transform: `translateX(${x * 2}px) scale(0.86)`, opacity: 0, borderRadius: "28px" },
+    };
+  }
+  if (wide && r.bottom >= innerHeight - 1)
+    return { hint: { transform: `translateY(${dropOf(r.height)}px)`, opacity: 1 }, gone: { transform: "translateY(100%)", opacity: 1 } };
+  return { hint: { transform: "scale(0.95)", opacity: 1 }, gone: { transform: "scale(0.9)", opacity: 0 } };
+}
+
+/** What dims the page behind a dialog. */
+export const BACKDROP: Way = { hint: { opacity: 0.7 }, gone: { opacity: 0 }, rest: { opacity: 1 } };
+/** Something that came in from the right. */
+export const ASIDE: Way = { hint: { transform: "translateX(16px)", opacity: 0.7 }, gone: { transform: "translateX(40px)", opacity: 0 } };
+
+/**
+ * Elements that leave together. `ways`: how each goes, where that isn't clear from what it is.
+ * `closesFirst`: what closes it keeps it on screen while it's animated, so `done` doesn't have to wait.
+ */
+export function surface(
+  elements: () => (HTMLElement | null)[],
+  { ways = [], closesFirst }: { ways?: (Way | undefined)[]; closesFirst?: boolean } = {},
+): Leaving {
+  type Part = { el: HTMLElement; way: Way; now: Animation };
+  let parts: Part[] | null = null;
+  let shown = 0;
+  /** On its way by itself: the next gesture starts anew. */
+  let loose = false;
+
+  const clear = (of = parts) => {
+    for (const p of of ?? []) p.now.cancel();
+    if (of === parts) parts = null;
+  };
+  /** From wherever they are. */
+  const go = (to: (way: Way) => Keyframe, ms: number) => {
+    const moving = parts ?? [];
+    loose = true;
+    for (const p of moving) {
+      const { transform, opacity, borderRadius } = getComputedStyle(p.el);
+      const last = p.now;
+      p.now = p.el.animate([{ transform, opacity, borderRadius }, to(p.way)], { duration: ms, easing: OUT, fill: "forwards" });
+      last.cancel();
+    }
+    // The timer is for a page that isn't drawn just then: its animations wait.
+    return Promise.race([Promise.allSettled(moving.map((p) => p.now.finished)), new Promise((r) => setTimeout(r, ms + 100))]);
+  };
+
+  return {
+    hint(amount, edge) {
+      if (calm()) return;
+      if (loose) clear();
+      loose = false;
+      parts ??= elements().flatMap((el, i) => {
+        if (!el) return [];
+        const way = ways[i] ?? wayOf(el, edge);
+        // Held by the finger: a stopped animation, moved to where the gesture is.
+        const now = el.animate([way.rest ?? REST, way.hint], { duration: 1000, fill: "both" });
+        now.pause();
+        return [{ el, way, now }];
+      });
+      shown = amount;
+      for (const p of parts) p.now.currentTime = amount * 1000;
+    },
+    stay() {
+      const mine = parts;
+      // Android brings the gesture back to nothing before it says it was given up.
+      if (!mine || shown < 0.01) return clear();
+      void go((way) => way.rest ?? REST, 180).then(() => clear(mine));
+    },
+    leave(done) {
+      const mine = parts;
+      if (!mine || document.hidden) {
+        done();
+        return clear();
+      }
+      const gone = go((way) => way.gone, 170);
+      if (closesFirst) done();
+      void gone.then(() => {
+        done();
+        // Asked something else first (or kept for the next time): it's there as before.
+        requestAnimationFrame(() => requestAnimationFrame(() => clear(mine)));
+      });
+    },
+  };
+}

@@ -7,9 +7,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog as Base } from "@base-ui/react/dialog";
 import { X } from "@/ui/icons";
-import { onBack } from "@/lib/app";
+import { onBack } from "@/lib/back";
+import { BACKDROP, surface } from "@/lib/leaving";
 import { isPhone } from "@/lib/phone";
-import { closeMenu } from "@/ui/Menu";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 
@@ -87,6 +87,7 @@ export function Dialog({
   className?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const backdrop = useRef<HTMLDivElement>(null);
   // Callers often pass a new function each render; the effect below must run once, not on every keystroke.
   const close = useRef(onClose);
   close.current = onClose;
@@ -112,11 +113,9 @@ export function Dialog({
       }
     };
     window.addEventListener("keydown", onKey, true);
-    // The Back button of the Android app.
-    const offBack = onBack(() => {
-      if (!closeMenu()) close.current();
-      return true;
-    });
+    // The Android app's Back.
+    const leaving = surface(() => [box.current, backdrop.current], { ways: [undefined, BACKDROP] });
+    const offBack = onBack(() => ({ go: () => close.current(), leaving }));
     return () => {
       offBack();
       stack.splice(stack.indexOf(me), 1);
@@ -137,10 +136,10 @@ export function Dialog({
     <Base.Root open onOpenChange={(open, { reason }) => !open && reason !== "escape-key" && isTop() && close.current()}>
       <Base.Portal>
         <Base.Backdrop
+          ref={backdrop}
           className={cn(
             "fixed inset-0 z-80 bg-black/35 dark:bg-black/55",
             "duration-100 data-open:animate-in data-open:fade-in-0 motion-reduce:animate-none",
-            variant === "fullscreen" && "hidden",
           )}
         />
         <Base.Popup

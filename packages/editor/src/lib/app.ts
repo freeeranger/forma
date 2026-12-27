@@ -16,7 +16,7 @@ type Info = {
   dark: boolean;
   can: string[];
 };
-type AppWindow = { formaApp?: Port; formaAppInfo?: Info; formaBack?: () => boolean };
+type AppWindow = { formaApp?: Port; formaAppInfo?: Info };
 
 /** A file on its way between the page and the app. */
 export type AppFile = { name: string; type: string /** Base64. */; data: string };
@@ -28,6 +28,8 @@ type Events = {
   chat: { id: string };
   /** The app became dark or light. */
   scheme: { dark: boolean };
+  /** The Back gesture, while the finger is down (lib/back.ts). How it ends otherwise is `formaBack()`. */
+  back: { phase: "start" | "move" | "cancel"; progress?: number; edge?: string };
 };
 
 const w = window as unknown as AppWindow;
@@ -92,6 +94,8 @@ function bridge(port: Port, info: Info) {
     signedOut: () => tell("signedOut"),
     /** A reply is under way: tell me when it's done or asks something, if I leave the app meanwhile. */
     watchChat: (id: string, name: string) => tell("watchChat", { chat: id, path: location.pathname, name }),
+    /** Whether Back does something in the page. */
+    back: (inside: boolean) => info.can.includes("back") && tell("back", { inside }),
     /** A short buzz. */
     tick: () => tell("tick"),
     // Its own updates (lib/updates.ts).
@@ -104,16 +108,6 @@ function bridge(port: Port, info: Info) {
 }
 
 export const app = w.formaApp && w.formaAppInfo ? bridge(w.formaApp, w.formaAppInfo) : null;
-
-/** What the phone's Back button does first, the latest added first: each says whether it did something. */
-const backs: (() => boolean)[] = [];
-export function onBack(fn: () => boolean) {
-  backs.push(fn);
-  return () => {
-    backs.splice(backs.indexOf(fn), 1);
-  };
-}
-w.formaBack = () => backs.findLast((fn) => fn()) !== undefined;
 
 /** Bytes for the bridge, which carries text. */
 export async function toAppFile(blob: Blob, name: string): Promise<AppFile> {
