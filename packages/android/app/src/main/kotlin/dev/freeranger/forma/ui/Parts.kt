@@ -242,7 +242,8 @@ fun Field(
         Spacer(Modifier.height(6.dp))
         BasicTextField(
             value,
-            onChange,
+            // Pasted lines would be there, but not to be seen.
+            { onChange(it.copy(text = it.text.replace('\n', ' '))) },
             Modifier.fillMaxWidth().semantics { contentDescription = label },
             textStyle = style.copy(color = colors.text),
             singleLine = true,

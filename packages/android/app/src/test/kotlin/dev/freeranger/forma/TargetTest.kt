@@ -30,6 +30,14 @@ class TargetTest {
     }
 
     @Test
+    fun `the address and the code can be pasted at once`() {
+        val both = Target(listOf("http://100.64.0.1:7777"), "7KQFM2XA")
+        for (text in listOf("http://100.64.0.1:7777\n7KQF-M2XA", "http://100.64.0.1:7777 7KQF-M2XA\n", "\u2060http://100.64.0.1:7777\u200b\r\n7kqf m2xa"))
+            assertEquals(text, both, Target.parse(text))
+        assertNull(Target.parse("http://100.64.0.1:7777 and more"))
+    }
+
+    @Test
     fun `what isn't an address is none`() {
         for (text in listOf("", "hello there", "ftp://example.com", "javascript:alert(1)", "WIFI:S:Home;T:WPA;P:secret;;")) assertNull(text, Target.parse(text))
         assertNull(Target.parse("https://example.com/menu")?.code)

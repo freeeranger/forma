@@ -64,10 +64,14 @@ data class Target(val origins: List<String>, val code: String?) {
 
         /**
          * What was scanned, opened or typed: a link the server showed (https://studio.tail1234.ts.net/pair/ABCDEFGH), the
-         * same handed over by a browser (forma://pair?link=…), or an address. Null when it's none of these.
+         * same handed over by a browser (forma://pair?link=…), or an address. The code can follow it, as when both are
+         * copied at once. Null when it's none of these.
          */
         fun parse(text: String): Target? {
-            val given = text.trim()
+            // A copied address can bring along characters nobody sees.
+            val words = text.filter { it.category != CharCategory.FORMAT }.trim().split(Regex("\\s+"), 2)
+            if (words.size == 2) return code(words[1])?.let { parse(words[0])?.copy(code = it) }
+            val given = words[0]
             if (given.startsWith("forma:")) {
                 val link = try {
                     URLDecoder.decode(given.substringAfter("link=", "").substringBefore('&'), "UTF-8")
