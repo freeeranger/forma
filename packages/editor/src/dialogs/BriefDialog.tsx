@@ -12,12 +12,9 @@ import { Textarea } from "@/ui/textarea";
 import { Dialog, DialogActions, Hint } from "./Dialog";
 import { useChanges } from "../state/changes";
 
-const PLACEHOLDER = `What it's for, and who it's for
+const PLACEHOLDER = `Who it's for, how it should feel, which colors and fonts to use, and what to avoid.
 
-Brand: voice, what to avoid
-Type: Fraunces headings, Inter text
-Color: primary, accent, surfaces
-Rules: 8px grid, pill buttons`;
+For example: a booking app for a small barber shop. Calm and a little old-fashioned, dark green on cream, large text, no stock photos.`;
 
 export function BriefDialog() {
   useChanges(["brief"]);
@@ -38,7 +35,7 @@ export function BriefDialog() {
   return (
     <Dialog title="Design brief" description="The AI reads this before every change." onClose={close} wide>
       <Textarea
-        className="min-h-80 resize-y px-3 py-2.5 font-mono text-code/relaxed field-sizing-fixed phone:min-h-64 phone:resize-none"
+        className="max-h-[55dvh] min-h-60 flex-none px-3 py-2.5 text-sm/relaxed phone:max-h-[45dvh] phone:min-h-44 phone-wide:min-h-30"
         value={draft}
         placeholder={PLACEHOLDER}
         readOnly={!editable}
@@ -49,7 +46,7 @@ export function BriefDialog() {
       {draft !== current && current !== base && <Hint small>Changed elsewhere while you were editing. Saving replaces that version.</Hint>}
       <DialogActions>
         <Button variant="outline" data-cancel onClick={close}>
-          {editable && draft !== base ? "Cancel" : "Close"}
+          {editable ? "Cancel" : "Close"}
         </Button>
         {editable && (
           <Button
