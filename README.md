@@ -2,7 +2,7 @@
 
 <h1 align="center">Forma</h1>
 
-<p align="center">A design tool that works in real HTML and CSS, with AI built in.</p>
+<p align="center">A cross-platform design tool that works in real HTML and CSS, with AI built in from the start.</p>
 
 ![The Forma editor](docs/images/hero.jpg)
 
@@ -26,7 +26,7 @@ Ask for a change in the chat and watch it happen on the canvas. It runs on your 
 
 ## Keep going on your phone
 
-Look around a design, ask the AI, leave comments, and change colors, sizes and text. Your phone connects to Forma on [a computer you leave running](docs/hosting.md#your-own-server), in the browser or with the [Android app](docs/hosting.md#the-android-app).
+Look around a design, ask the AI, leave comments, and change colors, sizes and text. Your phone connects to Forma on a computer you leave running, in the browser or with the Android app.
 
 ![Three phone screens: changing a card's color and corners, the AI chat, and a comment on a button](docs/images/phone.jpg)
 
