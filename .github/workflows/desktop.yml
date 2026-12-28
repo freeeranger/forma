@@ -202,10 +202,21 @@ jobs:
       - name: Publish the nightly
         if: needs.plan.outputs.kind == 'nightly'
         run: |
+          # "What's new" in the apps leads here: what changed since the last one, newest first.
+          last=$(gh api "repos/$GITHUB_REPOSITORY/commits/nightly" -q .sha 2>/dev/null || true)
+          changes=$(gh api "repos/$GITHUB_REPOSITORY/compare/${last:-$GITHUB_SHA}...$GITHUB_SHA" -q '
+            [.commits[].commit.message | split("\n")[0] | select(test("^(Tests|Docs|README|[A-Za-z]+ CI): ") | not)]
+            | reverse | .[] | "- " + .' || true)
+          {
+            echo "## What's new"
+            echo
+            echo "${changes:-Nothing you would see.}"
+            echo
+            echo "Forma $VERSION, built from $GITHUB_SHA on $(date -u +%F). Nightly builds come from main every night it changed, and can break."
+          } > notes.md
           gh release delete nightly --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
           gh release create nightly installers/* --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
-            --title "Forma nightly" \
-            --notes "Forma $VERSION, built from $GITHUB_SHA on $(date -u +%F). Nightly builds come from main every night it changed, and can break."
+            --title "Forma nightly" --notes-file notes.md
       - name: Delete the build artifacts (the release has the files)
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" -q '.artifacts[].id' |
