@@ -161,6 +161,14 @@ html[data-theme="dark"] {
   --radius-xl: 12px;
   --radius-2xl: 16px;
 
+  /* A piece of line that goes around and around (AppIcon). */
+  --animate-around: around 1.2s linear infinite;
+  @keyframes around {
+    to {
+      stroke-dashoffset: -1;
+    }
+  }
+
   --text-3xs: round(calc(10px * var(--of-text-scale) * var(--of-touch-scale)), 1px);
   --text-3xs--line-height: round(calc(14px * var(--of-text-scale) * var(--of-touch-scale)), 1px);
   --text-2xs: round(calc(11px * var(--of-text-scale) * var(--of-touch-scale)), 1px);

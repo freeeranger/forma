@@ -39,6 +39,10 @@ export type UpdateStatus = {
   error: string | null;
   /** Why this copy can't install updates itself. */
   manual: string | null;
+  /** On a phone, while "installing": it's downloaded, and waits for the AI, which it would cut off. */
+  waiting?: boolean;
+  /** On a phone: Android still asks before each install. Once it has let one through, they can go in by themselves. */
+  asks?: boolean;
 };
 export type DesktopPlatform = "darwin" | "win32" | "linux";
 type TextCommand = "undo" | "redo" | "selectAll";

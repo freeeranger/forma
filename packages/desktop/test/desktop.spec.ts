@@ -414,14 +414,15 @@ test("updates: what each channel offers, how they install, kept after a restart"
 
   // Stable: its release. (Switching channel looks at once, so a nightly build just switches.)
   if (nightlyBuild) await dialog.getByRole("radio", { name: "Stable" }).click();
-  else await dialog.getByRole("button", { name: "Check now" }).click();
-  await expect(dialog).toContainText("9.0.0 is available");
+  else await dialog.getByRole("button", { name: "Check for updates" }).click();
+  await expect(dialog).toContainText("Update available");
+  await expect(dialog).toContainText("Version 9.0.0");
   await expect(dialog).toContainText("This is a test build.");
   await expect(dialog.getByRole("button", { name: "Download" })).toBeVisible();
 
   // Nightly: looks at once, and offers the newest of both.
   await dialog.getByRole("radio", { name: "Nightly" }).click();
-  await expect(dialog).toContainText("9.1.0-nightly.3 is available");
+  await expect(dialog).toContainText("Version 9.1.0-nightly.3");
   // The app's menu says so too.
   const labels = () =>
     app.evaluate(({ Menu }) => {
@@ -453,7 +454,7 @@ test("updates: what each channel offers, how they install, kept after a restart"
   dialog = await updatesPage(page);
   await expect(dialog.getByRole("radio", { name: "Nightly" })).toBeChecked();
   await expect(dialog.getByLabel("Install updates")).toHaveAccessibleName("Install updates: Ask first");
-  await dialog.getByRole("button", { name: "Check now" }).click();
+  await dialog.getByRole("button", { name: "Check for updates" }).click();
   await expect(dialog).toContainText("Up to date");
   await expect.poll(labels).toContain("Check for Updates…");
   await app.evaluate(({ app }) => app.quit());

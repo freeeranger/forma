@@ -24,7 +24,7 @@ import { api, type ServerInfo } from "../lib/api";
 import { app } from "../lib/app";
 import { tellBack } from "../lib/back";
 import { usePhone } from "../lib/phone";
-import { updater, useUpdates } from "../lib/updates";
+import { installUpdate, type UpdateView, updateView, useUpdated, useUpdates } from "../lib/updates";
 import { CopyRow } from "../dialogs/CopyRow";
 import { AskHost, confirmDialog, promptDialog } from "../dialogs/ask";
 import { SettingsDialog } from "../dialogs/SettingsDialog";
@@ -32,7 +32,7 @@ import { ShareDialog } from "../dialogs/ShareDialog";
 import { useEditor } from "../state/store";
 import { Toast } from "../app/Toast";
 import { relativeDate } from "../lib/dates";
-import { BRAND, Mark, Wordmark } from "../ui/brand";
+import { AppIcon, BRAND, Mark, Wordmark } from "../ui/brand";
 import { Dot } from "../dialogs/settingsLayout";
 import { ContextMenuHost, type MenuEntry, MenuButton, openContextMenu, tidy } from "../ui/Menu";
 import { TooltipHost } from "../ui/Tooltip";
@@ -371,22 +371,48 @@ function PhoneHeader({ title, server }: { title: string; server: string }) {
   );
 }
 
-/** In the Android app: there's a new version of it. (One that goes in by itself when you leave the app says nothing.) */
+/**
+ * In the Android app: there's a new version of it, how installing that goes, and that it's done. (One that goes in by
+ * itself when you leave the app says nothing.)
+ */
 function AppUpdate() {
   const s = useUpdates();
-  if (!s?.update || !["available", "downloading", "installing"].includes(s.phase)) return null;
-  const { version } = s.update;
+  const updated = useUpdated();
+  if (!s) return null;
+  const view: UpdateView | null =
+    s.update && (s.error || ["available", "downloading", "installing"].includes(s.phase))
+      ? updateView(s)
+      : updated && { title: "Updated", version: updated.version, note: null, busy: false, progress: null, end: "ok", action: null };
+  if (!view) return null;
   return (
-    <div className="mb-4 flex min-h-12 items-center gap-3 rounded-xl border py-1.5 pr-1.5 pl-3.5">
-      <p className="m-0 min-w-0 flex-1 truncate" role="status">
-        {s.phase === "available"
-          ? `Version ${version} is out`
-          : s.phase === "installing"
-            ? `Installing ${version}…`
-            : `Downloading ${version}… ${Math.round((s.progress ?? 0) * 100)}%`}
-      </p>
-      {s.phase === "available" && <Button onClick={() => updater?.installUpdate()}>Update</Button>}
-    </div>
+    <section
+      aria-label={`${BRAND}'s own updates`}
+      className="mb-4 flex items-center gap-3 rounded-xl border p-2.5 duration-200 ease-out animate-in fade-in-0"
+    >
+      <button
+        type="button"
+        className="-m-1 flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1 text-left outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring active:bg-muted"
+        onClick={() => useEditor.getState().set({ dialog: "settings", settingsSection: "updates" })}
+      >
+        <AppIcon busy={view.busy} progress={view.progress} badge={view.end} className="size-9" />
+        <span className="flex min-w-0 flex-col" role="status">
+          <span className="text-sm font-medium tabular-nums">{view.title}</span>
+          <span className="text-xs wrap-anywhere text-muted-foreground">
+            {s.phase === "installing" && view.note ? view.note : view.version}
+          </span>
+        </span>
+      </button>
+      {view.action && (
+        <Button className="h-8 px-3" onClick={() => installUpdate(s)}>
+          {view.action}
+        </Button>
+      )}
+      {view.title === "Updated" && updated?.page && (
+        <a className={cn(buttonVariants({ variant: "secondary" }), "h-8 px-3")} href={updated.page} target="_blank" rel="noreferrer">
+          What's new
+        </a>
+      )}
+    </section>
   );
 }
 

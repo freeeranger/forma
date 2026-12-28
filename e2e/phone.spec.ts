@@ -321,22 +321,27 @@ test("the editor on a phone", async ({ call, server, browser, out }) => {
   await ctx.close();
 });
 
+/** What the app says about its updates (AppUpdates.kt). */
+const STATUS = {
+  current: "1.2.0",
+  prefs: { channel: "nightly", mode: "auto" },
+  phase: "available",
+  update: { version: "1.3.0", channel: "nightly", page: "https://example.com/new" },
+  progress: null,
+  checkedAt: Date.now(),
+  error: null,
+  manual: null,
+  waiting: false,
+  asks: true,
+};
+
 /** What packages/android gives the page before its scripts run (Bridge.kt), and what the app does with it. */
 async function inApp(ctx: BrowserContext) {
-  await ctx.addInitScript(() => {
+  await ctx.addInitScript((first) => {
+    const status = JSON.parse(localStorage.getItem("test.updates") ?? "null") ?? first;
     type Message = { id: number; type: string };
     const w = window as unknown as Record<string, unknown>;
     const sent: Message[] = [];
-    const status = {
-      current: "1.2.0",
-      prefs: { channel: "nightly", mode: "auto" },
-      phase: "available",
-      update: { version: "1.3.0", channel: "nightly", page: "https://example.com/new" },
-      progress: null,
-      checkedAt: Date.now(),
-      error: null,
-      manual: null,
-    };
     const port = {
       onmessage: null as ((e: { data: string }) => void) | null,
       postMessage(text: string) {
@@ -347,10 +352,15 @@ async function inApp(ctx: BrowserContext) {
       },
     };
     w.formaApp = port;
-    w.formaAppInfo = { version: "1.2.0", device: "Pixel 9", dark: true, can: ["dictate", "share", "save", "back", "updates"] };
+    w.formaAppInfo = {
+      version: status.current,
+      device: "Pixel 9",
+      dark: true,
+      can: ["dictate", "share", "save", "back", "updates"],
+    };
     w.sent = sent;
     w.fromApp = (event: object) => port.onmessage?.({ data: JSON.stringify(event) });
-  });
+  }, STATUS);
   const page = await ctx.newPage();
   /** What the page told the app. */
   const sent = (type: string) =>
@@ -382,8 +392,25 @@ test("a personal server in the Android app", async ({ browser, out }) => {
     check((await sent("theme")).at(-1)?.dark === true, "…and which theme it's in");
     await page.getByRole("button", { name: /Switch server/ }).tap();
     check((await sent("servers")).length === 1, "the server's name opens the app's list of servers");
-    check(await page.getByText("Version 1.3.0 is out").isVisible(), "a new version is offered above the designs");
+    const card = page.getByRole("region", { name: "Forma's own updates" });
+    const update = card.getByRole("button", { name: "Update", exact: true });
+    check((await card.innerText()).includes("Update available\n1.3.0"), "a new version is offered above the designs");
     await page.screenshot({ path: join(out, "designs.png") });
+    await update.tap();
+    check((await sent("installUpdate")).length === 1, "…and installed from there");
+    const newer = { ...STATUS, phase: "downloading", progress: 0.42 };
+    await tell({ event: "updates", status: newer });
+    check((await card.innerText()).includes("Downloading… 42%") && (await update.count()) === 0, "it says how far it is");
+    await tell({ event: "updates", status: { ...newer, phase: "installing", waiting: true } });
+    check(await card.getByText("Waiting for the AI to finish").isVisible(), "…what it waits for");
+    await tell({ event: "updates", status: { ...newer, phase: "installing" } });
+    check(await card.getByText("Forma closes when it's done").isVisible(), "…what happens next");
+    await tell({ event: "updates", status: { ...STATUS, error: "Check your connection" } });
+    check(await card.getByRole("button", { name: "Try again" }).isVisible(), "…and when it didn't work");
+    await tell({ event: "updates", status: { ...STATUS, phase: "ready" } });
+    await eventually(async () => (await card.count()) === 0, "one that goes in by itself says nothing");
+    await tell({ event: "updates", status: STATUS });
+    await update.waitFor();
 
     const scheme = (dark: boolean) => tell({ event: "scheme", dark });
     const shown = () => page.locator("html").getAttribute("data-theme");
@@ -398,10 +425,11 @@ test("a personal server in the Android app", async ({ browser, out }) => {
     await page.waitForTimeout(400);
     await page.screenshot({ path: join(out, "settings.png") });
     await pages.getByRole("button", { name: "Updates" }).tap();
-    await expect.soft(page.getByText("1.3.0 is available")).toBeVisible();
+    await expect.soft(page.getByText("Version 1.3.0")).toBeVisible();
+    await expect.soft(page.getByText("You have 1.2.0")).toBeVisible();
     await expect.soft(page.getByRole("link", { name: "What's new" })).toHaveAttribute("href", "https://example.com/new");
     await page.getByRole("button", { name: "Update", exact: true }).tap();
-    check((await sent("installUpdate")).length === 1, "an update is installed from Settings");
+    check((await sent("installUpdate")).length === 2, "an update is installed from Settings");
     await page.getByRole("radio", { name: "Stable" }).tap();
     check((await sent("updatePrefs"))[0]?.channel === "stable", "…where the channel is picked too");
     await page.screenshot({ path: join(out, "updates.png") });
@@ -411,6 +439,22 @@ test("a personal server in the Android app", async ({ browser, out }) => {
     check((await back()) === true && (await page.getByRole("dialog").count()) === 0, "…and then closes them");
     await eventually(async () => (await inside()) === false, "…and then is Android's");
     check((await back()) === false, "there's nothing left to go back from");
+    // The app was replaced, and opened again.
+    await page.evaluate((now) => localStorage.setItem("test.updates", JSON.stringify(now)), {
+      ...STATUS,
+      current: "1.3.0",
+      phase: "idle",
+      update: null,
+    });
+    await page.reload();
+    await card.getByText("Updated", { exact: true }).waitFor();
+    check((await card.innerText()).includes("1.3.0"), "back as the newer version, it says so");
+    check((await card.getByRole("link", { name: "What's new" }).getAttribute("href")) === "https://example.com/new", "…with what's new");
+    await page.screenshot({ path: join(out, "updated.png") });
+    await page.reload();
+    await page.getByRole("heading", { name: "Designs" }).waitFor();
+    await page.waitForTimeout(500);
+    check((await card.count()) === 0, "…once");
     await page.getByRole("button", { name: "New design" }).tap();
     await page.waitForURL(/\/d\/\w+/);
     await page.waitForSelector(".status.is-on");

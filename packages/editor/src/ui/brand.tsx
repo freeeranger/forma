@@ -4,6 +4,7 @@
  * colour; the app icon (packages/desktop/build/icon.svg) and the favicon (public/favicon.svg) put
  * it on a paper tile.
  */
+import { useId } from "react";
 import { cn } from "@/lib/utils";
 
 export const BRAND = "Forma";
@@ -54,5 +55,76 @@ export function Mark({ className }: { className?: string }) {
     <span className={cn("grid size-5.5 flex-none place-items-center text-foreground", className)} aria-hidden>
       <Glyph className="h-[82%]" />
     </span>
+  );
+}
+
+/** Once around the tile, from the middle of its top. */
+const AROUND =
+  "M20 1.25H28A10.75 10.75 0 0 1 38.75 12V28A10.75 10.75 0 0 1 28 38.75H12A10.75 10.75 0 0 1 1.25 28V12A10.75 10.75 0 0 1 12 1.25Z";
+
+/**
+ * The app's icon, saying how its update goes: a line grows around it (`busy`, with how far as `progress`, or null when
+ * nobody knows), and it ends with a tick, or not. The tick sits on `--behind`, the color of what the icon is on.
+ */
+export function AppIcon({
+  busy = false,
+  progress = null,
+  badge = null,
+  className,
+}: {
+  busy?: boolean;
+  progress?: number | null;
+  badge?: "ok" | "failed" | null;
+  className?: string;
+}) {
+  const paper = `paper${useId().replace(/\W/g, "")}`;
+  return (
+    <svg viewBox="0 0 40 40" className={cn("size-10 flex-none overflow-visible", className)} fill="none" aria-hidden>
+      <defs>
+        <linearGradient id={paper} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#f8f4ed" />
+          <stop offset="1" stopColor="#e8e1d4" />
+        </linearGradient>
+      </defs>
+      <g className={cn("origin-center transition-transform duration-200 ease-out", busy && "scale-75")}>
+        <rect width="40" height="40" rx="10" fill={`url(#${paper})`} />
+        <rect x=".5" y=".5" width="39" height="39" rx="9.5" stroke="#000" strokeOpacity=".1" />
+        <g transform="translate(9.9 7.75) scale(0.133)">
+          <path
+            fill="#18181c"
+            d="M14 0H154A14 14 0 0 1 168 14V48A14 14 0 0 1 154 62H75A7 7 0 0 0 68 69V170A14 14 0 0 1 54 184H14A14 14 0 0 1 0 170V14A14 14 0 0 1 14 0Z"
+          />
+          <path className="fill-brand" d="M76 109A39 39 0 1 1 154 109A39 39 0 1 1 76 109Z" />
+        </g>
+      </g>
+      {busy && (
+        <g strokeWidth="2.5" strokeLinecap="round">
+          <path className="stroke-foreground/15" d={AROUND} />
+          <path
+            className={cn(
+              "stroke-brand",
+              progress === null ? "spin animate-around" : "transition-[stroke-dashoffset] duration-200 ease-linear",
+            )}
+            d={AROUND}
+            pathLength="1"
+            strokeDasharray={progress === null ? "0.25 0.75" : "1 1"}
+            strokeDashoffset={progress === null ? 0 : 1 - Math.max(0.03, progress)}
+          />
+        </g>
+      )}
+      {!busy && badge && (
+        <g className="origin-[34px_34px] duration-200 ease-out animate-in fade-in-0 zoom-in-75">
+          <circle cx="34" cy="34" r="10" className="fill-(--behind,var(--of-bg))" />
+          <circle cx="34" cy="34" r="8" className={badge === "ok" ? "fill-ok" : "fill-destructive"} />
+          <path
+            d={badge === "ok" ? "M30.6 34.3L33 36.7L37.6 31.7" : "M34 30V34.8M34 37.7V37.8"}
+            stroke="#fff"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+      )}
+    </svg>
   );
 }

@@ -11,8 +11,8 @@ import { api } from "../lib/api";
 import { cn } from "../lib/utils";
 import { useEditor, type SettingsSection } from "../state/store";
 import { app } from "../lib/app";
-import type { UpdateChannel, UpdateMode, UpdateStatus } from "../lib/desktop";
-import { updater, useUpdates } from "../lib/updates";
+import type { UpdateChannel, UpdateMode } from "../lib/desktop";
+import { installUpdate, updater, updateView, useUpdates } from "../lib/updates";
 import { onBack } from "../lib/back";
 import { ASIDE, surface } from "../lib/leaving";
 import { usePhone } from "../lib/phone";
@@ -53,7 +53,8 @@ import {
   Trash2,
   X,
 } from "@/ui/icons";
-import { Button } from "@/ui/button";
+import { AppIcon } from "@/ui/brand";
+import { Button, buttonVariants } from "@/ui/button";
 import type { Lang } from "@/ui/highlight";
 import { Input } from "@/ui/input";
 import { Picker } from "@/ui/picker";
@@ -339,7 +340,7 @@ function PageList({ pages, s, onOpen }: { pages: Page[]; s: Settings | null; onO
   const now: Partial<Record<SettingsSection, string>> = {
     appearance: THEMES.find((t) => t.value === theme)?.label,
     ai: s ? providerInfo(s.ai.provider).short : undefined,
-    updates: updates?.update ? `${updates.update.version} is out` : updates?.current,
+    updates: updates?.update ? "Update available" : updates?.current,
   };
   return (
     <nav aria-label="Settings pages" className="-mx-2.5 flex flex-col">
@@ -1064,65 +1065,45 @@ const MODES: { value: UpdateMode; label: string; note: string }[] = [
   { value: "off", label: "Never", note: "Only when you check." },
 ];
 
-/** What's going on with updates, in a few words. */
-function updateState(s: UpdateStatus): string {
-  const u = s.update;
-  const version = u ? ` ${u.version}` : "";
-  if (s.phase === "checking") return "Checking…";
-  if (s.phase === "downloading") return `Downloading${version}… ${Math.round((s.progress ?? 0) * 100)}%`;
-  if (s.phase === "installing") return `Installing${version}…`;
-  if (s.phase === "ready" && u) return app ? `${u.version} installs when you leave the app` : `${u.version} is ready to install`;
-  if (s.phase === "available" && u) return `${u.version} is available`;
-  return s.checkedAt ? `Up to date · Checked ${relativeDate(s.checkedAt)}` : "Not checked yet";
-}
-
 function UpdatesPage() {
   const s = useUpdates();
   if (!s) return <p className="m-0 text-sm text-muted-foreground">Loading…</p>;
-  const u = s.update;
-  const busy = s.phase === "checking" || s.phase === "downloading" || s.phase === "installing";
+  const view = updateView(s);
   const mode = MODES.find((m) => m.value === s.prefs.mode) ?? MODES[0];
-  const action =
-    u && (s.phase === "available" || s.phase === "ready") ? (
-      <Button size="sm" onClick={() => updater?.installUpdate()}>
-        {s.manual ? (
-          <>
-            Download <ExternalLink aria-hidden />
-          </>
-        ) : s.phase === "ready" && !app ? (
-          "Restart to install"
-        ) : (
-          "Update"
-        )}
-      </Button>
-    ) : (
-      <Button variant="secondary" size="sm" disabled={busy} onClick={() => updater?.checkForUpdates(true)}>
-        Check now
-      </Button>
-    );
   return (
     <Section>
-      <Row
-        title={`Version ${s.current}`}
-        description={
-          <>
-            <span role="status">{updateState(s)}</span>
-            {u?.page && (
-              <>
-                {" · "}
-                <a className="underline-offset-2 hover:text-foreground hover:underline" href={u.page} target="_blank" rel="noreferrer">
-                  What's new
-                </a>
-              </>
-            )}
-            {s.error && <span className="block text-destructive">{s.error}</span>}
-            {s.manual && <span className="block">{s.manual}</span>}
-          </>
-        }
-        action
-      >
-        {action}
-      </Row>
+      <div className="flex items-center gap-x-4 gap-y-3 pt-2 pb-5 max-sm:flex-wrap phone:flex-wrap">
+        <AppIcon busy={view.busy} progress={view.progress} badge={view.end} className="size-12" />
+        {/* As tall in each state, so that what's below stays put. */}
+        <div className="flex min-h-14 min-w-0 flex-1 flex-col justify-center gap-0.5">
+          <p className="m-0 text-base font-medium tabular-nums" role="status">
+            {view.title}
+          </p>
+          <p className="m-0 text-xs wrap-anywhere text-muted-foreground">Version {view.version}</p>
+          {view.note && (
+            <p className={cn("m-0 text-xs wrap-anywhere text-muted-foreground", view.end === "failed" && "text-destructive-text")}>
+              {view.note}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-none gap-2 max-sm:w-full max-sm:*:flex-1 phone:w-full phone:*:h-9 phone:*:flex-1">
+          {s.update?.page && (
+            <a className={cn(buttonVariants({ variant: "secondary" }), "px-3")} href={s.update.page} target="_blank" rel="noreferrer">
+              What's new
+            </a>
+          )}
+          {s.update ? (
+            <Button className="px-3" disabled={view.busy} onClick={() => installUpdate(s)}>
+              {view.action ?? "Update"} {view.action === "Download" && <ExternalLink aria-hidden />}
+            </Button>
+          ) : (
+            <Button variant="secondary" className="px-3" disabled={view.busy} onClick={() => updater?.checkForUpdates(true)}>
+              {view.action ?? "Check for updates"}
+            </Button>
+          )}
+        </div>
+      </div>
+      {s.manual && <p className="m-0 py-3 text-xs text-muted-foreground">{s.manual}</p>}
       <Row title="Channel" description="Nightly is built every night from the latest changes. Expect rough edges.">
         <Segmented
           label="Channel"
@@ -1132,7 +1113,14 @@ function UpdatesPage() {
           className="h-8 w-full text-sm"
         />
       </Row>
-      <Row title="Install updates" htmlFor="settings-update-mode" description={mode.note} pick>
+      <Row
+        title="Install updates"
+        htmlFor="settings-update-mode"
+        description={
+          s.asks && mode.value === "auto" ? "Android asks you the first time. After that, they install when you leave the app." : mode.note
+        }
+        pick
+      >
         <Picker
           id="settings-update-mode"
           label="Install updates"
