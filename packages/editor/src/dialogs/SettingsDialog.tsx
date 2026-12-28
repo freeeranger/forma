@@ -1067,9 +1067,10 @@ const MODES: { value: UpdateMode; label: string; note: string }[] = [
 /** What's going on with updates, in a few words. */
 function updateState(s: UpdateStatus): string {
   const u = s.update;
+  const version = u ? ` ${u.version}` : "";
   if (s.phase === "checking") return "Checking…";
-  if (s.phase === "downloading") return `Downloading ${u?.version ?? ""}… ${Math.round((s.progress ?? 0) * 100)}%`;
-  if (s.phase === "installing") return `Installing ${u?.version ?? ""}…`;
+  if (s.phase === "downloading") return `Downloading${version}… ${Math.round((s.progress ?? 0) * 100)}%`;
+  if (s.phase === "installing") return `Installing${version}…`;
   if (s.phase === "ready" && u) return app ? `${u.version} installs when you leave the app` : `${u.version} is ready to install`;
   if (s.phase === "available" && u) return `${u.version} is available`;
   return s.checkedAt ? `Up to date · Checked ${relativeDate(s.checkedAt)}` : "Not checked yet";
