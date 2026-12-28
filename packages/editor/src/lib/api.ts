@@ -63,6 +63,6 @@ export type ServerInfo =
       publicUrl: string;
       mcpUrl: string;
       allowSignup: boolean;
-      user: { id: string; name: string; color: string; email: string } | null;
+      user: { id: string; name: string; color: string; email: string; was?: string[] } | null;
     };
 export type Features = { chat: boolean; hosted: boolean; figma: boolean };

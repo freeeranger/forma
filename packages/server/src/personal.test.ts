@@ -89,6 +89,19 @@ test("one owner, whose sessions are devices", async () => {
   assert.equal(reopened.sessionUser(laptop)?.id, owner.id);
 });
 
+test("the owner's older names stay known", async () => {
+  const dir = folder();
+  const db = await HostedDb.open(dir);
+  const owner = await db.owner("ada");
+  await db.rename(owner, "Ada");
+  await db.rename(owner, "Ada L.");
+  await db.rename(owner, "Ada L.");
+  const saved = (await HostedDb.open(dir)).users.data.users[0];
+  assert.deepEqual([saved.name, saved.was], ["Ada L.", ["ada", "Ada"]]);
+  await db.rename(owner, "ada");
+  assert.deepEqual([owner.name, owner.was], ["ada", ["Ada", "Ada L."]]);
+});
+
 test("on the tailnet: our port if it's there, else a free one, never someone else's", () => {
   const host = "box.example.ts.net";
   const us = "http://127.0.0.1:7777";

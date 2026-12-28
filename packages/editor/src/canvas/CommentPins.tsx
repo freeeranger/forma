@@ -4,6 +4,7 @@ import { frameInfo, getNode, listComments, type Comment } from "@forma/core";
 import { doc } from "../state/doc";
 import { CommentThread, NewComment } from "../panels/comments/Thread";
 import { isUnread, useUnreadCount } from "../panels/comments/unread";
+import { shownName } from "../state/me";
 import { useEditor } from "../state/store";
 import { useChanges } from "../state/changes";
 import { useDrawnZoom } from "./motion";
@@ -70,7 +71,7 @@ export function CommentPins() {
             (unread ? " is-unread" : "") +
             (c.resolved ? " is-resolved" : "")
           }
-          aria-label={`Comment by ${c.author}${unread ? ", unread" : ""}${c.resolved ? ", resolved" : ""}${count > 1 ? `, ${count} messages` : ""}: ${c.text}`}
+          aria-label={`Comment by ${shownName(c.author)}${unread ? ", unread" : ""}${c.resolved ? ", resolved" : ""}${count > 1 ? `, ${count} messages` : ""}: ${c.text}`}
           aria-expanded={open}
           onClick={() =>
             useEditor
@@ -78,7 +79,7 @@ export function CommentPins() {
               .set({ activeComment: open && !phone ? null : c.id, draftComment: null, ...(phone && { commentsOpen: true }) })
           }
         >
-          {c.ai ? "AI" : initials(c.author)}
+          {c.ai ? "AI" : initials(shownName(c.author))}
           {count > 1 && (
             <span
               className="pin-count absolute -top-2 -right-2 h-4 min-w-4 rounded-full bg-foreground px-1 text-3xs leading-4 text-background"
@@ -95,7 +96,7 @@ export function CommentPins() {
           )}
         </button>
         {open && !phone && (
-          <div className={POPOVER} role="group" aria-label={`Comment thread by ${c.author}`}>
+          <div className={POPOVER} role="group" aria-label={`Comment thread by ${shownName(c.author)}`}>
             <CommentThread comment={c} />
           </div>
         )}

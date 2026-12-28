@@ -5,26 +5,13 @@
  */
 import { useState } from "react";
 import { History, Trash2 } from "@/ui/icons";
+import { relativeDate } from "@/lib/dates";
 import { usePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { BOTTOM_LIST, BottomHead } from "@/ui/bottom";
 import { buttonVariants } from "@/ui/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/ui/popover";
 import { useChat } from "../store";
-
-/** "just now", "5 min ago", "3 h ago", "yesterday", "Mar 4". */
-export function relativeDate(at: number, now = Date.now()): string {
-  const min = Math.round((now - at) / 60_000);
-  if (min < 1) return "just now";
-  if (min < 60) return `${min} min ago`;
-  const day = (d: number) => new Date(d).setHours(0, 0, 0, 0);
-  const days = Math.round((day(now) - day(at)) / 86_400_000);
-  if (days === 0) return `${Math.round(min / 60)} h ago`;
-  if (days === 1) return "yesterday";
-  if (days < 7) return new Date(at).toLocaleDateString(undefined, { weekday: "long" });
-  const sameYear = new Date(at).getFullYear() === new Date(now).getFullYear();
-  return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
-}
 
 const rowFocus =
   "outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring";

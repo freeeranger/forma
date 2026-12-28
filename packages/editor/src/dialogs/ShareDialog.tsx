@@ -7,7 +7,7 @@ import { Copy, Share2, Trash2 } from "@/ui/icons";
 import { api } from "../lib/api";
 import { canShare, shareLink } from "../lib/app";
 import { usePhone } from "../lib/phone";
-import { relativeDate } from "../panels/chat/elements/history";
+import { relativeDate } from "../lib/dates";
 import { useEditor } from "../state/store";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";

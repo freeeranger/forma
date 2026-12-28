@@ -7,9 +7,11 @@
 import { create } from "zustand";
 import { commentsOf, listComments, listPages, readComment, type Comment } from "@forma/core";
 import { fileId } from "../../lib/api";
+import { isPhone } from "../../lib/phone";
 import { zoomToSelection } from "../../commands/editing";
 import { doc } from "../../state/doc";
 import { goToPage } from "../../state/page";
+import { isMe, shownName } from "../../state/me";
 import { useEditor } from "../../state/store";
 import { useChanges } from "../../state/changes";
 
@@ -21,24 +23,24 @@ type Seen = Record<string, string>;
 const useSeen = create<{ seen: Seen | null }>(() => ({ seen: null }));
 
 const messagesOf = (c: Comment): Message[] => [{ id: c.id, author: c.author, text: c.text, ai: c.ai }, ...c.replies];
-const isMine = (m: Message, me = useEditor.getState().me?.user.name) => !m.ai && m.author === me;
+const isMine = (m: Message) => !m.ai && isMe(m.author);
 const allThreads = () => listComments(doc, { includeResolved: true });
 
-export function isUnread(c: Comment, seen = useSeen.getState().seen, me = useEditor.getState().me?.user.name): boolean {
+export function isUnread(c: Comment, seen = useSeen.getState().seen): boolean {
   if (!seen) return false;
   const messages = messagesOf(c);
   const last = seen[c.id];
   const from = last === undefined ? 0 : messages.findIndex((m) => m.id === last) + 1;
   // The seen message is gone (a version was restored): don't guess, treat it as read.
   if (last !== undefined && from === 0) return false;
-  return messages.slice(from).some((m) => !isMine(m, me));
+  return messages.slice(from).some((m) => !isMine(m));
 }
 
 /** Is this thread unread? Re-renders when read state changes. */
 export function useUnread(c: Comment): boolean {
   const seen = useSeen((s) => s.seen);
-  const me = useEditor((s) => s.me?.user.name);
-  return isUnread(c, seen, me);
+  useEditor((s) => s.me?.user.name);
+  return isUnread(c, seen);
 }
 
 const countUnread = (seen = useSeen.getState().seen) => (seen ? allThreads().filter((c) => isUnread(c, seen)).length : 0);
@@ -104,7 +106,8 @@ export function openThread(id: string) {
   if (c.page && c.page !== st.page) goToPage(c.page);
   st.set({ commentsOpen: true, activeComment: id, draftComment: null });
   markRead(id);
-  if (c.frame) {
+  // (A phone's sheet finds the pin itself, and a selection would be what's left when it closes.)
+  if (c.frame && !isPhone()) {
     st.select(c.frame);
     requestAnimationFrame(() => zoomToSelection());
   }
@@ -161,7 +164,7 @@ function onComments() {
     const { c, m } = news[news.length - 1];
     const st = useEditor.getState();
     const where = c.page && c.page !== st.page ? ` on ${listPages(doc).find((p) => p.id === c.page)?.name ?? "another page"}` : "";
-    const text = news.length > 1 ? `${news.length} new replies` : `${m.author} replied${where}: ${clip(m.text)}`;
+    const text = news.length > 1 ? `${news.length} new replies` : `${shownName(m.author)} replied${where}: ${clip(m.text)}`;
     if (document.hidden) pending = { text, id: c.id };
     else show({ text, id: c.id });
   }

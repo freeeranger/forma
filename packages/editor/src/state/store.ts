@@ -26,6 +26,8 @@ export type VectorEdit = { id: string; sel: string[] };
 export type StyleTarget = "base" | OverrideKey;
 export type Rect = { x: number; y: number; w: number; h: number };
 export type User = { id: string; name: string; color: string };
+/** `was`: other names they had, on their own server. */
+export type Account = User & { email: string; was?: string[] };
 export type Peer = User & { client: string; cursor: { x: number; y: number } | null; page: string | null; selection: string[] };
 export type AgentActivity = { ids: string[]; agent: string; label: string; at: number };
 /** An agent's current task, as the server reports it. */
@@ -133,7 +135,7 @@ type EditorState = {
   me: { client: string; user: User; role: "edit" | "view" } | null;
   features: Features;
   /** Hosted mode details (null when running locally). `personal`: one person's own server, not a team's. */
-  hosted: { publicUrl: string; personal: Personal | null; user: (User & { email: string }) | null } | null;
+  hosted: { publicUrl: string; personal: Personal | null; user: Account | null } | null;
   peers: Peer[];
   agentHistory: { undo: string | null; redo: string | null };
   agentActivity: AgentActivity[];
@@ -167,6 +169,8 @@ type EditorState = {
   settingsSection: SettingsSection | null;
   /** Which way in the import dialog opens on; set with `dialog: "import"`. */
   importFrom: "url" | "figma";
+  /** The page it was opened for (a link shared to the Android app). */
+  importUrl: string;
   /** Frame shown by the preview dialog. */
   previewFrame: string | null;
   /** Plugin running in the floating plugin panel. */
@@ -244,6 +248,7 @@ export const useEditor = create<EditorState>((set) => ({
   dialog: null,
   settingsSection: null,
   importFrom: "url",
+  importUrl: "",
   previewFrame: null,
   plugin: null,
   styleTarget: "base",

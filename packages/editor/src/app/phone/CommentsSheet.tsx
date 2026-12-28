@@ -5,14 +5,16 @@
 import { useEffect } from "react";
 import { getNode, layerName, listComments, listPages, readComment, type Comment } from "@forma/core";
 import { ArrowLeft, X } from "@/ui/icons";
+import { relativeDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { animateCamera } from "../../canvas/camera";
 import { pinPosition } from "../../canvas/CommentPins";
 import { visibleArea } from "../../canvas/insets";
-import { Mention, NewComment, ThreadActions, ThreadMessages, ThreadReply, when } from "../../panels/comments/Thread";
+import { Mention, NewComment, ThreadActions, ThreadMessages, ThreadReply } from "../../panels/comments/Thread";
 import { isUnread, markRead } from "../../panels/comments/unread";
 import { doc } from "../../state/doc";
 import { goToPage } from "../../state/page";
+import { shownName } from "../../state/me";
 import { useEditor, type DraftComment } from "../../state/store";
 import { useChanges } from "../../state/changes";
 import type { SheetView } from "../../ui/Sheet";
@@ -92,8 +94,8 @@ function Row({ comment: c, page }: { comment: Comment; page: string | null }) {
       >
         <span className="flex w-full min-w-0 items-center gap-1.5">
           {unread && <span className="size-2 flex-none rounded-full bg-destructive" aria-hidden />}
-          <strong className="min-w-0 truncate font-semibold">{c.author}</strong>
-          <span className="flex-none text-2xs text-muted-foreground">{when(last?.at ?? c.at)}</span>
+          <strong className="min-w-0 truncate font-semibold">{shownName(c.author)}</strong>
+          <span className="flex-none text-2xs text-muted-foreground">{relativeDate(last?.at ?? c.at)}</span>
           <span className="flex-1" />
           {(c.replies.length > 0 || page || c.resolved) && (
             <span className="min-w-0 truncate text-2xs text-muted-foreground">

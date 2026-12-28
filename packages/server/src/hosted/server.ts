@@ -476,7 +476,7 @@ export async function startHosted(opts: HostedOptions) {
         request: String(req.query.request),
         client: p.client.client_name ?? "An MCP client",
         redirectHost: new URL(p.params.redirectUri).host,
-        user: `${user.name} (${user.email})`,
+        user: user.email && `${user.name} (${user.email})`,
       }),
     );
   });
@@ -535,7 +535,7 @@ export async function startHosted(opts: HostedOptions) {
         : null,
       publicUrl: here(req),
       mcpUrl: `${publicUrl}/mcp`,
-      user: user ? { ...toUser(user), email: user.email } : null,
+      user: user ? { ...toUser(user), email: user.email, was: user.was } : null,
       allowSignup,
     });
   });
@@ -646,10 +646,15 @@ export async function startHosted(opts: HostedOptions) {
   api.get("/settings", requireUser, (_req, res) => void res.json(settingsFor((res.locals.user as UserRecord).id).view()));
   api.put("/settings", requireUser, async (req, res) => {
     try {
-      const patch = { ...(req.body as SettingsPatch), name: undefined };
+      const user = res.locals.user as UserRecord;
+      const patch = req.body as SettingsPatch;
+      // A team's accounts have their name.
+      if (!owner) delete patch.name;
       if (owner && !opts.fullAccess && patch.ai?.access && patch.ai.access !== "design")
         return void res.status(403).json({ error: "Start the server with --full-access to allow this." });
-      res.json(await settingsFor((res.locals.user as UserRecord).id).update(patch));
+      const settings = await settingsFor(user.id).update(patch);
+      if (owner && patch.name !== undefined) await db.rename(user, settings.name ?? osUserName());
+      res.json(settings);
     } catch (e) {
       res.status(400).json({ error: (e as Error).message });
     }

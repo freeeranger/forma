@@ -26,7 +26,8 @@ import {
   type Settings,
   type SettingsPatch,
 } from "../panels/chat/settings";
-import { relativeDate } from "../panels/chat/elements/history";
+import { relativeDate } from "../lib/dates";
+import { refreshMe } from "../state/me";
 import { ModelPicker } from "../panels/chat/ModelPicker";
 import { SCALES, setScale, setTheme, type Theme, useAppearance } from "../lib/appearance";
 import { CODE_SIZES, DEFAULT_FONTS, setFonts, UI_SIZES, useFonts } from "../lib/fonts";
@@ -99,7 +100,7 @@ export function SettingsDialog() {
   // Agents connect to a design (a team's dashboard shows how itself), or to everything on a personal server.
   const design = !!useEditor((s) => s.server);
   const pages: Page[] = [
-    ...(!hosted
+    ...(!hosted || personal
       ? [
           {
             id: "general" as const,
@@ -589,10 +590,25 @@ function SecretField({
 const linkClass = "text-primary-text underline-offset-2 hover:underline phone:relative phone:before:absolute phone:before:-inset-2";
 
 function GeneralPage({ s, save }: { s: Settings; save: Save }) {
+  const hosted = useEditor((x) => x.hosted);
   return (
     <Section>
-      <Row title="Your name" description="Shown on your comments." htmlFor="settings-name">
-        <SaveField id="settings-name" value={s.name ?? ""} placeholder="You" onSave={(name) => save({ name })} />
+      <Row
+        title="Your name"
+        description={hosted ? "What people you share a design with see." : "Shown on your comments."}
+        htmlFor="settings-name"
+      >
+        <SaveField
+          id="settings-name"
+          value={s.name ?? ""}
+          placeholder={hosted?.user && !s.name ? hosted.user.name : "You"}
+          onSave={(name) =>
+            save({ name }).then((ok) => {
+              if (ok) void refreshMe().catch(() => {});
+              return ok;
+            })
+          }
+        />
       </Row>
     </Section>
   );

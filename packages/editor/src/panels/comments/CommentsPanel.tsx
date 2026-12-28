@@ -8,6 +8,7 @@ import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
 import { Segmented } from "@/ui/segmented";
 import { doc } from "../../state/doc";
+import { shownName } from "../../state/me";
 import { useEditor } from "../../state/store";
 import { CommentThread, Mention } from "./Thread";
 import { isUnread, markAllRead, markRead, openThread, useUnreadCount } from "./unread";
@@ -115,7 +116,7 @@ export function CommentsPanel() {
                 <Button
                   variant="link"
                   className="h-auto flex-none p-0 text-2xs font-normal"
-                  aria-label={`Show on canvas: comment by ${c.author}${unread ? ", unread" : ""}`}
+                  aria-label={`Show on canvas: comment by ${shownName(c.author)}${unread ? ", unread" : ""}`}
                   onClick={() => openThread(c.id)}
                 >
                   Show on canvas

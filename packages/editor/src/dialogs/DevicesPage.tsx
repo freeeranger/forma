@@ -5,7 +5,7 @@ import { Button } from "@/ui/button";
 import { api } from "../lib/api";
 import { app } from "../lib/app";
 import { useEditor } from "../state/store";
-import { relativeDate } from "../panels/chat/elements/history";
+import { relativeDate } from "../lib/dates";
 import { confirmDialog } from "./ask";
 import { FormError } from "./Dialog";
 import { CopyField, Dot, Row, Section } from "./settingsLayout";

@@ -157,11 +157,12 @@ ${error(opts.error)}
   );
 }
 
+/** `user`: whose they are; empty on a personal server, where they're all yours. */
 export function consentPage(opts: { request: string; client: string; redirectHost: string; user: string }): string {
   return page(
     "Connect",
     `${head("Connect an app")}
-<div class="stack"><p><span class="client">${esc(opts.client)}</span> wants to use your designs as <strong>${esc(opts.user)}</strong>. It will be able to:</p>
+<div class="stack"><p><span class="client">${esc(opts.client)}</span> wants to use your designs${opts.user && ` as <strong>${esc(opts.user)}</strong>`}. It will be able to:</p>
 <ul><li>see your files and their layers</li><li>create and edit designs</li><li>read and reply to comments</li></ul></div>
 <p>You'll be sent back to <span class="client">${esc(opts.redirectHost)}</span>. Only allow apps you trust.</p>
 <form method="post" action="/oauth/consent" class="actions">

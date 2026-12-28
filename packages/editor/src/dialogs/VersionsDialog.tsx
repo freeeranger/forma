@@ -1,6 +1,8 @@
 /** Version history: save named versions, restore older ones (the current state is saved first). */
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { dateTime } from "../lib/dates";
+import { isMe } from "../state/me";
 import { canEdit, useEditor } from "../state/store";
 import { confirmDialog, promptDialog } from "./ask";
 import { Button, buttonVariants } from "@/ui/button";
@@ -102,7 +104,11 @@ export function VersionsDialog() {
             <div className="min-w-0">
               <div className="truncate font-medium">{v.name}</div>
               <div className="text-2xs text-muted-foreground">
-                {new Date(v.at).toLocaleString()} · {v.author} · {v.frames} frame{v.frames === 1 ? "" : "s"}
+                <time dateTime={new Date(v.at).toISOString()} title={new Date(v.at).toLocaleString()}>
+                  {dateTime(v.at)}
+                </time>
+                {/* Who saved it, when that wasn't you. */}
+                {!v.auto && !isMe(v.author) && ` · ${v.author}`} · {v.frames} frame{v.frames === 1 ? "" : "s"}
               </div>
             </div>
             {editable && phone && (

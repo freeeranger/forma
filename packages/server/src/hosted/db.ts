@@ -22,7 +22,8 @@ import { promisify } from "node:util";
 const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
 
 export type Role = "edit" | "view";
-export type UserRecord = { id: string; email: string; name: string; password: string; createdAt: number };
+/** `was`: the names a personal server's owner had before, which their older comments carry. */
+export type UserRecord = { id: string; email: string; name: string; password: string; createdAt: number; was?: string[] };
 export type ShareLink = { token: string; role: Role; createdAt: number; createdBy: string };
 export type FileRecord = {
   id: string;
@@ -155,6 +156,13 @@ export class HostedDb {
     this.users.data.users.push(user);
     await this.users.save();
     return user;
+  }
+
+  async rename(user: UserRecord, name: string) {
+    if (name === user.name) return;
+    user.was = [...new Set([...(user.was ?? []), user.name])].filter((n) => n !== name).slice(-10);
+    user.name = name;
+    await this.users.save();
   }
 
   /** Was this folder made by a personal server? null: nobody uses it yet. */
