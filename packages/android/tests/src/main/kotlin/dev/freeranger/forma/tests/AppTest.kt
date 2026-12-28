@@ -139,7 +139,13 @@ class AppTest : OnPhone() {
         val done = see(Pattern.compile("(?s).*Made a \\**frame.*"), 60_000)
         shot("13-notification-done")
         done.click()
-        see(Pattern.compile("Made a .*|.*frame.* for you.*"), 30_000)
+        val answer = Pattern.compile("Made a .*|.*frame.* for you.*")
+        // Now and then the web view doesn't tell Android about a message that's there: the chat is opened again.
+        if (!phone.wait(Until.hasObject(By.text(answer)), 15_000)) {
+            phone.pressBack()
+            tap(Pattern.compile("Ask .*|Describe .*"))
+        }
+        see(answer, 30_000)
         pause(800)
         shot("14-chat-answered")
         assertNotNull("the app is in front", phone.wait(Until.hasObject(By.pkg(APP)), 5_000))
