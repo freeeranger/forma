@@ -111,23 +111,11 @@ class AppTest : OnPhone() {
 
     @Test
     fun e_newDesign() {
-        val field = By.clazz("android.widget.EditText")
+        // There at once, without a question.
         tap("New design")
-        // Now and then the web view doesn't tell Android what's in the first dialog, though it's there: it's opened again.
-        if (!phone.wait(Until.hasObject(field), 10_000)) {
-            shot("08-first-dialog")
-            for (i in 1..3) {
-                phone.pressBack()
-                if (phone.wait(Until.hasObject(By.text("New design").clazz("android.widget.Button")), 2_000)) break
-            }
-            tap("New design")
-        }
-        see(field).text = "Pocket app"
-        shot("08-new-design")
-        tap("Create")
         see(Pattern.compile("Ask .*|Describe .*"), 30_000)
         pause(1_500)
-        shot("09-design")
+        shot("08-design")
     }
 
     @Test
@@ -146,7 +134,7 @@ class AppTest : OnPhone() {
         shot("11-chat-working")
         phone.pressHome()
         phone.openNotification()
-        see(Pattern.compile("The AI is working on Pocket app"), 20_000)
+        see(Pattern.compile("The AI is working on Untitled"), 20_000)
         shot("12-notification-working")
         val done = see(Pattern.compile("(?s).*Made a \\**frame.*"), 60_000)
         shot("13-notification-done")
@@ -170,14 +158,14 @@ class AppTest : OnPhone() {
         pause(1_500)
         phone.pressBack()
         see("Designs")
-        see("Pocket app")
+        see("Untitled")
         pause(1_500)
         shot("17-designs-one")
     }
 
     @Test
     fun h_sharedPicture() {
-        see("Pocket app").click()
+        see("Untitled").click()
         see(Pattern.compile("Ask .*|Describe .*"), 30_000)
         phone.pressHome()
         share()
@@ -243,7 +231,7 @@ class AppTest : OnPhone() {
         shot("24-link")
         tap("Connect")
         see("Designs", 40_000)
-        see("Pocket app")
+        see("Untitled")
     }
 
     @Test
@@ -263,7 +251,7 @@ class AppTest : OnPhone() {
 
     @Test
     fun n_spokenMessage() {
-        see("Pocket app").click()
+        see("Untitled").click()
         see(Pattern.compile("Ask .*|Describe .*"), 30_000)
         tap("Speak")
         // Listener stands in for what listens on a phone; Android may ask which one, or whether it's that one again.
@@ -286,7 +274,7 @@ class AppTest : OnPhone() {
     @Test
     fun o_picturePassedOn() {
         assumeTrue(arguments.getString("chromium") != null)
-        see(Pattern.compile("Pocket app.*")).click()
+        see(Pattern.compile("Untitled.*")).click()
         pause(600)
         shot("27-menu")
         tap("Share as image…")
