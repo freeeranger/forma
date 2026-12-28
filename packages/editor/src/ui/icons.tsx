@@ -53,6 +53,7 @@ import {
   Delete02Icon,
   DiamondIcon,
   DownloadIcon,
+  DragDropVerticalIcon,
   ExternalLinkIcon,
   FigmaIcon,
   Globe02Icon,
@@ -263,6 +264,7 @@ export const CornerUpRight = make(CornerUpRightIcon, "CornerUpRight");
 export const Crosshair = make(CrosshairIcon, "Crosshair");
 export const Diamond = make(DiamondIcon, "Diamond");
 export const Download = make(DownloadIcon, "Download");
+export const DragHandle = make(DragDropVerticalIcon, "DragHandle");
 export const ExternalLink = make(ExternalLinkIcon, "ExternalLink");
 export const Eye = make(EyeIcon, "Eye");
 export const EyeOff = make(EyeOffIcon, "EyeOff");

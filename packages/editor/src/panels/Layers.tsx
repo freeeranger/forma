@@ -12,6 +12,7 @@ import {
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type MutableRefObject,
+  type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
 import {
@@ -25,6 +26,7 @@ import {
   Triangle,
   Component,
   Diamond,
+  DragHandle,
   Shapes,
   Eye,
   EyeOff,
@@ -53,22 +55,16 @@ import { create } from "zustand";
 import { withKeys } from "../commands/keys";
 import {
   attrsOf,
-  childrenOf,
-  framesOf,
   getNode,
   instanceMain,
   isComponent,
   isComponentSet,
   isFrame,
-  isInside,
-  moveFrame,
-  moveNodes,
   parentOf,
   setAttributes,
   styleOf,
   textContent,
   isBoard,
-  isFree,
 } from "@forma/core";
 import { toggleAttr } from "../commands/editing";
 import { Blend, Contrast, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite } from "@/ui/icons";
@@ -81,8 +77,9 @@ import { openContextMenu } from "../ui/Menu";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { cn } from "@/lib/utils";
-import { elementChildren, hasAttr, isContainer, isTextLayer, tagOf, topLevelOnly } from "../canvas/selection";
+import { elementChildren, hasAttr, isTextLayer, tagOf, topLevelOnly } from "../canvas/selection";
 import { useChanges } from "../state/changes";
+import { type Drop, grabLayer, moveLayers, zoneAt } from "./layerDrag";
 import { isPhone } from "../lib/phone";
 
 const DRAG_TYPE = "application/x-design-layers";
@@ -118,12 +115,11 @@ function labelOf(id: string): string {
 }
 /** Indent per tree level, in px. */
 const INDENT = 14;
-type Zone = "before" | "after" | "inside";
+const PHONE_INDENT = 18;
 /** Above this many visible rows, only the rows in view are rendered. */
 const VIRTUAL_ROWS = 250;
 /** Rows rendered beyond the scrolled view, above and below. */
 const OVERSCAN = 12;
-type DropState = { id: string; zone: Zone } | null;
 
 function iconFor(id: string) {
   if (isComponent(doc, id)) return Component;
@@ -178,8 +174,12 @@ type Ctx = {
   visible: () => string[];
   open: (id: string, depth: number) => boolean;
   toggle: (id: string) => void;
-  drop: DropState;
-  setDrop: (d: DropState) => void;
+  drop: Drop | null;
+  setDrop: (d: Drop | null) => void;
+  /** On a phone: a finger takes a row by its handle. */
+  grab?: (e: ReactPointerEvent, id: string) => void;
+  /** What it took: the rows wait, faint, where they were. */
+  held: string[];
   dragging: MutableRefObject<string[]>;
   anchor: MutableRefObject<string | null>;
   /** The row that takes Tab focus (one tab stop for the whole tree). */
@@ -214,8 +214,6 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
   }, [renameRequested]);
 
   if (n?.get("type") !== "element") return null;
-  // On the canvas itself: a frame, or a free layer (a text or shape outside any frame).
-  const root = isFrame(n);
   const frame = isBoard(n);
   const kids = elementChildren(id);
   const open = kids.length > 0 && ctx.open(id, depth);
@@ -251,57 +249,23 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
     e.dataTransfer.effectAllowed = "move";
   };
 
-  const zoneAt = (e: DragEvent): Zone | null => {
-    const dragged = ctx.dragging.current;
-    if (!dragged.length || dragged.some((d) => isInside(doc, id, d))) return null;
-    const draggingRoots = dragged.every((d) => isFrame(getNode(doc, d)));
-    const r = row.current!.getBoundingClientRect();
-    const t = (e.clientY - r.top) / r.height;
-    if (draggingRoots) {
-      // Free layers can also go into a frame (the middle of its row).
-      if (frame && dragged.every((d) => isFree(getNode(doc, d))) && t > 0.3 && t < 0.7) return "inside";
-      return root ? (t < 0.5 ? "before" : "after") : null;
-    }
-    if (frame) return "inside";
-    if (root) return null;
-    if (isContainer(id) && t > 0.3 && t < 0.7) return "inside";
-    return t < 0.5 ? "before" : "after";
-  };
+  const zone = (e: DragEvent) => zoneAt(id, row.current!.getBoundingClientRect(), e.clientY, ctx.dragging.current);
 
   const onDragOver = (e: DragEvent) => {
     if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
-    const zone = zoneAt(e);
-    if (!zone) return;
+    const at = zone(e);
+    if (!at) return;
     e.preventDefault();
-    if (ctx.drop?.id !== id || ctx.drop.zone !== zone) ctx.setDrop({ id, zone });
+    if (ctx.drop?.id !== id || ctx.drop.zone !== at) ctx.setDrop({ id, zone: at });
   };
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
-    const zone = zoneAt(e);
+    const at = zone(e);
     const ids = ctx.dragging.current;
     ctx.setDrop(null);
     ctx.dragging.current = [];
-    if (!zone || !ids.length) return;
-    try {
-      if (zone !== "inside" && ids.every((d) => isFrame(getNode(doc, d)))) {
-        const frames = framesOf(doc).toArray();
-        let index = frames.indexOf(id) + (zone === "after" ? 1 : 0);
-        for (const f of ids) {
-          if (frames.indexOf(f) < index) index--;
-          moveFrame(doc, f, index++, LOCAL);
-        }
-      } else if (zone === "inside") {
-        moveNodes(doc, ids, id, undefined, LOCAL);
-      } else {
-        const parent = parentOf(n)!;
-        const order = childrenOf(getNode(doc, parent)!)!.toArray();
-        moveNodes(doc, ids, parent, order.indexOf(id) + (zone === "after" ? 1 : 0), LOCAL, { insertionPoint: true });
-      }
-      undoManager.stopCapturing();
-    } catch (err) {
-      useEditor.getState().notify((err as Error).message);
-    }
+    if (at) moveLayers(ids, { id, zone: at });
   };
 
   const commitRename = (value: string) => {
@@ -313,7 +277,8 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
     undoManager.stopCapturing();
   };
 
-  const indent = 6 + depth * INDENT;
+  const step = isPhone() ? PHONE_INDENT : INDENT;
+  const indent = 6 + depth * step;
 
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the tree takes the keys (arrows, Enter, F2) for the focused row
@@ -327,7 +292,7 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
       aria-selected={selected}
       aria-expanded={kids.length ? open : undefined}
       className={cn(
-        "layer-row group/row relative flex h-7 phone:h-9 phone:gap-1.5 cursor-pointer items-center gap-1 rounded-md pr-1 whitespace-nowrap outline-hidden",
+        "layer-row group/row relative flex h-7 phone:h-9 phone:gap-1.5 phone:text-sm cursor-pointer items-center gap-1 rounded-md pr-1 whitespace-nowrap outline-hidden",
         "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
         frame && "is-frame font-semibold",
         kind === "component" && "is-component text-component",
@@ -336,6 +301,7 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
         // Contiguous selected rows read as one block.
         "[.is-selected+&.is-selected]:rounded-t-none [&.is-selected:has(+.is-selected)]:rounded-b-none",
         hidden && "is-hidden",
+        ctx.held.includes(id) && "opacity-35",
         // Drop targets: a line where the layers land (starting at the row's indent), or a ring to nest inside.
         dropHere === "before" &&
           "before:pointer-events-none before:absolute before:right-2 before:left-(--indent) before:-top-px before:h-0.5 before:rounded-full before:bg-primary",
@@ -368,6 +334,7 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
       onContextMenu={(e) => {
         if (renaming) return;
         e.preventDefault();
+        if (ctx.held.length) return;
         const st = useEditor.getState();
         if (!st.selection.includes(id)) st.select(id);
         const r = e.currentTarget.getBoundingClientRect();
@@ -390,9 +357,9 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
           className="pointer-events-none absolute inset-y-0 opacity-0 transition-opacity group-hover/tree:opacity-100 motion-reduce:transition-none"
           style={{
             left: 14,
-            width: depth * INDENT,
+            width: depth * step,
             backgroundImage: "linear-gradient(to right, var(--color-border) 1px, transparent 1px)",
-            backgroundSize: `${INDENT}px 100%`,
+            backgroundSize: `${step}px 100%`,
           }}
         />
       )}
@@ -411,9 +378,12 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
           ctx.toggle(id);
         }}
       >
-        {kids.length ? open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" /> : null}
+        {kids.length ? open ? <ChevronDown className="size-3 phone:size-3.5" /> : <ChevronRight className="size-3 phone:size-3.5" /> : null}
       </button>
-      <Icon aria-hidden className={cn("size-3.5 flex-none", kind ? "text-component" : "text-muted-foreground", hidden && "opacity-50")} />
+      <Icon
+        aria-hidden
+        className={cn("size-3.5 flex-none phone:size-4", kind ? "text-component" : "text-muted-foreground", hidden && "opacity-50")}
+      />
       {renaming ? (
         <Input
           className="layer-rename h-6 flex-1 border-ring bg-background px-1.5 font-normal"
@@ -474,6 +444,22 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
           </Button>
         </span>
       )}
+      {ctx.grab && editable && !renaming && (
+        // For a finger only: the row's menu has Bring to front and the like. (`data-keep-finger`: neither the sheet nor
+        // the long press takes it.)
+        <span
+          aria-hidden
+          data-keep-finger
+          className={cn(
+            "layer-handle -mr-1 grid h-full w-9 flex-none touch-none place-items-center text-muted-foreground/70 select-none",
+            !hidden && !locked && "ml-auto",
+          )}
+          onPointerDown={(e) => ctx.grab?.(e, id)}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <DragHandle className="size-4" />
+        </span>
+      )}
     </div>
   );
 }
@@ -483,7 +469,8 @@ export function LayersPanel({ onPick }: { onPick?: (id: string) => void }) {
   const selection = useEditor((s) => s.selection);
   const { toggled, searching, query } = useLayerView();
   const setToggled = (fn: (prev: Set<string>) => Set<string>) => useLayerView.setState((s) => ({ toggled: fn(s.toggled) }));
-  const [drop, setDrop] = useState<DropState>(null);
+  const [drop, setDrop] = useState<Drop | null>(null);
+  const [held, setHeld] = useState<string[]>([]);
   const dragging = useRef<string[]>([]);
   const anchor = useRef<string | null>(null);
   const frames = currentFrames();
@@ -629,6 +616,19 @@ export function LayersPanel({ onPick }: { onPick?: (id: string) => void }) {
       }),
     drop,
     setDrop,
+    held,
+    grab:
+      isPhone() && !found
+        ? (e, id) => {
+            const handle = e.currentTarget as HTMLElement;
+            const row = handle.closest<HTMLElement>(".layer-row");
+            if (!row || !tree.current || held.length || !e.isPrimary) return;
+            grabLayer(e, tree.current, row, handle, selected.has(id) ? topLevelOnly(selection) : [id], (ids, to) => {
+              setHeld(ids);
+              setDrop(to);
+            });
+          }
+        : undefined,
     dragging,
     anchor,
     context: around,
@@ -707,8 +707,8 @@ export function LayersPanel({ onPick }: { onPick?: (id: string) => void }) {
   );
 }
 
-/** The panel that scrolls the tree (the tab panel, or the rail's flyout). */
-function scrollerOf(el: HTMLElement): HTMLElement | null {
+/** The panel that scrolls the tree (the tab panel, or the rail's flyout), also while everything fits. */
+function panelOf(el: HTMLElement): HTMLElement | null {
   for (let p = el.parentElement; p; p = p.parentElement) if (/(auto|scroll)/.test(getComputedStyle(p).overflowY)) return p;
   return null;
 }
@@ -743,7 +743,7 @@ function useVirtualRows(tree: RefObject<HTMLDivElement | null>, on: boolean, cou
 
   useLayoutEffect(() => {
     if (!on || !tree.current) return;
-    const sc = scrollerOf(tree.current);
+    const sc = panelOf(tree.current);
     scroller.current = sc;
     if (!sc) return;
     let frame = 0;

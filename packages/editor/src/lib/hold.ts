@@ -22,7 +22,7 @@ export function watchHolds(): () => void {
     stop();
     sent = false;
     const el = e.target as Element;
-    if (!isPhone() || e.touches.length !== 1 || !el.closest?.("[data-hold]")) return;
+    if (!isPhone() || e.touches.length !== 1 || !el.closest?.("[data-hold]") || el.closest("[data-keep-finger]")) return;
     from = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     timer = window.setTimeout(() => {
       timer = 0;
