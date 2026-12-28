@@ -471,7 +471,7 @@ function FileCard({
   /** Which one the menu is about, when it covers the list. */
   const heading = (
     <span className="flex min-w-0 items-center gap-3 pt-1 pb-1.5">
-      <Thumb compact className="aspect-4/3 w-14 flex-none rounded-md border" name={f.name} src={src} />
+      <Thumb className="aspect-4/3 w-14 flex-none rounded-md border" name={f.name} src={src} />
       <span className="flex min-w-0 flex-col">
         <span className="truncate">{f.name}</span>
         <span className="truncate text-xs font-normal text-muted-foreground">{edited}</span>

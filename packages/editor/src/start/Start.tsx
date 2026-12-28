@@ -477,9 +477,9 @@ function Designs({ items, layout, examples }: { items: LibraryItem[]; layout: Pr
       {item.name}
     </button>
   );
-  const thumb = (item: LibraryItem, className: string, compact = false) =>
+  const thumb = (item: LibraryItem, className: string) =>
     item.exists ? (
-      <Thumb className={className} name={item.name} src={thumbSrc(item)} compact={compact} />
+      <Thumb className={className} name={item.name} src={thumbSrc(item)} />
     ) : (
       <div className={cn("relative bg-canvas opacity-60", className)} aria-hidden />
     );
@@ -504,7 +504,7 @@ function Designs({ items, layout, examples }: { items: LibraryItem[]; layout: Pr
               )}
               onContextMenu={contextMenu(item)}
             >
-              {thumb(item, "aspect-4/3 w-16 rounded-sm border", true)}
+              {thumb(item, "aspect-4/3 w-16 rounded-sm border")}
               <span className="flex min-w-0 items-center gap-1.5">
                 {name(item)}
                 {item.pinned && <Pin className="size-3 flex-none text-muted-foreground" aria-label="Pinned" />}

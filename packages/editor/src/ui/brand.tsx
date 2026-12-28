@@ -12,12 +12,13 @@ export const REPO = "https://github.com/freeeranger/forma";
 /** `size-auto` opts out of buttons' icon sizing (`[&_svg:not([class*='size-'])]`); the `h-*` given wins over it. */
 const OWN_SIZE = "size-auto fill-current";
 
-export function Glyph({ className }: { className?: string }) {
+/** `plain`: the dot in the F's colour too, for a mark that's only a trace. */
+export function Glyph({ className, plain }: { className?: string; plain?: boolean }) {
   return (
     <svg viewBox="0 0 168 184" className={cn(OWN_SIZE, className)} aria-hidden>
       <path d="M14 0H154A14 14 0 0 1 168 14V48A14 14 0 0 1 154 62H75A7 7 0 0 0 68 69V170A14 14 0 0 1 54 184H14A14 14 0 0 1 0 170V14A14 14 0 0 1 14 0Z" />
       {/* The dot keeps the brand colour whatever colour a parent gives its icons. */}
-      <path className="fill-brand" d="M76 109A39 39 0 1 1 154 109A39 39 0 1 1 76 109Z" />
+      <path className={plain ? undefined : "fill-brand"} d="M76 109A39 39 0 1 1 154 109A39 39 0 1 1 76 109Z" />
     </svg>
   );
 }

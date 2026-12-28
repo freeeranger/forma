@@ -5,19 +5,9 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { Glyph } from "@/ui/brand";
 
-export function Thumb({
-  name,
-  src: srcFor,
-  className,
-  compact,
-}: {
-  name: string;
-  src: (w: number, h: number) => string;
-  className?: string;
-  /** Too small for words: an empty design is just the dashed outline. */
-  compact?: boolean;
-}) {
+export function Thumb({ name, src: srcFor, className }: { name: string; src: (w: number, h: number) => string; className?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   // "none": the server answered with something else (an error): show the bare canvas.
@@ -43,14 +33,10 @@ export function Thumb({
   const kind = loaded?.src === src ? loaded.kind : null;
   return (
     <div className={cn("relative overflow-hidden bg-canvas", className)} ref={box} aria-hidden="true">
+      {/* Nothing in it yet: the mark, faintly. */}
       {kind === "empty" && (
-        <span
-          className={cn(
-            "dash-empty absolute inset-x-[22%] inset-y-[18%] grid place-items-center border-[1.5px] border-dashed border-muted-foreground/45 text-center text-xs text-muted-foreground",
-            compact ? "rounded-xs" : "rounded-md",
-          )}
-        >
-          {!compact && "No frames yet"}
+        <span className="dash-empty absolute inset-0 grid place-items-center text-foreground/13">
+          <Glyph plain className="h-1/3" />
         </span>
       )}
       {src && (
