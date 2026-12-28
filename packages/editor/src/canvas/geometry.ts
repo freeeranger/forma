@@ -33,6 +33,14 @@ export function unionRect(rects: Rect[]): Rect | null {
 
 export const intersects = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
+/** The part they share, if any. */
+export function overlap(a: Rect, b: Rect): Rect | null {
+  if (!intersects(a, b)) return null;
+  const x = Math.max(a.x, b.x);
+  const y = Math.max(a.y, b.y);
+  return { x, y, w: Math.min(a.x + a.w, b.x + b.w) - x, h: Math.min(a.y + a.h, b.y + b.h) - y };
+}
+
 /** Viewport point → canvas (world) coordinates (as drawn: motion.ts drawnCamera). */
 export function toWorld(vx: number, vy: number) {
   const camera = drawnCamera(useEditor.getState().camera);

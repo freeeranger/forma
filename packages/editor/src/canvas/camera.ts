@@ -10,7 +10,15 @@ let frame = 0;
 /** The camera this module set last: a camera change that isn't this one came from somewhere else. */
 let mine: Camera | null = null;
 
+/** Where the last glide goes, or went. */
+let goal: Camera | null = null;
+
 export const isOwnCamera = (c: Camera) => c === mine;
+/** Where the camera is, or is on its way to. */
+export const cameraGoal = (): Camera => {
+  const { camera } = useEditor.getState();
+  return (camera === mine && goal) || camera;
+};
 
 const reduceMotion = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const ease = (t: number) => 1 - (1 - t) ** 3;
@@ -23,6 +31,7 @@ export function stopCameraAnimation() {
 /** Glide to `to` over `ms`. Anything else moving the camera meanwhile (a scroll, a drag) cancels the glide. */
 export function animateCamera(to: Camera, ms = 380) {
   stopCameraAnimation();
+  goal = to;
   const { camera: from, setCamera } = useEditor.getState();
   const set = (c: Camera) => {
     mine = c;
@@ -55,6 +64,7 @@ export function flingCamera(vx: number, vy: number) {
   let last = performance.now();
   let k = 1;
   mine = useEditor.getState().camera;
+  goal = null;
   const step = (now: number) => {
     const { camera } = useEditor.getState();
     if (camera !== mine) return stopCameraAnimation();

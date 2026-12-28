@@ -5,12 +5,14 @@
  *
  * It rests at a few heights and moves between them on a spring that a finger can catch at any moment: by its top
  * row, or by its content once that's scrolled to its start. Letting go carries the finger's speed on. Pulled below
- * its lowest height it goes away. While a field in it has the keyboard, it takes all the room there is.
+ * its lowest height it goes away. While a field in it has the keyboard, it takes all the room there is, or the
+ * opposite: only the box you're writing in, with what's behind it in view.
  *
  * On a phone held sideways it's a column at the right instead.
  */
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { onBack } from "@/lib/back";
+import { isField, keyboardUp, onKeyboard, useKeyboard } from "@/lib/keyboard";
 import { ASIDE, calm, dropOf, type Leaving, surface } from "@/lib/leaving";
 import { KEEPS_FINGER, scrollerOf } from "@/lib/pull";
 import { cn } from "@/lib/utils";
@@ -24,11 +26,10 @@ export type SheetView = {
    * room, and more when pulled up).
    */
   rest: number[] | "content";
-  /**
-   * How much of the room it takes while a field in it has the keyboard, so what's behind it can still be seen (more
-   * when pulled up); else all of it.
-   */
-  typing?: number;
+  /** While a field in it has the keyboard, only what's kept of it shows (`SheetKeep`), so what's behind it does too. */
+  brief?: boolean;
+  /** It was pulled up from that to all of it, or down to it. Without this it can't be. */
+  onBrief?: (on: boolean) => void;
   /** It can also rest with only its top row showing. */
   peek?: boolean;
   /** It starts there (else at its lowest height above that). */
@@ -46,6 +47,9 @@ export type SheetView = {
   onBack?: () => void;
 };
 
+/** A ref for the part of the body that shows even when nothing else does (`brief`): the box you're writing in. */
+export const SheetKeep = createContext<((el: HTMLElement | null) => (() => void) | undefined) | undefined>(undefined);
+
 /** Critically damped, settling in about a third of a second. */
 const STIFFNESS = 420;
 const DAMPING = 2 * Math.sqrt(STIFFNESS);
@@ -54,12 +58,15 @@ const FLICK = 450;
 export function Sheet({
   view,
   side,
+  within,
   onHeight,
 }: {
   /** What to show; null: nothing (it slides away). */
   view: SheetView | null;
   /** A column at the right, on a phone held sideways. */
   side: boolean;
+  /** The canvas: it only goes further up than that, over the top bar, while you write in it. */
+  within: RefObject<HTMLElement | null>;
   /** Where it's heading: how much of the canvas it will cover, in pixels. */
   onHeight?: (height: number) => void;
 }) {
@@ -71,6 +78,8 @@ export function Sheet({
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const foot = useRef<HTMLDivElement>(null);
+  const kept = useRef<HTMLElement>(null);
+  const keyboard = useKeyboard();
   /** Its height with only the top row showing. */
   const topRow = useRef(0);
   const live = useRef({ view, side, onHeight });
@@ -82,10 +91,13 @@ export function Sheet({
     target: 0,
     speed: 0,
     raf: 0,
+    /** How high the canvas is, and with what the sheet can go over while you write. */
+    usual: 0,
     room: 0,
-    /** A field in it has the keyboard; `high`: and it was, or was pulled, all the way up. */
+    /** A field in it has the keyboard. */
     typing: false,
-    high: false,
+    /** On its way between that and its usual heights: it grows or shrinks at the bottom edge instead of sliding over it. */
+    grows: false,
     dragging: false,
     last: 0,
     id: null as string | null,
@@ -95,7 +107,7 @@ export function Sheet({
   /** The heights it can rest at now, lowest first, and the one it can't be shorter than (below that it slides out). */
   const heights = useCallback(() => {
     const v = live.current.view;
-    const room = s.current.room;
+    const room = s.current.usual;
     if (!v || !room) return { rests: [] as number[], floor: 0, start: 0 };
     const top = head.current?.offsetHeight ?? 0;
     const safe = Number.parseFloat(getComputedStyle(box.current!).paddingBottom) || 0;
@@ -107,16 +119,23 @@ export function Sheet({
       rests = full <= room * 0.5 || v.fill ? [full] : [Math.round(room * 0.5), Math.min(full, Math.round(room * 0.92))];
     } else rests = v.rest.map((r) => Math.round(room * r));
     if (s.current.typing) {
-      if (v.rest === "content") return { rests: [Math.min(most, Math.max(...rests))], floor: 0, start: 0 };
-      if (!v.typing) return { rests: [most], floor: 0, start: 0 };
-      const low = Math.round(room * v.typing);
-      return { rests: [low, most], floor: low, start: s.current.high ? 1 : 0 };
+      const all = s.current.room - 8;
+      const low = kept.current ? Math.min(all, top + kept.current.offsetHeight + safe) : 0;
+      if (low && v.onBrief) return { rests: [low, all], floor: low, start: v.brief ? 0 : 1 };
+      if (low && v.brief) return { rests: [low], floor: 0, start: 0 };
+      return { rests: [v.rest === "content" ? Math.min(most, Math.max(...rests)) : all], floor: 0, start: 0 };
     }
     rests = [...new Set(rests.map((r) => Math.min(most, r)))];
     const floor = rests[0];
     topRow.current = top + safe;
     return v.peek ? { rests: [top + safe, ...rests], floor, start: v.peeking ? 0 : 1 } : { rests, floor, start: 0 };
   }, []);
+
+  /** The room there is now. */
+  const measure = useCallback(() => {
+    s.current.room = box.current?.parentElement?.clientHeight ?? 0;
+    s.current.usual = within.current?.clientHeight ?? 0;
+  }, [within]);
 
   const draw = useCallback(
     (at: number) => {
@@ -129,7 +148,7 @@ export function Sheet({
         return;
       }
       const { floor } = heights();
-      const low = Math.min(floor || at, s.current.room);
+      const low = Math.min((!s.current.grows && floor) || at, s.current.room);
       el.style.height = `${Math.round(Math.max(at, low))}px`;
       el.style.transform = `translateY(${Math.max(0, low - at)}px)`;
       // Down to its top row, what's under that fades out: a row cut in half looks broken.
@@ -151,6 +170,7 @@ export function Sheet({
       live.current.onHeight?.(target);
       cancelAnimationFrame(st.raf);
       if (calm() || document.hidden) {
+        st.grows = false;
         draw(target);
         return then?.();
       }
@@ -166,6 +186,7 @@ export function Sheet({
         if (Math.abs(st.at - st.target) < 0.5 && Math.abs(st.speed) < 20) {
           st.raf = 0;
           st.speed = 0;
+          st.grows = false;
           draw(st.target);
           return then?.();
         }
@@ -184,8 +205,9 @@ export function Sheet({
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when what's shown changes, not on every render of it
   useLayoutEffect(() => {
     const st = s.current;
-    st.room = box.current?.parentElement?.clientHeight ?? 0;
+    measure();
     if (!showing) {
+      st.grows = false;
       st.id = null;
       st.typing = false;
       const gone = () => !live.current.view && setShown(null);
@@ -204,8 +226,7 @@ export function Sheet({
     }
     st.id = id;
     st.rest = rest;
-    st.high = false;
-    st.typing = isField(document.activeElement) && !!box.current?.contains(document.activeElement);
+    st.typing = keyboardUp() && !!box.current?.contains(document.activeElement);
     if (scroller.current) scroller.current.scrollTop = 0;
     const { rests, start } = heights();
     if (st.at === 0) draw(0);
@@ -249,6 +270,18 @@ export function Sheet({
     });
   }, [showing, draw, move]);
 
+  /** What tells it that something in it, or around it, got another size. */
+  const sizes = useRef<ResizeObserver>(null);
+  const keep = useCallback((el: HTMLElement | null) => {
+    if (!el) return;
+    kept.current = el;
+    sizes.current?.observe(el);
+    return () => {
+      sizes.current?.unobserve(el);
+      kept.current = null;
+    };
+  }, []);
+
   // The room changed (the keyboard, turning the phone), or a sheet as tall as its content got other content.
   // biome-ignore lint/correctness/useExhaustiveDependencies: watches the elements of what's shown
   useEffect(() => {
@@ -258,7 +291,7 @@ export function Sheet({
     let index = -1;
     const fit = () => {
       const before = st.room;
-      st.room = room.clientHeight;
+      measure();
       if (!live.current.view || st.dragging) return;
       const { rests, start } = heights();
       if (!rests.length) return;
@@ -267,8 +300,8 @@ export function Sheet({
       const next = st.typing ? start : index >= 0 && index < rests.length ? index : near;
       if (Math.abs(rests[next] - st.target) < 1 && st.room === before) return;
       if (st.room < before && st.at > st.room) draw(st.room - 8);
-      // A message box that gets another line takes the sheet along at once: what's under it never leaves the screen.
-      if (st.typing && st.room === before && live.current.view.rest === "content" && !st.raf) {
+      // A message box that gets another line takes the sheet along at once: what's in it never leaves the screen.
+      if (st.typing && st.room === before && rests[next] > st.target && rests[next] < st.room * 0.8 && !st.raf) {
         st.target = rests[next];
         live.current.onHeight?.(st.target);
         return draw(st.target);
@@ -281,23 +314,25 @@ export function Sheet({
     });
     ro.observe(room);
     if (content.current) ro.observe(content.current);
-    const typing = (on: boolean) => {
+    if (kept.current) ro.observe(kept.current);
+    sizes.current = ro;
+    const el = box.current!;
+    // Afterwards it goes back to the height it was at.
+    const typing = () => {
+      const on = keyboardUp() && el.contains(document.activeElement) && isField(document.activeElement);
       if (st.typing === on) return;
-      const { rests } = heights();
-      st.high = rests.length > 1 && st.target >= rests[rests.length - 1] - 1;
       st.typing = on;
-      if (!on && st.high) index = heights().rests.length - 1;
+      st.grows = true;
       fit();
     };
-    const el = box.current!;
-    const focus = (e: FocusEvent) => isField(e.target) && typing(true);
-    const blur = (e: FocusEvent) => isField(e.target) && !isField(e.relatedTarget) && typing(false);
-    el.addEventListener("focusin", focus);
-    el.addEventListener("focusout", blur);
+    typing();
+    const off = onKeyboard(typing);
+    el.addEventListener("focusin", typing);
     return () => {
       ro.disconnect();
-      el.removeEventListener("focusin", focus);
-      el.removeEventListener("focusout", blur);
+      sizes.current = null;
+      off();
+      el.removeEventListener("focusin", typing);
     };
   }, [shown?.id, !!shown]);
 
@@ -340,6 +375,7 @@ export function Sheet({
           return;
         }
         st.dragging = true;
+        st.grows = false;
         cancelAnimationFrame(st.raf);
         st.raf = 0;
         start = { ...start, y, at: st.at };
@@ -375,7 +411,7 @@ export function Sheet({
         return;
       }
       if (v?.peek) v.onPeek?.(next === rests[0]);
-      if (st.typing) st.high = next === rests[rests.length - 1];
+      if (st.typing && rests.length > 1) v?.onBrief?.(next === rests[0]);
       move(next, speed);
     };
     el.addEventListener("touchstart", down, { passive: true });
@@ -401,6 +437,7 @@ export function Sheet({
     const now = nearest(rests, s.current.target);
     const next = now < rests.length - 1 ? now + 1 : 0;
     if (v.peek) v.onPeek?.(next === 0 && rests.length > 1);
+    if (s.current.typing && rests.length > 1) v.onBrief?.(next === 0);
     move(rests[next]);
   };
 
@@ -413,12 +450,13 @@ export function Sheet({
       ref={box}
       // `sheet`: a test hook. It starts below the edge; `draw` places it.
       className={cn(
-        "sheet absolute z-40 flex flex-col overflow-hidden bg-background text-xs shadow-overlay",
+        "sheet pointer-events-auto absolute flex flex-col overflow-hidden bg-background text-xs shadow-overlay",
         side
-          ? "inset-y-0 right-0 w-[min(24rem,52%)] pr-(--safe-right) animate-in fade-in-0 slide-in-from-right-4 duration-200 motion-reduce:slide-in-from-right-0"
+          ? "right-0 bottom-0 w-[min(24rem,52%)] pr-(--safe-right) animate-in fade-in-0 slide-in-from-right-4 duration-200 motion-reduce:slide-in-from-right-0"
           : "inset-x-0 bottom-0 rounded-t-2xl pb-(--safe-bottom) will-change-transform",
         // Never shorter than what doesn't scroll in it: a message box that grows.
         v.fill && !side && !fits && "min-h-min",
+        side && (keyboard ? "top-0" : "top-(--bar)"),
         !view && "pointer-events-none",
       )}
       style={side ? undefined : { transform: "translateY(100%)" }}
@@ -435,6 +473,8 @@ export function Sheet({
             type="button"
             className="group/grip relative flex h-4 w-full items-end justify-center outline-none before:absolute before:inset-x-0 before:-top-1 before:-bottom-1"
             aria-label="Change the height"
+            // The keyboard stays: the field in it keeps its focus.
+            onMouseDown={(e) => s.current.typing && e.preventDefault()}
             onClick={toggle}
           >
             <span className="h-1 w-9 rounded-full bg-foreground/20 transition-colors group-active/grip:bg-foreground/40 group-focus-visible/grip:bg-ring" />
@@ -443,9 +483,10 @@ export function Sheet({
         {v.header}
       </div>
       {v.fill ? (
-        <div key={v.id} className="flex min-h-0 flex-1 flex-col animate-in fade-in-0 duration-150">
+        // From the bottom up: the box you're writing in stays where it is, whatever comes and goes above it.
+        <div key={v.id} className="flex min-h-0 flex-1 flex-col justify-end overflow-hidden animate-in fade-in-0 duration-150">
           <div ref={content} className={cn("flex flex-col", fits ? "max-h-(--sheet-body) flex-none" : "min-h-0 flex-1")}>
-            {v.body}
+            <SheetKeep value={keep}>{v.body}</SheetKeep>
           </div>
         </div>
       ) : (
@@ -461,7 +502,5 @@ export function Sheet({
     </section>
   );
 }
-
-const isField = (t: EventTarget | null) => t instanceof HTMLElement && t.matches("input:not([type=checkbox], [type=range]), textarea");
 
 const nearest = (list: number[], to: number) => list.reduce((best, v, i) => (Math.abs(v - to) < Math.abs(list[best] - to) ? i : best), 0);

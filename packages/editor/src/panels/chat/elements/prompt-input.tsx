@@ -10,12 +10,17 @@
  */
 import { useLayoutEffect, useRef, type ClipboardEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { ArrowUp, ChevronDown, CircleAlert, Clock, CornerDownRight, ImagePlus, LoaderCircle, Mic, Square, X } from "@/ui/icons";
+import { usePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { MenuButton } from "../../../ui/Menu";
 import { Button } from "@/ui/button";
 import { Textarea } from "@/ui/textarea";
 
 const MAX_HEIGHT = 200;
+/** On a phone, five lines or so: above a keyboard there's no room for more. */
+const PHONE_HEIGHT = 128;
+/** Held sideways with the keyboard up, two. */
+const CRAMPED_HEIGHT = 67;
 
 /** An attached image as the composer shows it. */
 export type PromptAttachment = { id: string; name: string; thumb: string };
@@ -29,6 +34,7 @@ export function PromptInput({
   onStop,
   busy,
   waiting = false,
+  cramped = false,
   placeholder,
   toolbar,
   attachments = [],
@@ -50,6 +56,8 @@ export function PromptInput({
   busy: boolean;
   /** Busy, and nothing has come back yet. */
   waiting?: boolean;
+  /** There's hardly any room for it. */
+  cramped?: boolean;
   placeholder: string;
   /** Controls at the start of the toolbar (context, model). */
   toolbar?: ReactNode;
@@ -66,14 +74,16 @@ export function PromptInput({
   onSpeak?: () => void;
 }) {
   const picker = useRef<HTMLInputElement>(null);
+  const phone = usePhone();
+  const max = cramped ? CRAMPED_HEIGHT : phone ? PHONE_HEIGHT : MAX_HEIGHT;
   // Grow with the text, up to a limit (then it scrolls). Measured, since field-sizing isn't everywhere yet.
   // biome-ignore lint/correctness/useExhaustiveDependencies: resizes the box to its text when the text changes
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT)}px`;
-  }, [value, ref]);
+    el.style.height = `${Math.min(el.scrollHeight, max)}px`;
+  }, [value, ref, max]);
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // Typing here (Ctrl+Z, Ctrl+A, Escape…) is about the text, never the canvas.
@@ -156,7 +166,7 @@ export function PromptInput({
           onKeyDown={onKey}
           onPaste={onPaste}
           className="field-sizing-fixed min-h-10 phone:min-h-9 overflow-y-auto rounded-lg border-0 bg-transparent px-2.5 pt-2 pb-1 text-sm/relaxed hover:border-0 focus-visible:bg-transparent"
-          style={{ maxHeight: MAX_HEIGHT }}
+          style={{ maxHeight: max }}
         />
         {/* biome-ignore lint/a11y/noStaticElementInteractions: a click between the buttons focuses the text */}
         <div

@@ -42,11 +42,21 @@ import { apiUrl, framesBase } from "../lib/api";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { formatKeys } from "./keys";
 import { currentFrames, goToPage } from "../state/page";
-import { type Rect, canEdit } from "../state/store";
+import { type Camera, type Rect, canEdit } from "../state/store";
 import { useEditor } from "../state/store";
-import { intersects, isAbsoluteEl, layerRect, layoutAxis, toScreenRect, unionRect, viewportEl } from "../canvas/geometry";
+import {
+  intersects,
+  isAbsoluteEl,
+  layerRect,
+  layoutAxis,
+  overlap,
+  toScreenRect,
+  toWorldRect,
+  unionRect,
+  viewportEl,
+} from "../canvas/geometry";
 import { frameBox } from "../canvas/frameGeometry";
-import { animateCamera } from "../canvas/camera";
+import { animateCamera, cameraGoal } from "../canvas/camera";
 import { visibleArea } from "../canvas/insets";
 import { MIN_ZOOM } from "../canvas/wheel";
 import { isPhone } from "../lib/phone";
@@ -681,31 +691,64 @@ export function revealSelection() {
   if (dx || dy) animateCamera({ ...camera, x: camera.x + dx, y: camera.y + dy }, 300);
 }
 
+/** What was in view when a sheet opened over the canvas, and where the view went to keep it there. */
+export type Room = { frame: string; seen: Rect; from: Camera; to: Camera };
+
 /**
  * On a phone: a sheet has opened over the canvas. The frame you were looking at moves out from under it, as far as
- * there's room for it. Returns how to go back, which does nothing if the view has been moved since.
+ * there's room for it. `small`: the keyboard is up too, so what you were looking at (or picked) also gets smaller, to
+ * half at most. Again when the sheet's height changes, with the `room` made before: it starts from the view there
+ * was at first, unless that has been moved since.
  */
-export function makeRoom(): (() => void) | null {
-  const id = frameInView();
-  const box = id && frameBox(id);
-  if (!box) return null;
-  const r = toScreenRect(box);
+export function makeRoom(room: Room | null, small: boolean): Room | null {
+  const now = cameraGoal();
+  const before = room && now === room.to ? room : null;
+  const from = before?.from ?? now;
+  const frame = before?.frame ?? frameInView();
+  const box = frame && frameBox(frame);
+  if (!frame || !box) return before;
+  const vp = viewportEl();
+  const world = (r: Rect, c: Camera): Rect => ({ x: (r.x - c.x) / c.zoom, y: (r.y - c.y) / c.zoom, w: r.w / c.zoom, h: r.h / c.zoom });
+  const seen = before?.seen ?? overlap(box, world({ x: 0, y: 0, w: vp.clientWidth, h: vp.clientHeight }, from)) ?? box;
+
   const a = visibleArea();
   const pad = 12;
-  const label = 24;
-  // Along each way: only where it fits, and only as far as it takes.
-  const shift = (from: number, to: number, start: number, end: number) =>
-    to - from > end - start ? 0 : from < start ? start - from : to > end ? end - to : 0;
-  const dx = shift(r.x, r.x + r.w, a.x + pad, a.x + a.w - pad);
-  const dy = shift(r.y - label, r.y + r.h, a.y + pad, a.y + a.h - pad);
-  if (!dx && !dy) return null;
-  const from = state().camera;
-  const to = { ...from, x: from.x + dx, y: from.y + dy };
-  animateCamera(to, 300);
-  return () => {
-    const now = state().camera;
-    if (now.zoom === to.zoom && now.x === to.x && now.y === to.y) animateCamera(from, 300);
+  let label = 24;
+  let what = small ? seen : box;
+  if (small) {
+    const vr = vp.getBoundingClientRect();
+    const picked = unionRect(selected().flatMap((id) => layerRect(id, vr) ?? []));
+    const layer = picked && overlap(toWorldRect(picked), seen);
+    if (layer && selected()[0] !== frame) {
+      what = layer;
+      label = 0;
+    }
+  }
+  const fit = Math.min((a.w - pad * 2) / (what.w * from.zoom), (a.h - pad * 2 - label) / (what.h * from.zoom), 1);
+  const zoom = small ? from.zoom * Math.max(0.5, fit) : from.zoom;
+  // Along each way as far as it takes, from where it would be if the middle stayed. What's too long shows its start
+  // when it had to get smaller, and else stays where it is.
+  const place = (at: number, size: number, offset: number, start: number, end: number) => {
+    const p = zoom === from.zoom ? at * zoom + offset : (start + end - size * zoom) / 2;
+    const long = size * zoom > end - start;
+    const put = long ? (zoom === from.zoom ? p : start) : Math.min(Math.max(p, start), end - size * zoom);
+    return put - at * zoom;
   };
+  const to = {
+    zoom,
+    x: place(what.x, what.w, from.x, a.x + pad, a.x + a.w - pad),
+    y: place(what.y, what.h, from.y, a.y + pad + label, a.y + a.h - pad),
+  };
+  const same = (b: Camera) => Math.abs(to.x - b.x) < 0.5 && Math.abs(to.y - b.y) < 0.5 && to.zoom === b.zoom;
+  if (same(now)) return { frame, seen, from, to: now };
+  const goal = same(from) ? from : to;
+  animateCamera(goal, 300);
+  return { frame, seen, from, to: goal };
+}
+
+/** The sheet is gone: the view goes back, unless it has been moved since. */
+export function leaveRoom({ from, to }: Room) {
+  if (from !== to && cameraGoal() === to) animateCamera(from, 300);
 }
 
 /** The phone was turned: what could be seen of the frames in `before`, the area there was, is in the middle again. */

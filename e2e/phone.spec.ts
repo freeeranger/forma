@@ -140,6 +140,65 @@ test("the editor on a phone", async ({ call, server, browser, out }) => {
     await page.getByRole("button", { name: "Close chat" }).tap();
   });
 
+  await test.step("writing to it with the keyboard up", async () => {
+    const full = page.viewportSize()!;
+    // What a keyboard does to the page: it leaves the upper half.
+    const keyboard = (up: boolean) => page.setViewportSize({ ...full, height: up ? 480 : full.height });
+    const chat = page.locator(".chat-panel");
+    const box = chat.locator(".chat-input textarea");
+    const top = async () => (await sheet(page).boundingBox())!.y;
+    const bar = (await page.locator(".file-header").boundingBox())!.height;
+    /** How much of a frame can be seen between the top bar and the sheet. */
+    const design = async () => {
+      const end = await top();
+      return page.evaluate(
+        ([from, to]) =>
+          Math.max(
+            0,
+            ...[...document.querySelectorAll(".frame-host")].map((f) => {
+              const r = f.getBoundingClientRect();
+              return r.right > 0 && r.left < innerWidth ? Math.min(r.bottom, to) - Math.max(r.top, from) : 0;
+            }),
+          ),
+        [bar, end],
+      );
+    };
+    const frame = async () => (await inFrames(page, '[data-name="Pricing"]'))!;
+    await page.waitForTimeout(500);
+    const before = await frame();
+
+    await page.locator(".ask-field").tap();
+    await box.waitFor();
+    await keyboard(true);
+    await eventually(async () => (await top()) > 480 * 0.6, "asked from the design, there's only the box to write in");
+    await eventually(async () => (await design()) >= 10, "…with the design above it");
+    await shot("keyboard-ask");
+    await sheet(page).getByRole("button", { name: "Change the height" }).tap();
+    await eventually(async () => (await top()) < bar, "pulled up, the conversation has all the room there is");
+    check(await chat.getByText("Made a frame").isVisible(), "…at what was said last");
+    await box.fill("One\nTwo\nThree\nFour\nFive\nSix\nSeven\nEight");
+    await page.waitForTimeout(500);
+    const send = (await chat.getByRole("button", { name: "Send" }).boundingBox())!;
+    check(send.y + send.height <= 480, "a long message doesn't push the send button under the keyboard");
+    await box.fill("");
+    // Back puts the keyboard away; the field keeps its focus.
+    await keyboard(false);
+    await eventually(async () => (await top()) > full.height * 0.3, "without the keyboard the design is back in view");
+    await box.tap();
+    await keyboard(true);
+    await eventually(async () => (await top()) < bar, "writing in the chat itself, it's the conversation that stays");
+    const reply = (await chat.getByText("Made a frame").boundingBox())!;
+    const input = (await chat.locator(".chat-input").boundingBox())!;
+    check(reply.y > (await top()) && reply.y + reply.height <= input.y, "…with the last reply right above the box");
+    await shot("keyboard-chat");
+    await keyboard(false);
+    await page.getByRole("button", { name: "Close chat" }).tap();
+    await eventually(async () => {
+      const now = await frame();
+      return Math.abs(now.x - before.x) < 1 && Math.abs(now.y - before.y) < 1 && Math.abs(now.w - before.w) < 1;
+    }, "afterwards the design is where it was");
+  });
+
   await test.step("a comment to the AI reads like one", async () => {
     await page.waitForTimeout(500);
     await page.getByRole("button", { name: "Comments" }).tap();

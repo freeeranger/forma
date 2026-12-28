@@ -40,7 +40,7 @@ export function TopBar() {
       // `file-header`: a test hook. It fills the status bar's strip too.
       className="file-header z-50 flex flex-none items-center gap-0.5 border-b bg-background pt-(--safe-top) pr-[calc(var(--safe-right)+(--spacing(1)))] pl-[calc(var(--safe-left)+(--spacing(1)))]"
     >
-      <div className="flex h-11 min-w-0 flex-1 items-center">
+      <div className="flex h-[calc(var(--bar)-1px)] min-w-0 flex-1 items-center">
         {hosted?.user ? (
           <a className={cn(buttonVariants({ variant: "ghost" }), ICON, "relative px-0")} href="/" aria-label="All designs">
             <ArrowLeft />

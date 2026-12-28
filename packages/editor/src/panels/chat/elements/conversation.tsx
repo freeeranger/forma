@@ -36,6 +36,17 @@ export function Conversation({
     }),
     [],
   );
+  // At the latest message it stays there when the list itself gets shorter or taller: a phone's keyboard, its sheet.
+  useEffect(() => {
+    const el = ctx.current?.scrollRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const state = ctx.current?.state;
+      if (state?.isAtBottom && !state.animation) state.scrollTop = state.targetScrollTop;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   // Name the scroller as a region and make it a tab stop (StickToBottom renders that element).
   useEffect(() => {
     const el = ctx.current?.scrollRef.current;
@@ -59,7 +70,7 @@ export function Conversation({
           "chat-list h-full overflow-y-auto outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
           className,
         )}
-        className="flex min-h-full flex-col gap-5 px-3.5 pt-4 pb-6"
+        className="flex min-h-full flex-col gap-5 px-3.5 pt-4 pb-6 phone:pt-2 phone:pb-3"
       >
         {children}
       </StickToBottom.Content>
