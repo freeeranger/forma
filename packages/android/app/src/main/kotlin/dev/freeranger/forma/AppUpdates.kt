@@ -1,16 +1,16 @@
 package dev.freeranger.forma
 
-import dev.freeranger.updates.Channel
-import dev.freeranger.updates.Mode
-import dev.freeranger.updates.Status
-import dev.freeranger.updates.Updates
+import dev.freeranger.forma.updates.Channel
+import dev.freeranger.forma.updates.Mode
+import dev.freeranger.forma.updates.Status
+import dev.freeranger.forma.updates.Updates
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import org.json.JSONObject
 
-/** The app's own updates, from the updater it's built with (~/dev/app-updates). A build without it has the stand-in in src/plain. */
+/** The app's own updates, as the editor and the app's screens want them. */
 object AppUpdates {
-    /** False in debug builds. */
+    /** False in a build that wasn't published. */
     val on get() = Updates.on
 
     /** When it last found out what the newest version is. */
@@ -19,9 +19,9 @@ object AppUpdates {
     /** As the editor's Settings › Updates wants it (UpdateStatus in packages/editor/src/lib/desktop.ts), on each change. */
     val status: Flow<JSONObject> = combine(Updates.status, Updates.mode, Updates.channel) { status, mode, channel ->
         if (status is Status.Current || status is Status.Ready) checked = System.currentTimeMillis()
-        val version = when (status) {
-            is Status.Ready -> status.version
-            is Status.Downloading -> status.version
+        val update = when (status) {
+            is Status.Ready -> JSONObject().put("version", status.version).put("page", status.page)
+            is Status.Downloading -> JSONObject().put("version", status.version)
             else -> null
         }
         JSONObject()
@@ -38,7 +38,7 @@ object AppUpdates {
                     else -> "idle"
                 },
             )
-            .put("update", version?.let { JSONObject().put("version", it).put("channel", channel.name.lowercase()) } ?: JSONObject.NULL)
+            .put("update", update?.put("channel", channel.name.lowercase()) ?: JSONObject.NULL)
             .put("progress", (status as? Status.Downloading)?.let { it.percent / 100.0 } ?: JSONObject.NULL)
             .put("checkedAt", checked ?: JSONObject.NULL)
             .put("error", if (status is Status.Failed) "Couldn't update. Try again in a while." else JSONObject.NULL)

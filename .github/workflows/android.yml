@@ -1,6 +1,6 @@
 # The Android app (packages/android): its unit tests, a release build, and that build on an emulator against a real
-# server. Only when something it's made of changed: the emulator takes a while. It isn't published from here, but from
-# the machine that has its key (docs/development.md).
+# server; and on another one, the app updating itself. Only when something it's made of changed: the emulator takes a
+# while. It's published with the desktop app (desktop.yml).
 name: Android
 
 on:
@@ -14,6 +14,7 @@ on:
       - packages/editor/src/dashboard/**
       - packages/editor/src/lib/app.ts
       - packages/editor/src/app/useApp.ts
+      - packages/desktop/scripts/update-manifest.mjs
       - .github/workflows/android.yml
   pull_request:
     paths: *paths
@@ -76,6 +77,52 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: android-screenshots
+          path: |
+            packages/android/build/screenshots
+            packages/android/build/logcat.txt
+          retention-days: 3
+
+  updates:
+    name: Updating itself
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Make room for the emulator, and let it use the processor's virtualization
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: On an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          ram-size: 4096M
+          disk-size: 6G
+          emulator-boot-timeout: 300
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: false
+          script: npm run test:update -w @forma/android
+      - name: Upload the screenshots
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-screenshots
           path: |
             packages/android/build/screenshots
             packages/android/build/logcat.txt

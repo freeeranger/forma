@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The published app gets the newer one that's published (scripts/update.mjs): the first time it asks, later it's by itself. */
+/** The app gets the newer one that's published (scripts/update.mjs): the first time it asks, later it's by itself. */
 @RunWith(AndroidJUnit4::class)
 class UpdateTest : OnPhone() {
     private val version get() = arguments.getString("version")!!

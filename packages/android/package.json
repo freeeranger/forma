@@ -9,8 +9,6 @@
     "apk": "node scripts/gradle.mjs :app:assembleDebug",
     "test:unit": "node scripts/gradle.mjs :app:testDebugUnitTest",
     "test:device": "node scripts/e2e.mjs",
-    "test:update": "node scripts/update.mjs",
-    "nightly": "node scripts/publish.mjs --nightly",
-    "release": "node scripts/publish.mjs"
+    "test:update": "node scripts/update.mjs"
   }
 }

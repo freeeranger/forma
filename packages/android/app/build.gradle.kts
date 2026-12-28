@@ -5,18 +5,18 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// The desktop app's version; a nightly's is the next one, as there (.github/workflows/desktop.yml).
-val released = (JsonSlurper().parse(file("../../desktop/package.json")) as Map<*, *>)["version"] as String
-val nightly = providers.gradleProperty("nightly").isPresent
-val version = if (!nightly) released else released.split(".").let { (a, b, c) -> "$a.$b.${c.toInt() + 1}" }
+// A published build is given these (scripts/release.mjs). Others are the desktop app's version and don't update themselves.
+val version = providers.gradleProperty("forma.version").orNull
+    ?: (JsonSlurper().parse(file("../../desktop/package.json")) as Map<*, *>)["version"] as String
+val releases = providers.gradleProperty("forma.releases").getOrElse("")
 
-// Each commit's is one higher.
-val commits = providers.exec {
-    workingDir = rootDir
-    commandLine("git", "rev-list", "--count", "HEAD")
-}.standardOutput.asText.map { it.trim().toInt() }
-
-val updater = File(System.getProperty("user.home"), "dev/app-updates/app.gradle")
+// The number Android compares. Each commit's is one higher.
+val code = providers.gradleProperty("forma.code").orElse(
+    providers.exec {
+        workingDir = rootDir
+        commandLine("git", "rev-list", "--count", "HEAD")
+    }.standardOutput.asText,
+)
 
 android {
     namespace = "dev.freeranger.forma"
@@ -27,8 +27,9 @@ android {
         applicationId = "dev.freeranger.forma"
         minSdk = 31
         targetSdk = 37
-        versionCode = commits.get()
+        versionCode = code.get().trim().toInt()
         versionName = version
+        buildConfigField("String", "RELEASES", "\"$releases\"")
     }
 
     buildTypes {
@@ -36,7 +37,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // The updater brings the key the published app is signed with; without it a build can at least be installed.
+            // Enough to install it. A published one is signed again with Forma's key (scripts/release.mjs).
             signingConfig = signingConfigs["debug"]
         }
     }
@@ -59,11 +60,6 @@ android {
 
     packaging.resources.excludes += "/META-INF/{AL2.0,LGPL2.1,versions/**}"
 
-    // AppUpdates: over the updater where there is one, else a stand-in that says there's none.
-    sourceSets.named("main") {
-        kotlin.directories.add(if (updater.exists()) "src/updates/kotlin" else "src/plain/kotlin")
-    }
-
     lint {
         // Prefers the newest of everything, which isn't a problem in the code.
         disable += setOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable")
@@ -71,8 +67,6 @@ android {
 }
 
 kotlin.jvmToolchain(21)
-
-if (updater.exists()) apply(from = updater)
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))

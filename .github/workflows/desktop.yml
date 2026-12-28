@@ -1,10 +1,12 @@
-# The desktop app's installers, built on each OS (and CPU) they're for, each tested before it's kept:
+# The desktop app's installers, built on each OS (and CPU) they're for, each tested before it's kept, and the
+# Android app that goes out with them:
 #   - run it from the Actions tab to get them as artifacts (tick "nightly" to publish them as the nightly)
 #   - push a tag (v0.2.0, matching packages/desktop/package.json) to publish them as a GitHub release
 #   - every night, if main changed since the last one, they're published as the `nightly` pre-release,
 #     versioned as the next patch (0.3.3-nightly.<run>)
-# Each release carries forma-update.json, which the app's updater reads (packages/desktop/src/updates.ts).
-# Unsigned on purpose (no paid certificates): see "Download" in the README for the first launch.
+# Each release carries forma-update.json, which the apps' updaters read (packages/desktop/src/updates.ts, and
+# updates/Source.kt in packages/android).
+# The desktop app is unsigned on purpose (no paid certificates): see "Download" in the README for the first launch.
 name: Desktop
 
 on:
@@ -128,10 +130,51 @@ jobs:
           path: packages/desktop/test-results/
           retention-days: 7
 
+  # Tested on an emulator by the Android workflow, on each change to it.
+  android:
+    name: Android
+    needs: plan
+    # Only these get the key (Settings > Environments).
+    if: needs.plan.outputs.build == 'true' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: android-signing
+      deployment: false
+    outputs:
+      code: ${{ steps.build.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The number Android compares counts the commits.
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm run test:unit -w @forma/android
+      - name: Build
+        id: build
+        run: node packages/android/scripts/release.mjs build ${{ needs.plan.outputs.version }}
+      - name: Sign
+        run: node packages/android/scripts/release.mjs sign
+        env:
+          ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Forma-Android
+          path: packages/android/build/release/Forma-android.apk
+          if-no-files-found: error
+          retention-days: 1
+
   release:
     name: Publish
     if: needs.plan.outputs.kind == 'release' || needs.plan.outputs.kind == 'nightly'
-    needs: [plan, build]
+    needs: [plan, build, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -147,6 +190,8 @@ jobs:
           path: installers
           merge-multiple: true
       - name: The update manifest
+        env:
+          ANDROID_VERSION_CODE: ${{ needs.android.outputs.code }}
         run: |
           if [ "$KIND" = release ]; then tag="$GITHUB_REF_NAME" channel=stable; else tag=nightly channel=nightly; fi
           node packages/desktop/scripts/update-manifest.mjs installers "$VERSION" "$tag" "$channel"

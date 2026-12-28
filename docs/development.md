@@ -25,7 +25,7 @@ npm run desktop        # build and run the app from source
 npm run desktop:dist   # installers for this computer in packages/desktop/release/
 ```
 
-Installers for every system come from the **Desktop** workflow: run it from the Actions tab for test builds, or push a tag matching `packages/desktop/package.json` (e.g. `v0.3.2`) to publish a release. Every night that `main` changed, it also publishes the `nightly` pre-release, versioned as the next patch (`0.3.3-nightly.<run>`). Each release carries `forma-update.json` (its installers with their sizes and SHA-512), which the app's updater reads: `packages/desktop/src/updates.ts`.
+Installers for every system, and the Android app, come from the **Desktop** workflow: run it from the Actions tab for test builds, or push a tag matching `packages/desktop/package.json` (e.g. `v0.3.2`) to publish a release. Every night that `main` changed, it also publishes the `nightly` pre-release, versioned as the next patch (`0.3.3-nightly.<run>`). Each release carries `forma-update.json` (its files with their sizes and SHA-512), which the apps' updaters read: `packages/desktop/src/updates.ts` and, on Android, `updates/Source.kt`.
 
 ## Android app
 
@@ -35,14 +35,14 @@ Installers for every system come from the **Desktop** workflow: run it from the 
 npm run apk -w @forma/android           # a build to try, in packages/android/app/build/outputs/apk/debug
 npm run test:unit -w @forma/android     # unit tests
 npm run test:device -w @forma/android   # the release build on a connected phone or emulator, against a server it starts
-npm run test:update -w @forma/android   # the published app updating itself, twice: publish two nightlies while it runs
+npm run test:update -w @forma/android   # the app updating itself there, twice, from a stand-in for GitHub
 ```
 
 An emulator started with `-camera-back imagefile:<png>` can scan a code too: pass the same file with `npm run test:device -w @forma/android -- --camera <png>`.
 
-The editor and the app talk through `packages/editor/src/lib/app.ts` and `web/Bridge.kt`. The **Android** workflow runs all the tests on an emulator and keeps its screenshots.
+The editor and the app talk through `packages/editor/src/lib/app.ts` and `web/Bridge.kt`. The **Android** workflow runs all the tests on emulators and keeps the screenshots.
 
-`npm run nightly -w @forma/android` publishes what's committed to the Nightly channel, and `npm run release -w @forma/android` to Stable. Both only work on the computer that has the signing key and the update server; a build made anywhere else doesn't update itself. The version is the desktop app's, and the number Android compares counts the commits.
+The app is published with the desktop app, under the same version, and updates itself from those releases; a build made anywhere else doesn't. The number Android compares counts the commits. Phones only take updates signed with Forma's key: GitHub has it as a secret that only `main` and release tags can use (the `android-signing` environment), and `scripts/release.mjs` refuses to publish anything signed with another. `signing.lineage` lets that key update the app from before 0.4.1, which had a different one.
 
 ## Commands
 
