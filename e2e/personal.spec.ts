@@ -68,10 +68,13 @@ test("personal server: pairing, Claude Code, devices", async ({ browser, out }) 
       await a.keyboard.press("Escape");
 
       await a.getByRole("button", { name: "New design" }).click();
-      await a.getByRole("dialog", { name: "New design" }).getByLabel("Name").fill("Pocket app");
-      await a.getByRole("button", { name: "Create" }).click();
       await a.waitForURL(/\/d\/\w+/);
       await a.waitForSelector(".status.is-on");
+      await a.getByRole("button", { name: "Untitled, main menu" }).click();
+      await a.getByRole("menuitem", { name: /^Rename/ }).click();
+      await a.getByRole("dialog", { name: "Rename design" }).getByLabel("Name").fill("Pocket app");
+      await a.getByRole("button", { name: "Rename", exact: true }).click();
+      await a.getByRole("button", { name: "Pocket app, main menu" }).waitFor();
       const chat = a.locator(".chat-panel");
       const reply = () => chat.locator(".chat-msg.is-assistant").last().innerText();
       await a.getByLabel("Describe a design").fill("Make a frame");
@@ -327,13 +330,12 @@ else fs.appendFileSync(${JSON.stringify(calls)}, args.join(" ") + "\\n");
     await settings.getByRole("button", { name: "Copy the link" }).click();
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "New design" }).click();
-    const field = page.getByRole("dialog", { name: "New design" }).getByLabel("Name");
-    await field.fill("");
+    await page.waitForSelector(".status.is-on");
+    const field = page.getByLabel("Describe a design");
     await field.press("ControlOrMeta+V");
     check((await field.inputValue()) === link && link.includes("/pair/"), "copying works over plain http");
-    await field.fill("Copies");
-    await page.getByRole("button", { name: "Create" }).click();
-    await page.waitForSelector(".status.is-on");
+    await field.fill("");
+    await field.blur();
     const boxes = page.locator("[data-name=Card]");
     await page.evaluate(() => {
       const html = '<div data-name="Card" style="width: 200px; height: 100px; background: #3391f5"></div>';

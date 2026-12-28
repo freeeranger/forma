@@ -3,9 +3,23 @@
  * for a team, how to connect an AI (a personal server has that, and its devices, in Settings).
  */
 import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown, ExternalLink, LogOut, MoreHorizontal, MoreVertical, Pencil, Plus, Settings, Share2, Trash2 } from "@/ui/icons";
+import {
+  ChevronDown,
+  ExternalLink,
+  LogOut,
+  MoreHorizontal,
+  MoreVertical,
+  Pencil,
+  Plus,
+  Search,
+  Settings,
+  Share2,
+  Trash2,
+  X,
+} from "@/ui/icons";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/ui/button";
+import { Input } from "@/ui/input";
 import { api, type ServerInfo } from "../lib/api";
 import { app } from "../lib/app";
 import { tellBack } from "../lib/back";
@@ -17,7 +31,7 @@ import { SettingsDialog } from "../dialogs/SettingsDialog";
 import { ShareDialog } from "../dialogs/ShareDialog";
 import { useEditor } from "../state/store";
 import { Toast } from "../app/Toast";
-import { relativeDate } from "../panels/chat/elements/history";
+import { relativeDate } from "../lib/dates";
 import { BRAND, Mark, Wordmark } from "../ui/brand";
 import { Dot } from "../dialogs/settingsLayout";
 import { ContextMenuHost, type MenuEntry, MenuButton, openContextMenu, tidy } from "../ui/Menu";
@@ -61,6 +75,7 @@ export function Dashboard({ info }: { info: HostedInfo }) {
   const [sharing, setSharing] = useState<FileView | null>(null);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
+  const [query, setQuery] = useState("");
   const dialog = useEditor((s) => s.dialog);
   const phone = usePhone();
   // One person's own are designs, as in the desktop app; a team shares files.
@@ -108,9 +123,11 @@ export function Dashboard({ info }: { info: HostedInfo }) {
     };
   }, [there]);
 
+  /** It opens at once; naming it can wait until there's something to name. */
   const create = async () => {
-    const name = await promptDialog({ title: `New ${one}`, label: "Name", value: "Untitled", confirm: "Create" });
-    if (name === null) return;
+    const taken = new Set(files?.map((f) => f.name));
+    let name = "Untitled";
+    for (let n = 2; taken.has(name); n++) name = `Untitled ${n}`;
     setCreating(true);
     try {
       const r = await api<{ file: FileView }>("/api/files", { global: true, body: { name } });
@@ -156,8 +173,12 @@ export function Dashboard({ info }: { info: HostedInfo }) {
       .then(() => setConnections((all) => all.filter((x) => x.clientId !== c.clientId)))
       .catch(failed(`Couldn't disconnect ${c.name}`));
 
-  const mine = files?.filter((f) => f.isOwner) ?? [];
-  const shared = files?.filter((f) => !f.isOwner) ?? [];
+  const wanted = query.trim().toLowerCase();
+  const found = files?.filter((f) => f.name.toLowerCase().includes(wanted)) ?? [];
+  const mine = found.filter((f) => f.isOwner);
+  const shared = found.filter((f) => !f.isOwner);
+  // Once they don't fit the screen.
+  const searchable = (files?.length ?? 0) > 6 || query !== "";
   const grid = (items: FileView[]) => (
     <ul className={GRID}>
       {items.map((f) => (
@@ -194,10 +215,12 @@ export function Dashboard({ info }: { info: HostedInfo }) {
         ))}
       </ul>
     );
+  } else if (wanted && !found.length) {
+    body = <Empty layout="grid" title={`No ${many} match “${query.trim()}”`} />;
   } else {
     body = (
       <>
-        {mine.length > 0 ? (
+        {wanted && !mine.length ? null : mine.length > 0 ? (
           grid(mine)
         ) : (
           <Empty
@@ -208,7 +231,7 @@ export function Dashboard({ info }: { info: HostedInfo }) {
         )}
         {shared.length > 0 && (
           <>
-            <h2 className="m-0 mt-8 mb-3 text-sm font-semibold">Shared with you</h2>
+            <h2 className="m-0 mt-8 mb-3 text-sm font-semibold first:mt-0">Shared with you</h2>
             {grid(shared)}
           </>
         )}
@@ -227,6 +250,7 @@ export function Dashboard({ info }: { info: HostedInfo }) {
           <Wordmark className="h-3 max-sm:hidden" />
           <span className="mx-1.5 h-4 w-px bg-border" aria-hidden />
           <h1 className="m-0 min-w-0 flex-1 truncate text-sm font-semibold">{Many}</h1>
+          {searchable && <FileSearch many={many} value={query} onChange={setQuery} className="mr-1 w-56 max-sm:w-32" />}
           <Button variant="ghost" className="pointer-coarse:h-9 pointer-coarse:px-3" onClick={openSettings}>
             Settings
           </Button>
@@ -251,6 +275,7 @@ export function Dashboard({ info }: { info: HostedInfo }) {
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 max-sm:p-4 phone:pt-2 phone:pr-[calc(var(--safe-right)+(--spacing(4)))] phone:pb-[calc(var(--safe-bottom)+(--spacing(20)))] phone:pl-[calc(var(--safe-left)+(--spacing(4)))]"
       >
         {app && <AppUpdate />}
+        {phone && searchable && <FileSearch many={many} value={query} onChange={setQuery} className="mb-4" />}
         {body}
         {!info.personal && (
           <section className="mt-12 flex max-w-180 flex-col gap-2.5 border-t pt-5">
@@ -361,6 +386,55 @@ function AppUpdate() {
             : `Downloading ${version}… ${Math.round((s.progress ?? 0) * 100)}%`}
       </p>
       {s.phase === "available" && <Button onClick={() => updater?.installUpdate()}>Update</Button>}
+    </div>
+  );
+}
+
+/** Find one by its name. */
+function FileSearch({
+  many,
+  value,
+  onChange,
+  className,
+}: {
+  many: string;
+  value: string;
+  onChange: (v: string) => void;
+  className?: string;
+}) {
+  return (
+    <div className={cn("relative", className)} role="search">
+      <Search
+        className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground phone:left-3 phone:size-4"
+        aria-hidden
+      />
+      <Input
+        type="search"
+        enterKeyHint="search"
+        className="dash-search pl-8 phone:rounded-lg phone:pr-9 phone:pl-9.5 [&::-webkit-search-cancel-button]:hidden"
+        placeholder="Search"
+        aria-label={`Search ${many}`}
+        value={value}
+        onChange={(e) => onChange(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && value) {
+            e.preventDefault();
+            onChange("");
+          }
+          // On a phone: the keyboard goes, the results stay.
+          if (e.key === "Enter") e.currentTarget.blur();
+        }}
+      />
+      {value && (
+        <button
+          type="button"
+          className="absolute inset-y-0 right-0 grid w-7 place-items-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring phone:w-9"
+          aria-label="Clear the search"
+          onClick={() => onChange("")}
+        >
+          <X className="size-3.5 phone:size-4" aria-hidden />
+        </button>
+      )}
     </div>
   );
 }

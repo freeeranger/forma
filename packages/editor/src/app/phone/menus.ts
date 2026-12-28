@@ -2,6 +2,7 @@
 import { ImageUp, Share2 } from "@/ui/icons";
 import { item } from "../../commands/actions";
 import { frameInView } from "../../commands/editing";
+import { renameEntry } from "../../commands/renameDesign";
 import { shareImage } from "../../commands/shareImage";
 import { fileId } from "../../lib/api";
 import { useEditor } from "../../state/store";
@@ -14,6 +15,7 @@ export function phoneMenu(): MenuEntry[] {
     item("view.fit"),
     features.chat && item("view.followAI", { checked: followAI }),
     "separator",
+    renameEntry(),
     item("file.brief"),
     item("file.versions"),
     item("file.import"),

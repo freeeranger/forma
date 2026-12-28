@@ -4,7 +4,6 @@
  * left panel hidden, floats at the canvas's top left.
  */
 import { useEffect, useState } from "react";
-import { designNameProblem } from "@forma/core";
 import {
   BookOpen,
   ChevronDown,
@@ -15,7 +14,6 @@ import {
   LayoutDashboard,
   MessageSquare,
   PanelLeft,
-  Pencil,
   Puzzle,
   Import,
   X,
@@ -31,12 +29,12 @@ import {
   InterfaceScale,
 } from "@/ui/icons";
 import { setTheme, useAppearance } from "../lib/appearance";
-import { promptDialog } from "../dialogs/ask";
 import { item, toggleChat } from "../commands/actions";
 import { api } from "../lib/api";
 import { desktop, type RecentDesign } from "../lib/desktop";
 import { alignSubmenu, booleanSubmenu, shapeItems } from "../commands/contextMenus";
 import { withKeys } from "../commands/keys";
+import { renameEntry } from "../commands/renameDesign";
 import { updateEntry, useUpdates } from "../lib/updates";
 import { canEdit, setPanels, useEditor } from "../state/store";
 import { Badge } from "../ui/badge";
@@ -79,19 +77,6 @@ function viewItems(): MenuEntry[] {
 
 /** "Show in Finder", in the words of each system's file manager. */
 const REVEAL = { darwin: "Show in Finder", win32: "Show in Explorer", linux: "Show in Files" } as const;
-
-/** Rename this design (its folder): the window reloads it from the new folder. */
-async function renameDesign(app: NonNullable<typeof desktop>) {
-  const current = useEditor.getState().server?.name ?? "";
-  const name = await promptDialog({
-    title: "Rename design",
-    label: "Name",
-    value: current,
-    confirm: "Rename",
-    validate: designNameProblem,
-  });
-  if (name !== null && name !== current) await app.rename(null, name);
-}
 
 const openAppearance = () => useEditor.getState().set({ dialog: "settings", settingsSection: "appearance" });
 
@@ -227,7 +212,7 @@ export function useMenus() {
   const design = (): MenuEntry[] => {
     const app = desktop;
     return tidy([
-      app && { label: "Rename…", icon: Pencil, run: () => void renameDesign(app) },
+      renameEntry(),
       item("file.brief"),
       item("file.versions"),
       app && { label: REVEAL[app.platform], icon: Folder, run: () => app.reveal() },
