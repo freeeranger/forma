@@ -139,18 +139,7 @@ class AppTest : OnPhone() {
         val done = see(Pattern.compile("(?s).*Made a \\**frame.*"), 60_000)
         shot("13-notification-done")
         done.click()
-        val answer = Pattern.compile("Made a .*|.*frame.* for you.*")
-        // Now and then the emulator's old web view doesn't tell Android about messages that are there: the chat is
-        // opened again, and the keyboard that comes with it put away, as it leaves them no room.
-        for (i in 1..3) {
-            if (phone.wait(Until.hasObject(By.text(answer)), 10_000)) break
-            shot("14-reopened-$i")
-            phone.pressBack()
-            tap(Pattern.compile("Ask .*|Describe .*"))
-            pause(1_500)
-            phone.pressBack()
-        }
-        see(answer)
+        seeInChat(Pattern.compile("Made a .*|.*frame.* for you.*"))
         pause(800)
         shot("14-chat-answered")
         assertNotNull("the app is in front", phone.wait(Until.hasObject(By.pkg(APP)), 5_000))
@@ -254,18 +243,8 @@ class AppTest : OnPhone() {
     fun n_spokenMessage() {
         see("Untitled").click()
         see(Pattern.compile("Ask .*|Describe .*"), 30_000)
-        tap("Speak")
-        // Listener stands in for what listens on a phone; Android may ask which one, or whether it's that one again.
-        val once = By.text(Pattern.compile("(?i)just once"))
-        phone.wait(Until.hasObject(once), 5_000)
-        for (i in 1..5) {
-            if (!phone.hasObject(once)) break
-            phone.findObject(By.text("Forma tests"))?.click()
-            pause(700)
-            phone.findObject(once)?.takeIf { it.isEnabled }?.click()
-            pause(1_500)
-        }
-        see(Listener.SAID)
+        speak()
+        seeInChat(Pattern.compile(Pattern.quote(Listener.SAID)), ::speak)
         pause(800)
         shot("26-spoken")
         phone.pressBack()
@@ -278,7 +257,7 @@ class AppTest : OnPhone() {
         see(Pattern.compile("Untitled.*")).click()
         pause(600)
         shot("27-menu")
-        tap("Share as image…")
+        tap(Pattern.compile("Share as image…?"))
         val sheet = By.pkg("com.android.intentresolver")
         if (!phone.wait(Until.hasObject(sheet), 60_000)) shot("missing-share-sheet")
         assertTrue("the share sheet opens", phone.hasObject(sheet))
@@ -321,6 +300,39 @@ class AppTest : OnPhone() {
     }
 
     // ----------
+
+    /**
+     * Now and then the emulator's old web view doesn't tell Android what's in the chat, though it's on the screen: it's
+     * opened again, and the keyboard that comes with it put away, as it leaves the messages no room. What wasn't sent is
+     * gone by then: [again] puts it back.
+     */
+    private fun seeInChat(text: Pattern, again: () -> Unit = {}) {
+        for (i in 1..3) {
+            if (phone.wait(Until.hasObject(By.text(text)), 10_000)) return
+            shot("chat-reopened-$i")
+            phone.pressBack()
+            tap("Ask for a change")
+            pause(1_500)
+            phone.pressBack()
+            pause(600)
+            again()
+        }
+        see(text)
+    }
+
+    private fun speak() {
+        tap("Speak")
+        // Listener stands in for what listens on a phone; Android may ask which one, or whether it's that one again.
+        val once = By.text(Pattern.compile("(?i)just once"))
+        phone.wait(Until.hasObject(once), 5_000)
+        for (i in 1..5) {
+            if (!phone.hasObject(once)) break
+            phone.findObject(By.text("Forma tests"))?.click()
+            pause(700)
+            phone.findObject(once)?.takeIf { it.isEnabled }?.click()
+            pause(1_500)
+        }
+    }
 
     private fun downloads() = phone.executeShellCommand("ls /sdcard/Download").lines().toSet()
 
