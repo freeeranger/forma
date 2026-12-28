@@ -224,7 +224,7 @@ function AnyColor({ paint, onBack }: { paint: Paint; onBack: () => void }) {
           <Pipette aria-hidden /> From the design
         </Button>
       </div>
-      <HexAlphaColorPicker className="h-46! w-full! touch-none" color={hex} onChange={(c) => paint.set(c, false)} />
+      <HexAlphaColorPicker className="h-48! w-full! touch-none" color={hex} onChange={(c) => paint.set(c, false)} />
       {recent.length > 0 && (
         <div className="-mx-1.5 flex gap-2.5 overflow-x-auto p-1.5" role="group" aria-label="Recent colors">
           {recent.map((c) => (

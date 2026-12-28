@@ -371,6 +371,74 @@ html[data-phone] {
   display: block;
   cursor: grabbing;
 }
+/*
+ * The color picker (react-colorful, whose own styles come in at run time): an area and two round bars with room
+ * between them, and knobs that stay inside. On a phone they're as thick as a finger needs.
+ */
+.react-colorful {
+  --bar: 14px;
+  --half: calc(var(--bar) / 2);
+}
+html[data-phone] .react-colorful {
+  --bar: 30px;
+}
+.react-colorful.react-colorful {
+  gap: calc(var(--spacing) * 2.5);
+}
+.react-colorful .react-colorful__saturation {
+  border: 0;
+  border-radius: var(--radius-lg);
+  /* Its colors begin and end where the knob does. */
+  background-image:
+    linear-gradient(0deg, #000 var(--half), transparent calc(100% - var(--half))),
+    linear-gradient(90deg, #fff var(--half), rgb(255 255 255 / 0) calc(100% - var(--half)));
+}
+.react-colorful .react-colorful__interactive {
+  inset: var(--half);
+}
+/* The part the knob can't reach takes a press too, and a little around the bars. */
+.react-colorful .react-colorful__interactive::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--half) * -1);
+}
+.react-colorful :is(.react-colorful__hue, .react-colorful__alpha) {
+  height: var(--bar);
+  border-radius: 999px;
+}
+.react-colorful :is(.react-colorful__hue, .react-colorful__alpha) .react-colorful__interactive {
+  inset: 0 var(--half);
+}
+.react-colorful :is(.react-colorful__hue, .react-colorful__alpha) .react-colorful__interactive::before {
+  inset: calc(var(--spacing) * -1) calc(var(--half) * -1);
+}
+.react-colorful .react-colorful__hue {
+  padding: 0 var(--half);
+  background:
+    linear-gradient(90deg, #f00 0, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00) content-box no-repeat,
+    linear-gradient(#f00, #f00) border-box;
+}
+.react-colorful :is(.react-colorful__alpha, .react-colorful__alpha-pointer) {
+  background: repeating-conic-gradient(#cfcfcf 0 25%, #fff 0 50%) 50% / 10px 10px;
+}
+.react-colorful .react-colorful__pointer {
+  width: var(--bar);
+  height: var(--bar);
+  border: 2px solid #fff;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.2),
+    0 1px 4px rgb(0 0 0 / 0.3);
+}
+html[data-phone] .react-colorful .react-colorful__pointer {
+  border-width: 3px;
+}
+.react-colorful .react-colorful__interactive:focus .react-colorful__pointer {
+  transform: translate(-50%, -50%);
+}
+.react-colorful .react-colorful__interactive:focus-visible .react-colorful__pointer {
+  outline: 2px solid var(--of-accent);
+  outline-offset: 1px;
+}
 /* Fingers: selection handles and line ends take a press around them, not just on their few pixels. */
 @media (any-pointer: coarse) {
   .handle::before,

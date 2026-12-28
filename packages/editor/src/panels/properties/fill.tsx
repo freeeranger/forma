@@ -437,7 +437,7 @@ function ColorPicker({ color, onChange }: { color: string; onChange: (c: string,
   const token = /^var\((--[\w-]+)\)$/.exec(color.trim())?.[1];
   const hex = toHex(token ? (tokens.find((t) => t.name === token)?.value ?? "#000000") : color) ?? "#000000";
   return (
-    <div className="flex flex-col gap-2 [&_.react-colorful]:h-40 [&_.react-colorful]:w-full">
+    <div className="flex flex-col gap-2 [&_.react-colorful]:h-40! [&_.react-colorful]:w-full!">
       <HexAlphaColorPicker color={hex} onChange={(c) => onChange(c, false)} />
       <ColorTools
         hex={hex}

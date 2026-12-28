@@ -542,7 +542,11 @@ export function ColorField({
           disabled={!editable}
           style={swatchStyle(chip)}
         />
-        <PopoverContent align="end" sideOffset={6} className="color-popover w-60 gap-3 [&_.react-colorful]:h-44 [&_.react-colorful]:w-full">
+        <PopoverContent
+          align="end"
+          sideOffset={6}
+          className="color-popover w-60 gap-3 [&_.react-colorful]:h-44! [&_.react-colorful]:w-full!"
+        >
           <HexAlphaColorPicker color={hex} onChange={(c) => onChange(c, false)} />
           <ColorTools hex={hex} current={shown} onPick={(c, viaSwatch) => (viaSwatch ? pickSwatch(c) : onChange(c, true))} />
           {tokens.length > 0 && (
