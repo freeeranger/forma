@@ -24,6 +24,12 @@ Ask for a change in the chat and watch it happen on the canvas. It runs on your 
 
 ![The AI chat next to a phone layout it made](docs/images/ai.jpg)
 
+## Keep going on your phone
+
+Look around a design, ask the AI, leave comments, and change colors, sizes and text. Your phone connects to Forma on [a computer you leave running](docs/hosting.md#your-own-server), in the browser or with the [Android app](docs/hosting.md#the-android-app).
+
+![Three phone screens: changing a card's color and corners, the AI chat, and a comment on a button](docs/images/phone.jpg)
+
 ## Your files, on your computer
 
 A design is a folder of plain files. No account, nothing in the cloud, and it works with git.
@@ -32,20 +38,16 @@ A design is a folder of plain files. No account, nothing in the cloud, and it wo
 
 ## Download
 
-Forma runs on Linux, macOS, Windows and the web. It's free and open source. Get it from [Releases](https://github.com/freeeranger/forma/releases/latest).
+Forma is free and open source. Get it for Linux, macOS and Windows from [Releases](https://github.com/freeeranger/forma/releases/latest), and for your phone as an [Android app](docs/hosting.md#the-android-app). You can also [host it](docs/hosting.md) and use it in the browser.
 
 The app keeps itself up to date. In Settings › Updates you can switch to nightly builds, or have it ask before it installs anything.
-
-### On your phone
-
-[Run Forma on a computer that stays on](docs/hosting.md#your-own-server) and use your designs and its AI from your phone, in the browser or the [Android app](docs/hosting.md#the-android-app).
 
 ## Docs
 
 - [Using Forma](docs/guide.md)
 - [All features](docs/features.md)
 - [Connecting agents](docs/agents.md)
-- [Hosting](docs/hosting.md), on your own server or for a team
+- [Hosting](docs/hosting.md), for your own devices or for a team
 - [Plugins](docs/plugins.md)
 - [Building from source](docs/development.md)
 
