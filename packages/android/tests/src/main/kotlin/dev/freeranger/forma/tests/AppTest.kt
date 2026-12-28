@@ -191,24 +191,14 @@ class AppTest : OnPhone() {
 
     @Test
     fun j_pickedTheme() {
-        tap("Settings")
-        see("Theme", 15_000)
-        pause(2_000)
-        shot("20-settings")
-        tap("Light")
-        pause(1_200)
-        shot("21-settings-light")
-        phone.pressBack()
+        theme("Light")
         tap(Pattern.compile("Connected to .*Switch server"))
         see("Servers")
         pause(600)
         shot("22-servers-light")
         assertTrue("the app's own screens are light too", bright())
         phone.pressBack()
-        tap("Settings")
-        tap("System")
-        pause(1_200)
-        phone.pressBack()
+        theme("System")
         see("Designs")
         assertTrue("and follow the phone again", !bright())
     }
@@ -347,6 +337,20 @@ class AppTest : OnPhone() {
         )
     }
 
+    /** From the designs and back to them. */
+    private fun theme(name: String) {
+        tap("Settings")
+        tap(APPEARANCE)
+        tap(name)
+        pause(1_200)
+        shot("20-theme-${name.lowercase()}")
+        // To the list of pages, then out of it.
+        phone.pressBack()
+        see(APPEARANCE)
+        pause(600)
+        phone.pressBack()
+    }
+
     private fun bright(): Boolean {
         val screen = instrumentation.uiAutomation.takeScreenshot()
         val spot = screen.getPixel(screen.width / 2, screen.height * 2 / 3)
@@ -355,5 +359,6 @@ class AppTest : OnPhone() {
 
     private companion object {
         var lost = false
+        val APPEARANCE: Pattern = Pattern.compile("Appearance.*")
     }
 }
