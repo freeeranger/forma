@@ -125,7 +125,8 @@ export function Dialog({
       const target = e.target instanceof Element ? e.target : null;
       const inPopup = box.current?.contains(target)
         ? !!target?.closest("[aria-haspopup][aria-expanded=true]")
-        : !!target?.closest("[role=listbox], [role=menu], [data-side]");
+        : // One that's on its way out (the menu this dialog was picked from) isn't in the way.
+          !!target?.closest("[role=listbox], [role=menu], [data-side]") && !target.closest("[data-closed]");
       if (e.key === "Escape" && isTop() && !inPopup) {
         e.stopPropagation();
         close.current();
@@ -202,7 +203,7 @@ export function Dialog({
             box.current?.querySelector<HTMLElement>("[data-autofocus]") ??
             // On a phone a focused field opens the keyboard over the dialog: only when it's what the dialog is for.
             (isPhone() ? box.current : null) ??
-            box.current?.querySelector<HTMLElement>("input, select, textarea, button:not(.dialog-close)") ??
+            box.current?.querySelector<HTMLElement>(":is(input, select, textarea, button:not(.dialog-close)):enabled") ??
             true
           }
           finalFocus={false}

@@ -320,6 +320,14 @@ test("title bar: its menus, the theme and the interface scale", async () => {
   await page.getByRole("menuitem", { name: "About Forma" }).click();
   const about = page.getByRole("dialog", { name: "About Forma" });
   await expect(about).toContainText(/Version \d+\.\d+\.\d+/);
+  // Escape closes it, even while the menu it came from is still going away.
+  await page.keyboard.press("Escape");
+  await expect(about).toHaveCount(0);
+  // It takes the focus, and keeps it once that menu is gone.
+  await bar.getByRole("menuitem", { name: "Help" }).click();
+  await page.getByRole("menuitem", { name: "About Forma" }).click();
+  await expect(page.locator(".menu")).toHaveCount(0);
+  await expect(about.getByRole("button", { name: "Copy version" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(about).toHaveCount(0);
 

@@ -20,6 +20,7 @@ export function AboutDialog() {
   useEffect(() => void desktop?.version().then(setVersion), []);
   const { release, build } = parts(version);
   const copy = () => {
+    if (!version) return;
     void navigator.clipboard.writeText(`${BRAND} ${version}`);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
@@ -38,7 +39,7 @@ export function AboutDialog() {
             </>
           )}
         </p>
-        <Button variant="ghost" size="sm" className="mt-2 text-muted-foreground" onClick={copy} disabled={!version}>
+        <Button variant="ghost" size="sm" className="mt-2 text-muted-foreground" onClick={copy}>
           {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
           {copied ? "Copied" : "Copy version"}
         </Button>
