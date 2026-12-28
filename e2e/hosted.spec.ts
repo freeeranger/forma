@@ -110,11 +110,14 @@ test("hosted mode: accounts, sharing, presence, OAuth MCP, dashboard", async ({ 
       await a.waitForSelector("text=Files");
       check(true, "sign-up lands on the files dashboard");
       await a.getByRole("button", { name: "New file" }).click();
-      await a.getByRole("dialog", { name: "New file" }).getByLabel("Name").fill("Landing page");
-      await a.getByRole("button", { name: "Create" }).click();
       await a.waitForURL(/\/d\/\w+/);
       const fileId = /\/d\/(\w+)/.exec(a.url())![1];
       await a.waitForSelector(".status.is-on");
+      await a.getByRole("button", { name: "Untitled, main menu" }).click();
+      await a.getByRole("menuitem", { name: /^Rename/ }).click();
+      await a.getByRole("dialog", { name: "Rename design" }).getByLabel("Name").fill("Landing page");
+      await a.getByRole("button", { name: "Rename", exact: true }).click();
+      await a.getByRole("button", { name: "Landing page, main menu" }).waitFor();
       check(true, "a new file opens in the editor, live");
       const fileDir = join(data, "files", `${fileId}.forma`);
       check(readdirSync(fileDir).includes("forma.json"), "the file has its own design folder");
