@@ -6,6 +6,7 @@ import { Checkbox } from "@/ui/checkbox";
 import { Input } from "@/ui/input";
 import { Select } from "@/ui/select";
 import { api } from "../lib/api";
+import { usePhone } from "../lib/phone";
 import { useEditor } from "../state/store";
 import { Dialog, DialogActions, Field, FormError, Hint } from "./Dialog";
 
@@ -18,10 +19,22 @@ const PANEL =
   "rounded-md outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring";
 const FORM = "flex flex-col gap-2.5";
 
+/** How wide the page is when it's taken: pages look different on each. */
+const SCREENS = [
+  { value: "390", label: "Phone" },
+  { value: "768", label: "Tablet" },
+  { value: "1280", label: "Laptop" },
+  { value: "1440", label: "Desktop" },
+  { value: "1920", label: "Large desktop" },
+];
+/** "example.com" is an address too. */
+const toUrl = (typed: string) => (/^[a-z][a-z\d+.-]*:/i.test(typed.trim()) ? typed.trim() : `https://${typed.trim()}`);
+
 export function ImportDialog() {
   const [tab, setTab] = useState<"url" | "figma">(() => useEditor.getState().importFrom);
-  const [url, setUrl] = useState("");
-  const [width, setWidth] = useState(1440);
+  const [url, setUrl] = useState(() => useEditor.getState().importUrl);
+  const phone = usePhone();
+  const [width, setWidth] = useState(phone ? 390 : 1440);
   const [figmaUrl, setFigmaUrl] = useState("");
   const [token, setToken] = useState("");
   const [saveToken, setSaveToken] = useState(true);
@@ -67,29 +80,41 @@ export function ImportDialog() {
             onSubmit={(e) => {
               e.preventDefault();
               void run(async () => {
-                const r = await api<{ id: string; warnings: string[] }>("/api/capture", { body: { url, width, page: st.page } });
+                const r = await api<{ id: string; warnings: string[] }>("/api/capture", {
+                  body: { url: toUrl(url), width, page: st.page },
+                });
                 st.select(r.id);
-                return `Captured into a new frame${r.warnings.length ? ` (${r.warnings.length} notes)` : ""}.`;
+                return `Imported into a new frame${r.warnings.length ? ` (${r.warnings.length} notes)` : ""}.`;
               });
             }}
           >
-            <Hint>Opens the page in a browser and turns what you see into editable layers: layout, text, images, fonts.</Hint>
-            <Field label="URL">
-              <Input type="url" required placeholder="https://example.com" value={url} onChange={(e) => setUrl(e.target.value)} />
+            <Hint className="phone-wide:hidden">Turns a live page into layers you can edit, with its text, images and fonts.</Hint>
+            <Field label="Address">
+              <Input
+                inputMode="url"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="go"
+                required
+                placeholder="example.com"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+              />
             </Field>
-            <Field label="Browser width">
+            <Field label="As seen on">
               <Select
                 className="w-full phone:h-8"
-                label="Browser width"
+                label="As seen on"
                 value={String(width)}
-                options={[390, 768, 1280, 1440, 1920].map((w) => ({ value: String(w), label: `${w}px` }))}
+                options={SCREENS.map((s) => ({ ...s, label: `${s.label} (${s.value}px)` }))}
                 onChange={(v) => setWidth(Number(v))}
               />
             </Field>
             {error && <FormError>{error}</FormError>}
             <DialogActions>
               <Button type="submit" disabled={busy}>
-                {busy ? "Capturing…" : "Capture"}
+                {busy ? "Importing…" : "Import"}
               </Button>
             </DialogActions>
           </form>

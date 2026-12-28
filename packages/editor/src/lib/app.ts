@@ -24,6 +24,8 @@ type Events = {
   updates: { status: UpdateStatus };
   /** Pictures shared to the app from another one, for the next message to the AI. */
   attach: { files: AppFile[] };
+  /** A text shared to the app from another one: a link to a page, mostly. */
+  text: { text: string };
   /** A notification about a chat was tapped. */
   chat: { id: string };
   /** The app became dark or light. */

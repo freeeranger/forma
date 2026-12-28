@@ -134,8 +134,9 @@ class MainActivity : ComponentActivity(), EditorEvents {
     private var darkPage: Boolean? = null
     private var pageColor: Int? = null
 
-    /** Kept for a page that can take them: pictures shared to the app, and the chat of a tapped notification. */
+    /** Kept for a page that can take them: pictures or a text shared to the app, and the chat of a tapped notification. */
     private var pictures: List<Uri> = emptyList()
+    private var text: String? = null
     private var chat: String? = null
 
     /** The path to go back to when the page has to be loaded again. */
@@ -644,7 +645,8 @@ class MainActivity : ComponentActivity(), EditorEvents {
             }
             Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
                 pictures = Files.shared(this, intent).take(5)
-                if (pictures.isEmpty()) return
+                text = Files.sharedText(this, intent)
+                if (pictures.isEmpty() && text == null) return
                 val at = editor?.path
                 if (covered || trouble != null || at == null) return
                 if (screen != Screen.Editor) go(Screen.Editor)
@@ -657,11 +659,15 @@ class MainActivity : ComponentActivity(), EditorEvents {
     private fun give(page: String) {
         val bridge = editor?.bridge ?: return
         if (page != "design") {
-            if (pictures.isNotEmpty()) Toast.makeText(this, R.string.pick_design, Toast.LENGTH_LONG).show()
+            val what = text?.let { if (it.contains("http://") || it.contains("https://")) R.string.pick_design_link else R.string.pick_design_text }
+                ?: R.string.pick_design.takeIf { pictures.isNotEmpty() }
+            what?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
             return
         }
         chat?.let { bridge.send("chat", JSONObject().put("id", it)) }
         chat = null
+        text?.let { bridge.send("text", JSONObject().put("text", it)) }
+        text = null
         val shared = pictures.ifEmpty { return }
         pictures = emptyList()
         lifecycleScope.launch {

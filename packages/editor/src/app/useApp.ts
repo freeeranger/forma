@@ -5,7 +5,7 @@ import { type Back, onBack } from "../lib/back";
 import { stopTextEdit } from "../canvas/textEdit";
 import { useIncoming } from "../panels/chat/incoming";
 import { useChat } from "../panels/chat/store";
-import { useEditor } from "../state/store";
+import { canEdit, useEditor } from "../state/store";
 
 /** What Back closes before it leaves the design, the last thing first. (Menus, dialogs and a phone's sheets do their own.) */
 function back(): Back | null {
@@ -28,6 +28,14 @@ export function useApp() {
       app.on("attach", ({ files }) => {
         useIncoming.setState({ files: files.map(fromAppFile) });
         useEditor.getState().set({ chatOpen: true });
+      }),
+      // A link is a page to import; other words are for the AI.
+      app.on("text", ({ text }) => {
+        const s = useEditor.getState();
+        const url = /\bhttps?:\/\/\S+/i.exec(text)?.[0].replace(/[).,;:!?\]}'"»”]+$/, "");
+        if (url && canEdit()) return s.set({ dialog: "import", importFrom: "url", importUrl: url });
+        useIncoming.setState({ text });
+        s.set({ chatOpen: true });
       }),
       app.on("chat", ({ id }) => {
         if (useChat.getState().chatId !== id) useChat.getState().open(id);

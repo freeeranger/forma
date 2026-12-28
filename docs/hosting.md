@@ -37,7 +37,7 @@ View links work without a code, for anyone who can reach the server. Nobody but 
 
 ### The Android app
 
-It's the same editor, plus what a page in a browser can't do: it scans the server's code, keeps several servers, tells you when the AI is done or needs an answer, takes pictures shared from other apps, and lets you dictate. It needs Android 12 or later.
+It's the same editor, plus what a page in a browser can't do: it scans the server's code, keeps several servers, tells you when the AI is done or needs an answer, takes pictures and links shared from other apps, and lets you dictate. It needs Android 12 or later.
 
 Get the [nightly build](https://apps.t.freeranger.dev/forma-nightly.apk) and open it on the phone; Android asks once to allow installing it. After that the app updates itself (Settings › Updates).
 

@@ -1113,7 +1113,7 @@ export const ACTIONS: Action[] = [
     label: "Import web page…",
     group: "File",
     icon: Globe,
-    run: () => st().set({ dialog: "import", importFrom: "url" }),
+    run: () => st().set({ dialog: "import", importFrom: "url", importUrl: "" }),
     edit: true,
     aliases: "capture url website",
   },

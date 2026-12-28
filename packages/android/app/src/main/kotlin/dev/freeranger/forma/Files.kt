@@ -19,6 +19,7 @@ import org.json.JSONObject
 object Files {
     /** Larger pictures than this aren't handed to the page. */
     private const val LIMIT = 24L * 1024 * 1024
+    private const val MOST_TEXT = 20_000
 
     fun name(file: JSONObject) = file.optString("name").replace(Regex("[/\\\\\\x00-\\x1f]"), "-").trim('.', ' ').ifEmpty { "Forma" }
 
@@ -65,6 +66,12 @@ object Files {
         Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
         else -> emptyList()
     }.filter { it.scheme == "content" && it.authority != "${context.packageName}.files" }
+
+    /** The text shared to the app (a browser sends a page's link), when it's no picture. */
+    fun sharedText(context: Context, intent: Intent): String? {
+        if (intent.action != Intent.ACTION_SEND || shared(context, intent).isNotEmpty()) return null
+        return intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()?.take(MOST_TEXT)?.ifEmpty { null }
+    }
 
     /** Null when it can't be read, or is too large. */
     fun read(context: Context, uri: Uri): JSONObject? {
