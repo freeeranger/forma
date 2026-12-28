@@ -98,7 +98,10 @@ jobs:
         run: npx playwright install-deps chromium && sudo apt-get install -y xvfb xdotool xclip
       - name: Build the installers
         # The version the app reports and the installers are named with (a nightly's isn't in package.json).
-        run: npm run dist -w @forma/desktop -- -c.extraMetadata.version=${{ needs.plan.outputs.version }}
+        # Now and then macOS won't eject the disk image it just made ("Resource busy"): once more, then.
+        run: |
+          build() { npm run dist -w @forma/desktop -- -c.extraMetadata.version=${{ needs.plan.outputs.version }}; }
+          build || { [ "$RUNNER_OS" = macOS ] && sleep 20 && build; }
       - name: Test the packaged app
         working-directory: packages/desktop
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run test:e2e
