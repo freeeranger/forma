@@ -38,7 +38,7 @@ function menu(): Back | null {
   let leaving = menus.get(first);
   if (!leaving) {
     // It closes at once and stays on screen until its animation is over (Base UI waits for that).
-    leaving = surface(openMenus, { closesFirst: true });
+    leaving = surface(() => [...openMenus(), ...document.querySelectorAll<HTMLElement>("[data-dim][data-open]")], { closesFirst: true });
     menus.set(first, leaving);
   }
   return { go: closeMenu, leaving };

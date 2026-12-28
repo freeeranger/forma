@@ -109,6 +109,12 @@ function bridge(port: Port, info: Info) {
 
 export const app = w.formaApp && w.formaAppInfo ? bridge(w.formaApp, w.formaAppInfo) : null;
 
+/** Is there a system share sheet for a link? */
+export const canShare = () => !!app?.can("share") || typeof navigator.share === "function";
+/** Send a link with it. Closing it without choosing isn't an error. */
+export const shareLink = (url: string, title: string) =>
+  (app?.can("share") ? app.share({ title, text: url }) : navigator.share({ title, url })).catch(() => {});
+
 /** Bytes for the bridge, which carries text. */
 export async function toAppFile(blob: Blob, name: string): Promise<AppFile> {
   const url = await new Promise<string>((resolve, reject) => {

@@ -34,7 +34,7 @@ export function TurnChanges({ item }: { item: Extract<Item, { role: "assistant" 
         <Button
           variant="ghost"
           size="sm"
-          className="h-6 flex-none px-1.5 text-xs text-foreground"
+          className="h-6 phone:h-8 flex-none px-1.5 text-xs text-foreground"
           title="Select them and bring them into view"
           onClick={() => showLayers(targets)}
         >
@@ -45,7 +45,7 @@ export function TurnChanges({ item }: { item: Extract<Item, { role: "assistant" 
         <Button
           variant="ghost"
           size="sm"
-          className="h-6 flex-none px-1.5 text-xs text-ai hover:bg-ai-soft hover:text-ai"
+          className="h-6 phone:h-8 flex-none px-1.5 text-xs text-ai hover:bg-ai-soft hover:text-ai"
           onClick={() => {
             agentUndo();
             useChat.getState().setUndone(id, true);
@@ -58,7 +58,7 @@ export function TurnChanges({ item }: { item: Extract<Item, { role: "assistant" 
         <Button
           variant="ghost"
           size="sm"
-          className="h-6 flex-none px-1.5 text-xs text-ai hover:bg-ai-soft hover:text-ai"
+          className="h-6 phone:h-8 flex-none px-1.5 text-xs text-ai hover:bg-ai-soft hover:text-ai"
           onClick={() => {
             agentUndo(true);
             useChat.getState().setUndone(id, false);

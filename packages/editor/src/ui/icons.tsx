@@ -106,6 +106,7 @@ import {
   MessageSquarePlusIcon,
   MinusIcon,
   MoreHorizontalIcon,
+  MoreVerticalIcon,
   MonitorIcon,
   MoveHorizontalIcon,
   MoveUpRightIcon,
@@ -312,6 +313,7 @@ export const MessageSquarePlus = make(MessageSquarePlusIcon, "MessageSquarePlus"
 export const Minus = make(MinusIcon, "Minus");
 export const Monitor = make(MonitorIcon, "Monitor");
 export const MoreHorizontal = make(MoreHorizontalIcon, "MoreHorizontal");
+export const MoreVertical = make(MoreVerticalIcon, "MoreVertical");
 export const MousePointer2 = make(Cursor01Icon, "MousePointer2");
 export const MoveHorizontal = make(MoveHorizontalIcon, "MoveHorizontal");
 export const MoveUpRight = make(MoveUpRightIcon, "MoveUpRight");

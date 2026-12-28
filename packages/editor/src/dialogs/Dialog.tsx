@@ -4,13 +4,15 @@
  * Also the small pieces dialogs share (fields, section titles, the button row),
  * so every dialog lays out its content the same way.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog as Base } from "@base-ui/react/dialog";
 import { X } from "@/ui/icons";
 import { onBack } from "@/lib/back";
-import { BACKDROP, surface } from "@/lib/leaving";
-import { isPhone } from "@/lib/phone";
+import { BACKDROP, slideAway, surface } from "@/lib/leaving";
+import { isPhone, usePhoneLayout } from "@/lib/phone";
+import { pullDown } from "@/lib/pull";
 import { cn } from "@/lib/utils";
+import { Grip } from "@/ui/bottom";
 import { Button } from "@/ui/button";
 
 /** Open modals, innermost last: Escape and backdrop clicks close only the top one. */
@@ -34,9 +36,12 @@ function returnTarget() {
   return el;
 }
 
-/** On a phone held upright: from the bottom edge, as the sheets are, above the keyboard when that's open. */
+/**
+ * On a phone held upright: from the bottom edge, as the sheets are, above the keyboard when that's open. Pulled down
+ * it closes, and it goes the way it came.
+ */
 const FROM_BOTTOM =
-  "phone-tall:top-auto phone-tall:bottom-0 phone-tall:left-0 phone-tall:w-full phone-tall:max-h-[calc(100dvh-var(--safe-top)-1rem)] phone-tall:translate-none phone-tall:rounded-b-none phone-tall:pb-(--safe-bottom) phone-tall:duration-250 phone-tall:ease-[cubic-bezier(0.22,1,0.36,1)] phone-tall:data-open:zoom-in-100 phone-tall:data-open:slide-in-from-bottom";
+  "phone-tall:top-auto phone-tall:bottom-0 phone-tall:left-0 phone-tall:w-full phone-tall:max-h-[calc(100dvh-var(--safe-top)-1rem)] phone-tall:translate-none phone-tall:rounded-t-2xl phone-tall:rounded-b-none phone-tall:pb-(--safe-bottom) phone-tall:duration-250 phone-tall:ease-[cubic-bezier(0.22,1,0.36,1)] phone-tall:data-open:zoom-in-100 phone-tall:data-open:slide-in-from-bottom";
 
 const POPUP = {
   default: "top-1/2 left-1/2 w-[min(480px,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] -translate-1/2 rounded-xl shadow-overlay",
@@ -87,10 +92,24 @@ export function Dialog({
   className?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  /** The box once it's on the page, which is after the first effects here have run. */
+  const [shown, setShown] = useState<HTMLDivElement | null>(null);
+  const hold = useCallback((el: HTMLDivElement | null) => {
+    box.current = el;
+    if (el) setShown(el);
+  }, []);
   const backdrop = useRef<HTMLDivElement>(null);
   // Callers often pass a new function each render; the effect below must run once, not on every keystroke.
   const close = useRef(onClose);
   close.current = onClose;
+  /** It's being taken off the page (and not just turned). */
+  const leaves = useRef(false);
+  useLayoutEffect(() => {
+    leaves.current = false;
+    return () => {
+      leaves.current = true;
+    };
+  }, []);
   const [me] = useState(() => ({}));
   // Where focus goes back to: read during the first render, before focus moves into the dialog.
   const [previous] = useState(returnTarget);
@@ -125,9 +144,43 @@ export function Dialog({
     };
   }, []);
 
+  // At the bottom edge of a phone: a finger pulls it down, and it slides away however it's closed.
+  const low = usePhoneLayout() === "portrait" && (variant === "default" || variant === "wide");
+  useLayoutEffect(() => {
+    if (!low || !shown) return;
+    const behind = backdrop.current;
+    // Messages stand above it (app/Toast.tsx).
+    const page = document.documentElement.style;
+    const under = page.getPropertyValue("--over");
+    const watch = new ResizeObserver(() => page.setProperty("--over", `${shown.offsetHeight}px`));
+    watch.observe(shown);
+    const off = pullDown(
+      shown,
+      () => close.current(),
+      () => backdrop.current,
+    );
+    return () => {
+      off();
+      watch.disconnect();
+      if (under) page.setProperty("--over", under);
+      else page.removeProperty("--over");
+      if (leaves.current) slideAway(shown, behind);
+    };
+  }, [low, shown]);
+
   const bare = variant === "palette" || variant === "fullscreen" || variant === "pages" || variant === "compact";
   const closeButton = (
-    <Base.Close render={<Button variant="ghost" size="icon-sm" className="dialog-close phone:size-9" aria-label="Close" />}>
+    <Base.Close
+      render={
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          // With a Cancel beside the main button, a phone needs no second way to say it.
+          className="dialog-close phone:size-9 phone-tall:group-has-data-cancel/dialog:hidden"
+          aria-label="Close"
+        />
+      }
+    >
       <X className="size-4" />
     </Base.Close>
   );
@@ -143,7 +196,7 @@ export function Dialog({
           )}
         />
         <Base.Popup
-          ref={box}
+          ref={hold}
           role={alert ? "alertdialog" : "dialog"}
           initialFocus={() =>
             box.current?.querySelector<HTMLElement>("[data-autofocus]") ??
@@ -155,7 +208,7 @@ export function Dialog({
           finalFocus={false}
           className={cn(
             // .dialog / .is-wide: hooks for tests, no styles.
-            "dialog fixed z-80 flex flex-col overflow-hidden bg-background text-xs text-foreground outline-none",
+            "dialog group/dialog fixed z-80 flex flex-col overflow-hidden bg-background text-xs text-foreground outline-none",
             variant !== "fullscreen" &&
               "duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.98] motion-reduce:animate-none",
             variant === "wide" && "is-wide",
@@ -171,9 +224,12 @@ export function Dialog({
               {variant === "compact" && <div className="absolute top-2.5 right-2.5">{closeButton}</div>}
             </>
           ) : (
-            <div className="dialog-head flex flex-none items-center justify-between gap-2 pt-3 pr-2.5 pb-1 pl-4 phone:pt-2 phone:pr-1.5">
-              <Base.Title className="m-0 min-w-0 truncate text-base font-semibold">{title}</Base.Title>
-              {closeButton}
+            <div data-grip={low || undefined} className={cn("flex-none", low && "touch-none")}>
+              {low && <Grip />}
+              <div className="dialog-head flex items-center justify-between gap-2 pt-3 pr-2.5 pb-1 pl-4 phone:pt-2 phone:pr-1.5 phone-tall:min-h-11 phone-tall:pt-0.5">
+                <Base.Title className="m-0 min-w-0 truncate text-base font-semibold">{title}</Base.Title>
+                {closeButton}
+              </div>
             </div>
           )}
           <div className={cn("dialog-body flex min-h-0 flex-1 flex-col overflow-y-auto", BODY[variant])}>

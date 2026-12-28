@@ -23,7 +23,8 @@ export function Section({ title, action, children }: { title?: string; action?: 
 /**
  * One setting: its name (and, rarely, a short note) on the left, the control in a fixed column on
  * the right (`below`: under it, for things as wide as a command; `action`: only as wide as its buttons).
- * On a phone the column goes under the name too. `htmlFor` makes the name the control's label.
+ * On a phone the column goes under the name too, but for a choice from a list (`pick`), which is what's picked at the
+ * end of the same line. `htmlFor` makes the name the control's label.
  */
 export function Row({
   title,
@@ -31,6 +32,7 @@ export function Row({
   htmlFor,
   below,
   action,
+  pick,
   children,
 }: {
   title: ReactNode;
@@ -38,16 +40,19 @@ export function Row({
   htmlFor?: string;
   below?: boolean;
   action?: boolean;
+  pick?: boolean;
   children?: ReactNode;
 }) {
   const Title = htmlFor ? "label" : "p";
   return (
     <div
       className={cn(
-        "flex min-h-12 gap-x-6 gap-y-2 py-2",
+        "group/row flex min-h-12 gap-x-6 gap-y-2 py-2",
         below ? "flex-col py-3" : "items-center",
         !below && !action && children && "max-sm:flex-col max-sm:items-stretch max-sm:py-3",
+        pick && "phone-tall:flex-row phone-tall:items-center phone-tall:py-2",
       )}
+      data-pick={pick || undefined}
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <Title htmlFor={htmlFor} className="m-0 flex min-w-0 items-center gap-2 text-sm">
@@ -60,6 +65,7 @@ export function Row({
           className={cn(
             "flex min-w-0 items-center gap-2",
             below ? "w-full" : action ? "flex-none" : "w-72 flex-none max-sm:w-full phone-wide:w-56",
+            pick && "phone-tall:w-auto phone-tall:max-w-[60%]",
           )}
         >
           {children}

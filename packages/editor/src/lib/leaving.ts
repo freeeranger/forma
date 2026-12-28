@@ -27,8 +27,9 @@ const REST: Keyframe = { transform: "none", opacity: 1 };
 /** How one element goes: where a held gesture takes it, and where it ends up. */
 type Way = { rest?: Keyframe; hint: Keyframe; gone: Keyframe };
 
-/** By what it is: the whole screen, something at the bottom edge, or something in the middle. */
+/** By what it is: the whole screen, something at the bottom edge, or something in the middle; or what dims the page. */
 function wayOf(el: HTMLElement, edge: Edge): Way {
+  if (el.hasAttribute("data-dim")) return BACKDROP;
   const r = el.getBoundingClientRect();
   const wide = r.width >= innerWidth - 1;
   if (wide && r.height >= innerHeight - 1) {
@@ -40,7 +41,7 @@ function wayOf(el: HTMLElement, edge: Edge): Way {
       gone: { transform: `translateX(${x * 2}px) scale(0.86)`, opacity: 0, borderRadius: "28px" },
     };
   }
-  if (wide && r.bottom >= innerHeight - 1)
+  if (r.bottom >= innerHeight - 1)
     return { hint: { transform: `translateY(${dropOf(r.height)}px)`, opacity: 1 }, gone: { transform: "translateY(100%)", opacity: 1 } };
   return { hint: { transform: "scale(0.95)", opacity: 1 }, gone: { transform: "scale(0.9)", opacity: 0 } };
 }
@@ -119,4 +120,39 @@ export function surface(
       });
     },
   };
+}
+
+/**
+ * A dialog that stood at the bottom edge goes back down there. Whoever shows one takes it off the page instead of
+ * closing it, so what slides away is a picture of it, made just before that. Nothing if it's off the screen already
+ * (a finger or the Back gesture took it there).
+ */
+export function slideAway(el: HTMLElement | null, dim: HTMLElement | null) {
+  if (!el || calm() || document.hidden || el.getBoundingClientRect().top >= innerHeight - 2) return;
+  for (const [from, to] of [
+    [dim, { opacity: 0 }],
+    [el, { transform: "translateY(100%)" }],
+  ] as const) {
+    if (!from) continue;
+    const now = getComputedStyle(from);
+    const at = { transform: now.transform, opacity: now.opacity };
+    const picture = from.cloneNode(true) as HTMLElement;
+    for (const x of [picture, ...picture.querySelectorAll("[id], [role], [aria-label]")])
+      for (const a of ["id", "role", "aria-label"]) x.removeAttribute(a);
+    picture.classList.remove("dialog");
+    picture.inert = true;
+    picture.setAttribute("aria-hidden", "true");
+    picture.style.animation = "none";
+    document.body.append(picture);
+    // A copy has neither what was typed nor where it was scrolled to.
+    const was = [...from.querySelectorAll("*")];
+    picture.querySelectorAll("*").forEach((x, i) => {
+      if (x instanceof HTMLTextAreaElement || (x instanceof HTMLInputElement && x.type !== "file")) x.value = (was[i] as typeof x).value;
+      if (was[i].scrollTop) x.scrollTop = was[i].scrollTop;
+    });
+    const gone = () => picture.remove();
+    picture.animate([at, to], { duration: 170, easing: OUT, fill: "forwards" }).finished.then(gone, gone);
+    // A page that isn't drawn just then waits with its animations.
+    setTimeout(gone, 400);
+  }
 }

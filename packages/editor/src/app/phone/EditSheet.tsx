@@ -13,7 +13,7 @@ import {
   ChevronRight,
   Copy,
   ImageUp,
-  MoreHorizontal,
+  MoreVertical,
   Pencil,
   Pipette,
   Play,
@@ -77,11 +77,12 @@ export function EditHeader({ ids }: { ids: string[] }) {
       )}
       <MenuButton
         label="More"
+        heading={ids.length > 1 ? `${ids.length} layers` : layerName(doc, ids[0])}
         align="end"
         className={cn(buttonVariants({ variant: "ghost", size: "icon-lg" }))}
         items={() => selectionMenu()}
       >
-        <MoreHorizontal />
+        <MoreVertical />
       </MenuButton>
       <SheetIconButton label="Deselect" onClick={() => useEditor.getState().select(null)}>
         <X />
@@ -138,7 +139,7 @@ function Amount({
 type Paint = { key: string; label: string; css: string; hex: string | null; set: (color: string, final: boolean) => void };
 
 const CHIP =
-  "size-6 flex-none rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)] outline-none transition-transform active:scale-90 motion-reduce:transition-none " +
+  "relative size-6 flex-none rounded-full before:absolute before:-inset-1 shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)] outline-none transition-transform active:scale-90 motion-reduce:transition-none " +
   "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring dark:shadow-[inset_0_0_0_1px_rgb(255_255_255/0.16)] " +
   "data-active:ring-2 data-active:ring-primary data-active:ring-offset-2 data-active:ring-offset-background";
 
@@ -178,7 +179,13 @@ function Colors({ paint, onMore }: { paint: Paint; onMore: () => void }) {
           />
         ))}
       </div>
-      <Button variant="secondary" size="icon" className="rounded-full" aria-label={`Another ${paint.label.toLowerCase()}`} onClick={onMore}>
+      <Button
+        variant="secondary"
+        size="icon"
+        className="relative rounded-full before:absolute before:-inset-0.5"
+        aria-label={`Another ${paint.label.toLowerCase()}`}
+        onClick={onMore}
+      >
         <Pipette />
       </Button>
     </Row>
@@ -338,7 +345,7 @@ function Controls({ ids }: { ids: string[] }) {
           />
           <Row label="Weight">
             <Select
-              className="flex-1"
+              className="h-8 flex-1"
               label="Weight"
               value={computedVal(ids, "font-weight") === MIXED ? null : computedVal(ids, "font-weight")}
               placeholder="Mixed"
@@ -346,7 +353,7 @@ function Controls({ ids }: { ids: string[] }) {
               onChange={(v) => apply(ids, { "font-weight": v })}
             />
             <Segmented
-              className="w-28 flex-none"
+              className="h-8! w-30 flex-none"
               label="Alignment"
               value={align === "start" ? "left" : align === "end" ? "right" : align}
               options={[

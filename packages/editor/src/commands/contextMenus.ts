@@ -129,6 +129,12 @@ function phoneSelectionMenu(opts: { at?: { x: number; y: number }; hit?: string 
   ]);
 }
 
+/** What the selection's menu is about, on a phone. */
+export function selectionName(): string {
+  const ids = st().selection.filter((id) => getNode(doc, id));
+  return ids.length === 1 ? layerName(doc, ids[0]) : `${ids.length} layers`;
+}
+
 /** The menu for the current selection. `at` and `hit` are given for the canvas (layer under the pointer). */
 export function selectionMenu(opts: { at?: { x: number; y: number }; hit?: string | null } = {}): MenuEntry[] {
   if (isPhone()) return phoneSelectionMenu(opts);
@@ -245,7 +251,7 @@ export function canvasMenu(at: { x: number; y: number }): MenuEntry[] {
 export function pageMenu(opts: { rename: () => void; remove: () => void; go: () => void; canDelete: boolean }): MenuEntry[] {
   const editable = canEdit();
   return tidy([
-    { label: "Go to page", icon: FileText, run: opts.go },
+    !isPhone() && { label: "Go to page", icon: FileText, run: opts.go },
     editable && { label: "Rename", icon: Pencil, keys: "F2", run: opts.rename },
     editable && opts.canDelete && "separator",
     editable && opts.canDelete && { label: "Delete page…", icon: Trash2, danger: true, run: opts.remove },

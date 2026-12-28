@@ -54,6 +54,7 @@ export function TopBar() {
           className={cn(buttonVariants({ variant: "ghost" }), "h-9 min-w-0 shrink gap-1 px-1.5 text-sm font-semibold")}
           label={`${name ?? "design"}, main menu`}
           title="Main menu"
+          heading={name}
           items={phoneMenu}
         >
           <span className="min-w-0 truncate">{name ?? "…"}</span>

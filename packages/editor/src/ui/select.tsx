@@ -2,13 +2,16 @@
  * Select: one value from a list, in our own popup (Base UI Select) instead of the browser's menu.
  * The trigger is a combobox button; the popup opens below it, at least as wide, with the same look as
  * our menus and a check on the current item. Arrows, Home/End, type-ahead, Enter and Escape work as
- * in a native select. `data-value` on each option names its value (tests pick by it).
+ * in a native select. `data-value` on each option names its value (tests pick by it). On a phone the list is a
+ * sheet at the bottom edge, named by its label.
  */
 import { Select as S } from "@base-ui/react/select";
 import { useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Check, ChevronDown } from "@/ui/icons";
 import { MENU_BOX, MENU_ITEM, popupLayer } from "@/ui/Menu";
+import { AT_BOTTOM, BOTTOM_BOX, BOTTOM_LIST, BottomHead, DIM, usePulled } from "@/ui/bottom";
+import { usePhone } from "@/lib/phone";
 
 export type SelectOption = { value: string; label: ReactNode; disabled?: boolean };
 
@@ -58,6 +61,8 @@ export function Select({
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [container, setContainer] = useState<HTMLElement>();
+  const phone = usePhone();
+  const pulled = usePulled(phone);
   return (
     <S.Root
       value={value}
@@ -86,15 +91,25 @@ export function Select({
         <ChevronDown className="pointer-events-none absolute top-1/2 right-1.5 size-3 -translate-y-1/2 text-muted-foreground" aria-hidden />
       </S.Trigger>
       <S.Portal container={container ?? popupLayer()}>
-        <S.Positioner className="isolate z-100 outline-none" alignItemWithTrigger={false} sideOffset={4} collisionPadding={8}>
+        {phone && <S.Backdrop {...DIM} />}
+        <S.Positioner
+          className={cn("isolate z-100 outline-none", AT_BOTTOM)}
+          alignItemWithTrigger={false}
+          sideOffset={4}
+          collisionPadding={8}
+        >
           <S.Popup
+            ref={pulled}
+            data-popup
             className={cn(
               MENU_BOX,
               "max-h-(--available-height) min-w-(--anchor-width) max-w-80 overflow-y-auto p-1 outline-none",
               "origin-(--transform-origin) transition-[opacity,scale] duration-100 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 motion-reduce:transition-none",
+              BOTTOM_BOX,
             )}
           >
-            <S.List>
+            {phone && <BottomHead>{label}</BottomHead>}
+            <S.List className={BOTTOM_LIST}>
               {options.map((o) => (
                 <S.Item
                   key={o.value}
@@ -104,9 +119,9 @@ export function Select({
                   data-value={o.value}
                   className={cn(MENU_ITEM, "pr-3")}
                 >
-                  <span className="grid w-4 flex-none place-items-center" aria-hidden>
+                  <span className="grid w-4 flex-none place-items-center phone:order-1 phone:text-primary-text" aria-hidden>
                     <S.ItemIndicator>
-                      <Check size={14} />
+                      <Check size={phone ? 18 : 14} />
                     </S.ItemIndicator>
                   </span>
                   <S.ItemText className="min-w-0 flex-1 truncate">{o.label}</S.ItemText>

@@ -122,7 +122,7 @@ export function RenameDialog() {
           ))}
         </ol>
         <DialogActions>
-          <Button type="button" variant="outline" onClick={close}>
+          <Button type="button" variant="outline" data-cancel onClick={close}>
             Cancel
           </Button>
           <Button type="submit" disabled={!changes}>

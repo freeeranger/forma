@@ -107,13 +107,13 @@ function AssistantView({
       {!live && !!item.changed?.length && <TurnChanges item={item} />}
       {/* After the reply: what the turn changed (Show / Undo), Copy and Try again, then follow-ups. */}
       {!live && (text || onRetry) && (
-        <MessageActions shown={latest} className="-mt-1 -ml-1">
-          {text && <CopyButton text={() => text} label="Copy reply" />}
+        <MessageActions shown={latest} className="-mt-1 -ml-1 phone:-ml-2.5">
+          {text && <CopyButton text={() => text} label="Copy reply" className="phone:size-9" />}
           {onRetry && (
             <Button
               variant="ghost"
               size="icon-sm"
-              className="chat-retry text-muted-foreground"
+              className="chat-retry text-muted-foreground phone:size-9"
               aria-label="Try again"
               title={item.changed?.length && !item.undone ? "Try again (undoes this reply's changes first)" : "Try again"}
               onClick={onRetry}
@@ -254,8 +254,9 @@ function ModelMenu({ settings, team }: { settings: AiSettings; team: boolean }) 
 
   return (
     <MenuButton
-      className="chat-model-btn inline-flex h-6 max-w-[45%] min-w-0 flex-none items-center gap-0.5 rounded-md pr-1 pl-1.5 text-xs text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring aria-expanded:bg-foreground/5 aria-expanded:text-foreground"
+      className="chat-model-btn inline-flex h-6 phone:h-8 max-w-[45%] min-w-0 flex-none items-center gap-0.5 rounded-md pr-1 pl-1.5 text-xs text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring aria-expanded:bg-foreground/5 aria-expanded:text-foreground"
       label={`Model: ${name}`}
+      heading="Model"
       title={fullLabel(settings)}
       items={() => tidy(items())}
     >
@@ -310,7 +311,7 @@ function QueueTray({
 }) {
   const { unqueue } = useChat.getState();
   const act =
-    "grid size-5.5 flex-none place-items-center rounded-sm text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring [&_svg]:size-3.5";
+    "grid size-5.5 phone:size-8 flex-none place-items-center rounded-sm text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring [&_svg]:size-3.5";
   return (
     <div className="chat-queue mx-2 flex flex-col gap-px rounded-t-lg border border-b-0 bg-muted/50 p-1 animate-in fade-in-0 slide-in-from-bottom-1 duration-150">
       {paused && !busy && (

@@ -160,14 +160,10 @@ test("personal server: pairing, Claude Code, devices", async ({ browser, out }) 
       check(await fits(), "the files page fits a phone");
       await dash.screenshot({ path: join(out, "phone-files.png") });
       await dash.getByRole("button", { name: "Settings" }).tap();
-      await dash.locator(".settings-page-menu").tap();
-      await dash.getByRole("menuitemcheckbox", { name: "Devices" }).tap();
       const settings = dash.getByRole("dialog", { name: "Settings" });
+      await settings.getByRole("navigation", { name: "Settings pages" }).getByRole("button", { name: "Devices" }).tap();
       await settings.getByText("This device").waitFor();
-      check(
-        (await settings.boundingBox())?.width === 390 && (await fits()),
-        "Settings fills a phone's screen, with its pages in the title",
-      );
+      check((await settings.boundingBox())?.width === 390 && (await fits()), "Settings fills a phone's screen, one page at a time");
       await dash.screenshot({ path: join(out, "phone-devices.png") });
       await dash.close();
 

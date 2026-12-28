@@ -27,7 +27,7 @@ export function Suggestions({
             variant="ghost"
             size="sm"
             disabled={disabled}
-            className="chat-suggestion h-auto min-h-7 max-w-full justify-start gap-2 px-2 py-1 text-left text-xs font-normal whitespace-normal text-muted-foreground hover:text-foreground"
+            className="chat-suggestion h-auto min-h-7 phone:min-h-9 max-w-full justify-start gap-2 px-2 py-1 text-left text-xs font-normal whitespace-normal text-muted-foreground hover:text-foreground"
             title={prompt !== text ? prompt : undefined}
             onClick={() => onPick(prompt)}
           >

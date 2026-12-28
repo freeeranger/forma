@@ -75,7 +75,7 @@ import { Blend, Contrast, SquaresExclude, SquaresIntersect, SquaresSubtract, Squ
 import { isMaskLayer } from "../commands/shapes";
 import { currentFrames } from "../state/page";
 import { doc, LOCAL, undoManager } from "../state/doc";
-import { selectionMenu } from "../commands/contextMenus";
+import { selectionMenu, selectionName } from "../commands/contextMenus";
 import { canEdit, useEditor } from "../state/store";
 import { openContextMenu } from "../ui/Menu";
 import { Button } from "../ui/button";
@@ -351,6 +351,7 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
         } as CSSProperties
       }
       // On a phone a long press is the menu.
+      data-hold
       draggable={editable && !renaming && !isPhone()}
       onDragStart={onDragStart}
       onDragOver={onDragOver}
@@ -376,6 +377,7 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
           selectionMenu(),
           `Layer ${label}`,
           keyboard,
+          selectionName(),
         );
       }}
       onMouseEnter={() => useEditor.getState().setHover(id)}
@@ -441,7 +443,10 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
           <Button
             variant="ghost"
             size="icon-xs"
-            className={cn("hover:bg-foreground/8", locked ? "text-foreground" : "text-muted-foreground")}
+            className={cn(
+              "hover:bg-foreground/8 phone:size-8 phone:[&_svg]:size-3.5",
+              locked ? "text-foreground" : "text-muted-foreground",
+            )}
             aria-label={locked ? "Unlock" : "Lock"}
             title={withKeys(locked ? "Unlock" : "Lock", "Mod+Shift+L")}
             onClick={(e) => {
@@ -454,7 +459,10 @@ function LayerRow({ id, depth, ctx, top }: { id: string; depth: number; ctx: Ctx
           <Button
             variant="ghost"
             size="icon-xs"
-            className={cn("hover:bg-foreground/8", hidden ? "text-foreground" : "text-muted-foreground")}
+            className={cn(
+              "hover:bg-foreground/8 phone:size-8 phone:[&_svg]:size-3.5",
+              hidden ? "text-foreground" : "text-muted-foreground",
+            )}
             aria-label={hidden ? "Show" : "Hide"}
             title={withKeys(hidden ? "Show" : "Hide", "Mod+Shift+H")}
             onClick={(e) => {
@@ -636,10 +644,10 @@ export function LayersPanel({ onPick }: { onPick?: (id: string) => void }) {
     <>
       {searching && (
         <div className="layer-search sticky top-0 z-1 bg-background px-1.5 pt-1.5 pb-0.5">
-          <div className="flex h-7 phone:h-8 items-center gap-1.5 rounded-md bg-muted px-2 has-focus-visible:outline-2 has-focus-visible:outline-solid has-focus-visible:-outline-offset-1 has-focus-visible:outline-ring">
+          <div className="flex h-7 phone:h-9 items-center gap-1.5 rounded-md bg-muted px-2 phone:pr-0 has-focus-visible:outline-2 has-focus-visible:outline-solid has-focus-visible:-outline-offset-1 has-focus-visible:outline-ring">
             <Search className="size-3.5 flex-none text-muted-foreground" aria-hidden />
             <input
-              className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
+              className="h-full min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
               placeholder="Search layers"
               aria-label="Search layers"
               value={query}
@@ -661,7 +669,7 @@ export function LayersPanel({ onPick }: { onPick?: (id: string) => void }) {
             />
             <button
               type="button"
-              className="grid size-4 flex-none place-items-center rounded-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+              className="grid size-4 flex-none place-items-center rounded-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring phone:size-9"
               aria-label="Close search"
               title="Close search (Esc)"
               onClick={closeSearch}

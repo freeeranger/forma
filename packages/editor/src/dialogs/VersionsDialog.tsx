@@ -3,9 +3,13 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { canEdit, useEditor } from "../state/store";
 import { confirmDialog, promptDialog } from "./ask";
-import { Button } from "@/ui/button";
+import { Button, buttonVariants } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
+import { MoreVertical, Pencil, RotateCcw, Trash2 } from "@/ui/icons";
 import { Input } from "@/ui/input";
+import { MenuButton } from "@/ui/Menu";
+import { usePhone } from "../lib/phone";
+import { cn } from "../lib/utils";
 import { Dialog, Hint } from "./Dialog";
 
 type Version = { id: string; name: string; at: number; author: string; auto: boolean; frames: number };
@@ -18,6 +22,7 @@ export function VersionsDialog() {
   const notify = useEditor((s) => s.notify);
   const close = () => useEditor.getState().set({ dialog: null });
   const editable = canEdit();
+  const phone = usePhone();
 
   const refresh = () =>
     api<{ versions: Version[] }>("/api/versions")
@@ -38,6 +43,28 @@ export function VersionsDialog() {
     }
   };
 
+  const restore = async (v: Version) => {
+    const ok = await confirmDialog({
+      title: `Restore “${v.name}”?`,
+      message: "The current design is saved as a version first, so you can come back to it.",
+      confirm: "Restore",
+    });
+    if (ok) void act(() => api(`/api/versions/${v.id}/restore`, { method: "POST" }), "Restored");
+  };
+  const rename = async (v: Version) => {
+    const n = await promptDialog({ title: "Rename version", label: "Name", value: v.name, confirm: "Rename" });
+    if (n && n !== v.name) void act(() => api(`/api/versions/${v.id}`, { method: "PATCH", body: { name: n } }));
+  };
+  const remove = async (v: Version) => {
+    const ok = await confirmDialog({
+      title: `Delete “${v.name}”?`,
+      message: "This version can't be brought back.",
+      confirm: "Delete",
+      danger: true,
+    });
+    if (ok) void act(() => api(`/api/versions/${v.id}`, { method: "DELETE" }));
+  };
+
   const shown = versions?.filter((v) => showAuto || !v.auto) ?? [];
   return (
     <Dialog title="Version history" onClose={close}>
@@ -51,7 +78,7 @@ export function VersionsDialog() {
         >
           <Input
             value={name}
-            placeholder="Name this version, e.g. “Before rebrand”"
+            placeholder={phone ? "Name this version" : "Name this version, e.g. “Before rebrand”"}
             aria-label="Version name"
             onChange={(e) => setName(e.target.value)}
           />
@@ -68,62 +95,40 @@ export function VersionsDialog() {
       {versions && !shown.length && <Hint>No versions yet. Autosaves happen every 10 minutes while the design changes.</Hint>}
       <ul className="version-list m-0 flex list-none flex-col p-0">
         {shown.map((v) => (
-          <li key={v.id} className="flex min-h-10 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b py-1.5 last:border-b-0">
+          <li
+            key={v.id}
+            className="flex min-h-10 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b phone:flex-nowrap py-1.5 last:border-b-0"
+          >
             <div className="min-w-0">
               <div className="truncate font-medium">{v.name}</div>
               <div className="text-2xs text-muted-foreground">
                 {new Date(v.at).toLocaleString()} · {v.author} · {v.frames} frame{v.frames === 1 ? "" : "s"}
               </div>
             </div>
-            {editable && (
+            {editable && phone && (
+              <MenuButton
+                label={`More actions for ${v.name}`}
+                heading={v.name}
+                items={() => [
+                  { label: "Restore…", icon: RotateCcw, disabled: busy, run: () => void restore(v) },
+                  { label: "Rename…", icon: Pencil, disabled: busy, run: () => void rename(v) },
+                  "separator",
+                  { label: "Delete…", icon: Trash2, danger: true, disabled: busy, run: () => void remove(v) },
+                ]}
+                className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "-mr-2 size-10 text-muted-foreground")}
+              >
+                <MoreVertical className="size-4" />
+              </MenuButton>
+            )}
+            {editable && !phone && (
               <span className="flex flex-none gap-1">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={async () => {
-                    if (
-                      await confirmDialog({
-                        title: `Restore “${v.name}”?`,
-                        message: "The current design is saved as a version first, so you can come back to it.",
-                        confirm: "Restore",
-                      })
-                    ) {
-                      void act(() => api(`/api/versions/${v.id}/restore`, { method: "POST" }), "Restored");
-                    }
-                  }}
-                >
+                <Button variant="outline" size="sm" disabled={busy} onClick={() => void restore(v)}>
                   Restore
                 </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy}
-                  onClick={async () => {
-                    const n = await promptDialog({ title: "Rename version", label: "Name", value: v.name, confirm: "Rename" });
-                    if (n && n !== v.name) void act(() => api(`/api/versions/${v.id}`, { method: "PATCH", body: { name: n } }));
-                  }}
-                >
+                <Button variant="ghost" size="sm" disabled={busy} onClick={() => void rename(v)}>
                   Rename
                 </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label={`Delete ${v.name}`}
-                  disabled={busy}
-                  onClick={async () => {
-                    if (
-                      await confirmDialog({
-                        title: `Delete “${v.name}”?`,
-                        message: "This version can't be brought back.",
-                        confirm: "Delete",
-                        danger: true,
-                      })
-                    ) {
-                      void act(() => api(`/api/versions/${v.id}`, { method: "DELETE" }));
-                    }
-                  }}
-                >
+                <Button variant="ghost" size="sm" aria-label={`Delete ${v.name}`} disabled={busy} onClick={() => void remove(v)}>
                   Delete
                 </Button>
               </span>

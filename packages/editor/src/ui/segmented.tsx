@@ -33,7 +33,7 @@ export function Segmented<T extends string>({
       value={current}
       onValueChange={(v) => onChange(v as T)}
       disabled={disabled}
-      className={cn("flex min-w-0 gap-0.5 rounded-md bg-muted p-0.5", size === "sm" ? "h-6" : "h-7", className)}
+      className={cn("flex min-w-0 gap-0.5 rounded-md bg-muted p-0.5", size === "sm" ? "h-6" : "h-7 phone:h-9", className)}
     >
       {options.map((o) => (
         <Radio.Root

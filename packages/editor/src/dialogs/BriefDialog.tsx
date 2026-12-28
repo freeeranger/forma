@@ -38,7 +38,7 @@ export function BriefDialog() {
   return (
     <Dialog title="Design brief" description="The AI reads this before every change." onClose={close} wide>
       <Textarea
-        className="min-h-80 resize-y px-3 py-2.5 font-mono text-code/relaxed field-sizing-fixed"
+        className="min-h-80 resize-y px-3 py-2.5 font-mono text-code/relaxed field-sizing-fixed phone:min-h-64 phone:resize-none"
         value={draft}
         placeholder={PLACEHOLDER}
         readOnly={!editable}
@@ -48,7 +48,7 @@ export function BriefDialog() {
       />
       {draft !== current && current !== base && <Hint small>Changed elsewhere while you were editing. Saving replaces that version.</Hint>}
       <DialogActions>
-        <Button variant="outline" onClick={close}>
+        <Button variant="outline" data-cancel onClick={close}>
           {editable && draft !== base ? "Cancel" : "Close"}
         </Button>
         {editable && (

@@ -3,7 +3,7 @@
  * for a team, how to connect an AI (a personal server has that, and its devices, in Settings).
  */
 import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown, ExternalLink, LogOut, MoreHorizontal, Pencil, Plus, Settings, Share2, Trash2 } from "@/ui/icons";
+import { ChevronDown, ExternalLink, LogOut, MoreHorizontal, MoreVertical, Pencil, Plus, Settings, Share2, Trash2 } from "@/ui/icons";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/ui/button";
 import { api, type ServerInfo } from "../lib/api";
@@ -217,9 +217,10 @@ export function Dashboard({ info }: { info: HostedInfo }) {
   }
 
   return (
-    <div className="flex h-full flex-col bg-background text-sm">
+    // `--covered`: messages stand above the button at the bottom.
+    <div className="relative flex h-full flex-col bg-background text-sm phone:[--covered:calc(var(--safe-bottom)+(--spacing(16)))]">
       {phone ? (
-        <PhoneHeader title={Many} server={serverName(info)} creating={creating} label={`New ${one}`} onNew={() => void create()} />
+        <PhoneHeader title={Many} server={serverName(info)} />
       ) : (
         <header className="flex h-12 flex-none items-center gap-2 border-b pr-3 pl-5 max-sm:pr-2 max-sm:pl-4 pointer-coarse:h-14">
           <Mark className="size-6" />
@@ -247,7 +248,7 @@ export function Dashboard({ info }: { info: HostedInfo }) {
       )}
       <main
         ref={list}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 max-sm:p-4 phone:pt-2 phone:pr-[calc(var(--safe-right)+(--spacing(4)))] phone:pb-[calc(var(--safe-bottom)+(--spacing(6)))] phone:pl-[calc(var(--safe-left)+(--spacing(4)))]"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 max-sm:p-4 phone:pt-2 phone:pr-[calc(var(--safe-right)+(--spacing(4)))] phone:pb-[calc(var(--safe-bottom)+(--spacing(20)))] phone:pl-[calc(var(--safe-left)+(--spacing(4)))]"
       >
         {app && <AppUpdate />}
         {body}
@@ -282,6 +283,18 @@ export function Dashboard({ info }: { info: HostedInfo }) {
           </section>
         )}
       </main>
+      {phone && (
+        // Under the thumb, as the bar in a design is.
+        <Button
+          size="icon"
+          className="dash-new absolute right-[calc(var(--safe-right)+(--spacing(4)))] bottom-[calc(var(--safe-bottom)+(--spacing(4)))] z-10 size-12 rounded-2xl shadow-overlay [&_svg:not([class*='size-'])]:size-5.5"
+          aria-label={`New ${one}`}
+          disabled={creating}
+          onClick={() => void create()}
+        >
+          <Plus />
+        </Button>
+      )}
       {sharing && (
         <ShareDialog
           fileId={sharing.id}
@@ -302,19 +315,7 @@ export function Dashboard({ info }: { info: HostedInfo }) {
 }
 
 /** The top of the page on a phone: where you are, and in the Android app which of your servers this is. */
-function PhoneHeader({
-  title,
-  server,
-  creating,
-  label,
-  onNew,
-}: {
-  title: string;
-  server: string;
-  creating: boolean;
-  label: string;
-  onNew: () => void;
-}) {
+function PhoneHeader({ title, server }: { title: string; server: string }) {
   return (
     <header className="flex flex-none items-start gap-1 pt-[calc(var(--safe-top)+(--spacing(3)))] pr-[calc(var(--safe-right)+(--spacing(4)))] pb-3 pl-[calc(var(--safe-left)+(--spacing(4)))]">
       <div className="flex min-w-0 flex-1 flex-col items-start">
@@ -335,20 +336,11 @@ function PhoneHeader({
       <Button
         variant="ghost"
         size="icon"
-        className="size-9 [&_svg:not([class*='size-'])]:size-4.5"
+        className="-mt-1 -mr-2 size-10 [&_svg:not([class*='size-'])]:size-5"
         aria-label="Settings"
         onClick={openSettings}
       >
         <Settings />
-      </Button>
-      <Button
-        size="icon"
-        className="dash-new size-9 [&_svg:not([class*='size-'])]:size-4.5"
-        aria-label={label}
-        disabled={creating}
-        onClick={onNew}
-      >
-        <Plus />
       </Button>
     </header>
   );
@@ -376,7 +368,10 @@ function AppUpdate() {
 const GRID = "m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-x-4 gap-y-5 p-0 max-sm:grid-cols-2 max-sm:gap-x-3";
 const THUMB = "dash-thumb aspect-4/3 rounded-lg phone:rounded-xl border bg-canvas transition-[border-color] duration-100";
 
-/** A file as a card: its first frame, its name, and what to do with it in a menu (the ⋯ button, or a right-click). */
+/**
+ * A file as a card: its first frame, its name, and what to do with it in a menu (the ⋯ button, a right-click, or on a
+ * phone holding it).
+ */
 function FileCard({
   f,
   onRename,
@@ -388,10 +383,31 @@ function FileCard({
   onShare: (f: FileView) => void;
   onRemove: (f: FileView) => void;
 }) {
+  const phone = usePhone();
+  const src = (w: number, h: number) => `/d/${f.id}/thumbnail?w=${w}&h=${h}&v=${f.updatedAt}`;
   const meta = [f.isOwner ? "" : f.owner, f.role === "view" ? "View only" : ""].filter(Boolean);
+  const edited = (
+    <>
+      {meta.map((m) => `${m} · `)}
+      <time dateTime={new Date(f.updatedAt).toISOString()} title={new Date(f.updatedAt).toLocaleString()}>
+        Edited {relativeDate(f.updatedAt)}
+      </time>
+    </>
+  );
+  /** Which one the menu is about, when it covers the list. */
+  const heading = (
+    <span className="flex min-w-0 items-center gap-3 pt-1 pb-1.5">
+      <Thumb compact className="aspect-4/3 w-14 flex-none rounded-md border" name={f.name} src={src} />
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate">{f.name}</span>
+        <span className="truncate text-xs font-normal text-muted-foreground">{edited}</span>
+      </span>
+    </span>
+  );
   const items = (): MenuEntry[] =>
     tidy([
-      { label: "Open", icon: ExternalLink, run: () => location.assign(f.url) },
+      // On a phone that's a tap on it.
+      !phone && { label: "Open", icon: ExternalLink, run: () => location.assign(f.url) },
       { label: "Share…", icon: Share2, run: () => onShare(f) },
       f.role === "edit" && { label: "Rename…", icon: Pencil, run: () => onRename(f) },
       "separator",
@@ -403,10 +419,14 @@ function FileCard({
     e.preventDefault();
     const keyboard = !e.clientX && !e.clientY;
     const r = e.currentTarget.getBoundingClientRect();
-    openContextMenu(keyboard ? { x: r.left + 24, y: r.top + 24 } : { x: e.clientX, y: e.clientY }, items(), f.name, keyboard);
+    openContextMenu(keyboard ? { x: r.left + 24, y: r.top + 24 } : { x: e.clientX, y: e.clientY }, items(), f.name, keyboard, heading);
   };
   return (
-    <li className="dash-card group/card relative flex min-w-0 flex-col gap-2" onContextMenu={contextMenu}>
+    <li
+      className="dash-card group/card relative flex min-w-0 flex-col gap-2 phone:transition-[scale] phone:duration-150 phone:ease-out phone:not-has-[button:active]:active:scale-97 motion-reduce:phone:transition-none"
+      onContextMenu={contextMenu}
+      data-hold
+    >
       <Thumb
         className={cn(
           THUMB,
@@ -414,7 +434,7 @@ function FileCard({
           "group-has-[.dash-open:focus-visible]/card:outline-2 group-has-[.dash-open:focus-visible]/card:outline-offset-2 group-has-[.dash-open:focus-visible]/card:outline-ring",
         )}
         name={f.name}
-        src={(w, h) => `/d/${f.id}/thumbnail?w=${w}&h=${h}&v=${f.updatedAt}`}
+        src={src}
       />
       <div className="flex min-w-0 flex-col gap-0.5 px-0.5 pointer-coarse:pr-10">
         {/* Stretched over the whole card (::after), so the thumbnail opens the file too. */}
@@ -423,19 +443,16 @@ function FileCard({
           href={f.url}
           data-id={f.id}
           title={f.name}
+          draggable={!phone}
         >
           {f.name}
         </a>
-        <span className="truncate text-xs text-muted-foreground">
-          {meta.map((m) => `${m} · `)}
-          <time dateTime={new Date(f.updatedAt).toISOString()} title={new Date(f.updatedAt).toLocaleString()}>
-            Edited {relativeDate(f.updatedAt)}
-          </time>
-        </span>
+        <span className="truncate text-xs text-muted-foreground">{edited}</span>
       </div>
       <MenuButton
         label={`More actions for ${f.name}`}
         title="More"
+        heading={heading}
         items={items}
         align="end"
         className={cn(
@@ -445,7 +462,7 @@ function FileCard({
           "pointer-coarse:top-auto pointer-coarse:-right-2 pointer-coarse:bottom-0 pointer-coarse:size-10 pointer-coarse:bg-transparent pointer-coarse:text-muted-foreground pointer-coarse:opacity-100 pointer-coarse:shadow-none",
         )}
       >
-        <MoreHorizontal />
+        {phone ? <MoreVertical className="size-4" /> : <MoreHorizontal />}
       </MenuButton>
     </li>
   );

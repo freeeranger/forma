@@ -101,6 +101,7 @@ export function FontPicker({
       <C.Portal container={container ?? popupLayer()}>
         <C.Positioner className="isolate z-100 outline-none" align="start" sideOffset={4} collisionPadding={8}>
           <C.Popup
+            data-popup
             aria-label={label}
             className={cn(
               MENU_BOX,

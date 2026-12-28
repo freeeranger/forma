@@ -127,7 +127,7 @@ test("the editor on a phone", async ({ call, server, browser, out }) => {
     await eventually(() => sheet(page).getByRole("button", { name: "Deselect" }).isVisible(), "a layer picked in the list is selected");
     await sheet(page).getByRole("button", { name: "Deselect" }).tap();
     await page.getByRole("button", { name: /main menu/ }).tap();
-    await page.getByRole("menuitem", { name: "Design brief…" }).tap();
+    await page.getByRole("menuitem", { name: "Design brief" }).tap();
     const brief = page.getByRole("dialog", { name: "Design brief" });
     await brief.waitFor();
     await page.waitForTimeout(400);
@@ -250,8 +250,11 @@ test("a personal server in the Android app", async ({ browser, out }) => {
     check((await shown()) === "dark", "…and dark again");
 
     await page.getByRole("button", { name: "Settings" }).tap();
-    await page.locator(".settings-page-menu").tap();
-    await page.getByRole("menuitemcheckbox", { name: "Updates" }).tap();
+    const pages = page.getByRole("navigation", { name: "Settings pages" });
+    check((await pages.getByRole("button", { name: "Agents" }).count()) === 0, "Settings list their pages, but for a computer's");
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, "settings.png") });
+    await pages.getByRole("button", { name: "Updates" }).tap();
     await expect.soft(page.getByText("1.3.0 is available")).toBeVisible();
     await page.getByRole("button", { name: "Update", exact: true }).tap();
     check((await sent("installUpdate")).length === 1, "an update is installed from Settings");
@@ -260,7 +263,8 @@ test("a personal server in the Android app", async ({ browser, out }) => {
     await page.screenshot({ path: join(out, "updates.png") });
     const inside = async () => (await sent("back")).at(-1)?.inside;
     check((await inside()) === true, "with Settings open, Back is the page's");
-    check((await back()) === true && (await page.getByRole("dialog").count()) === 0, "it closes them");
+    check((await back()) === true && (await pages.isVisible()), "from a page it goes to the list of them");
+    check((await back()) === true && (await page.getByRole("dialog").count()) === 0, "…and then closes them");
     await eventually(async () => (await inside()) === false, "…and then is Android's");
     check((await back()) === false, "there's nothing left to go back from");
     await page.getByRole("button", { name: "New design" }).tap();
@@ -304,7 +308,8 @@ test("a personal server in the Android app", async ({ browser, out }) => {
       .or(page.getByRole("button", { name: /main menu/ }))
       .first()
       .tap();
-    await page.getByRole("menuitem", { name: "Settings…" }).tap();
+    await page.getByRole("menuitem", { name: "Settings" }).tap();
+    await pages.getByRole("button", { name: "Appearance" }).tap();
     await page.getByRole("radio", { name: "Light" }).tap();
     check((await sent("pickTheme")).at(-1)?.theme === "light", "a picked theme is the app's too");
 
@@ -431,15 +436,15 @@ test("the Back gesture in the Android app", async ({ call, server, browser, out 
     await page.getByRole("button", { name: /main menu/ }).tap();
     const menu = page.getByRole("menu").first();
     await menu.waitFor();
-    await page.waitForTimeout(250);
-    const width = (await menu.boundingBox())!.width;
+    await rested();
+    const at = (await menu.boundingBox())!.y;
     await hold(1);
-    const smaller = (await menu.boundingBox())!.width / width;
-    check(smaller < 0.97 && smaller > 0.9, `a menu shrinks slightly (${smaller.toFixed(3)})`);
+    const down = (await menu.boundingBox())!.y - at;
+    check(down > 15 && down <= 56, `a menu comes down a little too (${down})`);
     await shot("menu");
     await giveUp();
-    await eventually(async () => (await menu.boundingBox())!.width === width, "…and is itself again");
-    await page.getByRole("menuitem", { name: "Settings…" }).tap();
+    await eventually(async () => (await menu.boundingBox())!.y === at, "…and goes back up");
+    await page.getByRole("menuitem", { name: "Settings" }).tap();
     const settings = page.getByRole("dialog", { name: "Settings" });
     await settings.waitFor();
     await rested();
@@ -449,7 +454,6 @@ test("the Back gesture in the Android app", async ({ call, server, browser, out 
     check(r.width / w > 0.9 && r.width / w < 0.95 && r.x > 0 && r.x + r.width < w, "Settings draw back from the edges");
     check(r.height / h > 0.9, "…and still fill most of the screen");
     await shot("settings");
-    await page.locator(".settings-page-menu").waitFor();
     check((await back()) === true, "they close");
     await eventually(async () => (await settings.count()) === 0, "…when the finger lifts");
     await page.getByRole("button", { name: "Preview" }).tap();
@@ -489,4 +493,191 @@ test("the Back gesture in the Android app", async ({ call, server, browser, out 
 
   check(errors.length === 0, `no page errors (${errors.join("; ")})`);
   await ctx.close();
+});
+
+/** One finger, as the browser gets it from the screen (Chromium only). */
+async function finger(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", at: { x: number; y: number }[], timestamp?: number) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at, timestamp });
+  return {
+    /** Down for long enough, and up again where it was. */
+    async hold(x: number, y: number) {
+      await touch("touchStart", [{ x, y }]);
+      await page.waitForTimeout(900);
+      await touch("touchEnd", []);
+      await page.waitForTimeout(400);
+    },
+    /** Down the screen, by `by`: slowly and then still, or let go while it moves (`flick`). */
+    async pull(x: number, y: number, by: number, flick = false) {
+      const start = Date.now() / 1000;
+      const at = (i: number) => (flick ? start + i * 0.012 : undefined);
+      await touch("touchStart", [{ x, y }], at(0));
+      for (let i = 1; i <= 8; i++) await touch("touchMove", [{ x, y: y + (by * i) / 8 }], at(i));
+      if (!flick) await page.waitForTimeout(150);
+      await touch("touchEnd", [], at(9));
+      await page.waitForTimeout(400);
+    },
+  };
+}
+
+test("menus, lists and windows come from the bottom edge", async ({ browser, out }) => {
+  const server = await start(join(scratchDir("forma-e2e-phone-sheets"), "data"));
+  const ctx = await browser.newContext(PHONE);
+  try {
+    const { page, back } = await inApp(ctx);
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const { hold, pull } = await finger(page);
+    const shot = (name: string) => page.screenshot({ path: join(out, `sheet-${name}.png`) });
+    const { width, height } = page.viewportSize()!;
+    const menu = page.getByRole("menu");
+    const closed = () => page.waitForTimeout(400);
+    /** What's open stands at the bottom edge, as wide as the screen. */
+    const atBottom = async (what: ReturnType<Page["locator"]>) => {
+      await page.waitForTimeout(400);
+      const r = (await what.boundingBox())!;
+      return r.x === 0 && Math.round(r.width) === width && Math.round(r.y + r.height) === height;
+    };
+    await eventually(() => codeIn(server.log()), "the first start prints a code");
+    await page.goto(`${server.url}/pair/${codeIn(server.log())}`);
+    await page.getByRole("button", { name: "Connect" }).tap();
+    await page.getByRole("button", { name: "New design" }).tap();
+    await page.getByRole("dialog", { name: "New design" }).getByLabel("Name").fill("Pocket app");
+    await page.getByRole("button", { name: "Create" }).tap();
+    await page.waitForURL(/\/d\/\w+/);
+    await page.waitForSelector(".status.is-on");
+    const design = page.url();
+
+    await test.step("a design in the list", async () => {
+      await page.goto(server.url);
+      const more = page.getByRole("button", { name: "More actions for Pocket app" });
+      await more.tap();
+      check(await atBottom(menu), "what you can do with it comes up from the bottom edge");
+      check(await menu.getByText("Pocket app").isVisible(), "…and says which design it's about");
+      const rows = await menu.getByRole("menuitem").evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height));
+      check(
+        rows.every((h) => h >= 44),
+        `every row is big enough for a finger (${rows.join(" ")})`,
+      );
+      await shot("card");
+      const top = (await menu.boundingBox())!.y;
+      await pull(200, top + 8, 40);
+      check((await menu.boundingBox())?.y === top, "pulled down a little, it goes back up");
+      await pull(200, top + 8, 60, true);
+      await eventually(async () => (await menu.count()) === 0, "a flick down closes it");
+      await more.tap();
+      await atBottom(menu);
+      await pull(200, (await menu.getByRole("menuitem").first().boundingBox())!.y + 20, 180);
+      await eventually(async () => (await menu.count()) === 0, "…and so does pulling it down by its rows");
+      await more.tap();
+      await atBottom(menu);
+      await page.touchscreen.tap(200, 60);
+      await eventually(async () => (await menu.count()) === 0, "…and a tap beside it");
+      const card = (await page.getByRole("link", { name: /Pocket app/ }).boundingBox())!;
+      await hold(card.x + 60, card.y + 50);
+      check(await menu.isVisible(), "holding the design opens the same");
+      check(page.url() === `${server.url}/`, "…and letting go doesn't open the design");
+      await back();
+      await closed();
+    });
+
+    await test.step("a list to pick from, over Settings", async () => {
+      await page.getByRole("button", { name: "Settings" }).tap();
+      const settings = page.getByRole("dialog", { name: "Settings" });
+      const pages = settings.getByRole("navigation", { name: "Settings pages" });
+      await pages.getByRole("button", { name: "AI chat" }).tap();
+      const provider = settings.getByRole("button", { name: /^Provider:/ });
+      await provider.tap();
+      check(await atBottom(menu), "the choices come up from the bottom edge");
+      await shot("picker");
+      await page.touchscreen.tap(200, 60);
+      await eventually(async () => (await menu.count()) === 0, "a tap beside them closes the list");
+      check(await provider.isVisible(), "…and not the page it's on");
+      await provider.tap();
+      await atBottom(menu);
+      await back();
+      await eventually(async () => (await menu.count()) === 0, "Back closes the list first");
+      check(await provider.isVisible(), "…and stays on the page");
+      await provider.tap();
+      await menu.getByRole("menuitemcheckbox", { name: /OpenAI/ }).tap();
+      await eventually(async () => /OpenAI/.test(await provider.innerText()), "a choice is one tap");
+      await back();
+      await back();
+      await closed();
+    });
+
+    await test.step("a window is pulled down too", async () => {
+      await page.getByRole("button", { name: "New design" }).tap();
+      const ask = page.getByRole("dialog", { name: "New design" });
+      check(await atBottom(ask), "it stands at the bottom edge");
+      check((await ask.getByRole("button", { name: "Close" }).count()) === 0, "…with one way to say no");
+      await pull(200, (await ask.boundingBox())!.y + 8, 80, true);
+      await eventually(async () => (await ask.count()) === 0, "a flick down closes it");
+    });
+
+    await test.step("pages and layers", async () => {
+      await page.goto(design);
+      await page.waitForSelector(".status.is-on");
+      await page.getByRole("button", { name: "Pages and layers" }).tap();
+      await page.waitForTimeout(500);
+      await sheet(page).getByRole("button", { name: "Add page" }).tap();
+      await sheet(page).getByRole("button", { name: "More actions for Page 2" }).tap();
+      check(await atBottom(menu), "what you can do with a page is behind a button");
+      await shot("page");
+      await menu.getByRole("menuitem", { name: "Rename" }).tap();
+      const name = page.getByRole("dialog", { name: /Rename/ }).getByRole("textbox");
+      await name.fill("Checkout");
+      await page.keyboard.press("Enter");
+      await eventually(() => sheet(page).getByText("Checkout").isVisible(), "a page gets its name");
+      await closed();
+      const row = (await sheet(page).getByText("Checkout").boundingBox())!;
+      await hold(row.x + 20, row.y + 8);
+      check(await menu.getByText("Checkout").isVisible(), "…and the same by holding it");
+      await back();
+      await closed();
+      await back();
+      await closed();
+    });
+
+    await test.step("a select, over a window", async () => {
+      await page.getByRole("button", { name: /main menu/ }).tap();
+      await menu.getByRole("menuitem", { name: "Import web page" }).tap();
+      const from = page.getByRole("dialog", { name: /Import/ });
+      const size = from.getByRole("combobox").first();
+      const list = page.locator("[data-popup][data-open]");
+      await size.tap();
+      check(await atBottom(list), "a select's choices come from there too");
+      await shot("select");
+      await page.touchscreen.tap(200, 60);
+      await eventually(async () => (await list.count()) === 0, "…and close with a tap beside them");
+      check(await size.isVisible(), "…over the same window");
+      await size.tap();
+      await atBottom(list);
+      await pull(200, (await list.boundingBox())!.y + 8, 60, true);
+      await eventually(async () => (await list.count()) === 0, "…or with a flick down");
+      check(await size.isVisible(), "…which leaves the window");
+      await back();
+      await closed();
+    });
+
+    await test.step("held sideways", async () => {
+      await page.setViewportSize({ width: 892, height: 412 });
+      await page.waitForTimeout(300);
+      await page.getByRole("button", { name: /main menu/ }).tap();
+      await page.waitForTimeout(400);
+      const r = (await menu.boundingBox())!;
+      check(
+        Math.round(r.y + r.height) === 412 && Math.abs(r.x + r.width / 2 - 446) < 2 && r.width < 620,
+        "it's a column in the middle of the bottom edge",
+      );
+      check(r.y > 0, "…all of it on the screen");
+      await shot("sideways");
+      await back();
+    });
+    check(errors.length === 0, `no page errors (${errors.join("; ")})`);
+  } finally {
+    await ctx.close();
+    await server.stop();
+  }
 });

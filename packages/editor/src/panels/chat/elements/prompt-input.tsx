@@ -124,7 +124,7 @@ export function PromptInput({
                 <img src={a.thumb} alt={a.name} title={a.name} className="size-12 rounded-md border bg-muted object-cover" />
                 <button
                   type="button"
-                  className="absolute -top-1.5 -right-1.5 grid size-4.5 place-items-center rounded-full border bg-background text-muted-foreground shadow-xs outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring"
+                  className="absolute -top-1.5 -right-1.5 grid size-4.5 place-items-center rounded-full border bg-background phone:before:absolute phone:before:-inset-2.5 text-muted-foreground shadow-xs outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring"
                   aria-label={`Remove image ${i + 1}`}
                   title="Remove"
                   onClick={() => {
@@ -173,7 +173,7 @@ export function PromptInput({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                className="chat-attach size-6 phone:size-7 flex-none text-muted-foreground [&_svg]:size-3.5"
+                className="chat-attach size-6 phone:size-8 flex-none text-muted-foreground [&_svg]:size-3.5"
                 aria-label="Attach images"
                 title={
                   attachments.length >= maxAttachments
@@ -206,7 +206,7 @@ export function PromptInput({
               type="button"
               variant="ghost"
               size="icon-sm"
-              className="size-7 flex-none text-muted-foreground [&_svg]:size-4"
+              className="size-7 phone:size-8 flex-none text-muted-foreground [&_svg]:size-4"
               aria-label="Speak"
               onClick={onSpeak}
             >
@@ -219,7 +219,7 @@ export function PromptInput({
                 type="button"
                 variant="outline"
                 size="icon-sm"
-                className="phone:size-7"
+                className="phone:size-8"
                 aria-label="Stop"
                 title="Stop (Esc)"
                 onClick={onStop}
@@ -236,7 +236,7 @@ export function PromptInput({
             <Button
               type="submit"
               size="icon-sm"
-              className="phone:size-7 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
+              className="phone:size-8 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
               aria-label="Send"
               title="Send (Enter)"
               disabled={!value.trim()}
@@ -255,13 +255,13 @@ function SplitSend({ empty, onSteer, onQueue }: { empty: boolean; onSteer: () =>
   return (
     <div
       className={cn(
-        "chat-send-split flex h-6 phone:h-7 flex-none items-center rounded-md",
+        "chat-send-split flex h-6 phone:h-8 flex-none items-center rounded-md",
         empty ? "bg-muted text-muted-foreground" : "bg-primary text-primary-foreground",
       )}
     >
       <button
         type="submit"
-        className="grid size-6 phone:size-7 place-items-center rounded-l-md outline-none enabled:hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring"
+        className="grid size-6 phone:size-8 place-items-center rounded-l-md outline-none enabled:hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring"
         aria-label="Steer"
         title="Steer: it reads this at its next step (Enter)"
         disabled={empty}
@@ -270,13 +270,14 @@ function SplitSend({ empty, onSteer, onQueue }: { empty: boolean; onSteer: () =>
       </button>
       <MenuButton
         className={cn(
-          "relative grid h-6 w-4.5 phone:h-7 phone:w-6 place-items-center rounded-r-md outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring",
+          "relative grid h-6 w-4.5 phone:h-8 phone:w-7 place-items-center rounded-r-md outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring",
           "before:absolute before:inset-y-0 before:left-0 before:w-px",
           empty
             ? "before:bg-border hover:text-foreground aria-expanded:text-foreground"
             : "before:bg-primary-foreground/25 hover:bg-primary-hover aria-expanded:bg-primary-hover",
         )}
         label="Send options"
+        heading="While it's working"
         side="top"
         align="end"
         items={() => [

@@ -45,7 +45,7 @@ import { PeerCursors } from "./PeerCursors";
 import { elementFor } from "./renderer";
 import { deeper, hitAtPoint, hitFromEvent, isTextEditable, lineNear, resolveClick } from "./selection";
 import { startTextEdit, stopTextEdit } from "./textEdit";
-import { canvasMenu, selectionMenu } from "../commands/contextMenus";
+import { canvasMenu, selectionMenu, selectionName } from "../commands/contextMenus";
 import { isMac } from "../commands/keys";
 import { openContextMenu } from "../ui/Menu";
 import { layerRect } from "./geometry";
@@ -360,8 +360,8 @@ export function Canvas() {
       } else st.select([]); // empty canvas: the canvas menu, as for a click there
     }
     if (st.tool !== "move" && st.tool !== "hand") st.setTool("move");
-    const items = useEditor.getState().selection.length ? selectionMenu({ at, hit }) : canvasMenu(at);
-    openContextMenu(at, items, "Canvas menu", !pointer);
+    const any = useEditor.getState().selection.length > 0;
+    openContextMenu(at, any ? selectionMenu({ at, hit }) : canvasMenu(at), "Canvas menu", !pointer, any ? selectionName() : null);
   };
   touchActions.current = { menu: (x, y) => openMenu({ x, y }), doubleTap: doubleClick };
   const onContextMenu = (e: ReactMouseEvent) => {

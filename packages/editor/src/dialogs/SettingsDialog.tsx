@@ -2,16 +2,20 @@
  * Settings: a window with a sidebar of pages (general, appearance, the AI chat, your own agents over MCP, Figma
  * import) and a search over them, each page a list of rows: the setting on the left, its control on the right. Changes
  * save as you make them (a choice at once, a typed value when you leave the field or press Enter).
+ * With no room for the sidebar the pages are a list of their own, and each opens over it.
  * The AI chat page says whether the chat can run, the Agents page which agents have connected, and an app's
  * Updates page what it's getting and how.
  */
-import { useEffect, useRef, useState, type ComponentProps, type ComponentType } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { cn } from "../lib/utils";
 import { useEditor, type SettingsSection } from "../state/store";
 import { app } from "../lib/app";
 import type { UpdateChannel, UpdateMode, UpdateStatus } from "../lib/desktop";
 import { updater, useUpdates } from "../lib/updates";
+import { onBack } from "../lib/back";
+import { ASIDE, surface } from "../lib/leaving";
+import { usePhone } from "../lib/phone";
 import {
   claudeCodeReady,
   providerInfo,
@@ -29,8 +33,10 @@ import { CODE_SIZES, DEFAULT_FONTS, setFonts, UI_SIZES, useFonts } from "../lib/
 import { NumberField } from "@base-ui/react/number-field";
 import { FontPicker } from "@/ui/fontPicker";
 import {
+  ArrowLeft,
   Bot,
   Check,
+  ChevronRight,
   CircleArrowUp,
   ChevronDown,
   Contrast,
@@ -46,12 +52,11 @@ import {
   Trash2,
   X,
 } from "@/ui/icons";
-import { Button, buttonVariants } from "@/ui/button";
+import { Button } from "@/ui/button";
 import type { Lang } from "@/ui/highlight";
 import { Input } from "@/ui/input";
 import { Picker } from "@/ui/picker";
 import { Segmented } from "@/ui/segmented";
-import { MenuButton } from "../ui/Menu";
 import { DevicesPage } from "./DevicesPage";
 import { Dialog, FormError } from "./Dialog";
 import { CopyField, Dot, Row, Section } from "./settingsLayout";
@@ -73,8 +78,21 @@ const matches = (p: Page, q: string) => {
     .every((w) => text.includes(w));
 };
 
+/** No room for the sidebar (Tailwind's `max-sm`). */
+const slim = matchMedia("(width < 40rem)");
+const useSlim = () =>
+  useSyncExternalStore(
+    (fn) => {
+      slim.addEventListener("change", fn);
+      return () => slim.removeEventListener("change", fn);
+    },
+    () => slim.matches,
+  );
+
 export function SettingsDialog() {
   const st = useEditor.getState();
+  const phone = usePhone();
+  const listed = useSlim();
   const server = useEditor((s) => s.hosted);
   const hosted = !!server;
   const personal = !!server?.personal && !!server.user;
@@ -113,7 +131,8 @@ export function SettingsDialog() {
           },
         ]
       : []),
-    ...(design || personal
+    // Commands to run on a computer, and links that open its apps: nothing for a phone.
+    ...((design || personal) && !phone
       ? [
           {
             id: "agents" as const,
@@ -136,12 +155,26 @@ export function SettingsDialog() {
       : []),
   ];
   const asked = useEditor((s) => s.settingsSection);
-  const [page, setPage] = useState<SettingsSection>(pages.find((p) => p.id === asked)?.id ?? pages[0].id);
+  /** Opened at one page: that's all there is to go back from. */
+  const [only] = useState(pages.find((p) => p.id === asked)?.id ?? null);
+  /** null: none yet, where the pages are a list. */
+  const [page, setPage] = useState<SettingsSection | null>(only);
   const [query, setQuery] = useState("");
   const shown = pages.filter((p) => matches(p, query));
   // Searching moves to the first page that matches, unless the open one does.
   const current = shown.find((p) => p.id === page) ?? shown[0] ?? pages.find((p) => p.id === page) ?? pages[0];
   const search = useRef<HTMLInputElement>(null);
+  const list = listed && page === null;
+  const pane = useRef<HTMLDivElement>(null);
+  const inside = listed && page !== null && !only;
+  /** The arrow before the title. */
+  const back = inside || (phone && listed);
+  // From a page to the list, with a phone's Back too.
+  useEffect(() => {
+    if (!inside) return;
+    const leaving = surface(() => [pane.current], { ways: [ASIDE] });
+    return onBack(() => ({ go: () => setPage(null), leaving }));
+  }, [inside]);
   // "/" goes to the search, unless you're typing somewhere. (Capture: the dialog keeps its keys from the page.)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -227,19 +260,20 @@ export function SettingsDialog() {
         </div>
         <div className="flex min-w-0 flex-1 flex-col phone:pt-(--safe-top) phone:pr-(--safe-right) phone-tall:pl-(--safe-left)">
           <header className="flex h-12 flex-none items-center gap-3 pr-2.5 pl-8 max-sm:pl-2.5 pointer-coarse:h-14">
-            <h2 className="m-0 min-w-0 flex-1 truncate text-base font-semibold max-sm:hidden">{current.label}</h2>
-            {/* A phone has no room for the sidebar: the title is the list of pages. */}
-            <MenuButton
-              label={`${current.label}, choose a page`}
-              className={cn(
-                buttonVariants({ variant: "ghost", size: "lg" }),
-                "settings-page-menu mr-auto text-base font-semibold sm:hidden pointer-coarse:h-10",
-              )}
-              items={() => pages.map((p) => ({ label: p.label, icon: p.icon, checked: p.id === current.id, run: () => setPage(p.id) }))}
-            >
-              {current.label}
-              <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
-            </MenuButton>
+            {back && (
+              <Button
+                variant="ghost"
+                size="icon-lg"
+                className="settings-back -mr-1.5 pointer-coarse:size-10 [&_svg:not([class*='size-'])]:size-4.5"
+                aria-label={inside ? "All settings" : "Close"}
+                onClick={inside ? () => setPage(null) : close}
+              >
+                <ArrowLeft />
+              </Button>
+            )}
+            <h2 className={cn("m-0 min-w-0 flex-1 truncate text-base font-semibold max-sm:text-lg", !back && "max-sm:pl-2.5")}>
+              {list ? "Settings" : current.label}
+            </h2>
             <span role="status" className="flex items-center gap-1 text-xs text-muted-foreground">
               {saved > 0 && (
                 <>
@@ -250,7 +284,8 @@ export function SettingsDialog() {
             <Button
               variant="ghost"
               size="icon-sm"
-              className="dialog-close pointer-coarse:size-10"
+              // On a phone the arrow is the way out.
+              className="dialog-close pointer-coarse:size-10 phone-tall:hidden"
               aria-label="Close"
               title="Close"
               onClick={close}
@@ -259,9 +294,19 @@ export function SettingsDialog() {
             </Button>
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            <div className="flex flex-col gap-6 px-8 pt-1 pb-8 max-sm:px-5 phone:**:data-[slot=button]:min-h-8 phone:pb-[calc(var(--safe-bottom)+(--spacing(8)))]">
+            <div
+              ref={pane}
+              // Each its own: it comes in from the side it's on.
+              key={list ? "" : current.id}
+              className={cn(
+                "flex flex-col gap-6 px-8 pt-1 pb-8 max-sm:px-5 phone:**:data-[slot=button]:min-h-8 phone:pb-[calc(var(--safe-bottom)+(--spacing(8)))]",
+                inside && "animate-in fade-in-0 slide-in-from-right-4 duration-200 ease-out motion-reduce:slide-in-from-right-0",
+              )}
+            >
               {error && <FormError>{error}</FormError>}
-              {current.id === "appearance" ? (
+              {list ? (
+                <PageList pages={pages} s={s} onOpen={setPage} />
+              ) : current.id === "appearance" ? (
                 <AppearancePage />
               ) : current.id === "updates" ? (
                 <UpdatesPage />
@@ -283,6 +328,34 @@ export function SettingsDialog() {
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/** The pages where there's no room for the sidebar, each with what it's set to where that's one thing. */
+function PageList({ pages, s, onOpen }: { pages: Page[]; s: Settings | null; onOpen: (id: SettingsSection) => void }) {
+  const theme = useAppearance((a) => a.theme);
+  const updates = useUpdates();
+  const now: Partial<Record<SettingsSection, string>> = {
+    appearance: THEMES.find((t) => t.value === theme)?.label,
+    ai: s ? providerInfo(s.ai.provider).short : undefined,
+    updates: updates?.update ? `${updates.update.version} is out` : updates?.current,
+  };
+  return (
+    <nav aria-label="Settings pages" className="-mx-2.5 flex flex-col">
+      {pages.map((p) => (
+        <button
+          key={p.id}
+          type="button"
+          className="flex min-h-12 items-center gap-3.5 rounded-lg px-2.5 text-left text-sm outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring active:bg-muted"
+          onClick={() => onOpen(p.id)}
+        >
+          <p.icon className="size-4.5 flex-none text-muted-foreground" />
+          <span className="flex-none">{p.label}</span>
+          <span className="min-w-0 flex-1 truncate text-right text-muted-foreground">{now[p.id]}</span>
+          <ChevronRight className="-ml-2 size-3.5 flex-none text-muted-foreground" aria-hidden />
+        </button>
+      ))}
+    </nav>
   );
 }
 
@@ -330,7 +403,30 @@ function SizeField({
   );
 }
 
+/** How large the interface's text is, on a phone, where a size in pixels means nothing. */
+function TextSize({ value, onChange }: { value: number; onChange: (px: number) => void }) {
+  const step = (by: number, label: string, icon: ReactNode) => (
+    <button
+      type="button"
+      className="grid h-full w-10 flex-none place-items-center text-muted-foreground outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring active:text-foreground disabled:opacity-40"
+      aria-label={label}
+      disabled={value + by < UI_SIZES.min || value + by > UI_SIZES.max}
+      onClick={() => onChange(value + by)}
+    >
+      {icon}
+    </button>
+  );
+  return (
+    <div className="flex h-9 items-center rounded-md bg-muted" role="group" aria-label="Text size">
+      {step(-1, "Smaller text", <Minus className="size-3.5" aria-hidden />)}
+      <output className="w-12 text-center text-sm tabular-nums">{Math.round((value / DEFAULT_FONTS.uiSize) * 100)}%</output>
+      {step(1, "Larger text", <Plus className="size-3.5" aria-hidden />)}
+    </div>
+  );
+}
+
 function AppearancePage() {
+  const phone = usePhone();
   const theme = useAppearance((a) => a.theme);
   const scale = useAppearance((a) => a.scale);
   const f = useFonts();
@@ -341,6 +437,11 @@ function AppearancePage() {
         <Row title="Theme">
           <Segmented label="Theme" value={theme} options={THEMES} onChange={setTheme} className="h-8 w-full text-sm" />
         </Row>
+        {phone && (
+          <Row title="Text size" action>
+            <TextSize value={f.uiSize} onChange={(uiSize) => setFonts({ uiSize })} />
+          </Row>
+        )}
         {scale !== null && (
           <Row title="Interface scale" htmlFor="settings-scale">
             <Picker
@@ -358,43 +459,45 @@ function AppearancePage() {
           </Row>
         )}
       </Section>
-      <Section
-        title="Fonts"
-        action={
-          changed && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="-mr-2 text-muted-foreground"
-              aria-label="Reset fonts"
-              onClick={() => setFonts(DEFAULT_FONTS)}
-            >
-              Reset
-            </Button>
-          )
-        }
-      >
-        <Row title="Interface" htmlFor="settings-font-ui">
-          <FontPicker id="settings-font-ui" kind="ui" label="Interface font" value={f.ui} onChange={(ui) => setFonts({ ui })} />
-          <SizeField
-            label="interface font size"
-            value={f.uiSize}
-            min={UI_SIZES.min}
-            max={UI_SIZES.max}
-            onChange={(uiSize) => setFonts({ uiSize })}
-          />
-        </Row>
-        <Row title="Code" htmlFor="settings-font-code">
-          <FontPicker id="settings-font-code" kind="code" label="Code font" value={f.code} onChange={(code) => setFonts({ code })} />
-          <SizeField
-            label="code font size"
-            value={f.codeSize}
-            min={CODE_SIZES.min}
-            max={CODE_SIZES.max}
-            onChange={(codeSize) => setFonts({ codeSize })}
-          />
-        </Row>
-      </Section>
+      {!phone && (
+        <Section
+          title="Fonts"
+          action={
+            changed && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="-mr-2 text-muted-foreground"
+                aria-label="Reset fonts"
+                onClick={() => setFonts(DEFAULT_FONTS)}
+              >
+                Reset
+              </Button>
+            )
+          }
+        >
+          <Row title="Interface" htmlFor="settings-font-ui">
+            <FontPicker id="settings-font-ui" kind="ui" label="Interface font" value={f.ui} onChange={(ui) => setFonts({ ui })} />
+            <SizeField
+              label="interface font size"
+              value={f.uiSize}
+              min={UI_SIZES.min}
+              max={UI_SIZES.max}
+              onChange={(uiSize) => setFonts({ uiSize })}
+            />
+          </Row>
+          <Row title="Code" htmlFor="settings-font-code">
+            <FontPicker id="settings-font-code" kind="code" label="Code font" value={f.code} onChange={(code) => setFonts({ code })} />
+            <SizeField
+              label="code font size"
+              value={f.codeSize}
+              min={CODE_SIZES.min}
+              max={CODE_SIZES.max}
+              onChange={(codeSize) => setFonts({ codeSize })}
+            />
+          </Row>
+        </Section>
+      )}
     </>
   );
 }
@@ -483,7 +586,7 @@ function SecretField({
 
 // ---------- pages ----------
 
-const linkClass = "text-primary-text underline-offset-2 hover:underline";
+const linkClass = "text-primary-text underline-offset-2 hover:underline phone:relative phone:before:absolute phone:before:-inset-2";
 
 function GeneralPage({ s, save }: { s: Settings; save: Save }) {
   return (
@@ -512,7 +615,7 @@ function AiPage({ s, save }: { s: Settings; save: Save }) {
   const p = providerInfo(provider);
   return (
     <Section>
-      <Row title="Provider" htmlFor="settings-provider">
+      <Row title="Provider" htmlFor="settings-provider" pick>
         <Picker
           id="settings-provider"
           label="Provider"
@@ -528,7 +631,7 @@ function AiPage({ s, save }: { s: Settings; save: Save }) {
         />
       </Row>
       {provider === "claude-code" && !team && <ClaudeCodeStatus />}
-      <Row title="Model" htmlFor="settings-model">
+      <Row title="Model" htmlFor="settings-model" pick>
         <ModelPicker
           key={provider}
           id="settings-model"
@@ -551,6 +654,7 @@ function AiPage({ s, save }: { s: Settings; save: Save }) {
         <Row
           title="Access"
           htmlFor="settings-access"
+          pick
           description={s.ai.access !== "design" && "Uses the design's folder, your CLAUDE.md, skills and MCP servers."}
         >
           <Picker
@@ -1014,7 +1118,7 @@ function UpdatesPage() {
           className="h-8 w-full text-sm"
         />
       </Row>
-      <Row title="Install updates" htmlFor="settings-update-mode" description={mode.note}>
+      <Row title="Install updates" htmlFor="settings-update-mode" description={mode.note} pick>
         <Picker
           id="settings-update-mode"
           label="Install updates"

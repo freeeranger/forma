@@ -5,18 +5,32 @@
  */
 import { textScale, useFonts } from "@/lib/fonts";
 import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
-import { ChevronDown, ChevronRight, FileText, Layers, PanelLeft, Pin, Plus, Search, Shapes, SwatchBook, Trash2, X } from "@/ui/icons";
+import {
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  Layers,
+  MoreVertical,
+  PanelLeft,
+  Pin,
+  Plus,
+  Search,
+  Shapes,
+  SwatchBook,
+  Trash2,
+  X,
+} from "@/ui/icons";
 import { createPage, deletePage, framesOnPage, listPages, movePage, renamePage } from "@forma/core";
 import { cn } from "@/lib/utils";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { goToPage } from "../state/page";
 import { pageMenu } from "../commands/contextMenus";
-import { confirmDialog } from "../dialogs/ask";
+import { confirmDialog, promptDialog } from "../dialogs/ask";
 import { withKeys } from "../commands/keys";
 import { canEdit, setPanels, useEditor, type LeftTab } from "../state/store";
-import { Button } from "../ui/button";
+import { Button, buttonVariants } from "../ui/button";
 import { Input } from "../ui/input";
-import { openContextMenu } from "../ui/Menu";
+import { MenuButton, openContextMenu } from "../ui/Menu";
 import { PanelTabs } from "../ui/Tabs";
 import { AssetsPanel } from "./assets/AssetsPanel";
 import { focusLayerSearch, LayersPanel, useLayerView } from "./Layers";
@@ -24,7 +38,7 @@ import { VariablesPanel } from "./VariablesPanel";
 import { useChanges } from "../state/changes";
 import { FileHeader, RailMenu } from "../app/FileMenu";
 import { ownTitleBar } from "../lib/desktop";
-import { isPhone } from "../lib/phone";
+import { isPhone, usePhone } from "../lib/phone";
 
 const PAGE_TYPE = "application/x-design-page";
 
@@ -42,6 +56,7 @@ function PageRow({ id, name, index, onGo }: { id: string; name: string; index: n
   const [renaming, setRenaming] = useState(false);
   const [drop, setDrop] = useState<"before" | "after" | null>(null);
   const editable = canEdit();
+  const phone = usePhone();
   const count = framesOnPage(doc, id).length;
 
   const commit = (v: string) => {
@@ -60,6 +75,13 @@ function PageRow({ id, name, index, onGo }: { id: string; name: string; index: n
     if (ok) run(() => deletePage(doc, id, LOCAL));
   };
   const canDelete = listPages(doc).length > 1;
+  /** On a phone it asks, in a sheet above the keyboard. */
+  const rename = async () => {
+    if (!isPhone()) return setRenaming(true);
+    const next = await promptDialog({ title: "Rename page", label: "Name", value: name, confirm: "Rename" });
+    if (next !== null) commit(next);
+  };
+  const menu = () => pageMenu({ go: () => goToPage(id), rename: () => void rename(), remove: () => void remove(), canDelete });
   const zone = (e: DragEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     return e.clientY < r.top + r.height / 2 ? "before" : "after";
@@ -76,6 +98,7 @@ function PageRow({ id, name, index, onGo }: { id: string; name: string; index: n
         drop === "after" &&
           "after:pointer-events-none after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full after:bg-primary",
       )}
+      data-hold={editable || undefined}
       draggable={editable && !renaming && !isPhone()}
       onDragStart={(e) => e.dataTransfer.setData(PAGE_TYPE, id)}
       onDragOver={(e) => {
@@ -91,9 +114,10 @@ function PageRow({ id, name, index, onGo }: { id: string; name: string; index: n
         const keyboard = !e.clientX && !e.clientY;
         openContextMenu(
           keyboard ? { x: r.left + 24, y: r.bottom } : { x: e.clientX, y: e.clientY },
-          pageMenu({ go: () => goToPage(id), rename: () => setRenaming(true), remove: () => void remove(), canDelete }),
+          menu(),
           `Page ${name}`,
           keyboard,
+          name,
         );
       }}
       onDrop={(e) => {
@@ -137,31 +161,36 @@ function PageRow({ id, name, index, onGo }: { id: string; name: string; index: n
             goToPage(id);
             onGo?.();
           }}
-          onDoubleClick={() => editable && setRenaming(true)}
+          onDoubleClick={() => editable && void rename()}
           onKeyDown={(e) => {
             if (e.key === "F2" && editable) {
               e.preventDefault();
               e.stopPropagation();
-              setRenaming(true);
+              void rename();
             } else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
               // Firefox and Safari send no contextmenu event for these keys.
               e.preventDefault();
               e.stopPropagation();
               const r = e.currentTarget.getBoundingClientRect();
-              openContextMenu(
-                { x: r.left + 24, y: r.bottom },
-                pageMenu({ go: () => goToPage(id), rename: () => setRenaming(true), remove: () => void remove(), canDelete }),
-                `Page ${name}`,
-                true,
-              );
+              openContextMenu({ x: r.left + 24, y: r.bottom }, menu(), `Page ${name}`, true);
             }
           }}
-          title={editable ? "Double-click to rename" : undefined}
+          title={editable && !phone ? "Double-click to rename" : undefined}
         >
           <span className="layer-name min-w-0 truncate">{name}</span>
         </button>
       )}
-      {editable && !renaming && canDelete && (
+      {editable && phone && (
+        <MenuButton
+          label={`More actions for ${name}`}
+          heading={name}
+          items={menu}
+          className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "-mr-1 size-9 text-muted-foreground")}
+        >
+          <MoreVertical className="size-4" />
+        </MenuButton>
+      )}
+      {editable && !renaming && canDelete && !phone && (
         <Button
           variant="ghost"
           size="icon-xs"
@@ -187,7 +216,7 @@ export function Pages({ className, onGo }: { className?: string; onGo?: () => vo
       <header className="flex h-9 flex-none items-center justify-between pr-1.5 pl-1.5">
         <button
           type="button"
-          className="flex h-7 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs font-semibold outline-hidden hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring"
+          className="flex h-7 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs font-semibold outline-hidden hover:bg-muted phone:h-9 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
@@ -202,6 +231,7 @@ export function Pages({ className, onGo }: { className?: string; onGo?: () => vo
           <Button
             variant="ghost"
             size="icon-sm"
+            className="phone:-mr-1 phone:size-9 phone:[&_svg]:size-4"
             aria-label="Add page"
             title="Add page"
             onClick={() =>

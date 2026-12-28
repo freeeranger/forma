@@ -51,7 +51,7 @@ function ConfirmView({ a }: { a: Extract<Ask, { kind: "confirm" }> }) {
   return (
     <Dialog title={a.title} description={a.message} onClose={() => answer(false)} alert>
       <DialogActions>
-        <Button variant="outline" onClick={() => answer(false)}>
+        <Button variant="outline" data-cancel onClick={() => answer(false)}>
           {a.cancel ?? "Cancel"}
         </Button>
         <Button variant={a.danger ? "destructive" : "default"} data-autofocus onClick={() => answer(true)}>
@@ -96,7 +96,7 @@ function PromptView({ a }: { a: Extract<Ask, { kind: "prompt" }> }) {
         </Field>
         {error && <FormError>{error}</FormError>}
         <DialogActions>
-          <Button type="button" variant="outline" onClick={() => answer(null)}>
+          <Button type="button" variant="outline" data-cancel onClick={() => answer(null)}>
             Cancel
           </Button>
           <Button type="submit">{a.confirm ?? "OK"}</Button>

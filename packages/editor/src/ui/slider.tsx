@@ -16,7 +16,7 @@ export function Slider({
 }) {
   return (
     <S.Root className={cn("relative w-full touch-none", className)} {...props}>
-      <S.Control className="flex h-5 w-full cursor-pointer items-center select-none data-disabled:cursor-default data-disabled:opacity-50">
+      <S.Control className="relative flex h-5 w-full cursor-pointer items-center select-none phone:before:absolute phone:before:-inset-x-1.5 phone:before:-inset-y-2 data-disabled:cursor-default data-disabled:opacity-50">
         <S.Track className="relative h-1 w-full rounded-full bg-foreground/12">
           <S.Indicator className="rounded-full bg-primary" />
           <S.Thumb

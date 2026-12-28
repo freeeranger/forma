@@ -53,7 +53,7 @@ export function ImportDialog() {
         }}
         className="flex flex-col gap-3"
       >
-        <Tabs.List aria-label="Import from" activateOnFocus className="flex h-7 gap-0.5 rounded-md bg-muted p-0.5">
+        <Tabs.List aria-label="Import from" activateOnFocus className="flex h-7 gap-0.5 rounded-md bg-muted p-0.5 phone:h-9">
           <Tabs.Tab value="url" className={TAB}>
             Web page
           </Tabs.Tab>
@@ -79,7 +79,7 @@ export function ImportDialog() {
             </Field>
             <Field label="Browser width">
               <Select
-                className="w-full"
+                className="w-full phone:h-8"
                 label="Browser width"
                 value={String(width)}
                 options={[390, 768, 1280, 1440, 1920].map((w) => ({ value: String(w), label: `${w}px` }))}

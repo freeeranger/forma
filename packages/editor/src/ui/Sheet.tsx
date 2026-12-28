@@ -12,6 +12,7 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { onBack } from "@/lib/back";
 import { ASIDE, calm, dropOf, type Leaving, surface } from "@/lib/leaving";
+import { KEEPS_FINGER, scrollerOf } from "@/lib/pull";
 import { cn } from "@/lib/utils";
 
 export type SheetView = {
@@ -45,9 +46,6 @@ const STIFFNESS = 420;
 const DAMPING = 2 * Math.sqrt(STIFFNESS);
 /** Faster than this (px/s), a flick goes to the next height whichever is nearer. */
 const FLICK = 450;
-/** Fields and sliders move themselves, not the sheet. */
-const KEEPS_FINGER = "input, textarea, select, [contenteditable], [role=slider], [data-slot=slider], .react-colorful, [data-keep-finger]";
-
 export function Sheet({
   view,
   side,
@@ -418,10 +416,3 @@ export function Sheet({
 const isField = (t: EventTarget | null) => t instanceof HTMLElement && t.matches("input:not([type=checkbox], [type=range]), textarea");
 
 const nearest = (list: number[], to: number) => list.reduce((best, v, i) => (Math.abs(v - to) < Math.abs(list[best] - to) ? i : best), 0);
-
-/** The scrolling element a touch is in, inside the sheet; null if there's nothing to scroll there. */
-function scrollerOf(from: Element, within: Element): Element | null {
-  for (let el: Element | null = from; el && el !== within; el = el.parentElement)
-    if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) return el;
-  return null;
-}
