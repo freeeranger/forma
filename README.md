@@ -40,6 +40,10 @@ A design is a folder of plain files. No account, nothing in the cloud, and it wo
 
 Forma is free and open source. Get it for Linux, macOS and Windows from [Releases](https://github.com/freeeranger/forma/releases/latest), and for your phone as an [Android app](docs/hosting.md#the-android-app). You can also [host it](docs/hosting.md) and use it in the browser.
 
+On Linux, take the `.deb` if your system uses those. The `.AppImage` needs FUSE 2 and has to be made executable first.
+
+The app isn't signed, so macOS and Windows stop it the first time you open it. On macOS, go to System Settings › Privacy & Security and click Open Anyway. On Windows, click More info, then Run anyway.
+
 The app keeps itself up to date. In Settings › Updates you can switch to nightly builds, or have it ask before it installs anything.
 
 ## Docs
