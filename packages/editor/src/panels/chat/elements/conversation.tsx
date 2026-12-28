@@ -65,9 +65,10 @@ export function Conversation({
       className={cn("relative flex min-h-0 flex-1 flex-col", !natural && "phone-tall:contain-size")}
     >
       <StickToBottom.Content
-        // `chat-list`: a test hook. Focusable, so the transcript scrolls from the keyboard.
+        // `chat-list`: a test hook. Focusable, so the transcript scrolls from the keyboard. `relative`: words for screen
+        // readers in a line that's cut off stay in here too, and don't make what's around this scroll sideways.
         scrollClassName={cn(
-          "chat-list h-full overflow-y-auto outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          "chat-list relative h-full overflow-y-auto outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
           className,
         )}
         className="flex min-h-full flex-col gap-5 px-3.5 pt-4 pb-6 phone:pt-2 phone:pb-3"
