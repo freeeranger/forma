@@ -10,7 +10,9 @@ import {
   Gauge,
   ImageOff,
   ImagePlus,
+  LoaderCircle,
   KeyRound,
+  MessageSquare,
   MousePointer2,
   Pencil,
   RotateCcw,
@@ -19,10 +21,11 @@ import {
   SquarePen,
   X,
 } from "@/ui/icons";
-import { getNode, layerName, listPages } from "@forma/core";
+import { commentAsked, getNode, layerName, listPages, messageLine } from "@forma/core";
 import { Button } from "@/ui/button";
 import { cn } from "@/lib/utils";
 import { FollowToggle } from "../../canvas/FollowAI";
+import { frameInView } from "../../commands/editing";
 import { doc } from "../../state/doc";
 import { useEditor } from "../../state/store";
 import { MenuButton, tidy, type MenuEntry } from "../../ui/Menu";
@@ -41,21 +44,46 @@ import {
 import { SetupCard } from "./SetupCard";
 import { useChat, type Item, type Queued } from "./store";
 import { MAX_IMAGES, pickImages, prepareImage, type Attachment } from "./images";
-import { followUps, type FollowUp } from "./turn";
+import { followUps, starters, type FollowUp } from "./turn";
 import { ChatHistory } from "./elements/history";
 import { Conversation, type ConversationHandle } from "./elements/conversation";
 import { Alert, AssistantMessage, MessageActions, Notice, SteerMessage, UserMessage } from "./elements/message";
 import { PromptInput } from "./elements/prompt-input";
 import { Reasoning } from "./elements/reasoning";
 import { Working } from "./elements/shimmer";
-import { Suggestions } from "./elements/suggestion";
+import { Starters, Suggestions } from "./elements/suggestion";
 import { PermissionCard } from "./elements/permission";
 import { ToolGroup, type ToolPart } from "./elements/tool";
 import { TurnChanges } from "./elements/turn-changes";
 import { useChanges } from "../../state/changes";
+import { currentFrames } from "../../state/page";
+import { Mentions } from "../comments/Thread";
+import { openThread } from "../comments/unread";
 import { app } from "../../lib/app";
 import { isPhone, usePhone } from "../../lib/phone";
 import { speak, useIncoming } from "./incoming";
+
+/** A message as people see it. One that hands over an @ai comment is that comment, with the way to its thread. */
+function said(message: string): { text: ReactNode; plain: string; from?: ReactNode } {
+  const comment = commentAsked(message);
+  if (!comment) return { text: message, plain: message };
+  return {
+    text: <Mentions text={comment.text} />,
+    plain: comment.text,
+    from: (
+      <Button
+        variant="ghost"
+        size="xs"
+        // `chat-comment`: a test hook.
+        className="chat-comment relative h-5 gap-1 px-1 text-2xs font-normal text-muted-foreground before:absolute before:-inset-y-1.5 before:inset-x-0 [&_svg]:size-3"
+        title="Show the comment"
+        onClick={() => openThread(comment.id)}
+      >
+        <MessageSquare aria-hidden /> Comment
+      </Button>
+    ),
+  };
+}
 
 /** Text parts in order, thinking as Reasoning, each run of tool calls as one group. */
 function AssistantView({
@@ -82,8 +110,10 @@ function AssistantView({
     const last = i === parts.length - 1;
     if (p.kind === "text") out.push(<Markdown key={i} text={p.text} streaming={live && last} />);
     else if (p.kind === "thinking") out.push(<Reasoning key={i} text={p.text} active={live && last} ms={p.ms} />);
-    else if (p.kind === "steer") out.push(<SteerMessage key={i} text={p.text} read={p.status === "read"} />);
-    else if (p.kind === "ask") {
+    else if (p.kind === "steer") {
+      const { text, from } = said(p.text);
+      out.push(<SteerMessage key={i} text={text} from={from} read={p.status === "read"} />);
+    } else if (p.kind === "ask") {
       const id = p.id;
       out.push(<PermissionCard key={i} part={p} onAnswer={(allow) => void useChat.getState().answer(id, allow)} />);
     } else {
@@ -337,8 +367,8 @@ function QueueTray({
               className="chat-queued group/q flex h-7 min-w-0 items-center gap-2 rounded-md pr-0.5 pl-1.5 text-xs hover:bg-foreground/5 focus-within:bg-foreground/5"
             >
               <Clock className="size-3.5 flex-none text-muted-foreground" aria-hidden />
-              <span className="min-w-0 flex-1 truncate" title={q.text}>
-                {q.text}
+              <span className="min-w-0 flex-1 truncate" title={said(q.text).plain}>
+                {said(q.text).text}
               </span>
               {!!q.images?.length && (
                 <span className="flex-none text-2xs text-muted-foreground tabular-nums">
@@ -357,9 +387,12 @@ function QueueTray({
                     {busy ? <CornerDownRight aria-hidden /> : <ArrowUp aria-hidden />}
                   </button>
                 )}
-                <button type="button" className={act} aria-label="Edit" title="Edit" onClick={() => onEdit(q)}>
-                  <Pencil aria-hidden />
-                </button>
+                {/* A comment is edited where it is. */}
+                {!commentAsked(q.text) && (
+                  <button type="button" className={act} aria-label="Edit" title="Edit" onClick={() => onEdit(q)}>
+                    <Pencil aria-hidden />
+                  </button>
+                )}
                 <button type="button" className={act} aria-label="Remove" title="Remove" onClick={() => unqueue(q.id)}>
                   <X aria-hidden />
                 </button>
@@ -373,16 +406,26 @@ function QueueTray({
 }
 
 function EmptyState({ hasSelection }: { hasSelection: boolean }) {
+  useChanges(["structure"]);
+  const change = hasSelection || currentFrames().length > 0;
   return (
     <div className="chat-empty my-auto flex flex-col items-center gap-2 px-2 py-6 text-center animate-in fade-in-0 duration-300">
       <Sparkle className="size-5 text-ai" aria-hidden />
-      <p className="m-0 text-sm font-medium text-muted-foreground">{hasSelection ? "What should change?" : "What should we design?"}</p>
+      <p className="m-0 text-sm font-medium text-muted-foreground">{change ? "What should change?" : "What should we design?"}</p>
     </div>
   );
 }
 
+/** What to ask for first, on a phone: a tap instead of typing. */
+function FirstAsk({ onPick }: { onPick: (prompt: string) => void }) {
+  useChanges(["structure"]);
+  const selection = useEditor((s) => s.selection);
+  return <Starters items={starters(selection, frameInView())} onPick={onPick} />;
+}
+
 /** The last request to focus the message box that was answered. */
 let focusedFor = 0;
+const clip = (text: string) => (text.length > 60 ? `${text.slice(0, 60).trimEnd()}…` : text);
 /** Kept in this browser: the AI chat was set up when it was last open. */
 const WORKED = "forma-chat-ready";
 
@@ -500,6 +543,8 @@ export function ChatPanel() {
       void (busy ? steer(message, images) : send(message, images));
     }
     if (typed) clearComposer();
+    // The keyboard goes, and the design it's changing comes into view.
+    if (phone) input.current?.blur();
   };
 
   // Queued messages (Alt+Enter, or handed over from elsewhere: askChat), one at a time: once the chat is
@@ -534,6 +579,8 @@ export function ChatPanel() {
   // The latest reply, once finished, gets follow-ups and can be tried again (with its images, while they're still here).
   const replyDone = !busy && !setup && lastAssistant === items.length - 1 && lastUser >= 0 && lastUser < lastAssistant;
   const canRegenerate = replyDone && canResend(items[lastUser].id);
+  // On a phone, before anything was said, there's only the box to say it in: the design stays in view.
+  const bare = phone && items.length === 0 && !setup && !loading;
   return (
     // Plain keys pressed in the panel (arrows to scroll, Backspace…) shouldn't reach the canvas shortcuts.
     <aside
@@ -586,19 +633,21 @@ export function ChatPanel() {
           </>
         )}
         <ChatHistory onOpen={clearComposer} />
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="New chat"
-          title="New chat (this one stays in Past chats)"
-          disabled={!items.length && !busy}
-          onClick={() => {
-            reset();
-            clearComposer();
-          }}
-        >
-          <SquarePen className="size-3.5" />
-        </Button>
+        {!bare && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="New chat"
+            title="New chat (this one stays in Past chats)"
+            disabled={!items.length && !busy}
+            onClick={() => {
+              reset();
+              clearComposer();
+            }}
+          >
+            <SquarePen className="size-3.5" />
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon-sm"
@@ -609,83 +658,97 @@ export function ChatPanel() {
           <X className="size-3.5" />
         </Button>
       </header>
-      <Conversation ref={conversation} label="Conversation" className="chat-body">
-        {items.length === 0 && !setup && !loading && <EmptyState hasSelection={hasSelection} />}
-        {items.map((item, i) => {
-          if (item.role === "user") {
+      {bare ? (
+        composer ? (
+          <div className="flex min-h-0 flex-1 flex-col justify-end">
+            <FirstAsk onPick={submit} />
+          </div>
+        ) : (
+          // Finding out whether there's a model takes a moment, the first time.
+          <div className="grid h-40 place-items-center" aria-busy>
+            <LoaderCircle className="size-5 animate-spin text-muted-foreground" aria-hidden />
+          </div>
+        )
+      ) : (
+        <Conversation ref={conversation} label="Conversation" className="chat-body" natural={!items.length}>
+          {items.length === 0 && !setup && !loading && <EmptyState hasSelection={hasSelection} />}
+          {items.map((item, i) => {
+            if (item.role === "user") {
+              const { text, plain, from } = said(item.text);
+              return (
+                <UserMessage
+                  key={item.id}
+                  text={text}
+                  from={from}
+                  images={item.images}
+                  actions={
+                    <MessageActions>
+                      <CopyButton text={() => plain} label="Copy" />
+                    </MessageActions>
+                  }
+                />
+              );
+            }
+            if (item.role === "assistant") {
+              const isLatest = i === lastAssistant;
+              return (
+                <AssistantView
+                  key={item.id}
+                  item={item}
+                  live={busy && item === last}
+                  latest={isLatest}
+                  onRetry={
+                    isLatest && canRegenerate
+                      ? () => {
+                          conversation.current?.toBottom();
+                          void regenerate();
+                        }
+                      : undefined
+                  }
+                  suggestions={isLatest && replyDone ? followUps(item) : undefined}
+                  onPick={submit}
+                />
+              );
+            }
+            if (item.role === "notice") return <Notice key={item.id}>{item.text}</Notice>;
+            const canRetry = i === items.length - 1 && lastUser >= 0 && !setup;
             return (
-              <UserMessage
-                key={item.id}
-                text={item.text}
-                images={item.images}
-                actions={
-                  <MessageActions>
-                    <CopyButton text={() => item.text} label="Copy" />
-                  </MessageActions>
-                }
-              />
-            );
-          }
-          if (item.role === "assistant") {
-            const isLatest = i === lastAssistant;
-            return (
-              <AssistantView
+              <ErrorView
                 key={item.id}
                 item={item}
-                live={busy && item === last}
-                latest={isLatest}
+                busy={busy}
+                onFixKey={() => setFixing(true)}
                 onRetry={
-                  isLatest && canRegenerate
-                    ? () => {
+                  canRetry
+                    ? (withoutImages) => {
                         conversation.current?.toBottom();
-                        void regenerate();
+                        void retry(withoutImages);
                       }
                     : undefined
                 }
-                suggestions={isLatest && replyDone ? followUps(item) : undefined}
-                onPick={submit}
               />
             );
-          }
-          if (item.role === "notice") return <Notice key={item.id}>{item.text}</Notice>;
-          const canRetry = i === items.length - 1 && lastUser >= 0 && !setup;
-          return (
-            <ErrorView
-              key={item.id}
-              item={item}
-              busy={busy}
-              onFixKey={() => setFixing(true)}
-              onRetry={
-                canRetry
-                  ? (withoutImages) => {
-                      conversation.current?.toBottom();
-                      void retry(withoutImages);
-                    }
-                  : undefined
-              }
+          })}
+          {queue.length > 0 && setup && (
+            <Notice>
+              Connect a model below and this will be sent: “{clip(messageLine(queue[0].text))}”
+              {queue.length > 1 && ` and ${queue.length - 1} more`}{" "}
+              <Button variant="link" size="xs" className="chat-queue-cancel h-auto p-0" onClick={() => useChat.getState().clearQueue()}>
+                Don't send
+              </Button>
+            </Notice>
+          )}
+          {setup && settings && (
+            <SetupCard
+              key={settings.ai.provider}
+              settings={settings}
+              team={team}
+              fix={fixing && ready !== false}
+              onDone={() => setFixing(false)}
             />
-          );
-        })}
-        {queue.length > 0 && setup && (
-          <Notice>
-            Connect a model below and this will be sent: “
-            {queue[0].text.length > 60 ? `${queue[0].text.slice(0, 60).trimEnd()}…` : queue[0].text}”
-            {queue.length > 1 && ` and ${queue.length - 1} more`}{" "}
-            <Button variant="link" size="xs" className="chat-queue-cancel h-auto p-0" onClick={() => useChat.getState().clearQueue()}>
-              Don't send
-            </Button>
-          </Notice>
-        )}
-        {setup && settings && (
-          <SetupCard
-            key={settings.ai.provider}
-            settings={settings}
-            team={team}
-            fix={fixing && ready !== false}
-            onDone={() => setFixing(false)}
-          />
-        )}
-      </Conversation>
+          )}
+        </Conversation>
+      )}
       <div className="sr-only" role="status">
         {status}
       </div>

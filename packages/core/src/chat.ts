@@ -93,8 +93,24 @@ export type ChatSummary = { id: string; title: string; at: number; running: bool
 /** What the stream of a conversation carries: first all of it, then each event while a reply runs. */
 export type ChatMessage = ({ type: "chat" } & ChatView) | ChatEvent;
 
+/** The message that hands an @ai comment to the AI: it says which thread to answer. */
+export const commentRequest = (id: string, text: string) =>
+  `Handle comment #${id}: "${text}". Make the change, then reply to the comment and resolve it.`;
+const COMMENT = /^Handle comment #(\S+): "([\s\S]*)"\. Make the change, then reply to the comment and resolve it\.$/;
+/** The comment such a message is about, which is what people see of it; null for any other message. */
+export function commentAsked(message: string): { id: string; text: string } | null {
+  const m = COMMENT.exec(message.trim());
+  return m && { id: m[1], text: m[2] };
+}
+
+/** A message in one line, to name something by: a chat, a step to undo. (Of a comment, what it asks.) */
+export function messageLine(message: string): string {
+  const said = commentAsked(message)?.text ?? message;
+  return (said === message ? said : said.replace(/^\s*@ai\b[\s,:]*/i, "") || said).replace(/\s+/g, " ").trim();
+}
+
 export const chatTitle = (items: ChatItem[]): string =>
-  (items.find((it) => it.role === "user") as { text: string } | undefined)?.text.replace(/\s+/g, " ").trim() || "New chat";
+  messageLine((items.find((it) => it.role === "user") as { text: string } | undefined)?.text ?? "") || "New chat";
 
 // ---------- events ----------
 

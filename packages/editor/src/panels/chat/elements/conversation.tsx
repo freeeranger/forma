@@ -18,11 +18,14 @@ export function Conversation({
   ref,
   label,
   className,
+  natural,
   children,
 }: {
   ref?: Ref<ConversationHandle>;
   label: string;
   className?: string;
+  /** As tall as what's in it, where there's room (a phone's sheet that fits what's in it). */
+  natural?: boolean;
   children: ReactNode;
 }) {
   const ctx = useRef<StickToBottomContext>(null);
@@ -43,7 +46,13 @@ export function Conversation({
   }, [label]);
   const motion = reduce() ? "instant" : "smooth";
   return (
-    <StickToBottom contextRef={ctx} initial={motion} resize={motion} className="relative flex min-h-0 flex-1 flex-col">
+    // On a phone the sheet is at least as tall as what's around this (contain: size, so this counts for nothing).
+    <StickToBottom
+      contextRef={ctx}
+      initial="instant"
+      resize={motion}
+      className={cn("relative flex min-h-0 flex-1 flex-col", !natural && "phone-tall:contain-size")}
+    >
       <StickToBottom.Content
         // `chat-list`: a test hook. Focusable, so the transcript scrolls from the keyboard.
         scrollClassName={cn(

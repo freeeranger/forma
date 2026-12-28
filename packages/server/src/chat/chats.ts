@@ -20,6 +20,7 @@ import {
   type ChatSummary,
   type ChatView,
   chatTitle,
+  messageLine,
   layerSnapshot,
   settleItems,
   turnResult,
@@ -286,7 +287,7 @@ export class Chats {
     const { ws } = this;
     const abort = new AbortController();
     const steering = new Steering();
-    const origin = new AgentOrigin("Chat", turn.message.replace(/\s+/g, " ").trim().slice(0, 60));
+    const origin = new AgentOrigin("Chat", messageLine(turn.message).slice(0, 60));
     const before = layerSnapshot(ws.doc);
     const emit = (e: ChatEvent) => {
       chat.items = applyChatEvent(chat.items, e);

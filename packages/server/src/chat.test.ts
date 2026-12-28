@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as Y from "yjs";
-import { draw } from "@forma/core";
+import { chatTitle, commentAsked, commentRequest, draw, messageLine } from "@forma/core";
 import { describeStep, topLevelNames } from "./chat/steps";
 import { parseImages, Steering, steerText } from "./chat/shared";
 import { userMessage } from "./chat/claudeCode";
@@ -116,4 +116,17 @@ test("Claude Code gets a steering message as a priority user message", () => {
   assert.equal(line.priority, "next");
   assert.equal(line.uuid, "u1");
   assert.equal(line.message.content.at(-1).text, "Keep the borders");
+});
+
+test("a comment handed to the AI is shown as the comment", () => {
+  const text = `@AI can this be "warmer"?\nLike the photos.`;
+  const message = commentRequest("a1b2", text);
+  assert.match(message, /reply to the comment and resolve it/);
+  assert.deepEqual(commentAsked(message), { id: "a1b2", text });
+  assert.equal(commentAsked("Handle comment #a1b2 please"), null);
+  assert.equal(messageLine(message), `can this be "warmer"? Like the photos.`);
+  assert.equal(messageLine(commentRequest("a1b2", "@ai")), "@ai");
+  assert.equal(messageLine("Make it\n  bigger"), "Make it bigger");
+  assert.equal(chatTitle([{ id: "1", role: "user", text: message }]), `can this be "warmer"? Like the photos.`);
+  assert.equal(chatTitle([]), "New chat");
 });

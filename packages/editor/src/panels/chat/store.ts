@@ -13,6 +13,7 @@ import {
   type ChatMessage,
   type ChatPart,
   type ChatSummary,
+  messageLine,
   settleItems,
 } from "@forma/core";
 import { api, ApiError, apiUrl } from "../../lib/api";
@@ -102,7 +103,7 @@ function saveCurrent(id: string) {
 }
 
 /** The undo label the server gives a chat turn (server/src/chat/chats.ts: AgentOrigin("Chat", first 60 characters)). */
-const turnLabel = (message: string) => `Chat: ${message.replace(/\s+/g, " ").trim().slice(0, 60)}`;
+const turnLabel = (message: string) => `Chat: ${messageLine(message).slice(0, 60)}`;
 
 // ---------- the connection to a conversation ----------
 

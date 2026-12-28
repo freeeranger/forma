@@ -18,6 +18,14 @@ const CARD = `<div data-name="Pricing" style="width: 390px; height: 700px; backg
 </div>`;
 
 const sheet = (page: Page) => page.locator(".sheet");
+/** Name the open design, from the menu behind its name. */
+const rename = async (page: Page, name: string) => {
+  await page.getByRole("button", { name: /main menu/ }).tap();
+  await page.getByRole("menuitem", { name: "Rename" }).tap();
+  await page.getByRole("dialog", { name: "Rename design" }).getByLabel("Name").fill(name);
+  await page.getByRole("button", { name: "Rename", exact: true }).tap();
+  await page.getByRole("button", { name: `${name}, main menu` }).waitFor();
+};
 const overflows = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
 /** Tap a layer on the canvas, `dx`, `dy` from its corner. */
 const tapLayer = async (page: Page, name: string, dx = 8, dy = 8) => {
@@ -113,10 +121,47 @@ test("the editor on a phone", async ({ call, server, browser, out }) => {
       await box.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize) >= 16),
       "text big enough that no browser zooms in on it",
     );
+    await page.waitForTimeout(600);
+    const high = async () => (await sheet(page).boundingBox())!.height;
+    const small = await high();
+    check(small < page.viewportSize()!.height * 0.4, `the design stays in view while you think of something to say (${small})`);
+    check(await chat.getByRole("button", { name: "Try 3 variations" }).isVisible(), "…with ideas for the frame that's there");
+    check((await chat.getByText("What should").count()) === 0, "…and no question about an empty design");
+    await shot("chat-first");
+    await box.fill("One\nTwo\nThree\nFour\nFive\nSix");
+    await eventually(async () => (await high()) > small + 60, "the sheet grows with what you write");
+    const send = (await chat.getByRole("button", { name: "Send" }).boundingBox())!;
+    check(send.y + send.height <= page.viewportSize()!.height, "…with the send button still on it");
     await box.fill("Make a frame");
     await chat.getByRole("button", { name: "Send" }).tap();
     await eventually(() => chat.getByText("Made a frame").isVisible(), "a message is answered", 30_000);
+    await eventually(async () => (await high()) > page.viewportSize()!.height * 0.45, "a conversation gets more room");
     await shot("chat");
+    await page.getByRole("button", { name: "Close chat" }).tap();
+  });
+
+  await test.step("a comment to the AI reads like one", async () => {
+    await page.waitForTimeout(500);
+    await page.getByRole("button", { name: "Comments" }).tap();
+    await sheet(page).getByRole("button", { name: "Close comments" }).waitFor();
+    await page.waitForTimeout(500);
+    await tapLayer(page, "Claude Code frame", 60, 5);
+    await sheet(page).getByRole("textbox").fill("@AI can this be warmer?");
+    await sheet(page)
+      .getByRole("button", { name: /^(Post|Comment|Send)/ })
+      .tap();
+    const chat = page.locator(".chat-panel");
+    const mine = chat.locator(".chat-msg.is-user").last();
+    await eventually(async () => /can this be warmer\?/.test((await mine.textContent()) ?? ""), "it goes to the chat");
+    check(!/Handle comment|resolve it/.test(await chat.innerText()), "…as you wrote it, without the instructions around it");
+    await eventually(async () => (await chat.getByRole("button", { name: "Stop" }).count()) === 0, "it's answered", 30_000);
+    await shot("chat-comment");
+    await mine.getByRole("button", { name: "Comment" }).tap();
+    await eventually(() => sheet(page).getByRole("button", { name: "Close comments" }).isVisible(), "its label leads to the thread");
+    await sheet(page).getByRole("button", { name: "Close comments" }).tap();
+    await page.waitForTimeout(400);
+    await page.locator(".ask-field").tap();
+    await chat.waitFor();
     await page.getByRole("button", { name: "Close chat" }).tap();
   });
 
@@ -134,6 +179,45 @@ test("the editor on a phone", async ({ call, server, browser, out }) => {
     const box = (await brief.boundingBox())!;
     check(box.x === 0 && Math.round(box.y + box.height) === page.viewportSize()!.height, "dialogs come from the bottom edge");
     await page.keyboard.press("Escape");
+  });
+
+  await test.step("layers are moved by their handles", async () => {
+    await page.waitForTimeout(500);
+    await page.getByRole("button", { name: "Pages and layers" }).tap();
+    await page.waitForTimeout(600);
+    const { take } = await finger(page);
+    const row = (name: string) =>
+      sheet(page).locator(".layer-row", { has: page.locator(".layer-name", { hasText: new RegExp(`^${name}$`) }) });
+    if (!(await row("Title").count())) await row("Card").getByRole("button", { name: "Expand" }).tap();
+    const middle = async (name: string) => {
+      const r = (await row(name).locator(".layer-handle").boundingBox())!;
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, h: r.height };
+    };
+    const order = () =>
+      inFrames(page, '[data-name="Card"]').then(() =>
+        page.evaluate(() => {
+          for (const f of document.querySelectorAll(".frame-host")) {
+            const card = f.shadowRoot?.querySelector('[data-name="Card"]');
+            if (card) return [...card.children].map((el) => el.getAttribute("data-name")).join(" ");
+          }
+          return "";
+        }),
+      );
+    check((await order()) === "Title Text", "the title is above the text");
+    const from = await middle("Text");
+    const to = await middle("Title");
+    const at = (await sheet(page).boundingBox())!.y;
+    const drop = await take(from, { x: to.x, y: to.y - to.h * 0.35 });
+    check(await page.locator(".layer-drag").isVisible(), "a layer's name comes along with the finger");
+    check((await sheet(page).boundingBox())!.y === at, "…and the sheet stays where it is");
+    await shot("layer-drag");
+    await drop();
+    await eventually(async () => (await order()) === "Text Title", "let go, it's where the line was");
+    check((await page.locator(".layer-drag").count()) === 0 && (await page.getByRole("menu").count()) === 0, "…and nothing else opens");
+    check(await sheet(page).getByRole("button", { name: "Search layers" }).isVisible(), "…nor is it picked");
+    await page.getByRole("button", { name: "Undo" }).tap();
+    await eventually(async () => (await order()) === "Title Text", "one Undo puts it back");
+    await sheet(page).getByRole("button", { name: /Close/ }).tap();
   });
 
   await test.step("the preview fills the screen", async () => {
@@ -268,7 +352,12 @@ test("a personal server in the Android app", async ({ browser, out }) => {
     await eventually(async () => (await inside()) === false, "…and then is Android's");
     check((await back()) === false, "there's nothing left to go back from");
     await page.getByRole("button", { name: "New design" }).tap();
-    const ask = page.getByRole("dialog", { name: "New design" });
+    await page.waitForURL(/\/d\/\w+/);
+    await page.waitForSelector(".status.is-on");
+    check(await page.getByText("Untitled", { exact: true }).isVisible(), "a new design is there at once, without a question");
+    await page.getByRole("button", { name: /main menu/ }).tap();
+    await page.getByRole("menuitem", { name: "Rename" }).tap();
+    const ask = page.getByRole("dialog", { name: "Rename design" });
     await page.waitForTimeout(400);
     const top = (await ask.boundingBox())!.y;
     await hold(0.3, 1);
@@ -279,13 +368,9 @@ test("a personal server in the Android app", async ({ browser, out }) => {
     await eventually(async () => (await ask.boundingBox())!.y === top, "…and goes back up when it's given up");
     await hold(1);
     check((await back()) === true, "the end of the gesture closes it");
-    await eventually(async () => (await ask.count()) === 0 && (await inside()) === false, "…from where it was");
+    await eventually(async () => (await ask.count()) === 0, "…from where it was");
 
-    await page.getByRole("button", { name: "New design" }).tap();
-    await page.getByRole("dialog", { name: "New design" }).getByLabel("Name").fill("Pocket app");
-    await page.getByRole("button", { name: "Create" }).tap();
-    await page.waitForURL(/\/d\/\w+/);
-    await page.waitForSelector(".status.is-on");
+    await rename(page, "Pocket app");
     check((await sent("ready"))[0]?.page === "design", "a design tells the app it's up");
     await page.locator(".ask-field").tap();
     const chat = page.locator(".chat-panel");
@@ -302,6 +387,23 @@ test("a personal server in the Android app", async ({ browser, out }) => {
     );
     check((await back()) === true, "Back closes the chat");
     await eventually(() => page.locator(".ask-bar").isVisible(), "…and shows the design");
+    await tell({ event: "text", text: "Pricing that scales https://example.com/pricing." });
+    const web = page.getByRole("dialog", { name: /Import/ });
+    await eventually(
+      async () => (await web.getByLabel("Address").inputValue()) === "https://example.com/pricing",
+      "a link shared to the app is a page to import",
+    );
+    check(/Phone/.test(await web.getByRole("combobox").first().innerText()), "…as a phone sees it");
+    await page.screenshot({ path: join(out, "shared-link.png") });
+    await back();
+    await eventually(async () => (await web.count()) === 0, "…or not");
+    await tell({ event: "text", text: "Calm, like our spring campaign." });
+    await eventually(
+      async () => (await chat.locator(".chat-input textarea").inputValue()) === "Calm, like our spring campaign.",
+      "other words are for the next message",
+    );
+    await back();
+    await eventually(() => page.locator(".ask-bar").isVisible(), "…which can wait");
 
     await page
       .getByRole("button", { name: "Settings" })
@@ -331,6 +433,15 @@ test("a personal server in the Android app", async ({ browser, out }) => {
     );
     await page.goto(server.url);
     await page.getByText("More 0").waitFor();
+    const search = page.getByRole("searchbox", { name: "Search designs" });
+    await search.fill("pocket");
+    await eventually(async () => (await page.getByText(/^More \d+$/).count()) === 0, "with many designs they can be searched");
+    check(await page.getByText("Pocket app").isVisible(), "…by name");
+    await search.fill("nothing like it");
+    check(await page.getByText(/No designs match/).isVisible(), "…and says so when there's none");
+    await page.screenshot({ path: join(out, "search.png") });
+    await search.fill("");
+    await page.getByText("More 5").waitFor();
     const list = page.locator("main");
     await list.evaluate((el) => el.scrollTo(0, 300));
     await page.waitForTimeout(400);
@@ -369,7 +480,7 @@ test("the Back gesture in the Android app", async ({ call, server, browser, out 
 
   await test.step("a sheet comes down a little, and no more", async () => {
     await page.locator(".ask-field").tap();
-    await page.locator(".chat-panel").waitFor();
+    await page.locator(".chat-setup, .chat-input").first().waitFor();
     await rested();
     const at = await top();
     await hold(0.1);
@@ -508,6 +619,18 @@ async function finger(page: Page) {
       await touch("touchEnd", []);
       await page.waitForTimeout(400);
     },
+    /** From one place to another, step by step, and held there; `letGo` ends it. */
+    async take(from: { x: number; y: number }, to: { x: number; y: number }) {
+      await touch("touchStart", [from]);
+      for (let i = 1; i <= 12; i++) {
+        await touch("touchMove", [{ x: from.x + ((to.x - from.x) * i) / 12, y: from.y + ((to.y - from.y) * i) / 12 }]);
+        await page.waitForTimeout(16);
+      }
+      return async () => {
+        await touch("touchEnd", []);
+        await page.waitForTimeout(400);
+      };
+    },
     /** Down the screen, by `by`: slowly and then still, or let go while it moves (`flick`). */
     async pull(x: number, y: number, by: number, flick = false) {
       const start = Date.now() / 1000;
@@ -543,10 +666,9 @@ test("menus, lists and windows come from the bottom edge", async ({ browser, out
     await page.goto(`${server.url}/pair/${codeIn(server.log())}`);
     await page.getByRole("button", { name: "Connect" }).tap();
     await page.getByRole("button", { name: "New design" }).tap();
-    await page.getByRole("dialog", { name: "New design" }).getByLabel("Name").fill("Pocket app");
-    await page.getByRole("button", { name: "Create" }).tap();
     await page.waitForURL(/\/d\/\w+/);
     await page.waitForSelector(".status.is-on");
+    await rename(page, "Pocket app");
     const design = page.url();
 
     await test.step("a design in the list", async () => {
@@ -608,8 +730,9 @@ test("menus, lists and windows come from the bottom edge", async ({ browser, out
     });
 
     await test.step("a window is pulled down too", async () => {
-      await page.getByRole("button", { name: "New design" }).tap();
-      const ask = page.getByRole("dialog", { name: "New design" });
+      await page.getByRole("button", { name: "More actions for Pocket app" }).tap();
+      await menu.getByRole("menuitem", { name: "Rename" }).tap();
+      const ask = page.getByRole("dialog", { name: /Rename/ });
       check(await atBottom(ask), "it stands at the bottom edge");
       check((await ask.getByRole("button", { name: "Close" }).count()) === 0, "…with one way to say no");
       await pull(200, (await ask.boundingBox())!.y + 8, 80, true);

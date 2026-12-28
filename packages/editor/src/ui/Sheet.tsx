@@ -24,6 +24,11 @@ export type SheetView = {
    * room, and more when pulled up).
    */
   rest: number[] | "content";
+  /**
+   * How much of the room it takes while a field in it has the keyboard, so what's behind it can still be seen (more
+   * when pulled up); else all of it.
+   */
+  typing?: number;
   /** It can also rest with only its top row showing. */
   peek?: boolean;
   /** It starts there (else at its lowest height above that). */
@@ -34,7 +39,7 @@ export type SheetView = {
   header?: ReactNode;
   body: ReactNode;
   footer?: ReactNode;
-  /** The body scrolls itself and fills the sheet (the chat). */
+  /** The body scrolls itself and fills the sheet (the chat). As tall as its content, it's always shown whole. */
   fill?: boolean;
   onClose: () => void;
   /** Where a phone's Back goes instead of closing it: from a thread to the list. */
@@ -72,7 +77,20 @@ export function Sheet({
   live.current = { view, side, onHeight };
 
   /** The sheet as it is on screen, outside React: it changes every frame of a drag. */
-  const s = useRef({ at: 0, target: 0, speed: 0, raf: 0, room: 0, typing: false, dragging: false, last: 0, id: null as string | null });
+  const s = useRef({
+    at: 0,
+    target: 0,
+    speed: 0,
+    raf: 0,
+    room: 0,
+    /** A field in it has the keyboard; `high`: and it was, or was pulled, all the way up. */
+    typing: false,
+    high: false,
+    dragging: false,
+    last: 0,
+    id: null as string | null,
+    rest: "",
+  });
 
   /** The heights it can rest at now, lowest first, and the one it can't be shorter than (below that it slides out). */
   const heights = useCallback(() => {
@@ -84,10 +102,16 @@ export function Sheet({
     const most = room - 8;
     let rests: number[];
     if (v.rest === "content") {
+      if (v.fill) box.current!.style.setProperty("--sheet-body", `${most - top - safe}px`);
       const full = top + (content.current?.offsetHeight ?? 0) + (foot.current?.offsetHeight ?? 0) + safe;
-      rests = full <= room * 0.5 ? [full] : [Math.round(room * 0.5), Math.min(full, Math.round(room * 0.92))];
+      rests = full <= room * 0.5 || v.fill ? [full] : [Math.round(room * 0.5), Math.min(full, Math.round(room * 0.92))];
     } else rests = v.rest.map((r) => Math.round(room * r));
-    if (s.current.typing) return { rests: [v.rest === "content" ? Math.min(most, Math.max(...rests)) : most], floor: 0, start: 0 };
+    if (s.current.typing) {
+      if (v.rest === "content") return { rests: [Math.min(most, Math.max(...rests))], floor: 0, start: 0 };
+      if (!v.typing) return { rests: [most], floor: 0, start: 0 };
+      const low = Math.round(room * v.typing);
+      return { rests: [low, most], floor: low, start: s.current.high ? 1 : 0 };
+    }
     rests = [...new Set(rests.map((r) => Math.min(most, r)))];
     const floor = rests[0];
     topRow.current = top + safe;
@@ -155,6 +179,7 @@ export function Sheet({
 
   const showing = view !== null;
   const id = view?.id ?? null;
+  const rest = String(view?.rest);
   // Opened, changed or closed.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when what's shown changes, not on every render of it
   useLayoutEffect(() => {
@@ -170,14 +195,22 @@ export function Sheet({
       } else move(0, st.speed, gone);
       return;
     }
-    if (st.id === id) return;
+    if (st.id === id) {
+      // The same thing, at other heights: the chat once something was said in it.
+      if (st.rest === rest) return;
+      st.rest = rest;
+      const { rests, start } = heights();
+      return move(rests[start] ?? 0);
+    }
     st.id = id;
+    st.rest = rest;
+    st.high = false;
     st.typing = isField(document.activeElement) && !!box.current?.contains(document.activeElement);
     if (scroller.current) scroller.current.scrollTop = 0;
     const { rests, start } = heights();
     if (st.at === 0) draw(0);
     move(rests[Math.min(start, rests.length - 1)] ?? 0);
-  }, [showing, id, side]);
+  }, [showing, id, side, rest]);
 
   // The phone's Back closes it, or goes back in it.
   useEffect(() => {
@@ -227,13 +260,19 @@ export function Sheet({
       const before = st.room;
       st.room = room.clientHeight;
       if (!live.current.view || st.dragging) return;
-      const { rests } = heights();
+      const { rests, start } = heights();
       if (!rests.length) return;
       // It stays at the height it was (its lowest, its next…), at that height's new size.
       const near = nearest(rests, st.target);
-      const next = st.typing ? rests.length - 1 : index >= 0 && index < rests.length ? index : near;
+      const next = st.typing ? start : index >= 0 && index < rests.length ? index : near;
       if (Math.abs(rests[next] - st.target) < 1 && st.room === before) return;
       if (st.room < before && st.at > st.room) draw(st.room - 8);
+      // A message box that gets another line takes the sheet along at once: what's under it never leaves the screen.
+      if (st.typing && st.room === before && live.current.view.rest === "content" && !st.raf) {
+        st.target = rests[next];
+        live.current.onHeight?.(st.target);
+        return draw(st.target);
+      }
       move(rests[next]);
     };
     const ro = new ResizeObserver(() => {
@@ -244,7 +283,10 @@ export function Sheet({
     if (content.current) ro.observe(content.current);
     const typing = (on: boolean) => {
       if (st.typing === on) return;
+      const { rests } = heights();
+      st.high = rests.length > 1 && st.target >= rests[rests.length - 1] - 1;
       st.typing = on;
+      if (!on && st.high) index = heights().rests.length - 1;
       fit();
     };
     const el = box.current!;
@@ -333,6 +375,7 @@ export function Sheet({
         return;
       }
       if (v?.peek) v.onPeek?.(next === rests[0]);
+      if (st.typing) st.high = next === rests[rests.length - 1];
       move(next, speed);
     };
     el.addEventListener("touchstart", down, { passive: true });
@@ -363,6 +406,8 @@ export function Sheet({
 
   if (!shown) return null;
   const v = view ?? shown;
+  /** Its body fills it, but it's only as tall as that. */
+  const fits = v.fill && v.rest === "content" && !side;
   return (
     <section
       ref={box}
@@ -372,6 +417,8 @@ export function Sheet({
         side
           ? "inset-y-0 right-0 w-[min(24rem,52%)] pr-(--safe-right) animate-in fade-in-0 slide-in-from-right-4 duration-200 motion-reduce:slide-in-from-right-0"
           : "inset-x-0 bottom-0 rounded-t-2xl pb-(--safe-bottom) will-change-transform",
+        // Never shorter than what doesn't scroll in it: a message box that grows.
+        v.fill && !side && !fits && "min-h-min",
         !view && "pointer-events-none",
       )}
       style={side ? undefined : { transform: "translateY(100%)" }}
@@ -397,7 +444,9 @@ export function Sheet({
       </div>
       {v.fill ? (
         <div key={v.id} className="flex min-h-0 flex-1 flex-col animate-in fade-in-0 duration-150">
-          {v.body}
+          <div ref={content} className={cn("flex flex-col", fits ? "max-h-(--sheet-body) flex-none" : "min-h-0 flex-1")}>
+            {v.body}
+          </div>
         </div>
       ) : (
         <div ref={scroller} key={v.id} className="min-h-0 flex-1 overflow-y-auto overscroll-contain animate-in fade-in-0 duration-150">

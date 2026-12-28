@@ -1,6 +1,7 @@
-/** Follow-ups under a reply: a short list, one click sends the prompt. */
+/** Follow-ups under a reply: a short list, one click sends the prompt. On a phone, also a row of first things to ask. */
 import { CornerDownRight } from "@/ui/icons";
 import { Button } from "@/ui/button";
+import type { FollowUp } from "../turn";
 
 /** A suggestion: its words, and what it sends when that's longer (`prompt`). */
 export type Suggestion = string | { label: string; prompt: string };
@@ -36,6 +37,24 @@ export function Suggestions({
           </Button>
         );
       })}
+    </div>
+  );
+}
+
+/** The same as a row above the message box, before anything was asked: it scrolls sideways, out to the edges. */
+export function Starters({ items, onPick }: { items: FollowUp[]; onPick: (prompt: string) => void }) {
+  return (
+    <div className="flex flex-none gap-1.5 overflow-x-auto px-2.5 pt-0.5 pb-2.5" role="group" aria-label="Suggestions">
+      {items.map(({ label, prompt }) => (
+        <Button
+          key={label}
+          variant="secondary"
+          className="chat-suggestion h-8 flex-none rounded-full px-3 text-xs font-normal"
+          onClick={() => onPick(prompt)}
+        >
+          {label}
+        </Button>
+      ))}
     </div>
   );
 }

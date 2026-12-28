@@ -231,7 +231,7 @@ test("pages, variables, components, comments, chat, preview, versions, plugins @
       const chatPanel = page.locator(".chat-panel");
       const queued = chatPanel.locator(".chat-msg.is-notice", { hasText: "Connect a model below and this will be sent" });
       await eventually(
-        async () => /Handle comment #\w+: “?"@ai make this bigger"/.test((await queued.textContent()) ?? ""),
+        async () => /will be sent: “make this bigger”/.test((await queued.textContent()) ?? ""),
         "posting an @ai comment hands it to the chat, which sends it once it's set up",
       );
       await queued.getByRole("button", { name: "Don't send" }).click();

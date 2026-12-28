@@ -1,12 +1,24 @@
 /** A comment thread (popover on the canvas and the comments panel) and the composer for new comments. */
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowUp, Bot, Check, RotateCcw, Sparkle, Trash2 } from "@/ui/icons";
-import { addComment, deleteComment, layerName, getNode, mentionsAI, replyToComment, resolveComment, type Comment } from "@forma/core";
+import {
+  addComment,
+  commentRequest,
+  deleteComment,
+  layerName,
+  getNode,
+  mentionsAI,
+  replyToComment,
+  resolveComment,
+  type Comment,
+} from "@forma/core";
 import { doc, LOCAL } from "../../state/doc";
+import { shownName } from "../../state/me";
 import { canEdit, useEditor, type DraftComment } from "../../state/store";
 import { askChat } from "../chat/store";
 import { markRead } from "./unread";
 import { cn } from "@/lib/utils";
+import { relativeDate } from "@/lib/dates";
 import { usePhone } from "@/lib/phone";
 import { Button } from "@/ui/button";
 import { Textarea } from "@/ui/textarea";
@@ -18,23 +30,9 @@ export const Mention = ({ text = "@ai" }: { text?: string }) => (
 
 const ICON = "[&_svg:not([class*='size-'])]:size-3.5";
 
-export const when = (at: number) => {
-  const s = Math.round((Date.now() - at) / 1000);
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  return new Date(at).toLocaleDateString();
-};
-
 /** Text with @ai mentions highlighted. */
-function Body({ text }: { text: string }) {
-  const parts = text.split(/(@ai\b)/i);
-  return (
-    <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-      {parts.map((p, i) => (/^@ai$/i.test(p) ? <Mention key={i} text={p} /> : p))}
-    </p>
-  );
-}
+export const Mentions = ({ text }: { text: string }) =>
+  text.split(/(@ai\b)/i).map((p, i) => (/^@ai$/i.test(p) ? <Mention key={i} text={p} /> : p));
 
 function Composer({ placeholder, onSubmit, autoFocus }: { placeholder: string; onSubmit: (text: string) => void; autoFocus?: boolean }) {
   const [text, setText] = useState("");
@@ -132,7 +130,7 @@ export function NewComment({ draft }: { draft: DraftComment }) {
  */
 function sentToAI(id: string, text: string) {
   const { features, notify } = useEditor.getState();
-  if (features.chat && canEdit()) askChat(`Handle comment #${id}: "${text}". Make the change, then reply to the comment and resolve it.`);
+  if (features.chat && canEdit()) askChat(commentRequest(id, text));
   else notify("Agents connected to this design will see it");
 }
 
@@ -177,22 +175,24 @@ export function ThreadMessages({ comment: c, className }: { comment: Comment; cl
         <li key={m.id} className={cn("flex flex-col gap-0.5", phone ? "relative pl-9.5" : m.ai && "border-l-2 border-ai pl-2")}>
           {phone && (
             <span className="absolute top-0.5 left-0">
-              <Face name={m.author} ai={m.ai} />
+              <Face name={shownName(m.author)} ai={m.ai} />
             </span>
           )}
           <div className="flex min-w-0 items-center gap-1.5">
             {m.ai && !phone && <Bot className="size-3.5 flex-none text-ai" aria-hidden />}
-            <strong className="truncate font-semibold">{m.author}</strong>
+            <strong className="truncate font-semibold">{m.ai ? m.author : shownName(m.author)}</strong>
             {m.ai && <span className="sr-only">(AI)</span>}
             <time
               className="flex-none text-2xs text-muted-foreground"
               dateTime={new Date(m.at).toISOString()}
               title={new Date(m.at).toLocaleString()}
             >
-              {when(m.at)}
+              {relativeDate(m.at)}
             </time>
           </div>
-          <Body text={m.text} />
+          <p className="whitespace-pre-wrap wrap-anywhere">
+            <Mentions text={m.text} />
+          </p>
         </li>
       ))}
     </ol>

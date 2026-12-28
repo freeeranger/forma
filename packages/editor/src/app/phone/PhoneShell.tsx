@@ -11,6 +11,7 @@ import { setInsets, visibleArea } from "../../canvas/insets";
 import { getNode } from "@forma/core";
 import { makeRoom, recenter, revealSelection, showEditing } from "../../commands/editing";
 import { usePhoneLayout } from "../../lib/phone";
+import { useChat } from "../../panels/chat/store";
 import { doc } from "../../state/doc";
 import { useEditor } from "../../state/store";
 import { useChanges } from "../../state/changes";
@@ -56,15 +57,18 @@ function useSheet(): SheetView | null {
   const { chatOpen, commentsOpen, draftComment, activeComment, layersOpen, selection, editing, tool } = useEditor();
   const editable = useEditor((s) => s.me?.role !== "view");
   const [peek, setPeek] = useState(peeking);
+  const said = useChat((s) => s.items.length > 0 || s.loading);
   if (editing) return null;
   if (chatOpen)
     return {
       id: "chat",
       label: "AI chat",
-      rest: [0.56, 0.96],
+      // Before anything was said, only the box to say it in.
+      rest: said ? [0.56, 0.96] : "content",
+      typing: 0.6,
       fill: true,
       body: (
-        <Suspense fallback={<div className="flex-1" aria-busy />}>
+        <Suspense fallback={<div className="min-h-40 flex-1" aria-busy />}>
           <ChatPanel />
         </Suspense>
       ),
