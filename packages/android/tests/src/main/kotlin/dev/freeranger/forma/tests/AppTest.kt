@@ -140,12 +140,17 @@ class AppTest : OnPhone() {
         shot("13-notification-done")
         done.click()
         val answer = Pattern.compile("Made a .*|.*frame.* for you.*")
-        // Now and then the web view doesn't tell Android about a message that's there: the chat is opened again.
-        if (!phone.wait(Until.hasObject(By.text(answer)), 15_000)) {
+        // Now and then the emulator's old web view doesn't tell Android about messages that are there: the chat is
+        // opened again, and the keyboard that comes with it put away, as it leaves them no room.
+        for (i in 1..3) {
+            if (phone.wait(Until.hasObject(By.text(answer)), 10_000)) break
+            shot("14-reopened-$i")
             phone.pressBack()
             tap(Pattern.compile("Ask .*|Describe .*"))
+            pause(1_500)
+            phone.pressBack()
         }
-        see(answer, 30_000)
+        see(answer)
         pause(800)
         shot("14-chat-answered")
         assertNotNull("the app is in front", phone.wait(Until.hasObject(By.pkg(APP)), 5_000))
