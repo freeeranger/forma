@@ -24,6 +24,7 @@ import { isAbsoluteEl, rectOf, scaleOf, unionRect, viewportEl } from "../canvas/
 import { elementFor } from "../canvas/renderer";
 import { elementChildren, isHidden, topLevelOnly } from "../canvas/selection";
 import { apiUrl } from "../lib/api";
+import { isPhone } from "../lib/phone";
 import { doc, LOCAL, undoManager } from "../state/doc";
 import { currentFrames } from "../state/page";
 import { canEdit, useEditor, type Rect } from "../state/store";
@@ -65,7 +66,8 @@ export function pasteProperties() {
   const look = copiedLook;
   const ids = selected();
   if (!ids.length) return;
-  if (!look) return state().notify(`Copy a layer's properties first (${formatKeys("Mod+Alt+C")}).`);
+  if (!look)
+    return state().notify(isPhone() ? "Copy a layer's properties first." : `Copy a layer's properties first (${formatKeys("Mod+Alt+C")}).`);
   run(() => {
     doc.transact(() => {
       for (const id of ids) {

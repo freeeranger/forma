@@ -123,7 +123,9 @@ export async function copySelection(andDelete = false) {
     } else await navigator.clipboard.writeText(html);
     if (andDelete) deleteSelection();
   } catch {
-    state().notify(`Your browser blocked the clipboard. Use ${formatKeys(andDelete ? "Mod+X" : "Mod+C")} instead.`);
+    state().notify(
+      isPhone() ? "Couldn't copy it." : `Your browser blocked the clipboard. Use ${formatKeys(andDelete ? "Mod+X" : "Mod+C")} instead.`,
+    );
   }
 }
 
@@ -203,7 +205,11 @@ export async function pasteFromClipboard() {
     }
     pasteContent(await navigator.clipboard.readText(), null);
   } catch {
-    state().notify(`Your browser blocked reading the clipboard. Use ${formatKeys("Mod+V")} instead.`);
+    state().notify(
+      isPhone()
+        ? "Forma can't read the clipboard here."
+        : `Your browser blocked reading the clipboard. Use ${formatKeys("Mod+V")} instead.`,
+    );
   }
 }
 
