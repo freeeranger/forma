@@ -103,6 +103,7 @@ function AssistantView({
   suggestions?: FollowUp[];
   onPick: (prompt: string) => void;
 }) {
+  const phone = usePhone();
   const { parts } = item;
   const out: ReactNode[] = [];
   for (let i = 0; i < parts.length; i++) {
@@ -130,33 +131,44 @@ function AssistantView({
     .filter((p) => p.kind === "text")
     .map((p) => p.text)
     .join("\n\n");
+  const more = !live && suggestions?.length ? suggestions : null;
+  const actions = !live && (text || onRetry) && (
+    <MessageActions shown={latest} className={phone && more ? "" : "-mt-1 -ml-1 phone:-ml-2.5"}>
+      {text && <CopyButton text={() => text} label="Copy reply" className="phone:size-9" />}
+      {onRetry && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="chat-retry text-muted-foreground phone:size-9"
+          aria-label="Try again"
+          title={item.changed?.length && !item.undone ? "Try again (undoes this reply's changes first)" : "Try again"}
+          onClick={onRetry}
+        >
+          <RotateCcw className="size-3.5" aria-hidden />
+        </Button>
+      )}
+    </MessageActions>
+  );
   return (
     <AssistantMessage>
       {out}
       {waiting && <Working />}
       {!live && !!item.changed?.length && <TurnChanges item={item} />}
       {/* After the reply: what the turn changed (Show / Undo), Copy and Try again, then follow-ups. */}
-      {!live && (text || onRetry) && (
-        <MessageActions shown={latest} className="-mt-1 -ml-1 phone:-ml-2.5">
-          {text && <CopyButton text={() => text} label="Copy reply" className="phone:size-9" />}
-          {onRetry && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="chat-retry text-muted-foreground phone:size-9"
-              aria-label="Try again"
-              title={item.changed?.length && !item.undone ? "Try again (undoes this reply's changes first)" : "Try again"}
-              onClick={onRetry}
-            >
-              <RotateCcw className="size-3.5" aria-hidden />
-            </Button>
-          )}
-        </MessageActions>
-      )}
-      {!live && !!suggestions?.length && (
-        <div className="chat-followups -mt-1">
-          <Suggestions items={suggestions} onPick={onPick} label="Suggestions" />
+      {phone && more ? (
+        // One row there, so the reply itself stays in view.
+        <div className="chat-followups -mx-3.5 -mt-1.5 -mb-2">
+          <Starters items={more} onPick={onPick} start={actions} />
         </div>
+      ) : (
+        <>
+          {actions}
+          {more && (
+            <div className="chat-followups -mt-1">
+              <Suggestions items={more} onPick={onPick} label="Suggestions" />
+            </div>
+          )}
+        </>
       )}
     </AssistantMessage>
   );
@@ -375,7 +387,7 @@ function QueueTray({
                   {q.images.length} {q.images.length === 1 ? "image" : "images"}
                 </span>
               )}
-              <span className="flex max-w-0 flex-none gap-px overflow-hidden opacity-0 transition-opacity duration-100 group-hover/q:max-w-20 group-hover/q:opacity-100 group-focus-within/q:max-w-20 group-focus-within/q:opacity-100 pointer-coarse:max-w-20 pointer-coarse:opacity-100">
+              <span className="flex max-w-0 flex-none gap-px overflow-hidden opacity-0 transition-opacity duration-100 group-hover/q:max-w-20 group-hover/q:opacity-100 group-focus-within/q:max-w-20 group-focus-within/q:opacity-100 pointer-coarse:max-w-20 pointer-coarse:opacity-100 phone:max-w-26">
                 {canSend && (
                   <button
                     type="button"

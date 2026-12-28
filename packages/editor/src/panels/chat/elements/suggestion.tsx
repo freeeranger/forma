@@ -1,4 +1,5 @@
 /** Follow-ups under a reply: a short list, one click sends the prompt. On a phone, also a row of first things to ask. */
+import type { ReactNode } from "react";
 import { CornerDownRight } from "@/ui/icons";
 import { Button } from "@/ui/button";
 import type { FollowUp } from "../turn";
@@ -41,10 +42,12 @@ export function Suggestions({
   );
 }
 
-/** The same as a row above the message box, before anything was asked: it scrolls sideways, out to the edges. */
-export function Starters({ items, onPick }: { items: FollowUp[]; onPick: (prompt: string) => void }) {
+/** The same as one row, on a phone: under a reply, or above the message box before anything was asked. It scrolls sideways, out to the edges.
+ * `start`: what comes before them. */
+export function Starters({ items, onPick, start }: { items: FollowUp[]; onPick: (prompt: string) => void; start?: ReactNode }) {
   return (
-    <div className="flex flex-none gap-1.5 overflow-x-auto px-2.5 pt-0.5 pb-2.5" role="group" aria-label="Suggestions">
+    <div className="flex flex-none items-center gap-1.5 overflow-x-auto px-2.5 pt-0.5 pb-2.5" role="group" aria-label="Suggestions">
+      {start}
       {items.map(({ label, prompt }) => (
         <Button
           key={label}
