@@ -21,41 +21,51 @@ class UpdateTest : OnPhone() {
         phone.executeShellCommand("cmd uimode night yes")
         // Android's own pages from an earlier try would come back instead of the question.
         for (app in listOf(APP, "com.android.settings", "com.google.android.packageinstaller")) phone.executeShellCommand("am force-stop $app")
+        phone.executeShellCommand("pm grant $APP android.permission.POST_NOTIFICATIONS")
         launch()
-        see("Version $version is out", 60_000)
+        see("Update available", 60_000)
+        see(version)
         shot("u1-available")
         tap("Update")
-        // "Your phone isn't allowed to install apps from this source": once, for each app that does.
-        val settings = phone.wait(Until.findObject(By.text(Pattern.compile("(?i)settings"))), 90_000)
+        // Android has to allow the app to install anything, once: it says so, and leads to the switch.
+        see("Let Forma install updates")
+        shot("u2-allow")
+        tap("Continue")
+        see(Pattern.compile("Allow from this source.*")).click()
         shot("u2-source")
+        phone.pressBack()
+        // Back in the app, it goes on by itself. Some phones ask once more.
         val confirm = By.text(Pattern.compile("(?i)update")).pkg(Pattern.compile(".*packageinstaller"))
-        if (settings != null) {
-            settings.click()
-            see(Pattern.compile("Allow from this source.*")).click()
-            // Newer phones go on by themselves; others once you're back.
-            if (!phone.wait(Until.hasObject(confirm), 8_000)) phone.pressBack()
+        val until = System.currentTimeMillis() + 90_000
+        while (installed() != version && System.currentTimeMillis() < until) {
+            runCatching { phone.findObject(confirm)?.click() }
+            Thread.sleep(500)
         }
-        pause(1_000)
-        shot("u3-confirm")
-        see(confirm, 30_000).click()
-        arrives(120_000)
-        launch()
+        pause(1_500)
+        shot("u3-installed")
+        arrives(30_000)
+        // The app is closed, and a notification leads back into it.
+        phone.openNotification()
+        val back = see("Forma is updated")
+        shot("u4-notification")
+        back.click()
         see("Version $version", 30_000)
-        shot("u4-updated")
+        shot("u5-updated")
     }
 
     @Test
     fun byItself() {
         phone.executeShellCommand("am force-stop $APP")
         launch()
-        see("Version $version is out", 60_000)
-        shot("u5-ready")
+        see("Update available", 60_000)
+        see(version)
+        shot("u6-ready")
         phone.pressHome()
         // A minute or so after leaving; Android decides when exactly.
         arrives(10 * 60_000)
         launch()
         see("Version $version", 30_000)
-        shot("u6-updated-by-itself")
+        shot("u7-updated-by-itself")
     }
 
     private fun arrives(wait: Long) {

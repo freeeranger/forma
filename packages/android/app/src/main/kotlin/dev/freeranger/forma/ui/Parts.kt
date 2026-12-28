@@ -38,6 +38,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
@@ -143,11 +144,14 @@ private val DOT = PathParser().parsePathString("M76 109A39 39 0 1 1 154 109A39 3
 fun Mark(height: Dp, modifier: Modifier = Modifier) {
     val colors = LocalColors.current
     Canvas(modifier.size(width = height * (168f / 184f), height = height)) {
-        scale(size.height / 184f, pivot = Offset.Zero) {
-            drawPath(F, colors.text)
-            drawPath(DOT, colors.brand)
-        }
+        scale(size.height / 184f, pivot = Offset.Zero) { mark(colors.text, colors.brand) }
     }
+}
+
+/** The mark, 168 by 184. */
+fun DrawScope.mark(f: Color, dot: Color) {
+    drawPath(F, f)
+    drawPath(DOT, dot)
 }
 
 enum class Look {

@@ -2,6 +2,7 @@ package dev.freeranger.forma.updates
 
 import android.app.Activity
 import android.app.Application
+import android.app.NotificationManager
 import android.app.job.JobInfo
 import android.app.job.JobScheduler
 import android.content.ComponentName
@@ -13,6 +14,9 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.security.MessageDigest
 import java.util.Base64
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -50,8 +54,10 @@ class UpdatesTest {
         return """{"version":"$version","page":"$at/tag/$tag","files":[$installer${if (hasApk) ",$app" else ""}]}""".toByteArray()
     }
 
-    private fun ready(version: String = "1.7.0", tag: String = "v1.7.0", later: Boolean = false) =
-        Status.Ready(version, "${Updates.releases}/tag/$tag", later)
+    private fun ready(version: String = "1.7.0", tag: String = "v1.7.0", later: Boolean = false, problem: Problem? = null) =
+        Status.Ready(version, "${Updates.releases}/tag/$tag", later, problem)
+
+    private val installing get() = Status.Installing("1.7.0", "${Updates.releases}/tag/v1.7.0")
 
     @Before fun serve() {
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -124,7 +130,7 @@ class UpdatesTest {
         Updates.check()
         until("found") { Updates.status.value == ready() }
         Updates.update()
-        until("installing") { Updates.status.value == Status.Installing && handedOver }
+        until("installing") { Updates.status.value == installing && handedOver }
         assertTrue("/stored" in asked)
     }
 
@@ -147,8 +153,35 @@ class UpdatesTest {
     @Test fun refusesAnythingTamperedWith() {
         sha512 = "ab".repeat(44)
         Updates.update()
-        until("refused") { Updates.status.value == Status.Failed }
+        until("refused") { Updates.status.value == ready(problem = Problem.Download) }
         assertFalse(handedOver)
+        // It stays on offer, and works once what's there is right.
+        sha512 = right
+        Updates.update()
+        until("installing") { handedOver }
+    }
+
+    @Test fun aLookThatFailsKeepsWhatWasFound() {
+        Updates.check()
+        until("found") { Updates.status.value == ready() }
+        val there = Updates.releases
+        Updates.releases = "http://127.0.0.1:1"
+        val seen = java.util.concurrent.CopyOnWriteArrayList<Status>()
+        val watching = CoroutineScope(Dispatchers.Unconfined).launch { Updates.status.collect(seen::add) }
+        Updates.update()
+        until("given up") { Updates.status.value == ready(problem = Problem.Download).copy(page = "$there/tag/v1.7.0") }
+        // At once, and never as if there were nothing.
+        assertEquals(0, (seen[1] as Status.Downloading).percent)
+        assertTrue(seen.all { it is Status.Newer })
+        watching.cancel()
+    }
+
+    @Test fun toldTwiceOrDuringALookItInstallsOnce() {
+        Updates.check()
+        Updates.update()
+        Updates.update()
+        until("installing") { handedOver }
+        assertEquals(1, asked.count { it == "/stored" })
     }
 
     @Test fun nothingNewerIsUpToDate() {
@@ -175,7 +208,7 @@ class UpdatesTest {
     @Test fun waitsForAHold() {
         Updates.hold.value = true
         Updates.update()
-        until("downloaded") { (Updates.status.value as? Status.Downloading)?.percent == 100 }
+        until("downloaded") { Updates.status.value is Status.Waiting }
         Thread.sleep(200)
         assertFalse(handedOver)
         Updates.hold.value = false
@@ -226,12 +259,46 @@ class UpdatesTest {
 
     @Test fun turnedDownIsOfferedAgain() {
         Updates.update()
-        until("installing") { Updates.status.value == Status.Installing && handedOver }
+        until("installing") { Updates.status.value == installing && handedOver }
         val result = android.content.Intent().putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE_ABORTED)
         // About an older try: no matter.
         InstallResult().onReceive(app as Context, android.content.Intent(result).putExtra(PackageInstaller.EXTRA_SESSION_ID, 999_999))
-        assertEquals(Status.Installing, Updates.status.value)
+        assertEquals(installing, Updates.status.value)
         InstallResult().onReceive(app as Context, result.putExtra(PackageInstaller.EXTRA_SESSION_ID, Installer.current))
         assertEquals(ready(), Updates.status.value)
+    }
+
+    @Test fun saysWhenAndroidWouldntInstallIt() {
+        Updates.update()
+        until("installing") { handedOver }
+        val result = android.content.Intent()
+            .putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE_STORAGE)
+            .putExtra(PackageInstaller.EXTRA_SESSION_ID, Installer.current)
+        InstallResult().onReceive(app as Context, result)
+        assertEquals(ready(problem = Problem.Install), Updates.status.value)
+    }
+
+    private val notifications get() = shadowOf(app.getSystemService(NotificationManager::class.java)).allNotifications
+
+    private fun replaced() = Updated().onReceive(app, android.content.Intent(android.content.Intent.ACTION_MY_PACKAGE_REPLACED))
+
+    @Test fun theUpdateYouAskedForSaysItsDone() {
+        replaced()
+        assertTrue(notifications.isEmpty())
+        Updated.expect(app, Build(installed, "1.7.0", "", "", ""))
+        replaced()
+        val said = notifications.single()
+        assertEquals("Forma is updated", shadowOf(said).contentTitle)
+        assertEquals(app.packageName, shadowOf(said.contentIntent).savedIntent.component?.packageName)
+        // Another one, by itself, later.
+        Updated.seen(app)
+        replaced()
+        assertTrue(notifications.isEmpty())
+    }
+
+    @Test fun oneThatWasntTheOneSaysNothing() {
+        Updated.expect(app, Build(installed + 5, "1.8.0", "", "", ""))
+        replaced()
+        assertTrue(notifications.isEmpty())
     }
 }

@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.util.Log
 import dev.freeranger.forma.BuildConfig
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -69,6 +70,14 @@ object Updates {
     @Volatile
     private var lookedAt = 0L
 
+    /** When it last found out what the newest version is, by the clock. */
+    @Volatile
+    var checkedAt: Long? = null
+        private set
+
+    /** You asked for the update, which is under way. */
+    private val updating = AtomicBoolean()
+
     /** Screens of the app that are up. */
     @Volatile
     private var screens = 0
@@ -120,8 +129,19 @@ object Updates {
 
     /** Downloads and installs the newer version. The app closes when it's replaced. */
     fun update() {
-        // Looks again first: only the newest is kept, and there may be a newer one than was found.
-        scope.launch { alone { look()?.let { install(it, seen = true) } } }
+        if (!updating.compareAndSet(false, true)) return
+        // Said at once: a look that's under way has to end first.
+        found?.let { _status.value = Status.Downloading(it.version, it.page, 0) }
+        scope.launch {
+            one.withLock {
+                try {
+                    // Looks again first: only the newest is kept, and there may be a newer one than was found.
+                    look()?.let { install(it, seen = true) }
+                } finally {
+                    updating.set(false)
+                }
+            }
+        }
     }
 
     /** From the background: only if Android lets it happen without a question, and nobody is looking. */
@@ -134,6 +154,7 @@ object Updates {
     }
 
     private fun opened() {
+        Updated.seen(context)
         // Back from Android's question with the same app still here: it was turned down.
         if (asking) notInstalled()
         if (_mode.value == Mode.Off) return
@@ -155,45 +176,52 @@ object Updates {
     }
 
     private suspend fun look(): Build? {
-        _status.value = Status.Checking
+        // One that's known stays in view.
+        if (found == null) _status.value = Status.Checking
         val newest = try {
             Source.newest(address)
         } catch (e: Exception) {
             coroutineContext.ensureActive()
             Log.w(TAG, "Couldn't look for an update", e)
-            _status.value = found?.let(::ready) ?: Status.Failed
+            _status.value = found?.let { ready(it, Problem.Download.takeIf { updating.get() }) } ?: Status.Failed
             return null
         }
         lookedAt = SystemClock.elapsedRealtime()
-        found = newest?.takeIf { it.code > installed }
-        _status.value = found?.let(::ready) ?: Status.Current
-        return found
+        checkedAt = System.currentTimeMillis()
+        val build = newest?.takeIf { it.code > installed }
+        found = build
+        if (build == null) _status.value = Status.Current else if (!updating.get()) _status.value = ready(build)
+        return build
     }
 
     private suspend fun install(build: Build, seen: Boolean) {
         val folder = File(context.cacheDir, "updates")
         val apk = File(folder, "${build.code}.apk")
         val job = coroutineContext
+        var step = Problem.Download
         try {
             folder.listFiles()?.forEach { it.delete() }
             Source.download(build, apk) {
                 job.ensureActive()
-                _status.value = Status.Downloading(build.version, it)
+                _status.value = Status.Downloading(build.version, build.page, it)
             }
+            if (hold.value) _status.value = Status.Waiting(build.version, build.page)
             hold.first { !it }
             // Opened again meanwhile: next time, then.
             if (!seen && showing) {
-                _status.value = ready(build)
+                if (!updating.get()) _status.value = ready(build)
                 return
             }
-            _status.value = Status.Installing
+            _status.value = Status.Installing(build.version, build.page)
+            step = Problem.Install
+            if (seen) Updated.expect(context, build)
             Installer.install(context, apk)
         } catch (e: CancellationException) {
             _status.value = ready(build)
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Couldn't update", e)
-            _status.value = Status.Failed
+            _status.value = ready(build, step.takeIf { seen })
         } finally {
             apk.delete()
         }
@@ -203,12 +231,19 @@ object Updates {
         asking = true
     }
 
-    internal fun notInstalled() {
+    /** Without a [problem] it was turned down, or has to wait. */
+    internal fun notInstalled(problem: Problem? = null) {
         asking = false
-        _status.value = found?.let(::ready) ?: Status.Failed
+        _status.value = found?.let { ready(it, problem) } ?: Status.Failed
     }
 
-    private fun ready(build: Build) = Status.Ready(build.version, build.page, later = goesByItself())
+    private fun ready(build: Build, problem: Problem? = null) = Status.Ready(build.version, build.page, later = goesByItself(), problem)
+
+    /** Whether Android lets the app install anything: without that, its question leads to a page of the settings first. */
+    val allowed get() = context.packageManager.canRequestPackageInstalls()
+
+    /** Whether Android asks before each install. */
+    val asks get() = on && !Installer.silent(context)
 
     /** Whether it can and may install once the app is left. */
     private fun goesByItself() = _mode.value == Mode.Auto && Installer.silent(context)
@@ -222,9 +257,14 @@ object Updates {
             lookedAt = 0
             screens = 0
             asking = false
+            updating.set(false)
             Installer.current = 0
             _status.value = Status.Idle
         }
+    }
+
+    internal fun showForTest(status: Status) {
+        _status.value = status
     }
 
     private object Screens : Application.ActivityLifecycleCallbacks {

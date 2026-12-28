@@ -9,4 +9,7 @@
     <string name="nothing_opens">Nothing on this phone opens that</string>
     <string name="channel_done">AI replies</string>
     <string name="channel_working">While the AI works</string>
+    <string name="channel_updates">Updates</string>
+    <string name="updated">Forma is updated</string>
+    <string name="updated_open">Version %s. Tap to open it again.</string>
 </resources>

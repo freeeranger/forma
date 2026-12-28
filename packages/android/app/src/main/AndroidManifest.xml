@@ -100,6 +100,13 @@
         <receiver
             android:name=".updates.InstallResult"
             android:exported="false" />
+        <receiver
+            android:name=".updates.Updated"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- The pages opened here are nobody else's business. -->
         <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />

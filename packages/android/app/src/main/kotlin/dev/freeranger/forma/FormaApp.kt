@@ -28,6 +28,11 @@ class FormaApp : Application(), CameraXConfig.Provider {
                 NotificationChannel(WORKING, getString(R.string.channel_working), NotificationManager.IMPORTANCE_LOW).apply {
                     setShowBadge(false)
                 },
+                // Shown over what's on the screen, but without a sound.
+                NotificationChannel(UPDATES, getString(R.string.channel_updates), NotificationManager.IMPORTANCE_HIGH).apply {
+                    setSound(null, null)
+                    setShowBadge(false)
+                },
             ),
         )
     }
@@ -42,5 +47,6 @@ class FormaApp : Application(), CameraXConfig.Provider {
     companion object {
         const val REPLIES = "replies"
         const val WORKING = "working"
+        const val UPDATES = "updates"
     }
 }

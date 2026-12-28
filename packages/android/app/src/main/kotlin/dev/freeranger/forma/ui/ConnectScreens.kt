@@ -56,7 +56,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import dev.freeranger.forma.Server
@@ -224,15 +223,6 @@ fun CodeScreen(server: Server, attempt: Attempt, onBack: () -> Unit, onCode: (St
     }
 }
 
-/** The version, or what there is to say about a newer one: here too, as Settings needs a server. */
-@Composable
-fun Foot(version: String, news: String?, onUpdate: (() -> Unit)?) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(news ?: "Version $version", Modifier.weight(1f), Type.small, LocalColors.current.muted, if (news == null) TextAlign.Center else TextAlign.Start)
-        if (onUpdate != null) Button("Update", onUpdate, Modifier.padding(start = 12.dp), Look.Outline, height = 40.dp)
-    }
-}
-
 /** The servers this phone knows, and connecting to another. */
 @Composable
 fun ServersScreen(
@@ -371,6 +361,17 @@ fun OutdatedScreen() = Page {
 @Composable
 fun ConfirmServer(address: String, onConfirm: () -> Unit, onCancel: () -> Unit) =
     Ask("Connect to this server?", address, "Connect", onConfirm, onCancel, Look.Primary)
+
+/** Android has the app ask for this before it can update itself. */
+@Composable
+fun AllowUpdates(onConfirm: () -> Unit, onCancel: () -> Unit) = Ask(
+    "Let Forma install updates",
+    "Android asks for this once. On the next page, turn on the switch for Forma. Then come back: the update goes on by itself.",
+    "Continue",
+    onConfirm,
+    onCancel,
+    Look.Primary,
+)
 
 @Composable
 private fun Ask(title: String, text: String, confirm: String, onConfirm: () -> Unit, onCancel: () -> Unit, look: Look = Look.Danger) = Dialog(onCancel) {

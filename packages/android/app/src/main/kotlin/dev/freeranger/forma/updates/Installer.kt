@@ -80,7 +80,8 @@ class InstallResult : BroadcastReceiver() {
                     Updates.notInstalled()
                 }
             }
-            else -> Updates.notInstalled()
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Updates.notInstalled()
+            else -> Updates.notInstalled(Problem.Install)
         }
     }
 }

@@ -15,15 +15,34 @@ enum class Mode {
 /** Which builds it follows: the releases, or main's of each night. */
 enum class Channel { Stable, Nightly }
 
+/** What an update didn't get past. */
+enum class Problem { Download, Install }
+
 /** What the updater is doing. */
 sealed interface Status {
     data object Idle : Status
     data object Checking : Status
     data object Current : Status
 
-    /** [later] when it'll be installed by itself once the app is left. */
-    data class Ready(val version: String, val page: String, val later: Boolean = false) : Status
-    data class Downloading(val version: String, val percent: Int) : Status
-    data object Installing : Status
+    /** Couldn't find out whether there's a newer version. */
     data object Failed : Status
+
+    /** There's a newer version: [page] is what's new in it. */
+    sealed interface Newer : Status {
+        val version: String
+        val page: String
+    }
+
+    /** [later] when it'll be installed by itself once the app is left; [problem] when it was tried just now. */
+    data class Ready(
+        override val version: String,
+        override val page: String,
+        val later: Boolean = false,
+        val problem: Problem? = null,
+    ) : Newer
+    data class Downloading(override val version: String, override val page: String, val percent: Int) : Newer
+
+    /** Downloaded, but the app is doing something that mustn't be cut off ([Updates.hold]). */
+    data class Waiting(override val version: String, override val page: String) : Newer
+    data class Installing(override val version: String, override val page: String) : Newer
 }

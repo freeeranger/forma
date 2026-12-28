@@ -14,6 +14,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -64,6 +65,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewFeature
 import dev.freeranger.forma.ui.AddScreen
+import dev.freeranger.forma.ui.AllowUpdates
 import dev.freeranger.forma.ui.Attempt
 import dev.freeranger.forma.ui.CodeScreen
 import dev.freeranger.forma.ui.ConfirmServer
@@ -127,6 +129,9 @@ class MainActivity : ComponentActivity(), EditorEvents {
     /** A link from another app asks to connect to a server: you're asked first. */
     private var offered by mutableStateOf<Target?>(null)
     private var updates by mutableStateOf<JSONObject?>(null)
+
+    /** You want the update, which Android hasn't allowed the app yet: you're told what's coming first. */
+    private var allowing by mutableStateOf(false)
 
     private var safe = Insets.NONE
 
@@ -299,6 +304,7 @@ class MainActivity : ComponentActivity(), EditorEvents {
         offered?.let { target ->
             ConfirmServer(target.origins.first().substringAfter("://"), { offered = null; connect(target) }, { offered = null })
         }
+        if (allowing) AllowUpdates({ allowing = false; allow() }, { allowing = false })
     }
 
     @Composable
@@ -306,7 +312,7 @@ class MainActivity : ComponentActivity(), EditorEvents {
         val busy = connecting != null
         val on = editor?.server
         val failed = trouble
-        val foot = @Composable { Foot(BuildConfig.VERSION_NAME, updateNews(), if (updates?.optString("phase") in listOf("available", "ready")) AppUpdates::install else null) }
+        val foot = @Composable { Foot(BuildConfig.VERSION_NAME, AppUpdates.now.collectAsStateWithLifecycle().value, ::update) }
         val help = if (tailscale) null else Help(if (Tailscale.installed(this)) "Open Tailscale" else "Get Tailscale") { launch(Tailscale.open(this)) }
         val attempt = Attempt(busy, problem, help.takeIf { waiting != null })
         when (at) {
@@ -334,17 +340,6 @@ class MainActivity : ComponentActivity(), EditorEvents {
                 CodeScreen(server, attempt, { go(start) }) { connect(Target(listOf(server.url), it)) }
             }
             Screen.Scan -> ScanScreen(problem, busy, { go(start) }, { go(start) }, ::scanned)
-        }
-    }
-
-    private fun updateNews(): String? {
-        val status = updates ?: return null
-        val version = status.optJSONObject("update")?.optString("version") ?: return null
-        return when (status.optString("phase")) {
-            "available", "ready" -> "Version $version is out"
-            "downloading" -> "Downloading $version… ${(status.optDouble("progress", 0.0) * 100).toInt()}%"
-            "installing" -> "Installing $version…"
-            else -> null
         }
     }
 
@@ -821,7 +816,7 @@ class MainActivity : ComponentActivity(), EditorEvents {
                 answer.value()
             }
             "installUpdate" -> {
-                AppUpdates.install()
+                update()
                 answer.value()
             }
             else -> answer.error("This version of the app doesn't know “$type”.")
@@ -841,6 +836,22 @@ class MainActivity : ComponentActivity(), EditorEvents {
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(this, R.string.nothing_opens, Toast.LENGTH_LONG).show()
         }
+    }
+
+    // ---------- The app's own updates ----------
+
+    private fun update() {
+        if (AppUpdates.allowed) AppUpdates.install() else allowing = true
+    }
+
+    /** Back from the settings: with the switch on, the update goes on by itself. */
+    private val allowed = registerForActivityResult(StartActivityForResult()) { if (AppUpdates.allowed) AppUpdates.install() }
+
+    private fun allow() = try {
+        allowed.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:$packageName".toUri()))
+    } catch (_: ActivityNotFoundException) {
+        // Android's own question finds the way there, then.
+        AppUpdates.install()
     }
 
     // ---------- Things the page asks the phone for ----------
