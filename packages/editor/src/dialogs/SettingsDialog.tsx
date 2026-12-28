@@ -1122,10 +1122,7 @@ function UpdatesPage() {
       >
         {action}
       </Row>
-      <Row
-        title="Channel"
-        description={`${app ? "Nightly gets the latest changes early." : "Nightly is built every night from the latest changes."} Expect rough edges.`}
-      >
+      <Row title="Channel" description="Nightly is built every night from the latest changes. Expect rough edges.">
         <Segmented
           label="Channel"
           value={s.prefs.channel}

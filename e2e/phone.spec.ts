@@ -331,7 +331,7 @@ async function inApp(ctx: BrowserContext) {
       current: "1.2.0",
       prefs: { channel: "nightly", mode: "auto" },
       phase: "available",
-      update: { version: "1.3.0", channel: "nightly", commit: null, date: null, page: null },
+      update: { version: "1.3.0", channel: "nightly", page: "https://example.com/new" },
       progress: null,
       checkedAt: Date.now(),
       error: null,
@@ -399,6 +399,7 @@ test("a personal server in the Android app", async ({ browser, out }) => {
     await page.screenshot({ path: join(out, "settings.png") });
     await pages.getByRole("button", { name: "Updates" }).tap();
     await expect.soft(page.getByText("1.3.0 is available")).toBeVisible();
+    await expect.soft(page.getByRole("link", { name: "What's new" })).toHaveAttribute("href", "https://example.com/new");
     await page.getByRole("button", { name: "Update", exact: true }).tap();
     check((await sent("installUpdate")).length === 1, "an update is installed from Settings");
     await page.getByRole("radio", { name: "Stable" }).tap();
