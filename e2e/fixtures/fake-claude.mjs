@@ -194,6 +194,16 @@ if (prompt.includes("RUN-COMMAND")) {
   finish(`Command ${allowed ? "allowed" : "denied"}.`);
 }
 
+// More than fits on a line, in every way a reply can have it.
+if (prompt.includes("LONG-LINES")) {
+  for (const n of ["first", "second", "third"])
+    await call("draw", { html: `<div data-name="The ${n} of the frames with a long name" style="width: 200px; height: 100px"></div>`, look: false });
+  await client.close();
+  const word = "a-word-that-goes-on/".repeat(12);
+  const cells = "| a column with words ".repeat(8);
+  finish(`Long: \`${word}\` and https://example.com/${word}\n\n${cells}|\n${"|---".repeat(8)}|\n${cells}|\n\n\`\`\`css\n${word}\n\`\`\``);
+}
+
 const warned = (text) => /Outside the selection/.test(text);
 
 const scoped = /\[Scope:[^\]]*\]\n#(\w+) "/.exec(prompt);

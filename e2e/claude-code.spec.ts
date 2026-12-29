@@ -416,6 +416,22 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
       await soon(() => /padding: 24px/.test(frames(a.design)), "the selected layer changed (saved)");
     });
 
+    await test.step("nothing in a reply makes the chat scroll sideways", async () => {
+      const list = chat.locator(".chat-list");
+      await chat.getByLabel("Message").fill("LONG-LINES");
+      await chat.getByLabel("Message").press("Enter");
+      await soon(async () => /^Long:/m.test((await lastReply().innerText()) ?? ""), "a reply with long lines is there");
+      await soon(async () => (await chat.getByRole("button", { name: "Stop" }).count()) === 0, "…whole");
+      const line = lastReply().getByRole("button", { name: /steps/ });
+      await line.waitFor();
+      const over = () => list.evaluate((el) => el.scrollWidth - el.clientWidth);
+      check((await over()) === 0, `the steps in one line, a table, code and an address stay in it (${await over()})`);
+      await line.click();
+      await page.waitForTimeout(400);
+      check((await over()) === 0, "…as do the steps one by one");
+      await page.screenshot({ path: join(out, "claude-code-long.png") });
+    });
+
     await test.step("access: the design only, or Claude Code's own tools too", async () => {
       // Each reply runs until it's done: no turn limit is passed, whatever the access.
       const ask = async (text: string) => {

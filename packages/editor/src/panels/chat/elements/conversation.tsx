@@ -66,9 +66,10 @@ export function Conversation({
     >
       <StickToBottom.Content
         // `chat-list`: a test hook. Focusable, so the transcript scrolls from the keyboard. `relative`: words for screen
-        // readers in a line that's cut off stay in here too, and don't make what's around this scroll sideways.
+        // readers stay in here too, and don't make what's around this scroll. It never scrolls sideways itself: what's
+        // too wide (code, a table) does so on its own.
         scrollClassName={cn(
-          "chat-list relative h-full overflow-y-auto outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          "chat-list relative h-full overflow-x-hidden overflow-y-auto outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
           className,
         )}
         className="flex min-h-full flex-col gap-5 px-3.5 pt-4 pb-6 phone:pt-2 phone:pb-3"

@@ -203,7 +203,9 @@ export function ToolGroup({ tools, live }: { tools: ToolPart[]; live: boolean })
             </span>
           </>
         ) : (
-          <span className="truncate" title={headline(tools)}>
+          // `relative`: the words for screen readers at its end are cut off with it. Else they'd stand where the whole
+          // line would end, and the chat could be scrolled there.
+          <span className="relative truncate" title={headline(tools)}>
             {headline(tools)}
             <span className="sr-only"> ({tools.length} steps)</span>
             {failed > 0 && <span className="text-foreground">, {failed} failed</span>}
