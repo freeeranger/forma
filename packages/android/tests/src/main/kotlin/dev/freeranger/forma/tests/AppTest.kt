@@ -384,6 +384,13 @@ class AppTest : OnPhone() {
     /** From the designs and back to them. */
     private fun theme(name: String) {
         tap("Settings")
+        // As in the chat: a page that slid in can be there without Android knowing what's on it.
+        repeat(3) {
+            if (runCatching { see(APPEARANCE, 8_000) }.isFailure) {
+                phone.pressBack()
+                tap("Settings")
+            }
+        }
         tap(APPEARANCE)
         tap(name)
         pause(1_200)

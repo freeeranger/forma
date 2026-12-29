@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog as Base } from "@base-ui/react/dialog";
 import { X } from "@/ui/icons";
+import { app } from "@/lib/app";
 import { onBack } from "@/lib/back";
 import { BACKDROP, slideAway, surface, UNDER } from "@/lib/leaving";
 import { isPhone, usePhoneLayout } from "@/lib/phone";
@@ -46,6 +47,26 @@ const FROM_BOTTOM =
 /** On a phone the whole screen is another place: it comes in from the right, and goes back there. */
 const FROM_RIGHT =
   "phone:duration-300 phone:ease-[cubic-bezier(0.22,1,0.36,1)] phone:data-open:fade-in-100 phone:data-open:zoom-in-100 phone:data-open:slide-in-from-right";
+
+/**
+ * Android's web view often tells TalkBack nothing about a screen that slid in, until its layout changes. So it changes
+ * by a pixel for a moment: when the slide ends, and twice more in case that was too early.
+ */
+function readOut(box: HTMLElement) {
+  let timers: number[] = [];
+  const nudge = () => {
+    box.style.paddingRight = "1px";
+    requestAnimationFrame(() => requestAnimationFrame(() => box.style.removeProperty("padding-right")));
+  };
+  const arrived = (e: AnimationEvent) => {
+    if (e.target === box) timers = [0, 400, 1200].map((ms) => window.setTimeout(nudge, ms));
+  };
+  box.addEventListener("animationend", arrived);
+  return () => {
+    box.removeEventListener("animationend", arrived);
+    timers.forEach(clearTimeout);
+  };
+}
 
 const POPUP = {
   default: "top-1/2 left-1/2 w-[min(480px,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] -translate-1/2 rounded-xl shadow-overlay",
@@ -176,6 +197,8 @@ export function Dialog({
       if (leaves.current) slideAway(shown, behind);
     };
   }, [low, shown]);
+
+  useEffect(() => (app && full && shown ? readOut(shown) : undefined), [full, shown]);
 
   const bare = variant === "palette" || variant === "fullscreen" || variant === "pages" || variant === "compact";
   const closeButton = (
