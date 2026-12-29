@@ -123,12 +123,29 @@ function Row({ entry }: { entry: MenuItem }) {
   );
 }
 
-/** A submenu on a phone: its items come under it, in the same sheet. Open already if one of them is the choice. */
+/**
+ * A submenu on a phone: its items come under it, in the same sheet. Open already if one of them is the choice and its
+ * own row doesn't say which.
+ */
 function Unfolds({ entry, items }: { entry: MenuItem; items: MenuEntry[] }) {
-  const [open, setOpen] = useState(() => items.some((e) => isItem(e) && e.checked));
+  const [open, setOpen] = useState(() => !entry.hint && items.some((e) => isItem(e) && e.checked));
+  const tapped = useRef(false);
+  const all = useRef<HTMLDivElement>(null);
+  // At the end of the sheet they'd unfold below it, out of sight: the list goes up with them.
+  useEffect(() => {
+    if (!open || !tapped.current || !all.current) return;
+    const el = all.current;
+    const grows = new ResizeObserver(() => void el.scrollIntoView({ block: "nearest" }));
+    grows.observe(el);
+    return () => grows.disconnect();
+  }, [open]);
+  const toggle = () => {
+    tapped.current = true;
+    setOpen(!open);
+  };
   return (
-    <>
-      <M.Item className={MENU_ITEM} disabled={entry.disabled} closeOnClick={false} aria-expanded={open} onClick={() => setOpen(!open)}>
+    <div ref={all} role="presentation" className="scroll-my-2">
+      <M.Item className={MENU_ITEM} disabled={entry.disabled} closeOnClick={false} aria-expanded={open} onClick={toggle}>
         <Row entry={entry} />
       </M.Item>
       {open && (
@@ -136,12 +153,12 @@ function Unfolds({ entry, items }: { entry: MenuItem; items: MenuEntry[] }) {
           className="grid grid-rows-[1fr] transition-[grid-template-rows,opacity] duration-200 ease-out starting:grid-rows-[0fr] starting:opacity-0 motion-reduce:transition-none"
           role="presentation"
         >
-          <div className="min-h-0 overflow-hidden" role="presentation">
+          <div className="min-h-0 overflow-hidden pl-4" role="presentation">
             <Entries items={items} />
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }
 

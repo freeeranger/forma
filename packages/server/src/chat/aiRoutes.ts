@@ -5,6 +5,7 @@
  *   GET  /claude-code/update[?fresh=1]          whether a newer Claude Code is out, and an update under way (ClaudeUpdate)
  *   POST /claude-code/update                    starts updating it
  */
+import type { ModelList, ModelOption } from "@forma/core";
 import type { Request, RequestHandler, Response, Router } from "express";
 import { PROVIDERS, type Provider, type SettingsStore } from "../settings";
 import { claudeUpdate, startClaudeUpdate } from "./claudeUpdate";
@@ -27,10 +28,9 @@ export function mountAi(
     const url = typeof req.query.url === "string" ? req.query.url.trim().replace(/\/+$/, "") : "";
     const localUrl = provider === "local" && /^https?:\/\/./.test(url) ? url : undefined;
     const { models, error } = await modelLists(opts.settings(req, res)).get(provider, { fresh: req.query.fresh === "1", localUrl });
-    res.json({
-      models: models.map(({ id, name, about, exact, older, needsUpdate }) => ({ id, name, about, exact, older, needsUpdate })),
-      error,
-    });
+    // What a request to a model may have is only for the server.
+    const options = models.map(({ adaptive, fallbacks, maxTokens, ...option }): ModelOption => option);
+    res.json({ models: options, error } satisfies ModelList);
   });
   if (!opts.own) return;
   router.get(`${base}/claude-code/update`, guard, async (req, res) => void res.json(await claudeUpdate(req.query.fresh === "1")));

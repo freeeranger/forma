@@ -21,6 +21,7 @@ import {
   providerInfo,
   onTeamServer,
   providersFor,
+  thinkingOf,
   useAiSettings,
   type Access,
   type Settings,
@@ -123,7 +124,7 @@ export function SettingsDialog() {
       id: "ai",
       label: "AI chat",
       icon: Sparkle,
-      keywords: "model provider claude code api key anthropic openai gpt openrouter local ollama lm studio",
+      keywords: "model thinking effort reasoning provider claude code api key anthropic openai gpt openrouter local ollama lm studio",
     },
     ...(personal
       ? [
@@ -694,6 +695,7 @@ function AiPage({ s, save }: { s: Settings; save: Save }) {
   const kept = !!s.ai.keys[provider];
   // Why there's no list goes with what it's about: the key, or the server's address.
   const trouble = !list?.models.length && list?.error;
+  const thinking = thinkingOf(s, provider);
   return (
     <Section>
       <Row title="Provider" htmlFor="settings-provider" pick>
@@ -756,6 +758,22 @@ function AiPage({ s, save }: { s: Settings; save: Save }) {
             provider={provider}
             value={model}
             onChange={(m) => void save({ ai: { models: { [provider]: m } } })}
+          />
+        </Row>
+      )}
+      {thinking && (
+        <Row title="Thinking" htmlFor="settings-thinking" pick description="Higher takes longer and uses more tokens.">
+          <Picker
+            id="settings-thinking"
+            label="Thinking"
+            value={thinking.name}
+            items={() =>
+              thinking.levels.map((l) => ({
+                label: l.name,
+                checked: l.id === thinking.now,
+                run: () => void save({ ai: { efforts: { [provider]: l.id } } }),
+              }))
+            }
           />
         </Row>
       )}

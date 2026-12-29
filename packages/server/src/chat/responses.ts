@@ -4,6 +4,7 @@
  * request has the whole conversation in it: what the model made goes back exactly as it came, its thinking (which
  * only OpenAI can read) included.
  */
+import { type Effort, effortOf } from "@forma/core";
 import type { ToolOutput } from "../tools";
 import type { TurnInput } from "./agent";
 import { post, ProviderError, runCall, sse, steerText } from "./shared";
@@ -65,8 +66,9 @@ export async function responsesTurn(t: TurnInput): Promise<string> {
     strict: false,
   }));
 
-  let summaries = true;
-  const ask = () =>
+  const effort = effortOf(t.known, t.effort);
+  let reasoning: { summary?: "auto"; effort?: Effort } | undefined = { summary: "auto", ...(effort ? { effort } : {}) };
+  const ask = (): Promise<ReadableStream<Uint8Array>> =>
     post(OPENAI_URL, "/responses", t, {
       model: t.model,
       stream: true,
@@ -74,18 +76,18 @@ export async function responsesTurn(t: TurnInput): Promise<string> {
       instructions: t.system,
       input: history,
       tools,
-      ...(summaries ? { reasoning: { summary: "auto" } } : {}),
+      reasoning,
+    }).catch((e) => {
+      // Not every account may see summaries, and not every model thinks: the reply matters more.
+      const refused = e instanceof ProviderError && (e.status === 400 || e.status === 403) && /reasoning/i.test(e.message);
+      if (!reasoning || !refused) throw e;
+      reasoning = reasoning.summary && effort ? { effort } : undefined;
+      return ask();
     });
 
   // No step limit: the turn runs until the model is done, or the person stops it.
   for (;;) {
-    const body = await ask().catch((e) => {
-      // Not every account may see summaries, and not every model thinks: the reply matters more.
-      const refused = e instanceof ProviderError && (e.status === 400 || e.status === 403) && /reasoning/i.test(e.message);
-      if (!summaries || !refused) throw e;
-      summaries = false;
-      return ask();
-    });
+    const body = await ask();
 
     let text = "";
     let ended = false;

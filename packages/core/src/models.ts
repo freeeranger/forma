@@ -1,5 +1,9 @@
 /** The models the built-in chat can use, as their provider lists them, and how the Claude Code behind some of them is doing. */
 
+/** How hard a model thinks before it answers, least first. */
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORTS)[number];
+
 export type ModelOption = {
   /**
    * What's saved, and what the provider gets: an exact id, or Claude Code's own name for the newest of a family
@@ -16,7 +20,15 @@ export type ModelOption = {
   older?: boolean;
   /** Too new for the Claude Code that's installed. */
   needsUpdate?: boolean;
+  /** How hard it can be told to think; missing when there's no choice. */
+  efforts?: Effort[];
+  /** …and how hard it thinks when nothing is chosen, where that's known. */
+  effort?: Effort;
 };
+
+/** How hard a model is to think: as chosen, if it can. One we know nothing about gets what was chosen. */
+export const effortOf = (model: ModelOption | undefined, chosen: Effort | undefined): Effort | undefined =>
+  !model || (chosen && model.efforts?.includes(chosen)) ? chosen : model.effort;
 
 /** `error`: why this is the last list the provider gave (or none), and not a new one. */
 export type ModelList = { models: ModelOption[]; error?: string };

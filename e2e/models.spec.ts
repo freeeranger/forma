@@ -69,6 +69,7 @@ test("Claude Code: its models, and updating it", async ({ page, out }) => {
             "Haiku 9",
             "Opus 9.5 Needs an update",
             "More models",
+            "Thinking Default",
             "Providers and keys…",
           ]),
         "the menu has the newest of each family, one that needs an update, and the older ones apart",
@@ -82,6 +83,39 @@ test("Claude Code: its models, and updating it", async ({ page, out }) => {
       await page.getByRole("menuitemcheckbox", { name: "Opus 9", exact: true }).click();
       await shows("Opus 9");
       check(savedIn(server).models["claude-code"] === "claude-opus-9", "an older version is saved as exactly that one");
+    });
+
+    await test.step("how hard it thinks", async () => {
+      const chat = page.locator(".chat-panel");
+      const think = async (level: string) => {
+        await button.click();
+        await page.getByRole("menuitem", { name: /^Thinking/ }).hover();
+        await page.getByRole("menuitemcheckbox", { name: level, exact: true }).click();
+      };
+      const told = async (effort: string, what: string) => {
+        await chat.getByLabel("Message").fill("SHOW-ARGS");
+        await chat.getByLabel("Message").press("Enter");
+        await eventually(() => chat.getByText(`effort=${effort}`).isVisible(), what, 20_000);
+      };
+      await told("none", "it's up to Claude Code until something is chosen");
+      await button.click();
+      await page.getByRole("menuitem", { name: /^Thinking/ }).hover();
+      await page.getByRole("menuitemcheckbox", { name: "Extra high" }).waitFor();
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: join(out, "models-thinking.png") });
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await think("Low");
+      await eventually(() => savedIn(server).efforts["claude-code"] === "low", "the chosen level is saved");
+      await told("low", "…and Claude Code is told");
+      await think("Default");
+      await eventually(() => !savedIn(server).efforts["claude-code"], "“Default” leaves it to Claude Code again");
+      await button.click();
+      await page.getByRole("menuitemcheckbox", { name: "Haiku 9" }).click();
+      await shows("Haiku 9");
+      await button.click();
+      check(!(await menu(page)).some((m) => m.startsWith("Thinking")), "a model that can't be told has no choice");
+      await page.keyboard.press("Escape");
     });
 
     const dialog = await openSettings(page);
@@ -148,7 +182,8 @@ test("Claude Code: its models, and updating it", async ({ page, out }) => {
 });
 
 test("the models of Anthropic, OpenAI and OpenRouter", async ({ page, out }) => {
-  const capabilities = { thinking: { types: { adaptive: { supported: true } } }, effort: { high: { supported: true } } };
+  const capabilities = { thinking: { types: { adaptive: { supported: true } } }, effort: {} as Record<string, object> };
+  for (const e of ["low", "medium", "high", "xhigh", "max"]) capabilities.effort[e] = { supported: true };
   const claude = (id: string, display_name: string, line: string) => ({
     type: "model",
     id,
@@ -174,7 +209,11 @@ test("the models of Anthropic, OpenAI and OpenRouter", async ({ page, out }) => 
     ],
   };
   /** What OpenAI's model answers: it draws a frame, and says so once it has seen it. */
-  const asked: { model: string; input: { type?: string; output?: { type: string; image_url?: string }[] }[] }[] = [];
+  const asked: {
+    model: string;
+    reasoning?: { effort?: string };
+    input: { type?: string; output?: { type: string; image_url?: string }[] }[];
+  }[] = [];
   const reply = (res: ServerResponse, body: string) => {
     asked.push(JSON.parse(body));
     const seen = asked.at(-1)!.input.some((i) => i.type === "function_call_output");
@@ -232,6 +271,13 @@ test("the models of Anthropic, OpenAI and OpenRouter", async ({ page, out }) => 
       check((await menu(page)).join("|") === "Opus 9.1|Sonnet 9.1|More models|Custom…", "Anthropic's own list, the older ones apart");
       await page.getByRole("menuitemcheckbox", { name: "Sonnet 9.1" }).click();
       await eventually(() => savedIn(server).models.anthropic === "claude-sonnet-9-1", "a model that's paid for is saved exactly");
+      const thinking = dialog.locator("#settings-thinking");
+      check((await thinking.textContent())?.trim() === "High", "how hard it thinks is under it");
+      await thinking.click();
+      check((await menu(page)).join("|") === "Low|Medium|High|Extra high|Max", "…with every level the model has");
+      await page.getByRole("menuitemcheckbox", { name: "Max" }).click();
+      await eventually(() => savedIn(server).efforts.anthropic === "max", "another one is saved");
+      await dialog.screenshot({ path: join(out, "models-settings-thinking.png") });
     });
 
     await test.step("OpenAI: the ones that can design", async () => {
@@ -271,11 +317,21 @@ test("the models of Anthropic, OpenAI and OpenRouter", async ({ page, out }) => 
 
     await test.step("OpenAI's model draws, and sees what it drew", async () => {
       await page.getByRole("menuitemcheckbox", { name: "GPT-6.2 Sol" }).click();
+      await page.locator(".chat-model-btn", { hasText: "GPT-6.2 Sol" }).click();
+      check((await menu(page)).includes("Thinking Medium"), "it thinks as OpenAI's do by themselves");
+      await page.getByRole("menuitem", { name: /^Thinking/ }).hover();
+      await page.getByRole("menuitemcheckbox", { name: "Low" }).click();
+      await eventually(() => savedIn(server).efforts.openai === "low", "until less is chosen");
+      check(savedIn(server).efforts.anthropic === "max", "…for OpenAI's only");
       const chat = page.locator(".chat-panel");
       await chat.getByLabel("Message").fill("A card that says hello");
       await chat.getByLabel("Message").press("Enter");
       await eventually(() => chat.getByText("The card is there.").isVisible(), "the reply is in the chat", 30_000);
       check(asked.length === 2 && asked[0].model === "gpt-6.2-sol", "the chosen model was asked, and again with the result");
+      check(
+        asked.every((a) => a.reasoning?.effort === "low"),
+        "…to think as little as chosen",
+      );
       const result = asked[1].input.find((i) => i.type === "function_call_output");
       check(!!result?.output?.some((o) => o.image_url?.startsWith("data:image/png;base64,")), "the result has a picture of the frame");
       check((await page.locator(".layer-row", { hasText: "Hello" }).count()) > 0, "the frame is in the design");

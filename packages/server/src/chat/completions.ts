@@ -4,6 +4,7 @@
  * server-sent events. OpenAI itself has a newer one (responses.ts).
  */
 import type { ToolOutput } from "../tools";
+import { effortOf } from "@forma/core";
 import type { TurnInput } from "./agent";
 import { post, runCall, sse, steerText } from "./shared";
 
@@ -43,6 +44,9 @@ export async function completionsTurn(t: TurnInput, opts: { images: boolean }): 
     function: { name: tool.name, description: tool.description, parameters: tool.schema },
   }));
 
+  // Only OpenRouter says which models can be told.
+  const effort = t.known && effortOf(t.known, t.effort);
+
   // No step limit: the turn runs until the model is done, or the person stops it.
   for (let step = 0; ; step++) {
     const body = await post(t.baseUrl!, "/chat/completions", t, {
@@ -50,6 +54,7 @@ export async function completionsTurn(t: TurnInput, opts: { images: boolean }): 
       stream: true,
       messages: [{ role: "system", content: t.system }, ...history],
       tools,
+      ...(effort ? { reasoning: { effort } } : {}),
     });
 
     let text = "";

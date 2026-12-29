@@ -4,6 +4,7 @@
  * assistant message is appended to the history exactly as returned.
  */
 import Anthropic from "@anthropic-ai/sdk";
+import { type Effort, effortOf } from "@forma/core";
 import type { ToolOutput } from "../tools";
 import type { TurnInput } from "./agent";
 import type { KnownModel } from "./models";
@@ -21,11 +22,12 @@ export const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 const ADAPTIVE = /^claude-(fable|mythos|opus|sonnet|haiku)-5|^claude-opus-4-[678]|^claude-sonnet-4-6/;
 const FALLBACKS = /^claude-(fable-5-[12]|opus-5(-[56])?|sonnet-5-[56])$/;
 
-export function modelParams(model: string, known?: KnownModel): Partial<Params> & { max_tokens: number } {
+export function modelParams(model: string, known?: KnownModel, chosen?: Effort): Partial<Params> & { max_tokens: number } {
   const p: Partial<Params> & { max_tokens: number } = { max_tokens: Math.min(64000, known?.maxTokens ?? 64000) };
   const adaptive = known?.adaptive ?? ADAPTIVE.test(model);
   if (adaptive) p.thinking = { type: "adaptive", display: "summarized" };
-  if (known?.effort ?? adaptive) p.output_config = { effort: "high" };
+  const effort = known ? effortOf(known, chosen) : adaptive ? (chosen ?? "high") : undefined;
+  if (effort) p.output_config = { effort };
   if (known?.fallbacks ?? FALLBACKS.test(model)) {
     p.betas = [FALLBACK_BETA];
     p.fallbacks = "default";
@@ -81,7 +83,7 @@ export async function anthropicTurn(t: TurnInput): Promise<string> {
         tools,
         messages: history,
         cache_control: { type: "ephemeral" },
-        ...modelParams(t.model, t.known),
+        ...modelParams(t.model, t.known, t.effort),
       },
       { signal: t.signal },
     );

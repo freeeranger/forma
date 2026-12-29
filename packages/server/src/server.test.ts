@@ -1,6 +1,6 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as Y from "yjs";
@@ -117,6 +117,17 @@ test("settings: keys are stored privately and never returned", async () => {
   await s.update({ ai: { keys: { openai: "" } } });
   assert.equal(s.view().ai.keys.openai, false);
   await assert.rejects(s.update({ ai: { localUrl: "file:///x" } }), /http/);
+});
+
+test("settings: how hard a model thinks, per provider, also in a file from before there was a choice", async () => {
+  const file = join(tmp(), "settings.json");
+  writeFileSync(file, JSON.stringify({ ai: { provider: "openai", models: { openai: "gpt-x" } } }));
+  const s = new SettingsStore(file);
+  assert.deepEqual(s.view().ai.efforts, {});
+  await s.update({ ai: { efforts: { openai: "low", anthropic: "max" } } });
+  assert.deepEqual(new SettingsStore(file).get().ai.efforts, { openai: "low", anthropic: "max" });
+  assert.deepEqual((await s.update({ ai: { efforts: { openai: "" } } })).ai.efforts, { anthropic: "max" });
+  await assert.rejects(s.update({ ai: { efforts: { openai: "lots" as "low" } } }), /Unknown level of thinking "lots"/);
 });
 
 test("net: private ranges, including IPv4-mapped IPv6 in hex", async () => {

@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
-import type { ModelList, ModelOption } from "@forma/core";
+import { EFFORTS, type ModelOption } from "@forma/core";
 import type { Provider, Settings, SettingsStore } from "../settings";
 import { FALLBACK_BETA } from "./anthropic";
 import { claudeCodeStatus } from "./claudeCode";
@@ -20,10 +20,14 @@ import { OPENROUTER_URL } from "./completions";
 import { OPENAI_URL } from "./responses";
 
 /** A model, with what a request to it may have (Anthropic says). */
-export type KnownModel = ModelOption & { adaptive?: boolean; effort?: boolean; fallbacks?: boolean; maxTokens?: number };
+export type KnownModel = ModelOption & { adaptive?: boolean; fallbacks?: boolean; maxTokens?: number };
+type Thinking = Pick<ModelOption, "efforts" | "effort">;
 
 /** `for`: what the list was asked with (a version, a key), so another one asks again. */
 type Kept = { for: string; at: number; models: KnownModel[] };
+/** What's kept of a model. With another number, what an earlier Forma kept is asked for again. */
+const FORMAT = 2;
+type KeptLists = { format: number } & Partial<Record<Provider, Kept>>;
 type Source = { for: string; ask: () => Promise<KnownModel[]> };
 
 const FRESH_MS = 6 * 3600_000;
@@ -50,12 +54,17 @@ export function anthropicModels(list: AnthropicModel[]): KnownModel[] {
   const newest = active
     .filter((m) => m.line && active.find((x) => x.line === m.line) === m)
     .sort((a, b) => place(a.line!) - place(b.line!));
+  const thinking = (m: AnthropicModel): Thinking => {
+    const efforts = EFFORTS.filter((e) => m.capabilities?.effort[e]?.supported);
+    // Design is worth some thought.
+    return efforts.length ? { efforts, effort: efforts.includes("high") ? "high" : efforts.at(-1) } : {};
+  };
   const option = (m: AnthropicModel, older: boolean): KnownModel => ({
     id: m.id,
     name: m.display_name.replace(/^Claude /, ""),
     ...(older ? { older } : {}),
     adaptive: !!m.capabilities?.thinking.types.adaptive.supported,
-    effort: !!m.capabilities?.effort.high.supported,
+    ...thinking(m),
     fallbacks: !!m.allowed_fallback_models?.length,
     ...(m.max_tokens ? { maxTokens: m.max_tokens } : {}),
   });
@@ -89,6 +98,11 @@ export function openaiModels(ids: string[]): KnownModel[] {
     const label = GPT_SIZES.includes(line) ? line : line[0].toUpperCase() + line.slice(1);
     return [{ id, line, version: Number(major) + Number(minor ?? 0) / 100, name: label ? `${name} ${label}` : name }];
   });
+  // Its list doesn't say. Some older ones don't think unless they're told to, so they all are.
+  const thinking = (version: number): Thinking => ({
+    efforts: EFFORTS.slice(0, version >= 5.06 ? 5 : version >= 5.02 ? 4 : 3),
+    effort: "medium",
+  });
   const place = (line: string) => (GPT_LINES.includes(line) ? GPT_LINES.indexOf(line) : GPT_LINES.length);
   all.sort((a, b) => b.version - a.version || place(a.line) - place(b.line));
   const lines = all.filter((m) => !GPT_SIZES.includes(m.line));
@@ -96,8 +110,8 @@ export function openaiModels(ids: string[]): KnownModel[] {
     .filter((m, _, among) => among.find((x) => x.line === m.line) === m)
     .sort((a, b) => place(a.line) - place(b.line));
   return [
-    ...newest.map(({ id, name }) => ({ id, name })),
-    ...all.filter((m) => !newest.includes(m)).map(({ id, name }) => ({ id, name, older: true })),
+    ...newest.map(({ id, name, version }) => ({ id, name, ...thinking(version) })),
+    ...all.filter((m) => !newest.includes(m)).map(({ id, name, version }) => ({ id, name, older: true, ...thinking(version) })),
   ];
 }
 
@@ -113,12 +127,24 @@ async function getList<T extends { id: string }>(base: string, key?: string): Pr
   return Array.isArray(data) ? data.filter((m): m is T => typeof m?.id === "string" && m.id.length <= 200) : [];
 }
 
+type RouterModel = {
+  id: string;
+  name?: string;
+  supported_parameters?: string[];
+  reasoning?: { supported_efforts?: string[] | null; default_effort?: string; default_enabled?: boolean } | null;
+};
+
 async function askOpenRouter(): Promise<KnownModel[]> {
-  const list = await getList<{ id: string; name?: string; supported_parameters?: string[] }>(OPENROUTER_URL);
+  const list = await getList<RouterModel>(OPENROUTER_URL);
+  const thinking = ({ reasoning: r }: RouterModel): Thinking => {
+    const efforts = EFFORTS.filter((e) => r?.supported_efforts?.includes(e));
+    const effort = r?.default_enabled === false ? undefined : efforts.find((e) => e === r?.default_effort);
+    return efforts.length ? { efforts, ...(effort ? { effort } : {}) } : {};
+  };
   // The chat works through tools. A ":batch" model answers hours later.
   return list
     .filter((m) => m.supported_parameters?.includes("tools") && !m.id.endsWith(":batch"))
-    .map((m) => ({ id: m.id, name: m.name ?? m.id }));
+    .map((m) => ({ id: m.id, name: m.name ?? m.id, ...thinking(m) }));
 }
 
 const askLocal = async (url: string, key?: string): Promise<KnownModel[]> =>
@@ -136,8 +162,7 @@ async function sourceOf(provider: Provider, { ai }: Settings, localUrl = ai.loca
     case "anthropic":
       return key ? { for: mark(key), ask: () => askAnthropic(key) } : null;
     case "openai":
-      // "lines": a list kept by an earlier Forma has only the models it could use.
-      return key ? { for: mark(`lines ${key}`), ask: async () => openaiModels((await getList(OPENAI_URL, key)).map((m) => m.id)) } : null;
+      return key ? { for: mark(key), ask: async () => openaiModels((await getList(OPENAI_URL, key)).map((m) => m.id)) } : null;
     case "openrouter":
       return { for: "", ask: askOpenRouter };
     case "local":
@@ -157,7 +182,7 @@ function explain(provider: Provider, e: unknown, localUrl: string): string {
 // ---------- keeping ----------
 
 export class ModelLists {
-  private kept: Promise<Partial<Record<Provider, Kept>>> | null = null;
+  private kept: Promise<KeptLists> | null = null;
   private asking = new Map<string, Promise<KnownModel[]>>();
   private readonly file: string;
 
@@ -167,11 +192,9 @@ export class ModelLists {
 
   private load() {
     this.kept ??= readFile(this.file, "utf8")
-      .then(
-        (s) => JSON.parse(s) as Partial<Record<Provider, Kept>>,
-        () => ({}),
-      )
-      .catch(() => ({}));
+      .then((s) => JSON.parse(s) as KeptLists)
+      .catch(() => null)
+      .then((lists) => (lists?.format === FORMAT ? lists : { format: FORMAT }));
     return this.kept;
   }
 
@@ -200,7 +223,7 @@ export class ModelLists {
   async get(
     provider: Provider,
     { fresh = false, localUrl }: { fresh?: boolean; localUrl?: string } = {},
-  ): Promise<ModelList & { models: KnownModel[] }> {
+  ): Promise<{ models: KnownModel[]; error?: string }> {
     const settings = this.settings.get();
     const names = provider === "claude-code" ? CLAUDE_NAMES : [];
     const source = await sourceOf(provider, settings, localUrl);

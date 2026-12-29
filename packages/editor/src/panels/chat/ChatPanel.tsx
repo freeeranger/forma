@@ -2,6 +2,7 @@
 import { use, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUp,
+  Brain,
   ChevronDown,
   CircleAlert,
   Clock,
@@ -39,8 +40,10 @@ import {
   modelOf,
   onTeamServer,
   providersFor,
+  thinkingOf,
   useAiSettings,
   type Settings as AiSettings,
+  type SettingsPatch,
 } from "./settings";
 import { modelItems } from "./ModelPicker";
 import { SetupCard } from "./SetupCard";
@@ -274,15 +277,31 @@ function ModelMenu({ settings, team }: { settings: AiSettings; team: boolean }) 
   const name = currentLabel(settings);
   const openSettings = () => useEditor.getState().set({ dialog: "settings", settingsSection: "ai" });
 
+  const save = (ai: SettingsPatch["ai"]) =>
+    void useAiSettings
+      .getState()
+      .save({ ai })
+      .catch((e: Error) => useEditor.getState().notify(e.message));
+
+  /** How hard the model in use thinks, if it can be told. */
+  const thinking = (): MenuEntry[] => {
+    const t = isReady(settings, team) && thinkingOf(settings);
+    if (!t) return [];
+    const submenu = t.levels.map((l) => ({
+      label: l.name,
+      checked: l.id === t.now,
+      run: () => save({ efforts: { [current]: l.id } }),
+    }));
+    return [{ label: "Thinking", icon: Brain, hint: t.name, submenu }];
+  };
+
   const items = (): MenuEntry[] => [
     ...providersFor(team)
       .filter((p) => isReady(settings, team, p.id))
       .flatMap((p): MenuEntry[] => {
-        const { save, loadModels } = useAiSettings.getState();
         // For the next time it opens: the server looks for new ones now and then.
-        void loadModels(p.id);
-        const pick = (m: string) =>
-          void save({ ai: { provider: p.id, models: { [p.id]: m } } }).catch((e: Error) => useEditor.getState().notify(e.message));
+        void useAiSettings.getState().loadModels(p.id);
+        const pick = (m: string) => save({ provider: p.id, models: { [p.id]: m } });
         const saved = modelOf(settings, p.id);
         // One of hundreds is picked in Settings; here it's the one in use.
         if (!p.lists)
@@ -293,6 +312,7 @@ function ModelMenu({ settings, team }: { settings: AiSettings; team: boolean }) 
         return [{ heading: p.short }, ...modelItems(p.id, saved, pick, { inUse: p.id === current, onUpdate: openSettings })];
       }),
     "separator",
+    ...thinking(),
     { label: "Providers and keys…", icon: Settings, run: openSettings },
   ];
 

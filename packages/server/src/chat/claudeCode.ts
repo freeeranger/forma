@@ -24,6 +24,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { IncomingMessage } from "node:http";
+import type { Effort } from "@forma/core";
 import { PERMISSION_TOOL } from "../mcp";
 import { type Access, configDir } from "../settings";
 import type { ToolContext } from "../tools";
@@ -164,6 +165,8 @@ type StreamLine = {
 export type ClaudeCodeTurn = {
   /** "" lets Claude Code pick its default model. */
   model: string;
+  /** How hard it thinks; as Claude Code is set up by itself, when missing. */
+  effort?: Effort;
   access: Access;
   /** The design's folder: with full access Claude Code works in the folder it's in. */
   designDir: string;
@@ -288,6 +291,8 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
     // No --max-turns: a reply runs until it's done, or the person stops it.
   ];
   if (t.model) args.push("--model", t.model);
+  // One the model doesn't have, it takes for the next lower.
+  if (t.effort) args.push("--effort", t.effort);
   if (t.sessionId) args.push("--resume", t.sessionId);
 
   try {

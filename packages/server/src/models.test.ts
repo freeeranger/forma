@@ -6,6 +6,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Effort } from "@forma/core";
 
 const dir = mkdtempSync(join(tmpdir(), "forma-models-"));
 const state = join(dir, "claude.json");
@@ -49,12 +50,13 @@ test("Claude Code's models: its own names first, older ones apart, what's too ne
   setState({});
   const { models, error } = await new ModelLists(settings()).get("claude-code");
   assert.equal(error, undefined);
+  const efforts = ["low", "medium", "high", "xhigh", "max"];
   assert.deepEqual(models, [
-    { id: "", name: "Default", exact: "claude-opus-9-1" },
-    { id: "opus", name: "Opus 9.1", about: "For complex work", exact: "claude-opus-9-1" },
-    { id: "sonnet", name: "Sonnet 9.1", about: "For simpler tasks", exact: "claude-sonnet-9-1" },
+    { id: "", name: "Default", exact: "claude-opus-9-1", efforts },
+    { id: "opus", name: "Opus 9.1", about: "For complex work", exact: "claude-opus-9-1", efforts },
+    { id: "sonnet", name: "Sonnet 9.1", about: "For simpler tasks", exact: "claude-sonnet-9-1", efforts: efforts.slice(0, 3) },
     { id: "haiku", name: "Haiku 9", about: "For quick answers", exact: "claude-haiku-9" },
-    { id: "claude-opus-9", name: "Opus 9", about: "For complex work", older: true },
+    { id: "claude-opus-9", name: "Opus 9", about: "For complex work", older: true, efforts },
     { id: "claude-opus-9-5", name: "Opus 9.5", needsUpdate: true },
   ]);
   // What isn't a model, or isn't for this plan, isn't offered.
@@ -68,7 +70,7 @@ test("Anthropic's models: the newest of each family, then the others, with what 
   const model = (
     id: string,
     line: string | null,
-    more: { lifecycle?: string; adaptive?: boolean; fallbacks?: string[]; max?: number } = {},
+    more: { lifecycle?: string; adaptive?: boolean; efforts?: string[]; fallbacks?: string[]; max?: number } = {},
   ) =>
     ({
       id,
@@ -78,7 +80,9 @@ test("Anthropic's models: the newest of each family, then the others, with what 
       max_tokens: more.max ?? 128_000,
       capabilities: {
         thinking: { types: { adaptive: { supported: more.adaptive ?? true } } },
-        effort: { high: { supported: more.adaptive ?? true } },
+        effort: Object.fromEntries(
+          ["low", "medium", "high", "xhigh", "max"].map((e) => [e, { supported: more.efforts?.includes(e) ?? more.adaptive ?? true }]),
+        ),
       },
       allowed_fallback_models: more.fallbacks ?? null,
     }) as unknown as Parameters<typeof anthropicModels>[0][number];
@@ -86,7 +90,7 @@ test("Anthropic's models: the newest of each family, then the others, with what 
     model("sonnet-9", "sonnet"),
     model("opus-9", "opus", { fallbacks: ["opus-8"] }),
     model("poem-1", "poem"),
-    model("opus-8", "opus"),
+    model("opus-8", "opus", { efforts: ["low", "medium"] }),
     model("haiku-8", "haiku", { adaptive: false, max: 32_000 }),
     model("opus-7", "opus", { lifecycle: "deprecated" }),
     model("odd-1", null),
@@ -102,16 +106,23 @@ test("Anthropic's models: the newest of each family, then the others, with what 
       ["odd-1", "odd-1", true],
     ],
   );
-  const of = (id: string) =>
+  const of = (id: string, effort?: Effort) =>
     modelParams(
       id,
       models.find((m) => m.id === id),
+      effort,
     );
   assert.deepEqual([of("opus-9").thinking?.type, of("opus-9").fallbacks, of("opus-9").max_tokens], ["adaptive", "default", 64_000]);
-  assert.deepEqual(of("haiku-8"), { max_tokens: 32_000 });
+  assert.deepEqual(of("haiku-8", "low"), { max_tokens: 32_000 });
+  // How hard it thinks: as chosen, if the model can; otherwise as it does by itself.
+  const thinks = (id: string, effort?: Effort) => of(id, effort).output_config?.effort;
+  assert.deepEqual([thinks("opus-9"), thinks("opus-9", "low"), thinks("opus-9", "max")], ["high", "low", "max"]);
+  assert.deepEqual([thinks("opus-8"), thinks("opus-8", "low"), thinks("opus-8", "max")], ["medium", "low", "medium"]);
   // Without the list, by name.
   assert.equal(modelParams("claude-opus-5-6").fallbacks, "default");
-  assert.equal(modelParams("claude-haiku-4-5").thinking, undefined);
+  assert.equal(modelParams("claude-opus-5-6").output_config?.effort, "high");
+  assert.equal(modelParams("claude-opus-5-6", undefined, "low").output_config?.effort, "low");
+  assert.deepEqual(modelParams("claude-haiku-4-5", undefined, "low"), { max_tokens: 64_000 });
 });
 
 test("OpenAI's models: the newest of each line, then the older ones, without what's for something else", () => {
@@ -154,6 +165,19 @@ test("OpenAI's models: the newest of each line, then the older ones, without wha
     "gpt-5.4-mini: GPT-5.4 mini",
     "gpt-5.4: GPT-5.4 (older)",
   ]);
+  // Its list doesn't say how hard they can think.
+  const levels = openaiModels(["gpt-6-luna", "gpt-5.6-sol", "gpt-5.5", "gpt-5.2", "gpt-5.1"]).map((m) => [
+    m.id,
+    m.efforts?.at(-1),
+    m.effort,
+  ]);
+  assert.deepEqual(levels, [
+    ["gpt-5.6-sol", "max", "medium"],
+    ["gpt-6-luna", "max", "medium"],
+    ["gpt-5.5", "xhigh", "medium"],
+    ["gpt-5.2", "xhigh", "medium"],
+    ["gpt-5.1", "high", "medium"],
+  ]);
 });
 
 test("a list is kept, asked for again with another key, and stays when the provider can't be reached", async () => {
@@ -178,25 +202,47 @@ test("a list is kept, asked for again with another key, and stays when the provi
   assert.equal(refused.error, "OpenAI doesn't accept this API key.");
   await store.update({ ai: { keys: { openai: "good" } } });
   answer = (_req, res) => void res.destroy();
-  assert.deepEqual(await lists.get("openai", { fresh: true }), {
-    models: [{ id: "gpt-6.2-sol", name: "GPT-6.2 Sol" }],
-    error: "Couldn't get the list of models from OpenAI.",
-  });
+  const unreachable = await lists.get("openai", { fresh: true });
+  assert.deepEqual(ids(unreachable), ["gpt-6.2-sol"]);
+  assert.equal(unreachable.error, "Couldn't get the list of models from OpenAI.");
+});
+
+test("a list an earlier Forma kept is asked for again", async () => {
+  const store = settings();
+  await store.update({ ai: { keys: { openai: "good" } } });
+  const file = join(store.file, "../models.json");
+  answer = (_req, res) => json(res, { data: [{ id: "gpt-6.2-sol" }] });
+  await new ModelLists(store).get("openai");
+  const { format, ...lists } = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(typeof format, "number");
+  writeFileSync(file, JSON.stringify({ openai: { ...lists.openai, models: [{ id: "gpt-5.5", name: "GPT-5.5" }] } }));
+  assert.deepEqual(ids(await new ModelLists(store).get("openai")), ["gpt-6.2-sol"]);
 });
 
 test("OpenRouter's models with tools, and the ones of a server on this machine", async () => {
+  const thinks = (id: string, reasoning: object) => ({ id, name: id, supported_parameters: ["tools"], reasoning });
   answer = (req, res) =>
     json(res, {
       data: req.url!.startsWith("/openrouter")
         ? [
             { id: "a/one", name: "A: One", supported_parameters: ["tools"] },
+            thinks("a/thinks", { supported_efforts: ["high", "low", "minimal"], default_effort: "high", default_enabled: true }),
+            thinks("a/told", { supported_efforts: ["high", "low"], default_effort: "high", default_enabled: false }),
+            thinks("a/always", { supported_efforts: null }),
             { id: "a/one:batch", name: "A: One (batch)", supported_parameters: ["tools"] },
             { id: "b/draws", name: "B: Draws", supported_parameters: [] },
           ]
         : [{ id: "qwen3:32b" }, { id: "nomic-embed-text" }],
     });
   const lists = new ModelLists(settings());
-  assert.deepEqual(await lists.get("openrouter"), { models: [{ id: "a/one", name: "A: One" }] });
+  assert.deepEqual(await lists.get("openrouter"), {
+    models: [
+      { id: "a/one", name: "A: One" },
+      { id: "a/thinks", name: "a/thinks", efforts: ["low", "high"], effort: "high" },
+      { id: "a/told", name: "a/told", efforts: ["low", "high"] },
+      { id: "a/always", name: "a/always" },
+    ],
+  });
   assert.deepEqual(ids(await lists.get("local", { localUrl: `${base}/v1` })), ["qwen3:32b"]);
   const nothing = await lists.get("local", { localUrl: "http://127.0.0.1:9/v1" });
   assert.deepEqual(nothing, { models: [], error: "Nothing answers at http://127.0.0.1:9/v1." });

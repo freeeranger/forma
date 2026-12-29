@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { type Effort, EFFORTS } from "@forma/core";
 
 /** "claude-code" runs the person's own Claude Code CLI (not on a team's server; it has no key here). */
 export const PROVIDERS = ["anthropic", "openai", "openrouter", "local", "claude-code"] as const;
@@ -28,6 +29,8 @@ export type Settings = {
     provider: Provider;
     /** Model per provider, so switching back and forth keeps each choice. */
     models: Partial<Record<Provider, string>>;
+    /** How hard each provider's model thinks, where it isn't the model's own default. */
+    efforts: Partial<Record<Provider, Effort>>;
     keys: Partial<Record<Provider, string>>;
     /** OpenAI-compatible endpoint for local models (Ollama, LM Studio, llama.cpp…). */
     localUrl: string;
@@ -43,6 +46,7 @@ export type PublicSettings = {
   ai: {
     provider: Provider;
     models: Partial<Record<Provider, string>>;
+    efforts: Partial<Record<Provider, Effort>>;
     keys: Partial<Record<Provider, boolean>>;
     localUrl: string;
     access: Access;
@@ -55,6 +59,8 @@ export type SettingsPatch = {
   ai?: {
     provider?: Provider;
     models?: Partial<Record<Provider, string>>;
+    /** "" goes back to the model's default. */
+    efforts?: Partial<Record<Provider, Effort | "">>;
     /** A key, or "" to remove it. */
     keys?: Partial<Record<Provider, string>>;
     localUrl?: string;
@@ -66,7 +72,9 @@ export type SettingsPatch = {
 
 export const DEFAULT_LOCAL_URL = "http://localhost:11434/v1";
 
-const defaults = (): Settings => ({ ai: { provider: "anthropic", models: {}, keys: {}, localUrl: DEFAULT_LOCAL_URL, access: "design" } });
+const defaults = (): Settings => ({
+  ai: { provider: "anthropic", models: {}, efforts: {}, keys: {}, localUrl: DEFAULT_LOCAL_URL, access: "design" },
+});
 
 export function configDir(): string {
   if (process.env.FORMA_CONFIG_DIR) return process.env.FORMA_CONFIG_DIR;
@@ -99,7 +107,7 @@ export class SettingsStore {
     const keys: Partial<Record<Provider, boolean>> = {};
     for (const p of PROVIDERS) keys[p] = !!ai.keys[p];
     return {
-      ai: { provider: ai.provider, models: ai.models, keys, localUrl: ai.localUrl, access: ai.access },
+      ai: { provider: ai.provider, models: ai.models, efforts: ai.efforts, keys, localUrl: ai.localUrl, access: ai.access },
       figmaToken: !!figmaToken,
       name,
     };
@@ -113,6 +121,12 @@ export class SettingsStore {
     }
     for (const [p, m] of Object.entries(patch.ai?.models ?? {})) {
       if (PROVIDERS.includes(p as Provider) && typeof m === "string") ai.models[p as Provider] = m.trim().slice(0, 200);
+    }
+    for (const [p, e] of Object.entries(patch.ai?.efforts ?? {})) {
+      if (!PROVIDERS.includes(p as Provider)) continue;
+      if (!e) delete ai.efforts[p as Provider];
+      else if (EFFORTS.includes(e)) ai.efforts[p as Provider] = e;
+      else throw new Error(`Unknown level of thinking "${e}".`);
     }
     for (const [p, k] of Object.entries(patch.ai?.keys ?? {})) {
       if (!PROVIDERS.includes(p as Provider) || p === "claude-code" || typeof k !== "string") continue;

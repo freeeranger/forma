@@ -80,13 +80,14 @@ if (/^\{"type":"control_request"/.test(prompt)) {
   const current = state.version !== "9.9.9";
   const newest = current ? ["claude-opus-9-5", "Opus 9.5"] : ["claude-opus-9-1", "Opus 9.1"];
   const model = (value, resolvedModel, displayName, description, more = {}) => ({ value, resolvedModel, displayName, description, ...more });
+  const thinks = (n = 5) => ({ supportsEffort: true, supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"].slice(0, n) });
   const models = [
-    model("default", newest[0], "Default (recommended)", `${newest[1]} · For complex work`),
-    model("opus", ...newest, "For complex work"),
-    model("sonnet", "claude-sonnet-9-1", "Sonnet 9.1", "For simpler tasks"),
+    model("default", newest[0], "Default (recommended)", `${newest[1]} · For complex work`, thinks()),
+    model("opus", ...newest, "For complex work", thinks()),
+    model("sonnet", "claude-sonnet-9-1", "Sonnet 9.1", "For simpler tasks", thinks(3)),
     model("haiku", "claude-haiku-9", "Haiku 9", "For quick answers"),
-    ...(current ? [model("claude-opus-9-1", "claude-opus-9-1", "Opus 9.1", "For complex work", { overflow: true })] : []),
-    model("claude-opus-9", "claude-opus-9", "Opus 9", "For complex work", { overflow: true }),
+    ...(current ? [model("claude-opus-9-1", "claude-opus-9-1", "Opus 9.1", "For complex work", { overflow: true, ...thinks() })] : []),
+    model("claude-opus-9", "claude-opus-9", "Opus 9", "For complex work", { overflow: true, ...thinks() }),
   ];
   const tooNew = model("claude-opus-9-5", "claude-opus-9-5", "Opus 9.5", "Not supported in this version of Claude Code", { disabled: true });
   const answer = (line) => {
@@ -165,7 +166,8 @@ if (prompt.includes("SHOW-ARGS")) {
   const tools = args.includes("--tools") ? `"${flag("--tools")}"` : "all";
   finish(
     `mode=${flag("--permission-mode") ?? "none"} ask=${flag("--permission-prompt-tool") ?? "none"} strict=${args.includes("--strict-mcp-config")} ` +
-      `tools=${tools} skip=${args.includes("--dangerously-skip-permissions")} turns=${flag("--max-turns") ?? "unlimited"} cwd=${process.cwd()}`,
+      `tools=${tools} skip=${args.includes("--dangerously-skip-permissions")} turns=${flag("--max-turns") ?? "unlimited"} ` +
+      `effort=${flag("--effort") ?? "none"} cwd=${process.cwd()}`,
   );
 }
 

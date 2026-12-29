@@ -6,7 +6,7 @@
  */
 import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import type { ModelOption } from "@forma/core";
+import { EFFORTS, type ModelOption } from "@forma/core";
 import { claudeCommand } from "./claudeBin";
 import { childEnv, designOnlyDir } from "./claudeCode";
 
@@ -31,9 +31,12 @@ export function claudeModels(raw: unknown): ModelOption[] {
     const value = text(m?.value);
     if (!value || out.some((o) => o.id === value)) continue;
     const about = text(m.description);
+    const levels = Array.isArray(m.supportedEffortLevels) ? (m.supportedEffortLevels as unknown[]) : [];
+    const efforts = EFFORTS.filter((e) => levels.includes(e));
+    const thinks = efforts.length ? { efforts } : {};
     const exact = text(m.resolvedModel);
     if (value === "default") {
-      out.unshift({ id: "", name: "Default", ...(exact ? { exact } : {}) });
+      out.unshift({ id: "", name: "Default", ...(exact ? { exact } : {}), ...thinks });
       continue;
     }
     // Turned off because it's too new for this version; for another reason (the plan) it's of no use here.
@@ -45,7 +48,7 @@ export function claudeModels(raw: unknown): ModelOption[] {
       ...(about && !needsUpdate ? { about } : {}),
       ...(exact && exact !== value ? { exact } : {}),
       ...(m.overflow === true ? { older: true } : {}),
-      ...(needsUpdate ? { needsUpdate } : {}),
+      ...(needsUpdate ? { needsUpdate } : thinks),
     });
   }
   return out;

@@ -9,7 +9,7 @@
  * the agent undo stack.
  */
 import { z } from "zod";
-import { AGENT_GUIDE, getNode, layerName, listPages } from "@forma/core";
+import { AGENT_GUIDE, type Effort, getNode, layerName, listPages } from "@forma/core";
 import type { AgentOrigin } from "../agent";
 import type { Provider, Settings } from "../settings";
 import { allTools, callTool, type ToolContext, type ToolOutput } from "../tools";
@@ -45,6 +45,8 @@ export type TurnInput = {
   model: string;
   /** What the provider says about it, when it has. */
   known?: KnownModel;
+  /** How hard the person wants it to think (the model may not have it: core's effortOf). */
+  effort?: Effort;
   /** Where the Chat Completions API is (OpenRouter's, or the person's own server). */
   baseUrl?: string;
   system: string;
@@ -154,7 +156,10 @@ export async function runTurn(opts: TurnOptions): Promise<string> {
   const { settings, emit, steering, origin, model: state } = opts;
   const provider = settings.ai.provider;
   const chosen = settings.ai.models[provider];
-  const known = provider in DEFAULT_MODELS ? await opts.lists?.find(provider, chosen) : undefined;
+  const effort = settings.ai.efforts[provider];
+  // OpenRouter's list is long, and only says what a model may be told.
+  const asks = provider in DEFAULT_MODELS || (provider === "openrouter" && !!effort);
+  const known = asks ? await opts.lists?.find(provider, chosen) : undefined;
   const model = chosen || known?.id || DEFAULT_MODELS[provider] || "";
   const apiKey = settings.ai.keys[provider] ?? (provider === "local" ? "local" : "");
   // A local model or Claude Code means "a program on this machine": fine on your own. On a team's server the
@@ -199,6 +204,7 @@ export async function runTurn(opts: TurnOptions): Promise<string> {
       // Claude Code keeps the conversation itself; we keep its session id.
       const { sessionId, stop } = await claudeCodeTurn({
         model,
+        effort,
         access,
         designDir: ws.dir,
         sessionId: state.history[0] as string | undefined,
@@ -219,6 +225,7 @@ export async function runTurn(opts: TurnOptions): Promise<string> {
       apiKey,
       model,
       known,
+      effort,
       baseUrl: provider === "openrouter" ? OPENROUTER_URL : settings.ai.localUrl,
       system: SYSTEM_PROMPT,
       tools: chatTools(),

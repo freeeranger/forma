@@ -3,7 +3,7 @@
  * chat panel and the Settings dialog so a save in one shows in the other.
  * Keys stay on the server; the editor only learns which providers have one.
  */
-import type { ClaudeUpdate, ModelList, ModelOption } from "@forma/core";
+import { type ClaudeUpdate, type Effort, effortOf, type ModelList, type ModelOption } from "@forma/core";
 import { create } from "zustand";
 import { api } from "../../lib/api";
 
@@ -16,6 +16,8 @@ export type Settings = {
   ai: {
     provider: Provider;
     models: Partial<Record<Provider, string>>;
+    /** How hard each provider's model thinks, where it isn't the model's own default. */
+    efforts: Partial<Record<Provider, Effort>>;
     keys: Partial<Record<Provider, boolean>>;
     localUrl: string;
     access: Access;
@@ -27,6 +29,8 @@ export type SettingsPatch = {
   ai?: {
     provider?: Provider;
     models?: Partial<Record<Provider, string>>;
+    /** "" goes back to the model's default. */
+    efforts?: Partial<Record<Provider, Effort | "">>;
     keys?: Partial<Record<Provider, string>>;
     localUrl?: string;
     access?: Access;
@@ -101,6 +105,23 @@ export const modelsOf = (p: Provider): ModelOption[] => useAiSettings.getState()
 /** The model the server will use: the saved one, else the first of the provider's ("" = Claude Code picks, or it isn't known yet). */
 export const modelOf = (s: Settings, p: Provider = s.ai.provider) =>
   s.ai.models[p] || (p !== "claude-code" && providerInfo(p).lists ? (modelsOf(p)[0]?.id ?? "") : "");
+
+const EFFORT_NAMES: Record<Effort, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+
+/**
+ * How hard the model in use can think, and which of these it does now; null when it can't be told. `id` "": its own
+ * default, where the provider doesn't say what that is.
+ */
+export function thinkingOf(s: Settings, p: Provider = s.ai.provider) {
+  const model = optionOf(modelOf(s, p), p);
+  if (!model?.efforts) return null;
+  const now = effortOf(model, s.ai.efforts[p]) ?? "";
+  const levels = [
+    ...(model.effort ? [] : [{ id: "" as const, name: "Default" }]),
+    ...model.efforts.map((id) => ({ id, name: EFFORT_NAMES[id] })),
+  ];
+  return { levels, now, name: levels.find((l) => l.id === now)!.name };
+}
 
 /** Claude Code is usable: installed and signed in (in its own way; we only ask it). */
 export const claudeCodeReady = (st: ClaudeCodeStatus | null) => !!st?.installed && !!st.loggedIn;

@@ -313,6 +313,32 @@ test("the editor on a phone", async ({ call, server, browser, out }) => {
     check((await ask.innerText()) === "Ask for a change", "with nothing written it asks for something");
   });
 
+  await test.step("how hard the AI thinks, in the menu of its models", async () => {
+    const full = page.viewportSize()!;
+    // A small phone: the levels start below its edge.
+    await page.setViewportSize({ ...full, height: 560 });
+    await page.locator(".ask-field").tap();
+    await page.locator(".chat-model-btn").waitFor();
+    await page.waitForTimeout(600);
+    await page.locator(".chat-model-btn").tap();
+    await page.getByRole("menuitem", { name: /^Thinking/ }).tap();
+    const last = page.getByRole("menuitemcheckbox", { name: "Max", exact: true });
+    await eventually(async () => {
+      const box = await last.boundingBox();
+      return !!box && box.y + box.height <= 560;
+    }, "what unfolds at the end of a long menu comes into view");
+    await shot("chat-thinking");
+    await last.tap();
+    await page.locator(".chat-model-btn").tap();
+    const now = page.getByRole("menuitem", { name: /^Thinking/ });
+    await eventually(async () => /Max/.test(await now.innerText()), "the menu says which it is");
+    await page.keyboard.press("Escape");
+    await eventually(async () => (await page.locator('[role^="menuitem"]').count()) === 0, "the menu closes");
+    await page.setViewportSize(full);
+    await page.getByRole("button", { name: "Close chat" }).tap();
+    await page.locator(".ask-bar").waitFor();
+  });
+
   await test.step("held sideways, the sheet is a column", async () => {
     // The design up under the top bar, out of the middle.
     const bottom = async () => {

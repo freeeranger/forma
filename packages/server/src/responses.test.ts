@@ -240,6 +240,29 @@ test("an account without summaries gets its reply without them", async () => {
   );
 });
 
+test("it thinks as hard as chosen, if the model can, and as it does by itself otherwise", async () => {
+  const known: Turn["known"] = { id: "gpt-9-sol", name: "GPT-9 Sol", efforts: ["low", "medium", "high"], effort: "medium" };
+  const reasoning = async (more: Partial<Turn>, ...first: Answer[]) => {
+    asked.length = 0;
+    answers = [...first, [...message("m", "final_answer", "Done."), completed]];
+    await responsesTurn(turn(more).input);
+    return asked.map((r) => r.reasoning);
+  };
+  assert.deepEqual(await reasoning({ known, effort: "low" }), [{ summary: "auto", effort: "low" }]);
+  assert.deepEqual(await reasoning({ known }), [{ summary: "auto", effort: "medium" }]);
+  assert.deepEqual(await reasoning({ known, effort: "max" }), [{ summary: "auto", effort: "medium" }]);
+  assert.deepEqual(await reasoning({ effort: "max" }), [{ summary: "auto", effort: "max" }], "a model it knows nothing about");
+
+  const noSummaries = { status: 400, message: "Your organization must be verified to generate reasoning summaries." };
+  const noThinking = { status: 400, message: "Unsupported parameter: 'reasoning.effort' is not supported with this model." };
+  assert.deepEqual(await reasoning({ known, effort: "low" }, noSummaries), [{ summary: "auto", effort: "low" }, { effort: "low" }]);
+  assert.deepEqual(await reasoning({ known }, noThinking, noThinking), [
+    { summary: "auto", effort: "medium" },
+    { effort: "medium" },
+    undefined,
+  ]);
+});
+
 test("a refused request, a failure on the way and a lost connection say why", async () => {
   const fails = async (answer: Answer, expected: object) => {
     answers = [answer];
@@ -317,7 +340,14 @@ test("a conversation from before the Responses API starts over, and says so", as
       { role: "tool", tool_call_id: "c1", content: "Drew it" },
     ];
     const model = { provider: "openai" as const, model: "gpt-5.2", history: old as unknown[] };
-    const ai = { provider: "openai", keys: { openai: "sk-test" }, models: { openai: "gpt-5.2" }, localUrl: "", access: "design" };
+    const ai = {
+      provider: "openai",
+      keys: { openai: "sk-test" },
+      models: { openai: "gpt-5.2" },
+      efforts: {},
+      localUrl: "",
+      access: "design",
+    };
     const say = () =>
       runTurn({
         model,
