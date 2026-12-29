@@ -10,17 +10,24 @@ import { withView } from "./view";
 const MAX_SIDE = 2400;
 let browserPromise: Promise<Browser> | null = null;
 
-/** The shared headless Chromium (started on first use). */
+/** The shared headless Chromium: started on first use, and again when it's gone (it crashed, or the system needed its memory). */
 export async function getBrowser(): Promise<Browser> {
   browserPromise ??= import("playwright").then(({ chromium }) => chromium.launch());
+  const starting = browserPromise;
+  const over = () => {
+    if (browserPromise === starting) browserPromise = null;
+  };
   try {
-    return await browserPromise;
+    const browser = await starting;
+    if (browser.isConnected()) return browser;
   } catch (e) {
-    browserPromise = null;
+    over();
     throw new Error(
       `Couldn't start headless Chromium for rendering. Run "npx playwright install chromium" once, then try again.\n${(e as Error).message.split("\n")[0]}`,
     );
   }
+  over();
+  return getBrowser();
 }
 
 export type AssetReader = (name: string) => Promise<Buffer | null>;

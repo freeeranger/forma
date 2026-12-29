@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { addFrameCss, attrsOf, childrenOf, createFrame, getNode, parsePath, readVector, setText, styleOf } from "@forma/core";
 import { AgentOrigin } from "./agent";
-import { closeRenderer } from "./render";
+import { closeRenderer, getBrowser } from "./render";
 import { callTool } from "./tools";
 import { Workspace } from "./workspace";
 
@@ -108,4 +108,12 @@ test("shape tool: text outlines from the design's own font, kept current when th
   } finally {
     await ws.close();
   }
+});
+
+test("the browser that draws is started again when it's gone", async () => {
+  const first = await getBrowser();
+  await first.close();
+  const [a, b] = await Promise.all([getBrowser(), getBrowser()]);
+  assert.ok(a.isConnected() && a !== first);
+  assert.equal(a, b, "one for everybody");
 });
