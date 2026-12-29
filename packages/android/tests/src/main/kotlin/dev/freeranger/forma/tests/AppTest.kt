@@ -122,11 +122,10 @@ class AppTest : OnPhone() {
     fun f_replyWhileAway() {
         tap(Pattern.compile("Ask .*|Describe .*"))
         tap("Use Claude Code")
-        val message = see(By.clazz("android.widget.EditText"), 15_000)
-        message.click()
+        tap { field(0) }
         pause(1_200)
         shot("10-chat-keyboard")
-        message.text = "Make a frame SLOWLY"
+        field(0).text = "Make a frame SLOWLY"
         tap("Send")
         // Android asks whether the app may notify.
         allow("Allow")

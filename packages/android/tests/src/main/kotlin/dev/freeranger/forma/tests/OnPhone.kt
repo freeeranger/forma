@@ -85,17 +85,28 @@ abstract class OnPhone {
 
     protected fun tap(text: String) = tap { see(text) }
 
-    /** The page can draw it again in between. */
+    /** Once it stands still: what slides in is somewhere else by the time it's tapped. The page can draw it again in between. */
     protected fun tap(find: () -> UiObject2) {
         repeat(3) {
             try {
-                find().click()
+                resting(find()).click()
                 return
             } catch (_: StaleObjectException) {
                 Thread.sleep(300)
             }
         }
         find().click()
+    }
+
+    private fun resting(it: UiObject2): UiObject2 {
+        var at = it.visibleBounds
+        repeat(10) { _ ->
+            Thread.sleep(300)
+            val now = it.visibleBounds
+            if (now == at) return it
+            at = now
+        }
+        return it
     }
 
     /** Answers a question of Android's, which doesn't listen while it slides in. */
