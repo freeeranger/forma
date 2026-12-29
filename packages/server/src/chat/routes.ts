@@ -19,7 +19,7 @@ import express, { type Request, type RequestHandler, type Response, type Router 
 import { z } from "zod";
 import type { ChatMessage } from "@forma/core";
 import type { Role } from "../sync";
-import type { SettingsStore } from "../settings";
+import { envOf, type SettingsStore } from "../settings";
 import type { ToolContext } from "../tools";
 import type { Workspace } from "../workspace";
 import { CHAT_ID, ChatConflict, Chats } from "./chats";
@@ -212,7 +212,7 @@ export function mountChat(router: Router, need: (role: Role) => RequestHandler, 
   // Is the person's Claude Code installed and signed in? Never asked on a team's server.
   router.get("/api/chat/claude-code", edit, async (req, res) => {
     if (!opts.claudeCodeUrl) return void res.json({ installed: false, hosted: true });
-    res.json(await claudeCodeStatus(req.query.fresh === "1"));
+    res.json(await claudeCodeStatus(envOf(opts.settings(req).get(), "claude-code"), req.query.fresh === "1"));
   });
 
   // The person's answer to Claude Code's question (full access): { id, allow }.

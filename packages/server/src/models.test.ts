@@ -213,7 +213,7 @@ test("Claude Code's last list stays when it can't be asked", async () => {
   const { models } = await new ModelLists(store).get("claude-code");
   process.env.FAKE_CLAUDE_SIGNED_OUT = "1";
   try {
-    assert.equal((await claudeCodeStatus(true)).loggedIn, false);
+    assert.equal((await claudeCodeStatus({}, true)).loggedIn, false);
     assert.deepEqual(await new ModelLists(store).get("claude-code"), { models });
     assert.deepEqual(
       ids(await new ModelLists(settings()).get("claude-code")),
@@ -222,7 +222,7 @@ test("Claude Code's last list stays when it can't be asked", async () => {
     );
   } finally {
     delete process.env.FAKE_CLAUDE_SIGNED_OUT;
-    await claudeCodeStatus(true);
+    await claudeCodeStatus({}, true);
   }
 });
 
@@ -298,8 +298,8 @@ test("how each kind of Claude Code is updated", () => {
 test("an update waits for replies, new ones wait for it, and the models are the new version's", async () => {
   setState({ newest: "9.9.10", slow: 400 });
   answer = (_req, res) => void res.end("9.9.10\n");
-  await claudeCodeStatus(true);
-  assert.deepEqual(await claudeUpdate(true), { version: "9.9.9", latest: "9.9.10" });
+  await claudeCodeStatus({}, true);
+  assert.deepEqual(await claudeUpdate({}, true), { version: "9.9.9", latest: "9.9.10" });
 
   const said: string[] = [];
   const turn = (userText: string, steering = new Steering()) => ({
@@ -307,6 +307,7 @@ test("an update waits for replies, new ones wait for it, and the models are the 
     done: claudeCodeTurn({
       model: "",
       access: "design",
+      vars: {},
       designDir: join(dir, "a.forma"),
       onSession: () => {},
       system: "",
@@ -320,16 +321,16 @@ test("an update waits for replies, new ones wait for it, and the models are the 
   });
   // It answers once it's told something.
   const first = turn("STEER");
-  await startClaudeUpdate();
-  assert.equal((await claudeUpdate()).state, "waiting");
-  assert.equal((await claudeCodeStatus(true)).version, "9.9.9");
+  await startClaudeUpdate({});
+  assert.equal((await claudeUpdate({})).state, "waiting");
+  assert.equal((await claudeCodeStatus({}, true)).version, "9.9.9");
   first.steering.add({ id: "s1", text: "go on" });
   await first.done;
-  while ((await claudeUpdate()).state !== "updating") await new Promise((r) => setTimeout(r, 10));
+  while ((await claudeUpdate({})).state !== "updating") await new Promise((r) => setTimeout(r, 10));
   await turn("SHOW-ARGS").done;
   assert.deepEqual(said, ["Claude Code is updating. The reply starts when it's done."]);
-  while ((await claudeUpdate()).state) await new Promise((r) => setTimeout(r, 10));
-  assert.deepEqual(await claudeUpdate(), { version: "9.9.10" });
+  while ((await claudeUpdate({})).state) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(await claudeUpdate({}), { version: "9.9.10" });
   const { models } = await new ModelLists(settings()).get("claude-code");
   assert.equal(models[1].name, "Opus 9.5");
 });
@@ -338,11 +339,11 @@ test("an update that doesn't work says why", async () => {
   setState({ version: "9.9.10", newest: "9.9.11", fail: "EACCES: permission denied" });
   answer = (_req, res) => void res.end("9.9.11");
   const settle = async () => {
-    await startClaudeUpdate();
-    while ((await claudeUpdate()).state) await new Promise((r) => setTimeout(r, 10));
-    return claudeUpdate();
+    await startClaudeUpdate({});
+    while ((await claudeUpdate({})).state) await new Promise((r) => setTimeout(r, 10));
+    return claudeUpdate({});
   };
-  assert.equal((await claudeUpdate(true)).latest, "9.9.11");
+  assert.equal((await claudeUpdate({}, true)).latest, "9.9.11");
   assert.deepEqual(await settle(), {
     version: "9.9.10",
     latest: "9.9.11",

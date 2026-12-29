@@ -6,7 +6,7 @@
  */
 import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { EFFORTS, type ModelOption } from "@forma/core";
+import { EFFORTS, type EnvVars, type ModelOption } from "@forma/core";
 import { claudeCommand } from "./claudeBin";
 import { childEnv, designOnlyDir } from "./claudeCode";
 
@@ -57,15 +57,16 @@ export function claudeModels(raw: unknown): ModelOption[] {
 type Answer = { type?: string; response?: { subtype?: string; request_id?: string; response?: { models?: unknown } } };
 
 /** Ask the installed Claude Code. Only its models are kept: the answer has the person's account in it too. */
-export async function askClaudeModels(): Promise<ModelOption[]> {
+export async function askClaudeModels(vars: EnvVars): Promise<ModelOption[]> {
   const cwd = designOnlyDir();
   await mkdir(cwd, { recursive: true });
-  const cmd = claudeCommand();
+  const env = childEnv(vars);
+  const cmd = claudeCommand(env);
   const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence"];
   // Nothing of the person's own setup starts for this.
   const quiet = ["--strict-mcp-config", "--settings", JSON.stringify({ disableAllHooks: true })];
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd.file, [...cmd.args, ...args, ...quiet], { cwd, env: childEnv(), stdio: ["pipe", "pipe", "ignore"] });
+    const child = spawn(cmd.file, [...cmd.args, ...args, ...quiet], { cwd, env, stdio: ["pipe", "pipe", "ignore"] });
     let models: ModelOption[] = [];
     let settled = false;
     const finish = (error?: Error) => {

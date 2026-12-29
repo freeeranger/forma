@@ -5,8 +5,9 @@
  *
  * Anthropic's terms allow someone to use the unmodified Claude Code binary
  * with their own subscription, but not apps that handle Claude credentials.
- * So this never reads, stores or passes credentials: it starts the program,
+ * So this never reads, stores or passes a Claude sign-in: it starts the program,
  * and the person signs in through Claude Code itself (`claude auth login`).
+ * (Settings can give it environment variables, a key or a gateway's token among them, but not that sign-in's: core/env.ts.)
  * A team's server never offers it (that would run Claude for other people); a personal server has one person,
  * who it belongs to.
  *
@@ -22,9 +23,10 @@
 import { spawn, execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { IncomingMessage } from "node:http";
-import type { Effort } from "@forma/core";
+import type { Effort, EnvVars } from "@forma/core";
 import { PERMISSION_TOOL } from "../mcp";
 import { type Access, configDir } from "../settings";
 import type { ToolContext } from "../tools";
@@ -80,32 +82,39 @@ export type ClaudeCodeStatus = {
   loggedIn?: boolean;
   /** "claude.ai" (a Claude plan), "api_key", … as Claude Code reports it. */
   authMethod?: string;
+  /** What signs it in, typed in a terminal on this machine; missing when it is. */
+  signIn?: string;
 };
 
 /** Run it to its end, without anything to read. A failure has what it said (`stdout`, `stderr`). */
-export function runClaude(args: string[], timeout = 15_000): Promise<string> {
+export function runClaude(args: string[], vars: EnvVars, timeout = 15_000): Promise<string> {
   return new Promise((resolve, reject) => {
-    const cmd = claudeCommand();
-    const child = execFile(cmd.file, [...cmd.args, ...args], { timeout, env: childEnv(), maxBuffer: 1 << 20 }, (err, stdout, stderr) =>
+    const env = childEnv(vars);
+    const cmd = claudeCommand(env);
+    const child = execFile(cmd.file, [...cmd.args, ...args], { timeout, env, maxBuffer: 1 << 20 }, (err, stdout, stderr) =>
       err ? reject(Object.assign(err, { stdout, stderr })) : resolve(stdout),
     );
     child.stdin?.end();
   });
 }
 
-let cached: { at: number; status: ClaudeCodeStatus } | null = null;
+let cached: { for: string; at: number; status: ClaudeCodeStatus } | null = null;
 
-/** Is Claude Code installed and signed in? Cached briefly; `fresh` re-checks (after the person signs in). */
-export async function claudeCodeStatus(fresh = false): Promise<ClaudeCodeStatus> {
+/**
+ * Is Claude Code installed and signed in, with the variables the person set for it? Cached briefly; `fresh` re-checks
+ * (after the person signs in).
+ */
+export async function claudeCodeStatus(vars: EnvVars, fresh = false): Promise<ClaudeCodeStatus> {
+  const set = JSON.stringify(vars);
   // While it's being replaced it may not run: that doesn't mean it's gone.
-  if (cached && (updating || (!fresh && Date.now() - cached.at < 30_000))) return cached.status;
+  if (cached?.for === set && (updating || (!fresh && Date.now() - cached.at < 30_000))) return cached.status;
   let status: ClaudeCodeStatus;
   try {
-    const version = (await runClaude(["--version"])).trim().split(/\s/)[0];
+    const version = (await runClaude(["--version"], vars)).trim().split(/\s/)[0];
     status = { installed: true, version };
     try {
       // Only the status flags are kept (never the account details it also prints).
-      const auth = JSON.parse(await runClaude(["auth", "status", "--json"])) as { loggedIn?: boolean; authMethod?: string };
+      const auth = JSON.parse(await runClaude(["auth", "status", "--json"], vars)) as { loggedIn?: boolean; authMethod?: string };
       status.loggedIn = auth.loggedIn === true;
       status.authMethod = typeof auth.authMethod === "string" ? auth.authMethod : undefined;
     } catch (e) {
@@ -113,20 +122,45 @@ export async function claudeCodeStatus(fresh = false): Promise<ClaudeCodeStatus>
       const out = (e as { stdout?: string }).stdout ?? "";
       status.loggedIn = /"loggedIn"\s*:\s*true/.test(out);
     }
+    if (!status.loggedIn) status.signIn = signInCommand(vars);
   } catch {
     status = { installed: false };
   }
-  cached = { at: Date.now(), status };
+  cached = { for: set, at: Date.now(), status };
   return status;
 }
 
-/** The child's environment: ours, minus the marker that makes Claude Code think it's nested in another session. */
-export function childEnv(): NodeJS.ProcessEnv {
+/** No shell reads what's typed in Settings, so a "~" at the start is turned into the home folder here. */
+const withHome = (value: string) => value.replace(/^~(?=$|[\\/])/, homedir());
+
+/**
+ * The child's environment: ours, minus the marker that makes Claude Code think it's nested in another session, and with
+ * the variables the person set for it.
+ */
+export function childEnv(vars: EnvVars): NodeJS.ProcessEnv {
   const env = { ...process.env };
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
+  for (const [name, value] of Object.entries(vars)) {
+    // On Windows "Path" is "PATH", and only one of them would count.
+    if (process.platform === "win32") for (const same of Object.keys(env)) if (same.toUpperCase() === name.toUpperCase()) delete env[same];
+    if (value) env[name] = withHome(value);
+    else delete env[name];
+  }
   return env;
 }
+
+/** What signs Claude Code in, in a terminal: with a folder of its own for its settings, there. */
+export function signInCommand({ CLAUDE_CONFIG_DIR: dir }: EnvVars, platform = process.platform): string {
+  const command = "claude auth login";
+  if (!dir) return command;
+  if (platform === "win32") return `$env:CLAUDE_CONFIG_DIR = '${withHome(dir).replaceAll("'", "''")}'; ${command}`;
+  const plain = /^[\w~./-]+$/.test(dir) ? dir : `'${withHome(dir).replaceAll("'", "'\\''")}'`;
+  return `CLAUDE_CONFIG_DIR=${plain} ${command}`;
+}
+
+const signedOut = (vars: EnvVars) =>
+  new ChatError(`Claude Code isn't signed in. Run \`${signInCommand(vars)}\` in a terminal, then try again.`, "setup");
 
 /** Where Claude Code works when it only has the design's tools: a folder of its own, empty. */
 export const designOnlyDir = () => join(configDir(), "claude-code");
@@ -168,6 +202,8 @@ export type ClaudeCodeTurn = {
   /** How hard it thinks; as Claude Code is set up by itself, when missing. */
   effort?: Effort;
   access: Access;
+  /** Environment variables the person set for it. */
+  vars: EnvVars;
   /** The design's folder: with full access Claude Code works in the folder it's in. */
   designDir: string;
   /** Claude Code's session id from the previous turn, to continue the conversation. */
@@ -299,8 +335,9 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<string> {
 
   try {
     return await new Promise((resolve, reject) => {
-      const cmd = claudeCommand();
-      const child = spawn(cmd.file, [...cmd.args, ...args], { cwd, env: childEnv(), stdio: ["pipe", "pipe", "pipe"] });
+      const env = childEnv(t.vars);
+      const cmd = claudeCommand(env);
+      const child = spawn(cmd.file, [...cmd.args, ...args], { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
       let stderr = "";
       let buf = "";
       let limited: { resetsAt?: number } | null = null;
@@ -413,9 +450,7 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<string> {
               return finish(() => reject(new Error(`You've reached your Claude plan's usage limit.${when}`)));
             }
             if (looksSignedOut(detail)) {
-              return finish(() =>
-                reject(new ChatError("Claude Code isn't signed in. Run `claude auth login` in a terminal, then try again.", "setup")),
-              );
+              return finish(() => reject(signedOut(t.vars)));
             }
             return finish(() => reject(new Error(detail)));
           }
@@ -458,11 +493,7 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<string> {
         }
         finish(() => {
           const detail = firstLine(stderr) || `Claude Code exited (code ${code}).`;
-          reject(
-            looksSignedOut(stderr)
-              ? new ChatError("Claude Code isn't signed in. Run `claude auth login` in a terminal, then try again.", "setup")
-              : new Error(detail),
-          );
+          reject(looksSignedOut(stderr) ? signedOut(t.vars) : new Error(detail));
         });
       });
       child.stdin.on("error", () => {

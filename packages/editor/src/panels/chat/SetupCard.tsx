@@ -17,6 +17,7 @@ import {
   modelOf,
   providerInfo,
   providersFor,
+  signedInWith,
   useAiSettings,
   type ClaudeCodeStatus,
   type Provider,
@@ -79,7 +80,8 @@ function ClaudeCodeState({ status, id }: { status: ClaudeCodeStatus | null; id: 
       <>
         <p className="m-0">
           Claude Code {status.version} is installed but not signed in. Run{" "}
-          <Code code="claude auth login" lang="shell" className="rounded-sm bg-background px-1 py-px" /> in a terminal, then check again.
+          <Code code={status.signIn ?? "claude auth login"} lang="shell" className="rounded-sm bg-background px-1 py-px" /> in a terminal,
+          then check again.
         </p>
         {again}
       </>
@@ -89,8 +91,7 @@ function ClaudeCodeState({ status, id }: { status: ClaudeCodeStatus | null; id: 
       <p className="m-0 flex gap-1.5">
         <span className="mt-1.5 size-1.5 flex-none rounded-full bg-ok" aria-hidden />
         <span>
-          Found Claude Code {status.version}, signed in{" "}
-          {status.authMethod === "claude.ai" ? "with your Claude plan" : "with its own API key"}.
+          Found Claude Code {status.version}, signed in{signedInWith(status)}.
         </span>
       </p>
     );
@@ -132,7 +133,7 @@ function QuickStart({ status, onOthers, onDone }: { status: ClaudeCodeStatus; on
         <p className="m-0 flex gap-1.5 text-xs/normal text-muted-foreground" role="status">
           <span className="mt-1.5 size-1.5 flex-none rounded-full bg-ok" aria-hidden />
           <span title="It signs in by itself; Forma never sees your credentials.">
-            Claude Code {status.version}, signed in {status.authMethod === "claude.ai" ? "with your Claude plan" : "with an API key"}
+            Claude Code {status.version}, signed in{signedInWith(status)}
           </span>
         </p>
       </div>

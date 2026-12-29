@@ -18,6 +18,7 @@ import { BACKDROP, surface, UNDER } from "../lib/leaving";
 import { usePhone } from "../lib/phone";
 import {
   claudeCodeReady,
+  hasEnv,
   providerInfo,
   onTeamServer,
   providersFor,
@@ -53,7 +54,6 @@ import {
   SlidersHorizontal,
   Smartphone,
   Sparkle,
-  Trash2,
   X,
 } from "@/ui/icons";
 import { AppIcon } from "@/ui/brand";
@@ -64,7 +64,8 @@ import { Picker } from "@/ui/picker";
 import { Segmented } from "@/ui/segmented";
 import { DevicesPage } from "./DevicesPage";
 import { Dialog, FormError } from "./Dialog";
-import { CopyField, Dot, Row, Section } from "./settingsLayout";
+import { EnvSection } from "./EnvSection";
+import { CopyField, Dot, Row, SaveField, Section, SecretField } from "./settingsLayout";
 
 type Page = {
   id: SettingsSection;
@@ -124,7 +125,8 @@ export function SettingsDialog() {
       id: "ai",
       label: "AI chat",
       icon: Sparkle,
-      keywords: "model thinking effort reasoning provider claude code api key anthropic openai gpt openrouter local ollama lm studio",
+      keywords:
+        "model thinking effort reasoning provider claude code api key anthropic openai gpt openrouter local ollama lm studio environment variables env config folder base url gateway proxy headers bedrock vertex",
     },
     ...(personal
       ? [
@@ -564,88 +566,6 @@ function AppearancePage() {
   );
 }
 
-// ---------- fields ----------
-
-/**
- * A text field that saves when you leave it or press Enter, if it changed. `clearOnSave`: for
- * secrets, which the server never sends back (the field empties, and shows dots while one is kept).
- */
-function SaveField({
-  id,
-  value,
-  onSave,
-  clearOnSave,
-  ...props
-}: Omit<ComponentProps<typeof Input>, "value" | "onChange" | "onBlur"> & {
-  id: string;
-  value: string;
-  onSave: (v: string) => Promise<boolean>;
-  clearOnSave?: boolean;
-}) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  const commit = async () => {
-    if (draft === value || (clearOnSave && !draft.trim())) return;
-    if ((await onSave(draft)) && clearOnSave) setDraft("");
-  };
-  return (
-    <Input
-      id={id}
-      className="h-8 min-w-0 flex-1 text-sm"
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => void commit()}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          void commit();
-        }
-      }}
-      {...props}
-    />
-  );
-}
-
-/** A secret (API key, token): a password field, dots while one is kept, and a way to remove it. */
-function SecretField({
-  id,
-  kept,
-  placeholder,
-  onSave,
-}: {
-  id: string;
-  kept: boolean;
-  placeholder: string;
-  onSave: (v: string) => Promise<boolean>;
-}) {
-  return (
-    <>
-      <SaveField
-        id={id}
-        type="password"
-        autoComplete="off"
-        spellCheck={false}
-        clearOnSave
-        value=""
-        placeholder={kept ? "••••••••••••••••" : placeholder}
-        onSave={onSave}
-      />
-      {kept && (
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Remove"
-          title="Remove"
-          className="text-muted-foreground"
-          onClick={() => void onSave("")}
-        >
-          <Trash2 />
-        </Button>
-      )}
-    </>
-  );
-}
-
 // ---------- pages ----------
 
 const linkClass = "text-primary-text underline-offset-2 hover:underline phone:relative phone:before:absolute phone:before:-inset-2";
@@ -693,114 +613,125 @@ function AiPage({ s, save }: { s: Settings; save: Save }) {
   const list = useAiSettings((a) => a.models[provider]);
   const model = s.ai.models[provider] ?? "";
   const kept = !!s.ai.keys[provider];
+  const token = provider === "anthropic" && hasEnv(s, provider, "ANTHROPIC_AUTH_TOKEN");
+  // Asked somewhere else, which may not say what it has: its model can still be typed.
+  const gateway = p.lists && provider !== "claude-code" && hasEnv(s, provider, `${provider.toUpperCase()}_BASE_URL`);
   // Why there's no list goes with what it's about: the key, or the server's address.
   const trouble = !list?.models.length && list?.error;
   const thinking = thinkingOf(s, provider);
   return (
-    <Section>
-      <Row title="Provider" htmlFor="settings-provider" pick>
-        <Picker
-          id="settings-provider"
-          label="Provider"
-          value={p.label}
-          // A team's server can't run things on your machine.
-          items={() =>
-            providersFor(team).map((x) => ({
-              label: x.label,
-              checked: x.id === provider,
-              run: () => void save({ ai: { provider: x.id } }),
-            }))
-          }
-        />
-      </Row>
-      {provider === "claude-code" && !team && <ClaudeCodeStatus />}
-      {provider === "local" && (
-        <Row title="Server URL" htmlFor="settings-local-url" description={trouble}>
-          <SaveField
-            id="settings-local-url"
-            value={s.ai.localUrl}
-            placeholder="http://localhost:11434/v1"
-            onSave={(localUrl) => save({ ai: { localUrl } })}
+    <>
+      <Section>
+        <Row title="Provider" htmlFor="settings-provider" pick>
+          <Picker
+            id="settings-provider"
+            label="Provider"
+            value={p.label}
+            // A team's server can't run things on your machine.
+            items={() =>
+              providersFor(team).map((x) => ({
+                label: x.label,
+                checked: x.id === provider,
+                run: () => void save({ ai: { provider: x.id } }),
+              }))
+            }
           />
         </Row>
-      )}
-      {provider !== "claude-code" && (
-        <Row
-          title="API key"
-          htmlFor="settings-key"
-          description={
-            kept && p.lists && trouble ? (
-              <span className="text-destructive-text">{trouble}</span>
-            ) : (
-              p.keyUrl && (
-                <a className={linkClass} href={p.keyUrl} target="_blank" rel="noreferrer">
-                  Get a key
-                </a>
+        {provider === "claude-code" && !team && <ClaudeCodeStatus />}
+        {provider === "local" && (
+          <Row title="Server URL" htmlFor="settings-local-url" description={trouble}>
+            <SaveField
+              id="settings-local-url"
+              value={s.ai.localUrl}
+              placeholder="http://localhost:11434/v1"
+              onSave={(localUrl) => save({ ai: { localUrl } })}
+            />
+          </Row>
+        )}
+        {provider !== "claude-code" && (
+          <Row
+            title="API key"
+            htmlFor="settings-key"
+            description={
+              kept && p.lists && trouble && !gateway ? (
+                <span className="text-destructive-text">{trouble}</span>
+              ) : token ? (
+                "ANTHROPIC_AUTH_TOKEN is used instead."
+              ) : (
+                p.keyUrl && (
+                  <a className={linkClass} href={p.keyUrl} target="_blank" rel="noreferrer">
+                    Get a key
+                  </a>
+                )
               )
-            )
-          }
-        >
-          <SecretField
-            key={provider}
-            id="settings-key"
-            kept={kept}
-            placeholder={provider === "local" ? "Optional" : "Paste your key"}
-            onSave={(key) => save({ ai: { keys: { [provider]: key } } })}
-          />
-        </Row>
-      )}
-      {/* The list comes with the key. */}
-      {(!p.lists || !!list?.models.length || !!model) && (
-        <Row title="Model" htmlFor="settings-model" pick description={(provider === "openrouter" || !trouble) && list?.error}>
-          <ModelPicker
-            key={provider}
-            id="settings-model"
-            provider={provider}
-            value={model}
-            onChange={(m) => void save({ ai: { models: { [provider]: m } } })}
-          />
-        </Row>
-      )}
-      {thinking && (
-        <Row title="Thinking" htmlFor="settings-thinking" pick description="Higher takes longer and uses more tokens.">
-          <Picker
-            id="settings-thinking"
-            label="Thinking"
-            value={thinking.name}
-            items={() =>
-              thinking.levels.map((l) => ({
-                label: l.name,
-                checked: l.id === thinking.now,
-                run: () => void save({ ai: { efforts: { [provider]: l.id } } }),
-              }))
             }
-          />
-        </Row>
-      )}
-      {provider === "claude-code" && fullAccess && (
-        <Row
-          title="Access"
-          htmlFor="settings-access"
-          pick
-          description={s.ai.access !== "design" && "Uses the design's folder, your CLAUDE.md, skills and MCP servers."}
-        >
-          <Picker
-            id="settings-access"
-            label="Access"
-            value={ACCESS[s.ai.access]}
-            items={() =>
-              (Object.keys(ACCESS) as Access[]).map((a) => ({
-                label: ACCESS[a],
-                checked: a === s.ai.access,
-                run: () => void save({ ai: { access: a } }),
-              }))
-            }
-          />
-        </Row>
-      )}
-    </Section>
+          >
+            <SecretField
+              key={provider}
+              id="settings-key"
+              kept={kept}
+              placeholder={provider === "local" ? "Optional" : "Paste your key"}
+              onSave={(key) => save({ ai: { keys: { [provider]: key } } })}
+            />
+          </Row>
+        )}
+        {/* The list comes with the key. */}
+        {(!p.lists || !!list?.models.length || !!model || gateway) && (
+          <Row title="Model" htmlFor="settings-model" pick description={(provider === "openrouter" || gateway || !trouble) && list?.error}>
+            <ModelPicker
+              key={provider}
+              id="settings-model"
+              provider={provider}
+              value={model}
+              onChange={(m) => void save({ ai: { models: { [provider]: m } } })}
+            />
+          </Row>
+        )}
+        {thinking && (
+          <Row title="Thinking" htmlFor="settings-thinking" pick description="Higher takes longer and uses more tokens.">
+            <Picker
+              id="settings-thinking"
+              label="Thinking"
+              value={thinking.name}
+              items={() =>
+                thinking.levels.map((l) => ({
+                  label: l.name,
+                  checked: l.id === thinking.now,
+                  run: () => void save({ ai: { efforts: { [provider]: l.id } } }),
+                }))
+              }
+            />
+          </Row>
+        )}
+        {provider === "claude-code" && fullAccess && (
+          <Row
+            title="Access"
+            htmlFor="settings-access"
+            pick
+            description={s.ai.access !== "design" && "Uses the design's folder, your CLAUDE.md, skills and MCP servers."}
+          >
+            <Picker
+              id="settings-access"
+              label="Access"
+              value={ACCESS[s.ai.access]}
+              items={() =>
+                (Object.keys(ACCESS) as Access[]).map((a) => ({
+                  label: ACCESS[a],
+                  checked: a === s.ai.access,
+                  run: () => void save({ ai: { access: a } }),
+                }))
+              }
+            />
+          </Row>
+        )}
+      </Section>
+      {!team && <EnvSection key={provider} s={s} save={save} provider={provider} canAdd={provider !== "claude-code" || fullAccess} />}
+    </>
   );
 }
+
+/** How it's signed in, where that says more than that it is. */
+const SIGNED_IN: Record<string, string> = { "claude.ai": "Claude plan", api_key: "API key" };
 
 /** Whether Claude Code can run here, what to do if not, and its update when a newer one is out. */
 function ClaudeCodeStatus() {
@@ -819,7 +750,8 @@ function ClaudeCodeStatus() {
     if (!known) void checkClaudeCode();
     void checkClaudeUpdate();
   }, []);
-  const busy = !claudeCode || checking;
+  const changed = useAiSettings((a) => a.claudeCodeChanged);
+  const busy = !claudeCode || checking || changed;
   const ready = !busy && claudeCodeReady(claudeCode);
   const state = busy
     ? "Checking…"
@@ -827,13 +759,14 @@ function ClaudeCodeStatus() {
       ? "Not installed"
       : !ready
         ? "Not signed in"
-        : [claudeCode.authMethod === "claude.ai" ? "Claude plan" : "Signed in", claudeCode.version && `v${claudeCode.version}`]
+        : [SIGNED_IN[claudeCode.authMethod ?? ""] ?? "Signed in", claudeCode.version && `v${claudeCode.version}`]
             .filter(Boolean)
             .join(" · ");
   const note =
     !busy && !ready ? (
       <>
-        {claudeCode.installed ? "Run" : "Install Claude Code, then run"} <code>claude</code> in a terminal to sign in.
+        {claudeCode.installed ? "Run" : "Install Claude Code, then run"}{" "}
+        <code className="wrap-anywhere">{claudeCode.signIn ?? "claude auth login"}</code> in a terminal to sign in.
       </>
     ) : (
       !update?.latest && update?.error

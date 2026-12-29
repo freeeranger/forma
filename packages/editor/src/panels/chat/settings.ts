@@ -1,7 +1,7 @@
 /**
  * The AI half of the person's settings (GET/PUT /api/settings), shared by the
  * chat panel and the Settings dialog so a save in one shows in the other.
- * Keys stay on the server; the editor only learns which providers have one.
+ * Keys stay on the server; the editor only learns which providers have one (and which environment variables hold one).
  */
 import {
   answeringModel,
@@ -9,6 +9,7 @@ import {
   defaultModelName,
   type Effort,
   effortOf,
+  type EnvVar,
   modelById,
   type ModelList,
   modelName,
@@ -21,7 +22,15 @@ export type Provider = "anthropic" | "openai" | "openrouter" | "local" | "claude
 /** What Claude Code may do in the chat (server/src/settings.ts): the design only, or everything, asking first or not. */
 export type Access = "design" | "ask" | "edits" | "all";
 /** The person's own Claude Code CLI, as the server finds it (local mode and personal servers). */
-export type ClaudeCodeStatus = { installed: boolean; version?: string; loggedIn?: boolean; authMethod?: string; hosted?: boolean };
+export type ClaudeCodeStatus = {
+  installed: boolean;
+  version?: string;
+  loggedIn?: boolean;
+  authMethod?: string;
+  /** The command that signs it in, when it isn't. */
+  signIn?: string;
+  hosted?: boolean;
+};
 export type Settings = {
   ai: {
     provider: Provider;
@@ -31,6 +40,8 @@ export type Settings = {
     keys: Partial<Record<Provider, boolean>>;
     localUrl: string;
     access: Access;
+    /** Environment variables per provider. One without a value has a secret one. */
+    env: Partial<Record<Provider, EnvVar[]>>;
   };
   figmaToken: boolean;
   name?: string;
@@ -44,6 +55,8 @@ export type SettingsPatch = {
     keys?: Partial<Record<Provider, string>>;
     localUrl?: string;
     access?: Access;
+    /** The variables that change; null removes one. */
+    env?: Partial<Record<Provider, Record<string, string | null>>>;
   };
   figmaToken?: string;
   name?: string;
@@ -136,11 +149,21 @@ export function thinkingOf(s: Settings, p: Provider = s.ai.provider) {
 /** Claude Code is usable: installed and signed in (in its own way; we only ask it). */
 export const claudeCodeReady = (st: ClaudeCodeStatus | null) => !!st?.installed && !!st.loggedIn;
 
+/** A variable the person set for a provider ("" leaves out one that Forma was started with: that's none). */
+export const hasEnv = (s: Settings, p: Provider, name: string) => !!s.ai.env[p]?.some((v) => v.name === name && v.value !== "");
+
+/** There's a key to ask this provider with. */
+const hasKey = (s: Settings, p: Provider) => !!s.ai.keys[p] || (p === "anthropic" && hasEnv(s, p, "ANTHROPIC_AUTH_TOKEN"));
+
+/** How Claude Code is signed in, as part of a sentence. */
+export const signedInWith = ({ authMethod }: ClaudeCodeStatus) =>
+  authMethod === "claude.ai" ? " with your Claude plan" : authMethod === "api_key" ? " with an API key" : "";
+
 /** Can the chat run with these settings? Local servers need no key; nothing local runs on a team's server. */
 export function isReady(s: Settings, team: boolean, p: Provider = s.ai.provider) {
   if (p === "claude-code") return !team && claudeCodeReady(useAiSettings.getState().claudeCode);
   if (p === "local") return !team && !!modelOf(s, p);
-  return !!s.ai.keys[p] && (!!providerInfo(p).lists || !!modelOf(s, p));
+  return hasKey(s, p) && (!!providerInfo(p).lists || !!modelOf(s, p));
 }
 
 /** What the chat's model button shows: just the model ("Opus 5.5"). */
@@ -178,6 +201,8 @@ type AiSettingsState = {
   settings: Settings | null;
   /** null until checked. */
   claudeCode: ClaudeCodeStatus | null;
+  /** Its environment changed: what's known about it is from before. */
+  claudeCodeChanged: boolean;
   /** Ask the server whether Claude Code is installed and signed in (`fresh` skips its short cache). */
   checkClaudeCode: (fresh?: boolean) => Promise<void>;
   /** The providers' models, once asked for. */
@@ -215,6 +240,7 @@ async function followUpdate() {
 export const useAiSettings = create<AiSettingsState>((set, get) => ({
   settings: null,
   claudeCode: null,
+  claudeCodeChanged: false,
   models: {},
   claudeUpdate: null,
   error: null,
@@ -222,9 +248,10 @@ export const useAiSettings = create<AiSettingsState>((set, get) => ({
     try {
       const [settings] = await Promise.all([api<Settings>("/api/settings", { global: true }), get().checkClaudeCode()]);
       set({ settings, error: null });
-      const { provider, keys } = settings.ai;
+      const { provider } = settings.ai;
       for (const { id, lists } of PROVIDERS)
-        if (id === "claude-code" ? claudeCodeReady(get().claudeCode) : lists ? keys[id] : id === provider) void get().loadModels(id);
+        if (id === "claude-code" ? claudeCodeReady(get().claudeCode) : lists ? hasKey(settings, id) : id === provider)
+          void get().loadModels(id);
     } catch (e) {
       set({ error: (e as Error).message });
     }
@@ -265,8 +292,16 @@ export const useAiSettings = create<AiSettingsState>((set, get) => ({
   async save(patch) {
     const settings = await api<Settings>("/api/settings", { method: "PUT", global: true, body: patch });
     set({ settings, error: null });
+    const { keys = {}, env = {}, localUrl } = patch.ai ?? {};
+    if (env["claude-code"]) {
+      set({ claudeCodeChanged: true, claudeUpdate: null });
+      void get()
+        .checkClaudeCode()
+        .then(() => set({ claudeCodeChanged: false }));
+      void get().checkClaudeUpdate();
+    }
     // Another key or server has other models.
-    for (const p of [...(Object.keys(patch.ai?.keys ?? {}) as Provider[]), ...(patch.ai?.localUrl ? ["local" as const] : [])])
+    for (const p of new Set([...Object.keys(keys), ...Object.keys(env), ...(localUrl ? ["local"] : [])] as Provider[]))
       void get().loadModels(p);
     return settings;
   },

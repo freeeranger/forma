@@ -1,8 +1,9 @@
-/** What the Settings pages are built from: sections of rows, a value to copy, a dot for a state. */
-import { useState, type ReactNode } from "react";
-import { Check, Copy } from "@/ui/icons";
+/** What the Settings pages are built from: sections of rows, fields that save by themselves, a value to copy, a dot for a state. */
+import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
+import { Check, Copy, Trash2 } from "@/ui/icons";
 import { Button } from "@/ui/button";
 import { Code, type Lang } from "@/ui/highlight";
+import { Input } from "@/ui/input";
 import { cn } from "../lib/utils";
 
 /** A run of rows under an optional small heading. */
@@ -82,6 +83,87 @@ export function Row({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * A text field that saves when you leave it or press Enter, if it changed. `clearOnSave`: for
+ * secrets, which the server never sends back (the field empties, and shows dots while one is kept).
+ */
+export function SaveField({
+  id,
+  value,
+  onSave,
+  clearOnSave,
+  className,
+  ...props
+}: Omit<ComponentProps<typeof Input>, "value" | "onChange" | "onBlur"> & {
+  id: string;
+  value: string;
+  onSave: (v: string) => Promise<boolean>;
+  clearOnSave?: boolean;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = async () => {
+    if (draft === value || (clearOnSave && !draft.trim())) return;
+    if ((await onSave(draft)) && clearOnSave) setDraft("");
+  };
+  return (
+    <Input
+      id={id}
+      className={cn("h-8 min-w-0 flex-1 text-sm", className)}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => void commit()}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          void commit();
+        }
+      }}
+      {...props}
+    />
+  );
+}
+
+/** A secret (API key, token): a password field, dots while one is kept, and a way to remove it. */
+export function SecretField({
+  id,
+  kept,
+  placeholder,
+  onSave,
+}: {
+  id: string;
+  kept: boolean;
+  placeholder: string;
+  onSave: (v: string) => Promise<boolean>;
+}) {
+  return (
+    <>
+      <SaveField
+        id={id}
+        type="password"
+        autoComplete="off"
+        spellCheck={false}
+        clearOnSave
+        value=""
+        placeholder={kept ? "••••••••••••••••" : placeholder}
+        onSave={onSave}
+      />
+      {kept && (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Remove"
+          title="Remove"
+          className="text-muted-foreground"
+          onClick={() => void onSave("")}
+        >
+          <Trash2 />
+        </Button>
+      )}
+    </>
   );
 }
 

@@ -33,7 +33,7 @@ import { agentName, serveMcp } from "../mcp";
 import { closeRenderer } from "../render";
 import { jsonErrors, workspaceRouter, type Access } from "../routes";
 import { localSettings } from "../local";
-import { SettingsStore, type SettingsPatch } from "../settings";
+import { envOf, SettingsStore, type SettingsPatch } from "../settings";
 import { serveEditor } from "../static";
 import { colorFor, guestUser, type User } from "../sync";
 import type { FileAccess, ToolContext } from "../tools";
@@ -651,7 +651,12 @@ export async function startHosted(opts: HostedOptions) {
       const patch = req.body as SettingsPatch;
       // A team's accounts have their name.
       if (!owner) delete patch.name;
-      if (owner && !opts.fullAccess && patch.ai?.access && patch.ai.access !== "design")
+      const env = patch.ai?.env;
+      // They'd say where this server sends requests, and what it runs.
+      if (!owner && env) return void res.status(403).json({ error: "Environment variables aren't available on a shared server." });
+      // With the right variable Claude Code runs anything: only removing them needs no more than this.
+      const runs = Object.values(env?.["claude-code"] ?? {}).some((value) => value !== null);
+      if (owner && !opts.fullAccess && (runs || (patch.ai?.access && patch.ai.access !== "design")))
         return void res.status(403).json({ error: "Start the server with --full-access to allow this." });
       const settings = await settingsFor(user.id).update(patch);
       if (owner && patch.name !== undefined) await db.rename(user, settings.name ?? osUserName());
@@ -663,7 +668,10 @@ export async function startHosted(opts: HostedOptions) {
   mountAi(api, "", requireUser, { settings: (_req, res) => settingsFor((res.locals.user as UserRecord).id), own: !!owner });
   if (owner) {
     // Settings can be open with no design open (the dashboard).
-    api.get("/chat/claude-code", requireUser, async (req, res) => void res.json(await claudeCodeStatus(req.query.fresh === "1")));
+    api.get("/chat/claude-code", requireUser, async (req, res) => {
+      const vars = envOf(settingsFor((res.locals.user as UserRecord).id).get(), "claude-code");
+      res.json(await claudeCodeStatus(vars, req.query.fresh === "1"));
+    });
     api.get("/devices", requireUser, (req, res) => void res.json({ devices: db.devices(cookies(req.headers.cookie)[SESSION]) }));
     api.post("/devices/code", requireUser, (req, res) => {
       const code = pairing.create();

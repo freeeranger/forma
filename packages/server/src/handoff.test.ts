@@ -73,7 +73,7 @@ beforeEach(async () => {
   asked = [];
   n = 0;
   dir = tmp();
-  ai = { keys: { openai: "sk-test" }, models: {}, efforts: {}, localUrl: base };
+  ai = { keys: { openai: "sk-test" }, models: {}, efforts: {}, env: {}, localUrl: base };
   use("local", "llama-4");
   ws = new Workspace(join(dir, "a.forma"), { mcpUrl: "http://localhost:1/mcp", features: { chat: true, hosted: false, figma: false } });
   await ws.open();

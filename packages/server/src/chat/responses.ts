@@ -4,13 +4,26 @@
  * request has the whole conversation in it: what the model made goes back exactly as it came, its thinking (which
  * only OpenAI can read) included.
  */
-import { type Effort, effortOf } from "@forma/core";
+import { type Effort, effortOf, type EnvVars } from "@forma/core";
 import type { ToolOutput } from "../tools";
 import type { TurnInput } from "./agent";
-import { post, ProviderError, runCall, sse, steerText } from "./shared";
+import { customHeaders, post, ProviderError, runCall, sse, steerText, urlOf } from "./shared";
 
 /** Where OpenAI is (tests have their own). */
-export const OPENAI_URL = process.env.FORMA_OPENAI_URL ?? "https://api.openai.com/v1";
+const OPENAI_URL = process.env.FORMA_OPENAI_URL ?? "https://api.openai.com/v1";
+
+/** Where OpenAI is asked, and with what besides the key, going by the variables the person set (OpenAI's SDK has the same ones). */
+export function openaiAt(vars: EnvVars): { baseUrl: string; headers: Record<string, string> } {
+  const { OPENAI_ORG_ID: organization, OPENAI_PROJECT_ID: project } = vars;
+  return {
+    baseUrl: urlOf(vars, "OPENAI_BASE_URL") ?? OPENAI_URL,
+    headers: {
+      ...(organization ? { "openai-organization": organization } : {}),
+      ...(project ? { "openai-project": project } : {}),
+      ...customHeaders(vars.OPENAI_CUSTOM_HEADERS),
+    },
+  };
+}
 
 type Part = { type: "input_text"; text: string } | { type: "input_image"; image_url: string; detail: "auto" };
 type Call = { type: "function_call"; call_id: string; name: string; arguments: string };
@@ -50,6 +63,7 @@ function failure(e: Failure | null | undefined): Error {
 }
 
 export async function responsesTurn(t: TurnInput): Promise<string> {
+  const { baseUrl, headers } = openaiAt(t.vars);
   const history = t.history as Item[];
   history.push({
     role: "user",
@@ -69,15 +83,13 @@ export async function responsesTurn(t: TurnInput): Promise<string> {
   const effort = effortOf(t.known, t.effort);
   let reasoning: { summary?: "auto"; effort?: Effort } | undefined = { summary: "auto", ...(effort ? { effort } : {}) };
   const ask = (): Promise<ReadableStream<Uint8Array>> =>
-    post(OPENAI_URL, "/responses", t, {
-      model: t.model,
-      stream: true,
-      store: false,
-      instructions: t.system,
-      input: history,
-      tools,
-      reasoning,
-    }).catch((e) => {
+    post(
+      baseUrl,
+      "/responses",
+      t,
+      { model: t.model, stream: true, store: false, instructions: t.system, input: history, tools, reasoning },
+      headers,
+    ).catch((e) => {
       // Not every account may see summaries, and not every model thinks: the reply matters more.
       const refused = e instanceof ProviderError && (e.status === 400 || e.status === 403) && /reasoning/i.test(e.message);
       if (!reasoning || !refused) throw e;

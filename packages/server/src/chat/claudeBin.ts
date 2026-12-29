@@ -10,15 +10,16 @@ import { delimiter, dirname, join } from "node:path";
 
 export type Command = { file: string; args: string[] };
 
-export function claudeCommand(): Command {
-  const custom = process.env.FORMA_CLAUDE_BIN;
+/** `env`: what it starts with, so its PATH is where it's looked for. */
+export function claudeCommand(env: NodeJS.ProcessEnv): Command {
+  const custom = env.FORMA_CLAUDE_BIN;
   if (custom) return { file: custom, args: [] };
   if (process.platform !== "win32") return { file: "claude", args: [] };
-  return windowsCommand() ?? { file: "claude", args: [] };
+  return windowsCommand(env) ?? { file: "claude", args: [] };
 }
 
-function windowsCommand(): Command | null {
-  const dirs = (process.env.PATH ?? process.env.Path ?? "").split(delimiter).filter(Boolean);
+function windowsCommand(env: NodeJS.ProcessEnv): Command | null {
+  const dirs = (env.PATH ?? env.Path ?? "").split(delimiter).filter(Boolean);
   // Where the native installer puts it, in case the PATH this app started with doesn't have it yet.
   dirs.push(join(homedir(), ".local", "bin"));
   for (const dir of dirs) {

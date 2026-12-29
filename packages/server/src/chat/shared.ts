@@ -1,4 +1,5 @@
 /** Helpers shared by the chat provider adapters. */
+import type { EnvVars } from "@forma/core";
 import type { ToolOutput } from "../tools";
 import type { TurnInput } from "./agent";
 
@@ -56,8 +57,23 @@ export class ProviderError extends Error {
   }
 }
 
+/** Extra headers a person set as an environment variable, the way the providers' SDKs read them: "Name: value" on each line. */
+export function customHeaders(text = ""): Record<string, string> {
+  const lines = text.split("\n").filter((l) => l.indexOf(":") > 0);
+  return Object.fromEntries(lines.map((l) => [l.slice(0, l.indexOf(":")).trim().toLowerCase(), l.slice(l.indexOf(":") + 1).trim()]));
+}
+
+/** Where a person's variables send requests to instead ("https://gateway.example/v1"). */
+export const urlOf = (vars: EnvVars, name: string) => vars[name]?.replace(/\/+$/, "") || undefined;
+
 /** POST to a provider at `base`, and the stream it answers with. */
-export async function post(base: string, path: string, t: TurnInput, body: object): Promise<ReadableStream<Uint8Array>> {
+export async function post(
+  base: string,
+  path: string,
+  t: TurnInput,
+  body: object,
+  headers?: Record<string, string>,
+): Promise<ReadableStream<Uint8Array>> {
   let res: Response;
   try {
     res = await fetch(`${base}${path}`, {
@@ -66,6 +82,7 @@ export async function post(base: string, path: string, t: TurnInput, body: objec
         "content-type": "application/json",
         authorization: `Bearer ${t.apiKey}`,
         "x-title": "Forma", // OpenRouter shows this as the app name
+        ...headers,
       },
       body: JSON.stringify(body),
       signal: t.signal,

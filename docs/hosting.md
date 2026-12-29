@@ -18,7 +18,7 @@ A device stays connected for a year. Remove it in Settings › Devices and it's 
 
 On a phone the editor has a layout of its own: look around, ask the AI, comment, and change colors, sizes and text. A reply goes on when you lock the phone or lose the connection, and every device shows the same chats.
 
-The chat runs the server's `claude`, so install Claude Code there and sign in once. When a newer version is out, any connected device can update it in Settings › AI chat. The chat can only change the design. Start the server with `--full-access` if you also want to be able to give it the server's files and commands (Settings › AI chat › Access): then every connected device can use them.
+The chat runs the server's `claude`, so install Claude Code there and sign in once. When a newer version is out, any connected device can update it in Settings › AI chat. The chat can only change the design. Start the server with `--full-access` if you also want to be able to give it the server's files and commands (Settings › AI chat › Access): then every connected device can use them. Claude Code's environment variables need it too, as they decide what it runs; you can always remove one.
 
 | Option                            |                                                                  |
 | --------------------------------- | ---------------------------------------------------------------- |

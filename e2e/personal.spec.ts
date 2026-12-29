@@ -67,6 +67,10 @@ test("personal server: pairing, Claude Code, devices", async ({ browser, out }) 
       check((await settings.locator("#settings-access").count()) === 0, "full access isn't offered without --full-access");
       const refused = await a.request.put(`${base}/api/settings`, { data: { ai: { access: "all" } }, headers: { origin: base } });
       check(refused.status() === 403, "…nor accepted");
+      check((await settings.getByText("Environment variables").count()) === 0, "nor is what Claude Code is started with");
+      const env = { "claude-code": { NODE_OPTIONS: "--require /tmp/x.js" } };
+      const run = await a.request.put(`${base}/api/settings`, { data: { ai: { env } }, headers: { origin: base } });
+      check(run.status() === 403, "…nor accepted");
       await a.keyboard.press("Escape");
 
       await a.getByRole("button", { name: "New design" }).click();
@@ -260,6 +264,7 @@ test("personal server: full access is chosen at start", async ({ browser }) => {
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "AI chat" }).click();
     await expect.soft(page.locator("#settings-access")).toContainText("Full, ask first");
+    await expect.soft(page.getByRole("button", { name: "Add variable" })).toBeVisible();
   } finally {
     await ctx.close();
     await server.stop();

@@ -121,6 +121,9 @@ test("hosted mode: accounts, sharing, presence, OAuth MCP, dashboard", async ({ 
       check(true, "a new file opens in the editor, live");
       const fileDir = join(data, "files", `${fileId}.forma`);
       check(readdirSync(fileDir).includes("forma.json"), "the file has its own design folder");
+      const env = { openai: { OPENAI_BASE_URL: "http://10.0.0.1" } };
+      const sent = await a.request.put(`${base}/api/settings`, { data: { ai: { env } }, headers: { origin: base } });
+      check(sent.status() === 403, "nobody says where a shared server sends requests");
 
       // Wrong password is refused; bad origins are refused.
       const login = await fetch(`${base}/login`, {

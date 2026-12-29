@@ -3,13 +3,14 @@
  * and a Figma token for imports. Stored outside design folders so keys never
  * end up in a repository: ~/.config/forma/settings.json in local mode, the
  * user's folder in hosted mode. Files are written readable by the owner only.
- * Keys never go back to the browser; the editor only learns which are set.
+ * Keys never go back to the browser; the editor only learns which are set. The same goes for the values of environment
+ * variables that hold one.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { type Effort, EFFORTS } from "@forma/core";
+import { type Effort, EFFORTS, type EnvVar, type EnvVars, envProblem, isSecretEnv } from "@forma/core";
 
 /** "claude-code" runs the person's own Claude Code CLI (not on a team's server; it has no key here). */
 export const PROVIDERS = ["anthropic", "openai", "openrouter", "local", "claude-code"] as const;
@@ -36,6 +37,8 @@ export type Settings = {
     localUrl: string;
     /** Claude Code's access (a personal server allows only "design" unless started with --full-access). */
     access: Access;
+    /** Environment variables per provider (core/env.ts). Never on a team's server: they decide what runs there, and where requests go. */
+    env: Partial<Record<Provider, EnvVars>>;
   };
   figmaToken?: string;
   /** Display name in local mode (hosted mode uses the account name). */
@@ -50,6 +53,7 @@ export type PublicSettings = {
     keys: Partial<Record<Provider, boolean>>;
     localUrl: string;
     access: Access;
+    env: Partial<Record<Provider, EnvVar[]>>;
   };
   figmaToken: boolean;
   name?: string;
@@ -65,6 +69,8 @@ export type SettingsPatch = {
     keys?: Partial<Record<Provider, string>>;
     localUrl?: string;
     access?: Access;
+    /** The variables that change; null removes one. */
+    env?: Partial<Record<Provider, Record<string, string | null>>>;
   };
   figmaToken?: string;
   name?: string;
@@ -73,8 +79,11 @@ export type SettingsPatch = {
 export const DEFAULT_LOCAL_URL = "http://localhost:11434/v1";
 
 const defaults = (): Settings => ({
-  ai: { provider: "anthropic", models: {}, efforts: {}, keys: {}, localUrl: DEFAULT_LOCAL_URL, access: "design" },
+  ai: { provider: "anthropic", models: {}, efforts: {}, keys: {}, localUrl: DEFAULT_LOCAL_URL, access: "design", env: {} },
 });
+
+/** The environment variables a person set for a provider. */
+export const envOf = ({ ai }: Settings, provider: Provider): EnvVars => ai.env[provider] ?? {};
 
 export function configDir(): string {
   if (process.env.FORMA_CONFIG_DIR) return process.env.FORMA_CONFIG_DIR;
@@ -105,9 +114,14 @@ export class SettingsStore {
   view(): PublicSettings {
     const { ai, figmaToken, name } = this.data;
     const keys: Partial<Record<Provider, boolean>> = {};
-    for (const p of PROVIDERS) keys[p] = !!ai.keys[p];
+    const env: PublicSettings["ai"]["env"] = {};
+    for (const p of PROVIDERS) {
+      keys[p] = !!ai.keys[p];
+      const vars = Object.entries(envOf(this.data, p));
+      if (vars.length) env[p] = vars.map(([name, value]) => (value && isSecretEnv(name, value) ? { name } : { name, value }));
+    }
     return {
-      ai: { provider: ai.provider, models: ai.models, efforts: ai.efforts, keys, localUrl: ai.localUrl, access: ai.access },
+      ai: { provider: ai.provider, models: ai.models, efforts: ai.efforts, keys, localUrl: ai.localUrl, access: ai.access, env },
       figmaToken: !!figmaToken,
       name,
     };
@@ -141,6 +155,23 @@ export class SettingsStore {
     if (patch.ai?.access !== undefined) {
       if (!ACCESS.includes(patch.ai.access)) throw new Error(`Unknown access "${patch.ai.access}".`);
       ai.access = patch.ai.access;
+    }
+    for (const [p, changes] of Object.entries(patch.ai?.env ?? {}) as [Provider, Record<string, string | null>][]) {
+      if (!PROVIDERS.includes(p)) continue;
+      const vars = { ...ai.env[p] };
+      for (const [name, value] of Object.entries(changes ?? {})) {
+        if (value === null) {
+          delete vars[name];
+          continue;
+        }
+        if (typeof value !== "string" || value.length > 10_000 || value.includes("\0"))
+          throw new Error(`${name} needs a value that's text.`);
+        const problem = envProblem(p, name, value.trim());
+        if (problem) throw new Error(problem);
+        vars[name] = value.trim();
+      }
+      if (Object.keys(vars).length) ai.env[p] = vars;
+      else delete ai.env[p];
     }
     if (typeof patch.figmaToken === "string") this.data.figmaToken = patch.figmaToken.trim() || undefined;
     if (typeof patch.name === "string") this.data.name = patch.name.trim().slice(0, 60) || undefined;

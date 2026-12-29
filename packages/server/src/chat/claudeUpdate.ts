@@ -7,9 +7,9 @@ import { accessSync, constants, existsSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
-import type { ClaudeUpdate } from "@forma/core";
+import type { ClaudeUpdate, EnvVars } from "@forma/core";
 import { claudeCommand } from "./claudeBin";
-import { betweenTurns, claudeCodeStatus, runClaude } from "./claudeCode";
+import { betweenTurns, childEnv, claudeCodeStatus, runClaude } from "./claudeCode";
 
 /** Where Claude Code's installer looks for the newest version: `<channel>` is a text file with its number. */
 const RELEASES = process.env.FORMA_CLAUDE_RELEASES ?? "https://downloads.claude.ai/claude-code-releases";
@@ -28,13 +28,13 @@ export function newer(a: string, b: string): boolean {
 // ---------- how it was installed ----------
 
 /** The program behind `claude`, through its links. */
-function installedAt(): string | null {
-  const { file, args } = claudeCommand();
+function installedAt(env: NodeJS.ProcessEnv): string | null {
+  const { file, args } = claudeCommand(env);
   // Through node (an npm install on Windows), the script.
   const program = args[0] ?? file;
   const paths = isAbsolute(program)
     ? [program]
-    : (process.env.PATH ?? "")
+    : (env.PATH ?? "")
         .split(delimiter)
         .filter(Boolean)
         .map((dir) => join(dir, program));
@@ -72,14 +72,14 @@ export function updateCommand(path: string, has: (p: string) => boolean = exists
 // ---------- what's out ----------
 
 /** What the person has told Claude Code about updating itself: only that is read from its settings. */
-async function wishes(): Promise<{ channel: "latest" | "stable"; never: boolean }> {
+async function wishes(env: NodeJS.ProcessEnv): Promise<{ channel: "latest" | "stable"; never: boolean }> {
   let own: { autoUpdatesChannel?: unknown; env?: Record<string, unknown> } = {};
   try {
-    own = JSON.parse(await readFile(join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "settings.json"), "utf8")) ?? {};
+    own = JSON.parse(await readFile(join(env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "settings.json"), "utf8")) ?? {};
   } catch {
     // none, or not readable
   }
-  const on = (name: string) => /^(1|true|yes|on)$/i.test(String(process.env[name] ?? own.env?.[name] ?? ""));
+  const on = (name: string) => /^(1|true|yes|on)$/i.test(String(env[name] ?? own.env?.[name] ?? ""));
   return {
     channel: own.autoUpdatesChannel === "stable" ? "stable" : "latest",
     never: on("DISABLE_UPDATES") || on("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"),
@@ -90,8 +90,8 @@ let looked: { at: number; channel: string; version?: string } | null = null;
 /** What Claude Code itself doesn't update to (a minimum version, a slower channel), so it isn't offered again. */
 let turnedDown: string | undefined;
 
-async function newest(fresh: boolean): Promise<string | undefined> {
-  const { channel, never } = await wishes();
+async function newest(env: NodeJS.ProcessEnv, fresh: boolean): Promise<string | undefined> {
+  const { channel, never } = await wishes(env);
   if (never || process.env.FORMA_NO_UPDATE_CHECK) return;
   if (!fresh && looked?.channel === channel && Date.now() - looked.at < FRESH_MS) return looked.version;
   try {
@@ -110,13 +110,14 @@ let state: ClaudeUpdate["state"];
 let error: string | undefined;
 
 /** The installed version, whether a newer one is out, and an update under way. `fresh` looks again. */
-export async function claudeUpdate(fresh = false): Promise<ClaudeUpdate> {
-  const [status, latest] = await Promise.all([claudeCodeStatus(fresh), newest(fresh)]);
+export async function claudeUpdate(vars: EnvVars, fresh = false): Promise<ClaudeUpdate> {
+  const env = childEnv(vars);
+  const [status, latest] = await Promise.all([claudeCodeStatus(vars, fresh), newest(env, fresh)]);
   const { version } = status;
   if (!version) return {};
   const out: ClaudeUpdate = { version, ...(state ? { state } : {}), ...(error && !state ? { error } : {}) };
   if (!latest || latest === turnedDown || !newer(latest, version)) return out;
-  const at = installedAt();
+  const at = installedAt(env);
   const command = at ? updateCommand(at) : undefined;
   return { ...out, latest, ...(command ? { command } : {}) };
 }
@@ -138,9 +139,9 @@ export function reason(e: { stdout?: string; stderr?: string; killed?: boolean; 
 }
 
 /** Update it, once no reply is running. Resolves right away; claudeUpdate says how it goes. */
-export async function startClaudeUpdate(): Promise<void> {
+export async function startClaudeUpdate(vars: EnvVars): Promise<void> {
   if (state) return;
-  const { version, latest, command } = await claudeUpdate();
+  const { version, latest, command } = await claudeUpdate(vars);
   if (state || !version || !latest || command) return;
   state = "waiting";
   error = undefined;
@@ -149,12 +150,12 @@ export async function startClaudeUpdate(): Promise<void> {
       state = "updating";
     },
     async () => {
-      await runClaude(["update"], UPDATE_TIMEOUT).catch((e) => {
+      await runClaude(["update"], vars, UPDATE_TIMEOUT).catch((e) => {
         error = `Claude Code couldn't update: ${reason(e)}`;
       });
     },
   ).finally(async () => {
-    const now = await claudeCodeStatus(true);
+    const now = await claudeCodeStatus(vars, true);
     // It ran, and says there's nothing for it to update to.
     if (!error && now.version === version) {
       turnedDown = latest;

@@ -3,12 +3,12 @@
  * manual tool loop. Text and thinking summaries stream to the editor; each
  * assistant message is appended to the history exactly as returned.
  */
-import Anthropic from "@anthropic-ai/sdk";
-import { type Effort, effortOf } from "@forma/core";
+import Anthropic, { type ClientOptions } from "@anthropic-ai/sdk";
+import { type Effort, effortOf, type EnvVars } from "@forma/core";
 import type { ToolOutput } from "../tools";
 import type { TurnInput } from "./agent";
 import type { KnownModel } from "./models";
-import { steerText, summarize } from "./shared";
+import { customHeaders, steerText, summarize, urlOf } from "./shared";
 
 type Params = Anthropic.Beta.MessageCreateParamsStreaming;
 
@@ -61,8 +61,19 @@ export function sendBack(content: Anthropic.Beta.BetaContentBlock[]): Anthropic.
 const handedOver = (history: Anthropic.Beta.BetaMessageParam[]) =>
   history.some((m) => Array.isArray(m.content) && m.content.some((b) => b.type === "fallback"));
 
+/** The SDK, with the variables the person set as it would read them from the environment itself. */
+export function anthropicClient(apiKey: string, vars: EnvVars, options?: ClientOptions): Anthropic {
+  const { ANTHROPIC_AUTH_TOKEN: authToken, ANTHROPIC_CUSTOM_HEADERS: headers } = vars;
+  return new Anthropic({
+    ...(authToken ? { authToken } : { apiKey }),
+    baseURL: urlOf(vars, "ANTHROPIC_BASE_URL"),
+    ...(headers ? { defaultHeaders: customHeaders(headers) } : {}),
+    ...options,
+  });
+}
+
 export async function anthropicTurn(t: TurnInput): Promise<string> {
-  const client = new Anthropic({ apiKey: t.apiKey });
+  const client = anthropicClient(t.apiKey, t.vars);
   const history = t.history as Anthropic.Beta.BetaMessageParam[];
   // The person's images first, then the text (Claude reads images best before the question).
   history.push({

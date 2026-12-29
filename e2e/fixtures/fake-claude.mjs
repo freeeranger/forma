@@ -15,7 +15,7 @@
  * "WHAT-BEFORE" replies with what it was told of the conversation before the message (nothing, when it was there), and
  * whether it's a session it had. A session "gone" is one it doesn't have.
  * "SHOW-ARGS" replies with how it was started (access: permission mode, prompt tool, tools, turn limit,
- * working folder). "RUN-COMMAND" runs a Bash command, asking first through --permission-prompt-tool
+ * working folder), "SHOW-ENV <name>" with an environment variable it was given. "RUN-COMMAND" runs a Bash command, asking first through --permission-prompt-tool
  * (the design server's permission tool) like the real one, and says whether it was allowed.
  * Asked for its models (a control request instead of a message) it has a few made-up ones, one of them too new for it.
  *   FAKE_CLAUDE_STATE=<file>   JSON { version, newest, slow, fail }: `update` installs `newest` (after `slow` ms, or
@@ -181,6 +181,9 @@ if (prompt.includes("SHOW-ARGS")) {
       `effort=${flag("--effort") ?? "none"} cwd=${process.cwd()}`,
   );
 }
+
+const asksFor = /SHOW-ENV (\w+)/.exec(prompt)?.[1];
+if (asksFor) finish(`${asksFor}=${process.env[asksFor] ?? "(none)"}`);
 
 const client = new Client({ name: "claude-code", version: "9.9.9" });
 await client.connect(new StreamableHTTPClientTransport(new URL(server.url), { requestInit: { headers: server.headers } }));

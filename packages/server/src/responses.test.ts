@@ -108,6 +108,7 @@ function turn(more: Partial<Turn> = {}) {
     history: [],
     userText: "A card",
     images: [],
+    vars: {},
     describe: (name) => ({ title: name, doing: name, failed: name }) as ReturnType<Turn["describe"]>,
     runTool: async (name, args): Promise<ToolOutput> => {
       ran.push([name, args]);

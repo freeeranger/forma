@@ -10,9 +10,9 @@
  * what was said and done (handoff.ts). A whole turn is one step on the agent undo stack.
  */
 import { z } from "zod";
-import { AGENT_GUIDE, answeringModel, type ChatItem, type Effort, getNode, layerName, listPages } from "@forma/core";
+import { AGENT_GUIDE, answeringModel, type ChatItem, type Effort, type EnvVars, getNode, layerName, listPages } from "@forma/core";
 import type { AgentOrigin } from "../agent";
-import type { Provider, Settings } from "../settings";
+import { envOf, type Provider, type Settings } from "../settings";
 import { allTools, callTool, type ToolContext, type ToolOutput } from "../tools";
 import { anthropicTurn } from "./anthropic";
 import { claudeCodeTurn } from "./claudeCode";
@@ -51,6 +51,8 @@ export type TurnInput = {
   effort?: Effort;
   /** Where the Chat Completions API is (OpenRouter's, or the person's own server). */
   baseUrl?: string;
+  /** Environment variables the person set for the provider. */
+  vars: EnvVars;
   system: string;
   tools: ChatTool[];
   /** Provider-native history; the adapter appends to it. */
@@ -203,6 +205,7 @@ export async function runTurn(opts: TurnOptions): Promise<string> {
   const known = asks ? await opts.lists?.find(provider, chosen) : undefined;
   const model = chosen || known?.id || DEFAULT_MODELS[provider] || "";
   const apiKey = settings.ai.keys[provider] ?? (provider === "local" ? "local" : "");
+  const vars = envOf(settings, provider);
   // A local model or Claude Code means "a program on this machine": fine on your own. On a team's server the
   // first would let people make the server call into its own network, the second would run Claude for others.
   if (provider === "local" && !opts.ctx.allowPrivateUrls)
@@ -211,7 +214,7 @@ export async function runTurn(opts: TurnOptions): Promise<string> {
     throw new ChatError("Claude Code works only when you run Forma on your own computer, or on a personal server.", "setup");
   if (provider !== "claude-code") {
     if (!model) throw new ChatError(`Choose a model for ${provider} in chat settings.`, "setup");
-    if (!apiKey)
+    if (!apiKey && !vars.ANTHROPIC_AUTH_TOKEN)
       throw new ChatError(
         `Add your ${provider === "openrouter" ? "OpenRouter" : provider === "openai" ? "OpenAI" : "Anthropic"} API key in chat settings.`,
         "setup",
@@ -258,6 +261,7 @@ export async function runTurn(opts: TurnOptions): Promise<string> {
         model,
         effort,
         access,
+        vars,
         designDir: ws.dir,
         sessionId: memory.history[0] as string | undefined,
         onSession: (id) => {
@@ -279,6 +283,7 @@ export async function runTurn(opts: TurnOptions): Promise<string> {
       model,
       known,
       effort,
+      vars,
       baseUrl: provider === "openrouter" ? OPENROUTER_URL : settings.ai.localUrl,
       system: SYSTEM_PROMPT,
       tools: chatTools(),
@@ -324,6 +329,9 @@ export async function runTurn(opts: TurnOptions): Promise<string> {
         memory.history = back.history;
         // Images the model can't read would fail every later turn too: forget this message.
         if (err instanceof ChatError && err.code === "images") memory.history.length = back.had;
+        // Another API key wouldn't help.
+        if (vars.ANTHROPIC_AUTH_TOKEN && provider === "anthropic" && [401, 403].includes((e as { status?: number }).status ?? 0))
+          throw new Error("ANTHROPIC_AUTH_TOKEN isn't accepted. Change it in Settings › AI chat.");
         throw err;
       }
     }

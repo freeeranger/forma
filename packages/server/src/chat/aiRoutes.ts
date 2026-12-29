@@ -7,7 +7,7 @@
  */
 import type { ModelList, ModelOption } from "@forma/core";
 import type { Request, RequestHandler, Response, Router } from "express";
-import { PROVIDERS, type Provider, type SettingsStore } from "../settings";
+import { envOf, PROVIDERS, type Provider, type SettingsStore } from "../settings";
 import { claudeUpdate, startClaudeUpdate } from "./claudeUpdate";
 import { modelLists } from "./models";
 
@@ -33,9 +33,12 @@ export function mountAi(
     res.json({ models: options, error } satisfies ModelList);
   });
   if (!opts.own) return;
-  router.get(`${base}/claude-code/update`, guard, async (req, res) => void res.json(await claudeUpdate(req.query.fresh === "1")));
-  router.post(`${base}/claude-code/update`, guard, async (_req, res) => {
-    await startClaudeUpdate();
-    res.json(await claudeUpdate());
+  const vars = (req: Request, res: Response) => envOf(opts.settings(req, res).get(), "claude-code");
+  router.get(`${base}/claude-code/update`, guard, async (req, res) => {
+    res.json(await claudeUpdate(vars(req, res), req.query.fresh === "1"));
+  });
+  router.post(`${base}/claude-code/update`, guard, async (req, res) => {
+    await startClaudeUpdate(vars(req, res));
+    res.json(await claudeUpdate(vars(req, res)));
   });
 }

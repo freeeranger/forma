@@ -10,20 +10,20 @@
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import Anthropic from "@anthropic-ai/sdk";
-import { EFFORTS, type ModelOption } from "@forma/core";
-import type { Provider, Settings, SettingsStore } from "../settings";
-import { FALLBACK_BETA } from "./anthropic";
+import type Anthropic from "@anthropic-ai/sdk";
+import { EFFORTS, type EnvVars, type ModelOption } from "@forma/core";
+import { envOf, type Provider, type Settings, type SettingsStore } from "../settings";
+import { anthropicClient, FALLBACK_BETA } from "./anthropic";
 import { claudeCodeStatus } from "./claudeCode";
 import { askClaudeModels, CLAUDE_NAMES } from "./claudeModels";
 import { OPENROUTER_URL } from "./completions";
-import { OPENAI_URL } from "./responses";
+import { openaiAt } from "./responses";
 
 /** A model, with what a request to it may have (Anthropic says). */
 export type KnownModel = ModelOption & { adaptive?: boolean; fallbacks?: boolean; maxTokens?: number };
 type Thinking = Pick<ModelOption, "efforts" | "effort">;
 
-/** `for`: what the list was asked with (a version, a key), so another one asks again. */
+/** `for`: what the list was asked with (a version, a key, variables), so another one asks again. */
 type Kept = { for: string; at: number; models: KnownModel[] };
 /** What's kept of a model. With another number, what an earlier Forma kept is asked for again. */
 const FORMAT = 2;
@@ -47,9 +47,12 @@ type AnthropicModel = Pick<
   "id" | "display_name" | "line" | "lifecycle" | "capabilities" | "max_tokens" | "allowed_fallback_models"
 >;
 
-/** Anthropic's models, newest first as it gives them: the newest of each family, then the rest as older ones. */
+/**
+ * Anthropic's models, newest first as it gives them: the newest of each family, then the rest as older ones. (A gateway
+ * may say no more than their ids.)
+ */
 export function anthropicModels(list: AnthropicModel[]): KnownModel[] {
-  const active = list.filter((m) => m.lifecycle === "active");
+  const active = list.filter((m) => (m.lifecycle ?? "active") === "active");
   const place = (line: string) => (LINES.includes(line) ? LINES.indexOf(line) : LINES.length);
   const newest = active
     .filter((m) => m.line && active.find((x) => x.line === m.line) === m)
@@ -61,9 +64,9 @@ export function anthropicModels(list: AnthropicModel[]): KnownModel[] {
   };
   const option = (m: AnthropicModel, older: boolean): KnownModel => ({
     id: m.id,
-    name: m.display_name.replace(/^Claude /, ""),
-    ...(older ? { older } : {}),
-    adaptive: !!m.capabilities?.thinking.types.adaptive.supported,
+    name: (m.display_name ?? m.id).replace(/^Claude /, ""),
+    ...(older && newest.length ? { older } : {}),
+    ...(m.capabilities ? { adaptive: !!m.capabilities.thinking.types.adaptive.supported } : {}),
     ...thinking(m),
     fallbacks: !!m.allowed_fallback_models?.length,
     ...(m.max_tokens ? { maxTokens: m.max_tokens } : {}),
@@ -71,8 +74,8 @@ export function anthropicModels(list: AnthropicModel[]): KnownModel[] {
   return [...newest.map((m) => option(m, false)), ...active.filter((m) => !newest.includes(m)).map((m) => option(m, true))];
 }
 
-async function askAnthropic(apiKey: string): Promise<KnownModel[]> {
-  const client = new Anthropic({ apiKey, timeout: TIMEOUT, maxRetries: 1 });
+async function askAnthropic(apiKey: string, vars: EnvVars): Promise<KnownModel[]> {
+  const client = anthropicClient(apiKey, vars, { timeout: TIMEOUT, maxRetries: 1 });
   const all: AnthropicModel[] = [];
   // The beta is for `allowed_fallback_models`.
   for await (const m of client.beta.models.list({ limit: 1000, betas: [FALLBACK_BETA] })) all.push(m);
@@ -116,9 +119,9 @@ export function openaiModels(ids: string[]): KnownModel[] {
 }
 
 /** GET a list in OpenAI's format. */
-async function getList<T extends { id: string }>(base: string, key?: string): Promise<T[]> {
+async function getList<T extends { id: string }>(base: string, key?: string, headers?: Record<string, string>): Promise<T[]> {
   const res = await fetch(`${base}/models`, {
-    headers: key ? { authorization: `Bearer ${key}` } : {},
+    headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...headers },
     signal: AbortSignal.timeout(TIMEOUT),
     redirect: "error",
   });
@@ -147,22 +150,37 @@ async function askOpenRouter(): Promise<KnownModel[]> {
     .map((m) => ({ id: m.id, name: m.name ?? m.id, ...thinking(m) }));
 }
 
-const askLocal = async (url: string, key?: string): Promise<KnownModel[]> =>
-  (await getList(url, key)).filter((m) => !/embed/i.test(m.id)).map((m) => ({ id: m.id, name: m.id }));
+const plain = (ids: string[]): KnownModel[] => ids.filter((id) => !/embed/i.test(id)).map((id) => ({ id, name: id }));
+
+const askLocal = async (url: string, key?: string): Promise<KnownModel[]> => plain((await getList(url, key)).map((m) => m.id));
+
+async function askOpenAI(key: string, vars: EnvVars): Promise<KnownModel[]> {
+  const { baseUrl, headers } = openaiAt(vars);
+  const ids = (await getList(baseUrl, key, headers)).map((m) => m.id);
+  const models = openaiModels(ids);
+  // A gateway has what its owner put there, under any name.
+  return vars.OPENAI_BASE_URL ? [...models, ...plain(ids.filter((id) => !models.some((m) => m.id === id)))] : models;
+}
 
 /** What to ask, or null when there's nothing to ask with yet. */
-async function sourceOf(provider: Provider, { ai }: Settings, localUrl = ai.localUrl): Promise<Source | null> {
+async function sourceOf(provider: Provider, settings: Settings, localUrl = settings.ai.localUrl): Promise<Source | null> {
+  const { ai } = settings;
   const key = ai.keys[provider];
+  const vars = envOf(settings, provider);
+  const set = Object.keys(vars).length ? JSON.stringify(vars) : "";
   const mark = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 12);
   switch (provider) {
     case "claude-code": {
-      const { installed, loggedIn, version } = await claudeCodeStatus();
-      return installed && loggedIn ? { for: version ?? "", ask: askClaudeModels } : null;
+      const { installed, loggedIn, version } = await claudeCodeStatus(vars);
+      const asked = [version, set && mark(set)].filter(Boolean).join(" ");
+      return installed && loggedIn ? { for: asked, ask: () => askClaudeModels(vars) } : null;
     }
-    case "anthropic":
-      return key ? { for: mark(key), ask: () => askAnthropic(key) } : null;
+    case "anthropic": {
+      const secret = vars.ANTHROPIC_AUTH_TOKEN || key;
+      return secret ? { for: mark(secret + set), ask: () => askAnthropic(key ?? "", vars) } : null;
+    }
     case "openai":
-      return key ? { for: mark(key), ask: async () => openaiModels((await getList(OPENAI_URL, key)).map((m) => m.id)) } : null;
+      return key ? { for: mark(key + set), ask: () => askOpenAI(key, vars) } : null;
     case "openrouter":
       return { for: "", ask: askOpenRouter };
     case "local":
@@ -170,13 +188,18 @@ async function sourceOf(provider: Provider, { ai }: Settings, localUrl = ai.loca
   }
 }
 
-function explain(provider: Provider, e: unknown, localUrl: string): string {
+/** Somewhere other than the provider itself, that the person's variables send its requests to. */
+const gatewayOf = (settings: Settings, provider: Provider) =>
+  provider === "claude-code" ? undefined : envOf(settings, provider)[`${provider.toUpperCase()}_BASE_URL`];
+
+function explain(provider: Provider, e: unknown, localUrl: string, gateway?: string): string {
   if (e instanceof ListError) return e.message;
   const status = (e as { status?: number }).status;
   if (provider === "claude-code") return "Claude Code didn't say which models it has.";
   if (provider === "local") return status ? `${localUrl} has no list of models.` : `Nothing answers at ${localUrl}.`;
-  if (status === 401 || status === 403) return `${NAMES[provider]} doesn't accept this API key.`;
-  return `Couldn't get the list of models from ${NAMES[provider]}.`;
+  const name = gateway ? new URL(gateway).host : NAMES[provider];
+  if (status === 401 || status === 403) return `${name} doesn't accept this ${gateway ? "key" : "API key"}.`;
+  return `Couldn't get the list of models from ${name}.`;
 }
 
 // ---------- keeping ----------
@@ -237,9 +260,10 @@ export class ModelLists {
     try {
       return { models: await this.ask(provider, source) };
     } catch (e) {
+      const gateway = gatewayOf(settings, provider);
       // Another server's models are no help.
-      const last = provider === "local" && kept?.for !== source.for ? undefined : kept?.models;
-      return { models: last ?? names, error: explain(provider, e, localUrl ?? settings.ai.localUrl) };
+      const last = (provider === "local" || gateway) && kept?.for !== source.for ? undefined : kept?.models;
+      return { models: last ?? names, error: explain(provider, e, localUrl ?? settings.ai.localUrl, gateway) };
     }
   }
 
