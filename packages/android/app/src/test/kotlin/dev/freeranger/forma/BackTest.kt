@@ -38,6 +38,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowDialog
 
 /** Back, and the gesture for it, through the activity itself. The page is stood in for: what it does is e2e/phone.spec.ts's. */
@@ -48,10 +49,13 @@ class BackTest {
     @get:Rule
     val compose = createEmptyComposeRule()
 
+    @get:Rule
+    val local = LocalServer()
+
     private lateinit var activity: MainActivity
     private val back: OnBackPressedDispatcher get() = activity.onBackPressedDispatcher
     private val servers get() = (ApplicationProvider.getApplicationContext<FormaApp>()).servers
-    private val studio = Server("http://studio:7777", true, "studio")
+    private val studio get() = Server(local.url, true, "studio")
 
     private fun start() {
         activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
@@ -105,10 +109,30 @@ class BackTest {
     }
 
     private fun say(type: String, vararg body: Pair<String, Any>) {
-        val message = JSONObject(mapOf("id" to 1, "type" to type, *body)).toString()
-        Listeners.listener!!.onPostMessage(web, WebMessageCompat(message), Uri.parse(studio.url), true, reply)
+        tell(type, *body)
         settle()
     }
+
+    private fun tell(type: String, vararg body: Pair<String, Any>) {
+        val message = JSONObject(mapOf("id" to 1, "type" to type, *body)).toString()
+        Listeners.listener!!.onPostMessage(web, WebMessageCompat(message), Uri.parse(studio.url), true, reply)
+    }
+
+    /** In the middle of it: anywhere else a movement is over as soon as it starts. */
+    private fun midway(start: () -> Unit, look: () -> Unit) {
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(10))
+        try {
+            start()
+            frames()
+            look()
+        } finally {
+            ShadowChoreographer.setPaused(false)
+        }
+        settle(600)
+    }
+
+    private fun frames() = repeat(8) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10)) }
 
     /** The page at [path] is up, with nothing open in it. */
     private fun page(path: String, kind: String) {
@@ -133,6 +157,9 @@ class BackTest {
         })
         settle(50)
     }
+
+    /** How far the design has gone, of its width. */
+    private val along get() = holder.translationX / holder.width
 
     /** What the page answers to `formaBack()`. */
     private fun answer(did: Boolean) {
@@ -163,12 +190,16 @@ class BackTest {
         say("servers")
         compose.onNodeWithText("Servers").assertExists()
         assertTrue(back.hasEnabledCallbacks())
+        settle(400)
+        assertEquals("the page is in its place behind them", 0f, holder.translationX, 0f)
         hold(0.2f, 1f)
+        assertTrue("it shows, on its way back from the side: $along", along in -0.25f..-0.15f)
         giveUp()
+        assertEquals(0f, holder.translationX, 0f)
         compose.onNodeWithText("Servers").assertExists()
 
         compose.onNodeWithText("Add server").performClick()
-        settle()
+        settle(400)
         hold(0.2f, 1f)
         release()
         compose.onNodeWithText("Computer name or address").assertDoesNotExist()
@@ -178,6 +209,27 @@ class BackTest {
         release()
         assertEquals("the page is there again", View.GONE, screens.visibility)
         assertFalse(back.hasEnabledCallbacks())
+
+        // The arrow goes the same way.
+        say("servers")
+        settle(400)
+        compose.onNodeWithContentDescription("Back").performClick()
+        settle(600)
+        assertEquals(0f, holder.translationX, 0f)
+        assertEquals(View.GONE, screens.visibility)
+
+        // Twice in a row.
+        say("servers")
+        settle(400)
+        compose.onNodeWithText("Add server").performClick()
+        settle(400)
+        midway({
+            back.onBackPressed()
+            frames()
+            back.onBackPressed()
+        }) { assertTrue("the page is on its way back: $along", along in -0.25f..-0.001f) }
+        assertEquals(0f, holder.translationX, 0f)
+        assertEquals(View.GONE, screens.visibility)
     }
 
     @Test
@@ -186,6 +238,15 @@ class BackTest {
         start()
         page("/", "start")
         tapDesign()
+        web.loadUrl("${studio.url}/d/one")
+        shadowOf(web).webViewClient.onPageStarted(web, web.url, null)
+        settle(50)
+        assertEquals("the list stays until the design is there", View.VISIBLE, behind.visibility)
+        assertTrue(behind.translationZ > holder.translationZ)
+        assertEquals(0f, holder.translationX, 0f)
+        midway({ tell("ready", "page" to "design") }) { assertTrue("then that slides in: $along", along > 0 && along < 1) }
+        assertEquals(0f, holder.translationX, 0f)
+        assertEquals(View.GONE, behind.visibility)
         page("/d/one", "design")
         assertTrue("a design is left for the list", back.hasEnabledCallbacks())
 
@@ -195,10 +256,11 @@ class BackTest {
         say("back", "inside" to false)
         for (p in listOf(0.05f, 0.4f, 1f)) back.dispatchOnBackProgressed(event(p))
         settle()
-        assertTrue("it gets a little smaller, and no more: ${holder.scaleX}", holder.scaleX in 0.9f..0.95f)
+        assertTrue("it slides a part of the way, and no more: $along", along in 0.2f..0.25f)
+        assertEquals("as big as it is", 1f, holder.scaleX, 0f)
         assertEquals(View.VISIBLE, behind.visibility)
         giveUp()
-        assertEquals(1f, holder.scaleX, 0f)
+        assertEquals(0f, holder.translationX, 0f)
         assertEquals(View.GONE, behind.visibility)
 
         hold()
@@ -208,12 +270,13 @@ class BackTest {
         settle(50)
         answer(false)
         settle(400)
-        assertEquals("the design is gone, the list isn't there yet", 0f, holder.alpha, 0f)
+        assertEquals("the design is gone, the list isn't there yet", 1f, along, 0f)
         assertEquals(View.VISIBLE, behind.visibility)
         assertFalse("Back again leaves the app", back.hasEnabledCallbacks())
         page("/", "start")
         settle(300)
         assertEquals(1f, holder.alpha, 0f)
+        assertEquals(0f, holder.translationX, 0f)
         assertEquals(View.GONE, behind.visibility)
         assertFalse(back.hasEnabledCallbacks())
     }
@@ -255,12 +318,12 @@ class BackTest {
         settle()
         assertEquals("move", told.last().getString("phase"))
         assertEquals(0.5, told.last().getDouble("progress"), 0.001)
-        assertEquals("the page itself stays", 1f, holder.scaleX, 0f)
+        assertEquals("the page itself stays", 0f, holder.translationX, 0f)
         giveUp()
         assertEquals("cancel", told.last().getString("phase"))
         release()
         answer(true)
-        assertEquals(1f, holder.alpha, 0f)
+        assertEquals(0f, holder.translationX, 0f)
     }
 }
 

@@ -80,6 +80,7 @@ import dev.freeranger.forma.ui.ScanScreen
 import dev.freeranger.forma.ui.ServersScreen
 import dev.freeranger.forma.ui.TroubleScreen
 import dev.freeranger.forma.ui.Welcome
+import dev.freeranger.forma.ui.behind
 import dev.freeranger.forma.ui.leaving
 import dev.freeranger.forma.web.Bridge
 import dev.freeranger.forma.web.Designs
@@ -292,7 +293,7 @@ class MainActivity : ComponentActivity(), EditorEvents {
                     // The page itself is behind these screens.
                     if (at != Screen.Editor || covered || trouble != null) {
                         CompositionLocalProvider(LocalUnder provides true) {
-                            Box(Modifier.fillMaxSize().clearAndSetSemantics {}) { Show(at, servers) }
+                            Box(Modifier.fillMaxSize().behind(front).clearAndSetSemantics {}) { Show(at, servers) }
                         }
                     }
                     Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = front.dim) })
@@ -328,18 +329,18 @@ class MainActivity : ComponentActivity(), EditorEvents {
                     servers = servers,
                     current = on.takeIf { trouble == null },
                     notice = notice,
-                    onBack = if (on != null) ({ go(Screen.Editor) }) else null,
-                    onOpen = { if (it == on && trouble == null) go(Screen.Editor) else open(it) },
+                    onBack = if (on != null) ::goBack else null,
+                    onOpen = { if (it == on && trouble == null) goBack() else open(it) },
                     onForget = ::forget,
                     onAdd = { go(Screen.Add) },
                     foot = foot,
                 )
             }
-            Screen.Add -> AddScreen(name, ::typing, attempt, { go(Screen.Servers) }, ::typed, { go(Screen.Scan) })
+            Screen.Add -> AddScreen(name, ::typing, attempt, ::goBack, ::typed, { go(Screen.Scan) })
             Screen.Code -> asking?.let { server ->
-                CodeScreen(server, attempt, { go(start) }) { connect(Target(listOf(server.url), it)) }
+                CodeScreen(server, attempt, ::goBack) { connect(Target(listOf(server.url), it)) }
             }
-            Screen.Scan -> ScanScreen(problem, busy, { go(start) }, { go(start) }, ::scanned)
+            Screen.Scan -> ScanScreen(problem, busy, ::goBack, ::goBack, ::scanned)
         }
     }
 
@@ -356,7 +357,17 @@ class MainActivity : ComponentActivity(), EditorEvents {
             WindowCompat.getInsetsController(window, holder).hide(WindowInsetsCompat.Type.ime())
             editor?.clearFocus()
         }
+        val from = screen
         screen = to
+        // Further in, it slides in over where you were.
+        if (to > from && (from != Screen.Editor || editor != null) && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            front.finish()
+            under = from
+            screens.animate().cancel()
+            screens.alpha = 1f
+            screens.visibility = View.VISIBLE
+            front.enter(::settled)
+        }
         showing()
     }
 
@@ -379,9 +390,35 @@ class MainActivity : ComponentActivity(), EditorEvents {
 
     private var held = Held.Nothing
 
-    /** The screen that shows behind the one that's being left. */
+    /** The screen that shows behind the one that's being left, or that's coming in. */
     private var under by mutableStateOf<Screen?>(null)
-    private val front = Leaving()
+    private val front = Leaving { if (under == Screen.Editor && !covered && trouble == null) holder.translationX = it.behind(holder.width.toFloat()) }
+
+    /** Nothing moves any more. */
+    private fun settled() {
+        under = null
+        holder.translationX = 0f
+    }
+
+    /** What the arrow at the top does, and the end of a gesture. */
+    private fun goBack() {
+        // Twice in a row: the second one doesn't wait for the first to be gone.
+        if (front.going) front.finish()
+        val from = screen
+        val to = before ?: return
+        if (under != to) {
+            front.finish()
+            under = to
+        }
+        front.leave {
+            // Uncovered already: there's nothing left to fade away.
+            if (to == Screen.Editor && !covered && trouble == null) screens.alpha = 0f
+            settled()
+            // Unless something else came up in the meantime (the camera found a code).
+            if (screen == from) go(to)
+            front.reset()
+        }
+    }
 
     private val back = object : OnBackPressedCallback(true) {
         /** The gesture's last. */
@@ -407,7 +444,7 @@ class MainActivity : ComponentActivity(), EditorEvents {
 
         override fun handleOnBackCancelled() {
             when (held) {
-                Held.Screen -> front.stay { under = null }
+                Held.Screen -> front.stay(::settled)
                 Held.Page -> editor?.hold("cancel")
                 Held.Design -> designs.stay()
                 Held.Nothing -> {}
@@ -418,20 +455,7 @@ class MainActivity : ComponentActivity(), EditorEvents {
         override fun handleOnBackPressed() {
             val what = held
             held = Held.Nothing
-            val from = screen
-            val to = before
-            when {
-                what == Held.Screen && to != null && to == under -> front.leave {
-                    // Uncovered already: there's nothing left to fade away.
-                    if (to == Screen.Editor && !covered && trouble == null) screens.alpha = 0f
-                    under = null
-                    // Unless something else came up in the meantime (the camera found a code).
-                    if (screen == from) go(to)
-                    front.reset()
-                }
-                to != null -> go(to)
-                else -> page(what == Held.Design)
-            }
+            if (before != null) goBack() else page(what == Held.Design)
         }
 
         private fun page(moved: Boolean) {
@@ -440,9 +464,14 @@ class MainActivity : ComponentActivity(), EditorEvents {
                 moveTaskToBack(true)
                 return
             }
-            if (moved) designs.leave()
+            val leave = { designs.leave(darkPage, pageColor ?: getColor(R.color.background)) }
+            if (moved) leave()
             on.back {
-                if (moved && it != Went.ToDesigns) designs.stay()
+                if (it == Went.ToDesigns) {
+                    if (!moved) leave()
+                } else if (moved) {
+                    designs.stay()
+                }
                 if (it == Went.Nowhere) moveTaskToBack(true)
             }
         }
@@ -680,6 +709,7 @@ class MainActivity : ComponentActivity(), EditorEvents {
     override fun onPage(url: String) {
         val at = url.toUri().path ?: "/"
         if (at != path) inside = null
+        if (path == "/" && at.startsWith("/d/") && !covered && !screens.isVisible) designs.opening(darkPage)
         path = at
         showing()
         rename()
@@ -707,7 +737,7 @@ class MainActivity : ComponentActivity(), EditorEvents {
     private fun uncover() {
         if (trouble != null) return
         covered = false
-        if (path == "/") designs.arrived()
+        if (path == "/") designs.arrived() else designs.opened()
         showing()
     }
 
@@ -715,6 +745,7 @@ class MainActivity : ComponentActivity(), EditorEvents {
         this.trouble = trouble
         covered = false
         designs.arrived()
+        designs.opened()
         showing()
     }
 

@@ -21,8 +21,9 @@ import dev.freeranger.forma.ui.Leaving
 import kotlin.math.roundToInt
 
 /**
- * From a design back to the list of them. That's another page, which has to load, so what's behind the design during
- * the gesture is a picture: the list as it was when the design was opened. The page itself comes up over it.
+ * From the list of designs to one of them and back. Each is a page, which has to load, so what's behind the design
+ * while it slides in, or out with the gesture, is a picture: the list as it was when the design was opened. Coming
+ * back, the page itself comes up over it.
  */
 class Designs(private val window: Window, private val page: View, private val behind: ImageView) {
     private var picture: Bitmap? = null
@@ -43,7 +44,17 @@ class Designs(private val window: Window, private val page: View, private val be
     private val edge = GradientDrawable().apply { setStroke(page.resources.displayMetrics.density.roundToInt(), 0x33FFFFFF) }
     private val design = Leaving(::draw)
 
+    /** The design slides in, once it's there or it has taken long enough. */
+    private val enter = Runnable {
+        opening = false
+        behind.translationZ = 0f
+        design.enter {}
+    }
+    private var opening = false
+
     init {
+        // It casts no shadow when it's in front.
+        behind.outlineProvider = null
         behind.visibility = View.GONE
         behind.scaleType = ImageView.ScaleType.FIT_XY
         behind.foreground = dim
@@ -65,6 +76,28 @@ class Designs(private val window: Window, private val page: View, private val be
         }, Handler(Looper.getMainLooper()))
     }
 
+    /** The picture, if it's of this theme and the phone is held the same way. */
+    private fun fitting(dark: Boolean?) = picture?.takeIf { it.width == page.width && it.height == page.height && pictureDark == dark }
+
+    /** A design's page is on its way, and the web view about to show it: the list stays in front until there's something to see. */
+    fun opening(dark: Boolean?) {
+        val list = fitting(dark) ?: return
+        reset()
+        opening = true
+        behind.setImageBitmap(list)
+        behind.translationX = 0f
+        behind.translationZ = 1f
+        dim.alpha = 0
+        behind.visibility = View.VISIBLE
+        page.postDelayed(enter, 500)
+    }
+
+    fun opened() {
+        if (!opening) return
+        page.removeCallbacks(enter)
+        enter.run()
+    }
+
     /** Of another server. */
     fun forget() {
         picture = null
@@ -73,13 +106,17 @@ class Designs(private val window: Window, private val page: View, private val be
 
     fun hold(event: BackEventCompat, dark: Boolean?, background: Int) {
         if (away) return
-        page.animate().cancel()
-        if (behind.visibility != View.VISIBLE) {
-            // Not one of the other theme, or from when the phone was held the other way.
-            behind.setImageBitmap(picture?.takeIf { it.width == page.width && it.height == page.height && pictureDark == dark })
-            behind.setBackgroundColor(background)
-        }
+        opened()
+        design.finish()
+        prepare(dark, background)
         design.hold(event)
+    }
+
+    private fun prepare(dark: Boolean?, background: Int) {
+        page.animate().cancel()
+        if (behind.visibility == View.VISIBLE) return
+        behind.setImageBitmap(fitting(dark))
+        behind.setBackgroundColor(background)
     }
 
     fun stay() {
@@ -88,7 +125,8 @@ class Designs(private val window: Window, private val page: View, private val be
     }
 
     /** The list is asked for: the design goes, and what comes next is the list. */
-    fun leave() {
+    fun leave(dark: Boolean?, background: Int) {
+        prepare(dark, background)
         away = true
         left = false
         arrived = false
@@ -107,6 +145,9 @@ class Designs(private val window: Window, private val page: View, private val be
 
     fun reset() {
         away = false
+        opening = false
+        page.removeCallbacks(enter)
+        behind.translationZ = 0f
         page.animate().cancel()
         design.reset()
     }
@@ -122,13 +163,11 @@ class Designs(private val window: Window, private val page: View, private val be
 
     private fun draw(leaving: Leaving) {
         val density = page.resources.displayMetrics.density
-        page.scaleX = leaving.scale
-        page.scaleY = leaving.scale
-        page.translationX = leaving.shift(page.width.toFloat(), density)
-        page.alpha = leaving.alpha
+        page.translationX = leaving.shift(page.width.toFloat())
+        behind.translationX = leaving.behind(page.width.toFloat())
         radius = leaving.radius(density)
         dim.alpha = (leaving.dim * 255).toInt()
-        // The web view draws into a layer while it moves, which is what's made smaller and gets the round corners.
+        // The web view draws into a layer while it moves, which is what gets the round corners.
         page.setLayerType(if (leaving.moving) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE, null)
         page.clipToOutline = leaving.moving
         edge.cornerRadius = radius
