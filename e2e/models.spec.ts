@@ -168,7 +168,7 @@ test("Claude Code: its models, and updating it", async ({ page, out }) => {
       await says("Updating…", "then it updates");
       await dialog.screenshot({ path: join(out, "models-updating.png") });
       await says("Claude plan · v9.9.10", "the new version is there");
-      check((await dialog.getByRole("button", { name: "Update" }).count()) === 0, "…with nothing left to update");
+      await eventually(async () => (await dialog.getByRole("button", { name: "Update" }).count()) === 0, "…with nothing left to update");
       await settings.click();
       await shows("Opus 9.5"); // the newest Opus moved on by itself
       await button.click();

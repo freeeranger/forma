@@ -3,7 +3,17 @@
  * chat panel and the Settings dialog so a save in one shows in the other.
  * Keys stay on the server; the editor only learns which providers have one.
  */
-import { type ClaudeUpdate, type Effort, effortOf, type ModelList, type ModelOption } from "@forma/core";
+import {
+  answeringModel,
+  type ClaudeUpdate,
+  defaultModelName,
+  type Effort,
+  effortOf,
+  modelById,
+  type ModelList,
+  modelName,
+  type ModelOption,
+} from "@forma/core";
 import { create } from "zustand";
 import { api } from "../../lib/api";
 
@@ -149,27 +159,19 @@ export function fullLabel(s: Settings): string {
   return [providerInfo(p).short, m ? `${name}${name !== m ? ` (${m})` : ""}` : `default model${name && ` (${name})`}`].join(" · ");
 }
 
-/** The option a saved model is: by its id, or as the exact version that one of Claude Code's own names stands for. */
-export const optionOf = (id: string, p: Provider) => {
-  const models = modelsOf(p);
-  return models.find((m) => m.id === id) ?? models.find((m) => m.id && m.exact === id);
-};
+/** The option a saved model is. */
+export const optionOf = (id: string, p: Provider) => modelById(modelsOf(p), id);
 
 /** What Claude Code's default is right now. */
-export function defaultName(): string | undefined {
-  const models = modelsOf("claude-code");
-  const exact = models.find((m) => !m.id)?.exact;
-  return exact && (models.find((m) => m.id && (m.exact ?? m.id) === exact)?.name ?? modelLabel(exact, "claude-code"));
-}
+export const defaultName = () => defaultModelName(modelsOf("claude-code"));
 
-/** A model's name: the provider's, or read from the id ("claude-opus-5-5" → "Opus 5.5"). Others are shown as they are. */
-export function modelLabel(id: string, p: Provider): string {
-  const known = optionOf(id, p);
-  // OpenRouter's have the maker's in front ("Qwen: Qwen3 32B").
-  if (known) return known.name.replace(/^[^:]+: (?=.)/, "");
-  const m = /^(?:claude-)?([a-z]+)(?:-(\d+)(?:-(\d))?)?$/.exec(id);
-  if (!m || (p !== "claude-code" && p !== "anthropic")) return id;
-  return `${m[1][0].toUpperCase()}${m[1].slice(1)}${m[2] ? ` ${m[2]}${m[3] ? `.${m[3]}` : ""}` : ""}`;
+const isClaude = (p: Provider) => p === "claude-code" || p === "anthropic";
+export const modelLabel = (id: string, p: Provider) => modelName(modelsOf(p), id, isClaude(p));
+
+/** The model that answers the next message, as its reply will name it; undefined while that isn't known. */
+export function nextModel(s: Settings | null): string | undefined {
+  const p = s?.ai.provider;
+  return p && useAiSettings.getState().models[p] ? answeringModel(modelsOf(p), modelOf(s), isClaude(p)) : undefined;
 }
 
 type AiSettingsState = {

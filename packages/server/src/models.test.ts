@@ -207,6 +207,25 @@ test("a list is kept, asked for again with another key, and stays when the provi
   assert.equal(unreachable.error, "Couldn't get the list of models from OpenAI.");
 });
 
+test("Claude Code's last list stays when it can't be asked", async () => {
+  const store = settings();
+  await store.update({ ai: { provider: "claude-code" } });
+  const { models } = await new ModelLists(store).get("claude-code");
+  process.env.FAKE_CLAUDE_SIGNED_OUT = "1";
+  try {
+    assert.equal((await claudeCodeStatus(true)).loggedIn, false);
+    assert.deepEqual(await new ModelLists(store).get("claude-code"), { models });
+    assert.deepEqual(
+      ids(await new ModelLists(settings()).get("claude-code")),
+      ["", "opus", "fable", "sonnet", "haiku"],
+      "its names otherwise",
+    );
+  } finally {
+    delete process.env.FAKE_CLAUDE_SIGNED_OUT;
+    await claudeCodeStatus(true);
+  }
+});
+
 test("a list an earlier Forma kept is asked for again", async () => {
   const store = settings();
   await store.update({ ai: { keys: { openai: "good" } } });
@@ -289,6 +308,7 @@ test("an update waits for replies, new ones wait for it, and the models are the 
       model: "",
       access: "design",
       designDir: join(dir, "a.forma"),
+      onSession: () => {},
       system: "",
       userText,
       mcpUrl: "http://127.0.0.1:9/mcp",

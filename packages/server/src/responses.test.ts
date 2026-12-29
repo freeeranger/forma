@@ -40,10 +40,7 @@ after(() => {
 process.env.FORMA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "forma-responses-"));
 process.env.FORMA_OPENAI_URL = `http://127.0.0.1:${(api.address() as AddressInfo).port}/v1`;
 const { responsesTurn } = await import("./chat/responses");
-const { runTurn } = await import("./chat/agent");
 const { Steering } = await import("./chat/shared");
-const { AgentOrigin } = await import("./agent");
-const { Workspace } = await import("./workspace");
 type Turn = Parameters<typeof responsesTurn>[0];
 type Emitted = Parameters<Turn["emit"]>[0];
 
@@ -320,55 +317,4 @@ test("stopping: a tool that's running ends the turn, with every call answered", 
     input.history.slice(-2).map((i) => (i as { call_id: string }).call_id),
     ["c1", "c2"],
   );
-});
-
-test("a conversation from before the Responses API starts over, and says so", async () => {
-  const ws = new Workspace(join(mkdtempSync(join(tmpdir(), "forma-responses-")), "a.forma"), {
-    mcpUrl: "http://localhost:1/mcp",
-    features: { chat: true, hosted: false, figma: false },
-  });
-  await ws.open();
-  try {
-    answers = [
-      [...message("m1", "final_answer", "Hello."), completed],
-      [...message("m2", "final_answer", "Again."), completed],
-    ];
-    const said: Emitted[] = [];
-    const old = [
-      { role: "user", content: "A card" },
-      { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "draw", arguments: "{}" } }] },
-      { role: "tool", tool_call_id: "c1", content: "Drew it" },
-    ];
-    const model = { provider: "openai" as const, model: "gpt-5.2", history: old as unknown[] };
-    const ai = {
-      provider: "openai",
-      keys: { openai: "sk-test" },
-      models: { openai: "gpt-5.2" },
-      efforts: {},
-      localUrl: "",
-      access: "design",
-    };
-    const say = () =>
-      runTurn({
-        model,
-        continues: true,
-        message: "Hi",
-        images: [],
-        settings: { ai } as unknown as Parameters<typeof runTurn>[0]["settings"],
-        ctx: { ws, allowPrivateUrls: true } as Parameters<typeof runTurn>[0]["ctx"],
-        origin: new AgentOrigin("Chat", "Hi"),
-        steering: new Steering(),
-        emit: (e) => said.push(e),
-        signal: new AbortController().signal,
-      });
-    await say();
-    assert.equal(asked[0].input.length, 1);
-    assert.equal(said.filter((e) => e.type === "notice").length, 1);
-    await say();
-    assert.equal(asked[1].input.length, 3, "from then on it carries on");
-    assert.equal(said.filter((e) => e.type === "notice").length, 1);
-    assert.ok((asked[1].tools as object[]).length > 5);
-  } finally {
-    await ws.close();
-  }
 });

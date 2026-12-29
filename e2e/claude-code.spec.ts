@@ -462,16 +462,17 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
       );
 
       await setAccess("Full, ask first");
+      check(
+        /resumed=false told: \[Earlier in this conversation/.test(await reply("WHAT-BEFORE")) &&
+          (await chat.locator(".chat-msg.is-notice").count()) === 0,
+        "changing the access is another session, which is told about the conversation",
+      );
       args = await reply("SHOW-ARGS");
       check(
         /mode=default/.test(args) && /ask=mcp__forma__permission/.test(args) && /strict=false/.test(args) && /tools=all/.test(args),
         `full access: all of Claude Code's tools, asking through the design server (${args})`,
       );
       check(args.includes(`cwd=${dirname(a.design)}`), "…working in the folder the design is in");
-      check(
-        (await chat.locator(".chat-msg.is-notice", { hasText: "Started a new conversation" }).count()) > 0,
-        "changing the access starts a new conversation",
-      );
 
       // A command: the chat asks, with the command; Deny and Allow answer Claude Code.
       const card = chat.locator(".chat-ask.is-waiting");

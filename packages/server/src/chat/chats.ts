@@ -5,8 +5,8 @@
  * losing the connection (a phone that locks) only means attaching again.
  *
  * Each conversation is two files in the person's folder for the design: `<id>.json`, the transcript, and
- * `<id>.model.json`, what the model needs to carry on (its own message history, or Claude Code's session)
- * with the last message's images. Never in the design's folder: chats are private, and designs get shared.
+ * `<id>.model.json`, what the models that took part need to carry on (each provider's own message history, or Claude
+ * Code's session) with the last message's images. Never in the design's folder: chats are private, and designs get shared.
  */
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -27,7 +27,7 @@ import {
 } from "@forma/core";
 import { AgentOrigin } from "../agent";
 import type { Workspace } from "../workspace";
-import { type ModelState, runTurn, type TurnOptions } from "./agent";
+import { modelNow, type ModelState, readModelState, runTurn, type TurnOptions } from "./agent";
 import { answerPermission } from "./claudeCode";
 import { type ChatImage, describeError, Steering } from "./shared";
 
@@ -236,6 +236,7 @@ export class Chats {
     listener: Listener,
   ): Promise<() => void> {
     const chats = await this.chats(owner);
+    const by = await modelNow(turn.settings, turn.lists);
     let chat = chats.get(req.chatId);
     if (chat?.deleted) this.undelete(chat);
     // Sent already, but the device didn't hear back: this is about the reply it got.
@@ -247,14 +248,15 @@ export class Chats {
       chats.set(chat.id, chat);
     }
     const model = await this.modelOf(chat);
-    const continues = chat.items.some((it) => it.role === "assistant");
 
+    let userId = req.userId;
     let message = req.message;
     let images = req.images;
     if (req.again) {
       const last = chat.items.findLastIndex((it) => it.role === "user");
       const user = chat.items[last];
       if (user?.role !== "user") throw new ChatConflict("There's no message to send again.");
+      userId = user.id;
       message = user.text;
       if (req.again.withoutImages) chat.images = null;
       images = chat.images?.userId === user.id ? chat.images.images : [];
@@ -266,13 +268,16 @@ export class Chats {
       chat.items = [...chat.items, { id: req.userId, role: "user", text: message, ...(req.thumbs.length ? { images: req.thumbs } : {}) }];
       chat.images = images.length ? { userId: req.userId, images } : null;
     }
-    chat.items = [...chat.items, { id: req.replyId, role: "assistant" as const, parts: [] }].slice(-MAX_ITEMS);
+    chat.items = [...chat.items, { id: req.replyId, role: "assistant" as const, parts: [], ...(by ? { model: by } : {}) }].slice(
+      -MAX_ITEMS,
+    );
     chat.at = Date.now();
     chat.replyId = req.replyId;
     this.start(chat, {
       ...turn,
       model,
-      continues,
+      userId,
+      replyId: req.replyId,
       message,
       images,
       retry: req.again?.how === "fresh" ? (req.again.undone ? "undone" : "again") : undefined,
@@ -283,7 +288,7 @@ export class Chats {
     return () => void chat.listeners.delete(listener);
   }
 
-  private start(chat: Chat, turn: Omit<TurnOptions, "emit" | "signal" | "steering" | "origin">) {
+  private start(chat: Chat, turn: Omit<TurnOptions, "emit" | "signal" | "steering" | "origin" | "transcript">) {
     const { ws } = this;
     const abort = new AbortController();
     const steering = new Steering();
@@ -302,6 +307,7 @@ export class Chats {
       try {
         stop = await runTurn({
           ...turn,
+          transcript: () => chat.items,
           origin,
           steering,
           signal: abort.signal,
@@ -441,15 +447,15 @@ export class Chats {
 
   private async modelOf(chat: Chat): Promise<ModelState> {
     if (chat.model) return chat.model;
-    let model: ModelState = { provider: null, model: "", history: [] };
+    let model: ModelState = { memories: [] };
     try {
-      const saved = JSON.parse(await readFile(join(this.dirFor(chat.owner), `${chat.id}.model.json`), "utf8")) as ModelState & {
+      const saved = JSON.parse(await readFile(join(this.dirFor(chat.owner), `${chat.id}.model.json`), "utf8")) as {
         images?: SentImages | null;
       };
-      if (Array.isArray(saved.history)) model = { provider: saved.provider, model: saved.model, history: saved.history };
+      model = readModelState(saved);
       chat.images ??= saved.images ?? null;
     } catch {
-      // none yet, or unreadable: the model starts over (and the chat says so)
+      // none yet, or unreadable: the model is told what was said (handoff.ts)
     }
     chat.model ??= model;
     return chat.model;

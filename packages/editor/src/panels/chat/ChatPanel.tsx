@@ -1,5 +1,5 @@
 /** The built-in AI chat: talks to the model of your choice with your own key, and edits the design live. */
-import { use, useEffect, useRef, useState, type ReactNode } from "react";
+import { use, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   ArrowUp,
   Brain,
@@ -22,7 +22,7 @@ import {
   SquarePen,
   X,
 } from "@/ui/icons";
-import { commentAsked, getNode, layerName, listPages, messageLine } from "@forma/core";
+import { commentAsked, getNode, layerName, listPages, messageLine, takeovers } from "@forma/core";
 import { Button } from "@/ui/button";
 import { cn } from "@/lib/utils";
 import { FollowToggle } from "../../canvas/FollowAI";
@@ -38,6 +38,7 @@ import {
   isReady,
   modelLabel,
   modelOf,
+  nextModel,
   onTeamServer,
   providersFor,
   thinkingOf,
@@ -98,14 +99,16 @@ function AssistantView({
   live,
   latest,
   onRetry,
+  again,
   suggestions,
   onPick,
 }: {
   item: Extract<Item, { role: "assistant" }>;
   live: boolean;
   latest: boolean;
-  /** "Try again" (the latest reply only). */
+  /** "Try again" (the latest reply only), and what that's called. */
   onRetry?: () => void;
+  again: string;
   /** Follow-ups to offer under it (the latest finished reply only). */
   suggestions?: FollowUp[];
   onPick: (prompt: string) => void;
@@ -149,8 +152,8 @@ function AssistantView({
           variant="ghost"
           size="icon-sm"
           className="chat-retry text-muted-foreground phone:size-9"
-          aria-label="Try again"
-          title={item.changed?.length && !item.undone ? "Try again (undoes this reply's changes first)" : "Try again"}
+          aria-label={again}
+          title={item.changed?.length && !item.undone ? `${again} (undoes this reply's changes first)` : again}
           onClick={onRetry}
         >
           <RotateCcw className="size-3.5" aria-hidden />
@@ -198,18 +201,21 @@ function useQuiet(sofar: string | null) {
 function ErrorView({
   item,
   busy,
+  again,
   onFixKey,
   onRetry,
 }: {
   item: Extract<Item, { role: "error" }>;
   busy: boolean;
+  /** "Try again", or with the model that's chosen by now. */
+  again: string;
   onFixKey: () => void;
   onRetry?: (withoutImages?: boolean) => void;
 }) {
   const limit = /usage limit/i.test(item.text);
   const retry = onRetry && (
-    <Button variant="outline" size="sm" disabled={busy} onClick={() => onRetry()}>
-      Try again
+    <Button variant="outline" size="sm" className="max-w-full" disabled={busy} onClick={() => onRetry()}>
+      <span className="truncate">{again}</span>
     </Button>
   );
   if (item.code === "auth") {
@@ -258,9 +264,12 @@ function ErrorView({
         title="This model can't read images."
         actions={
           onRetry && (
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => onRetry(true)}>
-              Send without images
-            </Button>
+            <>
+              {again !== AGAIN && retry}
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => onRetry(true)}>
+                Send without images
+              </Button>
+            </>
           )
         }
       >
@@ -282,19 +291,25 @@ function ErrorView({
   );
 }
 
-/** The model in use, and a quick switch between models of providers that are set up. */
-function ModelMenu({ settings, team }: { settings: AiSettings; team: boolean }) {
+/**
+ * The model in use, and a quick switch between models of providers that are set up. The conversation goes on with
+ * another one. `input`: the message box, where the focus goes after a choice.
+ */
+function ModelMenu({ settings, team, input }: { settings: AiSettings; team: boolean; input: RefObject<HTMLElement | null> }) {
   // The names come with the providers' lists.
   useAiSettings((s) => s.models);
   const current = settings.ai.provider;
   const name = currentLabel(settings);
   const openSettings = () => useEditor.getState().set({ dialog: "settings", settingsSection: "ai" });
 
-  const save = (ai: SettingsPatch["ai"]) =>
+  const picked = useRef(false);
+  const save = (ai: SettingsPatch["ai"]) => {
+    picked.current = true;
     void useAiSettings
       .getState()
       .save({ ai })
       .catch((e: Error) => useEditor.getState().notify(e.message));
+  };
 
   /** How hard the model in use thinks, if it can be told. */
   const thinking = (): MenuEntry[] => {
@@ -335,7 +350,11 @@ function ModelMenu({ settings, team }: { settings: AiSettings; team: boolean }) 
       label={`Model: ${name}`}
       heading="Model"
       title={fullLabel(settings)}
-      items={() => tidy(items())}
+      items={() => {
+        picked.current = false;
+        return tidy(items());
+      }}
+      finalFocus={() => (picked.current && !isPhone() ? input.current : true)}
     >
       <span className="chat-model-name truncate">{name}</span>
       <ChevronDown className="size-3 flex-none" aria-hidden />
@@ -469,6 +488,8 @@ function FirstAsk({ onPick }: { onPick: (prompt: string) => void }) {
   const selection = useEditor((s) => s.selection);
   return <Starters items={starters(selection, frameInView())} onPick={onPick} />;
 }
+
+const AGAIN = "Try again";
 
 /** The last request to focus the message box that was answered. */
 let focusedFor = 0;
@@ -625,11 +646,100 @@ export function ChatPanel() {
   };
 
   const last = items[items.length - 1];
+  // Who answered so far, and who answers next.
+  const { at: switched, last: current } = takeovers(items);
+  const next = nextModel(settings);
+  const againWith = (model?: string) => (model && next && model !== next ? `Try with ${next}` : AGAIN);
   const lastUser = items.findLastIndex((it) => it.role === "user");
   const lastAssistant = items.findLastIndex((it) => it.role === "assistant");
-  // The latest reply, once finished, gets follow-ups and can be tried again (with its images, while they're still here).
-  const replyDone = !busy && !setup && lastAssistant === items.length - 1 && lastUser >= 0 && lastUser < lastAssistant;
+  // The latest reply, once finished (or stopped), can be tried again (with its images, while they're still here).
+  const replyDone =
+    !busy && !setup && lastUser >= 0 && lastUser < lastAssistant && items.slice(lastAssistant + 1).every((it) => it.role === "notice");
   const canRegenerate = replyDone && canResend(items[lastUser].id);
+  /** One item of the conversation. */
+  const row = (item: Item, i: number) => {
+    if (item.role === "user") {
+      const { text, plain, from } = said(item.text);
+      return (
+        <UserMessage
+          key={item.id}
+          text={text}
+          from={from}
+          images={item.images}
+          actions={
+            <MessageActions>
+              <CopyButton text={() => plain} label="Copy" />
+            </MessageActions>
+          }
+        />
+      );
+    }
+    if (item.role === "assistant") {
+      const isLatest = i === lastAssistant;
+      return (
+        <AssistantView
+          key={item.id}
+          item={item}
+          live={busy && item === last}
+          latest={isLatest}
+          again={againWith(item.model)}
+          onRetry={
+            isLatest && canRegenerate
+              ? () => {
+                  conversation.current?.toBottom();
+                  void regenerate();
+                }
+              : undefined
+          }
+          // Above a keyboard there's room for what was said, not for more ways to answer it.
+          suggestions={item === last && replyDone && !keyboard ? followUps(item) : undefined}
+          onPick={submit}
+        />
+      );
+    }
+    if (item.role === "notice") return <Notice key={item.id}>{item.text}</Notice>;
+    const canRetry = item === last && lastUser >= 0 && !setup;
+    return (
+      <ErrorView
+        key={item.id}
+        item={item}
+        busy={busy}
+        again={againWith(item.model)}
+        onFixKey={() => setFixing(true)}
+        onRetry={
+          canRetry
+            ? (withoutImages) => {
+                conversation.current?.toBottom();
+                void retry(withoutImages);
+              }
+            : undefined
+        }
+      />
+    );
+  };
+  /**
+   * The conversation, with a line where another model took over. After a switch that line is at the end already, and
+   * stays where it is when the next message is sent (its key is the same).
+   */
+  const transcript = () => {
+    const rows: ReactNode[] = [];
+    let takeover = 0;
+    const line = (model: string) =>
+      rows.push(
+        <Notice key={`takeover-${takeover++}`} title="It knows what was said and done so far">
+          {model} continues from here
+        </Notice>,
+      );
+    for (const [i, item] of items.entries()) {
+      const model = switched.get(item.id);
+      if (model) line(model);
+      rows.push(row(item, i));
+    }
+    // (After an error, its button says so.)
+    if (!busy && composer && last?.role !== "error" && current && next && next !== current) line(next);
+    return rows;
+  };
+
   // On a phone, before anything was said, there's only the box to say it in: the design stays in view.
   const bare = phone && items.length === 0 && !setup && !loading;
   // Held sideways, the keyboard leaves room for the box and nothing else.
@@ -722,64 +832,7 @@ export function ChatPanel() {
         {!bare && (
           <Conversation ref={conversation} label="Conversation" className="chat-body" natural={!items.length}>
             {items.length === 0 && !setup && !loading && <EmptyState hasSelection={hasSelection} />}
-            {items.map((item, i) => {
-              if (item.role === "user") {
-                const { text, plain, from } = said(item.text);
-                return (
-                  <UserMessage
-                    key={item.id}
-                    text={text}
-                    from={from}
-                    images={item.images}
-                    actions={
-                      <MessageActions>
-                        <CopyButton text={() => plain} label="Copy" />
-                      </MessageActions>
-                    }
-                  />
-                );
-              }
-              if (item.role === "assistant") {
-                const isLatest = i === lastAssistant;
-                return (
-                  <AssistantView
-                    key={item.id}
-                    item={item}
-                    live={busy && item === last}
-                    latest={isLatest}
-                    onRetry={
-                      isLatest && canRegenerate
-                        ? () => {
-                            conversation.current?.toBottom();
-                            void regenerate();
-                          }
-                        : undefined
-                    }
-                    // Above a keyboard there's room for what was said, not for more ways to answer it.
-                    suggestions={isLatest && replyDone && !keyboard ? followUps(item) : undefined}
-                    onPick={submit}
-                  />
-                );
-              }
-              if (item.role === "notice") return <Notice key={item.id}>{item.text}</Notice>;
-              const canRetry = i === items.length - 1 && lastUser >= 0 && !setup;
-              return (
-                <ErrorView
-                  key={item.id}
-                  item={item}
-                  busy={busy}
-                  onFixKey={() => setFixing(true)}
-                  onRetry={
-                    canRetry
-                      ? (withoutImages) => {
-                          conversation.current?.toBottom();
-                          void retry(withoutImages);
-                        }
-                      : undefined
-                  }
-                />
-              );
-            })}
+            {transcript()}
             {queue.length > 0 && setup && (
               <Notice>
                 Connect a model below and this will be sent: “{clip(messageLine(queue[0].text))}”
@@ -834,7 +887,7 @@ export function ChatPanel() {
             toolbar={
               <>
                 <ContextChip />
-                {settings && <ModelMenu settings={settings} team={team} />}
+                {settings && <ModelMenu settings={settings} team={team} input={input} />}
               </>
             }
             cramped={cramped}

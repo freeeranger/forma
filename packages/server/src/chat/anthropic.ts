@@ -48,6 +48,19 @@ function toolResult(id: string, out: ToolOutput): Anthropic.Beta.BetaToolResultB
   };
 }
 
+/**
+ * What goes back of an answer another model finished, because the first one declined partway: the thinking and tool
+ * calls from before it took over stay out.
+ */
+export function sendBack(content: Anthropic.Beta.BetaContentBlock[]): Anthropic.Beta.BetaContentBlock[] {
+  const taken = content.findLastIndex((b) => b.type === "fallback");
+  return content.filter((b, i) => i >= taken || !["thinking", "redacted_thinking", "connector_text", "tool_use"].includes(b.type));
+}
+
+/** The conversation has an answer like that in it. */
+const handedOver = (history: Anthropic.Beta.BetaMessageParam[]) =>
+  history.some((m) => Array.isArray(m.content) && m.content.some((b) => b.type === "fallback"));
+
 export async function anthropicTurn(t: TurnInput): Promise<string> {
   const client = new Anthropic({ apiKey: t.apiKey });
   const history = t.history as Anthropic.Beta.BetaMessageParam[];
@@ -76,6 +89,9 @@ export async function anthropicTurn(t: TurnInput): Promise<string> {
   let retries = 0;
   // No step limit: the turn runs until the model is done, or the person stops it.
   for (;;) {
+    const params = modelParams(t.model, t.known, t.effort);
+    // It's only read with the beta, also by a model without fallbacks of its own.
+    if (!params.betas && handedOver(history)) params.betas = [FALLBACK_BETA];
     const stream = client.beta.messages.stream(
       {
         model: t.model,
@@ -83,7 +99,7 @@ export async function anthropicTurn(t: TurnInput): Promise<string> {
         tools,
         messages: history,
         cache_control: { type: "ephemeral" },
-        ...modelParams(t.model, t.known, t.effort),
+        ...params,
       },
       { signal: t.signal },
     );
@@ -103,8 +119,11 @@ export async function anthropicTurn(t: TurnInput): Promise<string> {
       continue;
     }
 
-    history.push({ role: "assistant", content: message.content });
-    const uses = message.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
+    // What it was making is cut off, and there's no room to go on: the caller finds a way.
+    if (message.stop_reason === "model_context_window_exceeded") throw new Error("The conversation is over the model's context window.");
+    const content = sendBack(message.content);
+    history.push({ role: "assistant", content });
+    const uses = content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
 
     if (message.stop_reason === "pause_turn") continue;
     if (message.stop_reason === "refusal" || message.stop_reason === "max_tokens") {

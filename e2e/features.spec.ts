@@ -54,7 +54,7 @@ async function fakeModel(): Promise<{ server: Server; port: number }> {
         { content: `Got ${parts.filter((p) => p.type === "image_url" && p.image_url?.url.startsWith("data:image/")).length} images.` },
         "stop",
       );
-    } else if (last.role === "user" && String(last.content).includes("discarded your previous reply")) {
+    } else if (last.role === "user" && String(last.content).includes("discarded the previous reply")) {
       send({ content: "Trying again." }, "stop");
     } else if (!messages.some((m) => m.role === "tool")) {
       await sleep(600); // part of the fake: a pause before the first token, so the chat shows it's working

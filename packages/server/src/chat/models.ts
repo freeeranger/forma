@@ -182,7 +182,7 @@ function explain(provider: Provider, e: unknown, localUrl: string): string {
 // ---------- keeping ----------
 
 export class ModelLists {
-  private kept: Promise<KeptLists> | null = null;
+  private lists: Promise<KeptLists> | null = null;
   private asking = new Map<string, Promise<KnownModel[]>>();
   private readonly file: string;
 
@@ -191,11 +191,11 @@ export class ModelLists {
   }
 
   private load() {
-    this.kept ??= readFile(this.file, "utf8")
+    this.lists ??= readFile(this.file, "utf8")
       .then((s) => JSON.parse(s) as KeptLists)
       .catch(() => null)
       .then((lists) => (lists?.format === FORMAT ? lists : { format: FORMAT }));
-    return this.kept;
+    return this.lists;
   }
 
   /** Ask now, once however many want to know, and keep the answer. */
@@ -227,8 +227,9 @@ export class ModelLists {
     const settings = this.settings.get();
     const names = provider === "claude-code" ? CLAUDE_NAMES : [];
     const source = await sourceOf(provider, settings, localUrl);
-    if (!source) return { models: names };
     const kept = (await this.load())[provider];
+    // Claude Code didn't answer this time, or is signed out: what it had is more than its names for the newest ones.
+    if (!source) return { models: (provider === "claude-code" && kept?.models) || names };
     if (kept?.for === source.for && !fresh) {
       if (Date.now() - kept.at > FRESH_MS) void this.ask(provider, source).catch(() => {});
       return { models: kept.models };
@@ -240,6 +241,11 @@ export class ModelLists {
       const last = provider === "local" && kept?.for !== source.for ? undefined : kept?.models;
       return { models: last ?? names, error: explain(provider, e, localUrl ?? settings.ai.localUrl) };
     }
+  }
+
+  /** The last list it gave, without asking for one. */
+  async kept(provider: Provider): Promise<KnownModel[]> {
+    return (await this.load())[provider]?.models ?? [];
   }
 
   /** A model by its id, or the one to use when none is chosen: the first. */

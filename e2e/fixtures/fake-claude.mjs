@@ -12,6 +12,8 @@
  * A message sent with a selection ("[Scope: …]") edits the selected layer, draws a new frame, then edits
  * another existing frame, and says whether each tool result warned about leaving the selection.
  * "SLOWLY" takes its time (40s) before it does anything.
+ * "WHAT-BEFORE" replies with what it was told of the conversation before the message (nothing, when it was there), and
+ * whether it's a session it had. A session "gone" is one it doesn't have.
  * "SHOW-ARGS" replies with how it was started (access: permission mode, prompt tool, tools, turn limit,
  * working folder). "RUN-COMMAND" runs a Bash command, asking first through --permission-prompt-tool
  * (the design server's permission tool) like the real one, and says whether it was allowed.
@@ -113,8 +115,15 @@ if (flag("--input-format") === "stream-json") {
     .map((b) => b.text)
     .join("\n");
 }
-const retried = /discarded your previous reply/.test(prompt);
+// What it's told about a conversation it wasn't there for (chat/handoff.ts) comes first, and is no message to it.
+const told = /^\[(?:Earlier in|Since your|The message below)[\s\S]*\[End of what [^\]]*\]\n\n/.exec(prompt)?.[0] ?? "";
+prompt = prompt.slice(told.length);
+const retried = /discarded the previous reply/.test(prompt);
 const session = flag("--resume") ?? randomUUID();
+if (session === "gone") {
+  console.error(`No conversation found with session ID: ${session}`);
+  process.exit(1);
+}
 const base = { session_id: session, parent_tool_use_id: null };
 const config = JSON.parse(flag("--mcp-config"));
 const server = config.mcpServers.forma;
@@ -161,6 +170,8 @@ if (prompt.includes("STEER")) {
 
 // Long enough to go and do something else.
 if (prompt.includes("SLOWLY")) await new Promise((resolve) => setTimeout(resolve, 40_000));
+
+if (prompt.includes("WHAT-BEFORE")) finish(`resumed=${args.includes("--resume")} told: ${told.replace(/\s+/g, " ").trim() || "nothing"}`);
 
 if (prompt.includes("SHOW-ARGS")) {
   const tools = args.includes("--tools") ? `"${flag("--tools")}"` : "all";

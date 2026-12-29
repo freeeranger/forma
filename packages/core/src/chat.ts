@@ -39,7 +39,8 @@ export type ChatItem =
   | { id: string; role: "user"; text: string; images?: string[] }
   /**
    * `changed`: layers this turn's edits touched (for "Show" and "Undo" under the reply); `made`: which of
-   * them are new; `removed`: names of layers it deleted; `summary`: "Made Landing"; `undone`: undone from here.
+   * them are new; `removed`: names of layers it deleted; `summary`: "Made Landing"; `undone`: undone from here;
+   * `model`: which one it's from ("Opus 5.5"), where that's known.
    */
   | {
       id: string;
@@ -50,9 +51,11 @@ export type ChatItem =
       removed?: string[];
       summary?: string;
       undone?: boolean;
+      model?: string;
     }
   | { id: string; role: "notice"; text: string }
-  | { id: string; role: "error"; text: string; code?: ChatErrorCode };
+  /** `model`: the one that failed. */
+  | { id: string; role: "error"; text: string; code?: ChatErrorCode; model?: string };
 
 /** A tool call in plain words (server/src/chat/steps.ts). */
 export type ChatStep = { title: string; doing?: string; failed?: string; look?: boolean };
@@ -107,6 +110,25 @@ export function commentAsked(message: string): { id: string; text: string } | nu
 export function messageLine(message: string): string {
   const said = commentAsked(message)?.text ?? message;
   return (said === message ? said : said.replace(/^\s*@ai\b[\s,:]*/i, "") || said).replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Where another model took over the conversation: its name, by the id of the message it was first asked (or of its
+ * reply, when it went on with a message another one had started on). `last`: the one the conversation is with now.
+ */
+export function takeovers(items: ChatItem[]): { at: Map<string, string>; last?: string } {
+  const at = new Map<string, string>();
+  let last: string | undefined;
+  let asked: string | undefined;
+  for (const it of items) {
+    if (it.role === "user") asked = it.id;
+    else if ((it.role === "assistant" || it.role === "error") && it.model) {
+      if (last && it.model !== last) at.set(asked ?? it.id, it.model);
+      last = it.model;
+      asked = undefined;
+    }
+  }
+  return { at, last };
 }
 
 export const chatTitle = (items: ChatItem[]): string =>
@@ -170,7 +192,10 @@ export function applyChatEvent(items: ChatItem[], e: ChatEvent, now = Date.now()
     case "notice":
       return [...items, { id: e.id, role: "notice", text: e.text }];
     case "error":
-      return [...items, { id: e.id, role: "error", text: e.message, code: e.code }];
+      return [
+        ...items,
+        { id: e.id, role: "error", text: e.message, code: e.code, model: items.findLast((it) => it.role === "assistant")?.model },
+      ];
     case "end":
       return settleItems(
         patchReply(items, (it) => ({ ...it, ...(e.summary ? { made: e.made, removed: e.removed, summary: e.summary } : {}) })),

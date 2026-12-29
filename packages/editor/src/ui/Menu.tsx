@@ -290,6 +290,8 @@ type PopupProps = {
   header?: MenuHeader;
   /** What the menu is about, on top of it on a phone, where it doesn't open beside that. */
   heading?: ReactNode;
+  /** Where the focus goes when it closes; true: back to where it was. */
+  finalFocus?: M.Popup.Props["finalFocus"];
 };
 /**
  * Controls above a menu's items, in the same box (the zoom menu's slider). Not part of the menu itself
@@ -315,6 +317,7 @@ function Popup({
   popupRef,
   header,
   heading,
+  finalFocus,
 }: PopupProps) {
   const beside = side === "inline-end";
   const where = container ?? use(Layer);
@@ -330,6 +333,7 @@ function Popup({
             data-popup
             className={cn("menu outline-none", MENU_BOX, BOTTOM_BOX)}
             aria-label={label}
+            finalFocus={finalFocus}
             onContextMenu={(e) => e.preventDefault()}
           >
             <BottomHead>{heading}</BottomHead>
@@ -375,6 +379,7 @@ function Popup({
               data-popup
               className="menu min-h-0 overflow-y-auto p-1 outline-none"
               aria-label={label}
+              finalFocus={finalFocus}
               onContextMenu={(e) => e.preventDefault()}
             >
               <Columns value={columnsOf(items, false)}>
@@ -388,6 +393,7 @@ function Popup({
             data-popup
             className={cn(POPUP, wide && "min-w-(--anchor-width)")}
             aria-label={label}
+            finalFocus={finalFocus}
             onContextMenu={(e) => e.preventDefault()}
           >
             <Columns value={columnsOf(items, false)}>
@@ -414,11 +420,13 @@ export function MenuButton({
   wide,
   header,
   heading,
+  finalFocus,
 }: {
   label: string;
   items: () => MenuEntry[];
   /** What the menu is about: its title on a phone. */
   heading?: ReactNode;
+  finalFocus?: PopupProps["finalFocus"];
   /** Controls above the items (see MenuHeader). */
   header?: MenuHeader;
   id?: string;
@@ -454,7 +462,17 @@ export function MenuButton({
       <M.Trigger ref={trigger} id={id} className={className} aria-label={label} title={title ?? label}>
         {children}
       </M.Trigger>
-      <Popup label={label} container={container} items={list} align={align} side={side} wide={wide} header={header} heading={heading} />
+      <Popup
+        label={label}
+        container={container}
+        items={list}
+        align={align}
+        side={side}
+        wide={wide}
+        header={header}
+        heading={heading}
+        finalFocus={finalFocus}
+      />
     </M.Root>
   );
 }

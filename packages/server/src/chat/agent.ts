@@ -5,20 +5,22 @@
  *
  * This runs one turn. The model's side of a conversation is kept in each provider's
  * own message format, appended to and never rewritten (Claude's thinking blocks must
- * come back unchanged); chats.ts keeps the conversations. A whole turn is one step on
- * the agent undo stack.
+ * come back unchanged); chats.ts keeps the conversations. A conversation goes on when the
+ * person switches models: one of the same provider reads what's there, one of another is told
+ * what was said and done (handoff.ts). A whole turn is one step on the agent undo stack.
  */
 import { z } from "zod";
-import { AGENT_GUIDE, type Effort, getNode, layerName, listPages } from "@forma/core";
+import { AGENT_GUIDE, answeringModel, type ChatItem, type Effort, getNode, layerName, listPages } from "@forma/core";
 import type { AgentOrigin } from "../agent";
 import type { Provider, Settings } from "../settings";
 import { allTools, callTool, type ToolContext, type ToolOutput } from "../tools";
 import { anthropicTurn } from "./anthropic";
 import { claudeCodeTurn } from "./claudeCode";
 import { completionsTurn, OPENROUTER_URL } from "./completions";
+import { HANDOFF_CHARS, handoff, LOCAL_HANDOFF_CHARS } from "./handoff";
 import type { KnownModel, ModelLists } from "./models";
 import { responsesTurn } from "./responses";
-import { ChatError, imageError, type ChatImage, type Steering } from "./shared";
+import { ChatError, imageError, tooLong, type ChatImage, type Steering } from "./shared";
 import { scopeContext, scopeOf } from "./scope";
 import { describeStep, type Step } from "./steps";
 
@@ -102,10 +104,43 @@ export function chatTools(): ChatTool[] {
 }
 
 /**
- * What the model has of a conversation: its messages in the provider's own format (for Claude Code, its
- * session id). It belongs to one model; another one starts over.
+ * What the models of one kind have of a conversation: its messages in their provider's own format (for Claude Code,
+ * its session id). They can switch among themselves: a provider leaves out what the next one can't read.
  */
-export type ModelState = { provider: Provider | null; model: string; history: unknown[] };
+export type Memory = {
+  kind: string;
+  /** The model that was asked last. */
+  model: string;
+  history: unknown[];
+  /** The last message they were asked, and the reply they gave: what came after is news to them. */
+  asked: string;
+  reply: string;
+};
+/** Everyone's who took part, the latest first. */
+export type ModelState = { memories: Memory[] };
+
+/** Claude Code keeps its instructions for a whole session, and full access has its own. */
+const kindOf = (provider: Provider, access: string) =>
+  provider === "claude-code" ? `claude-code:${access === "design" ? "design" : "files"}` : provider;
+
+/** What was kept, also by a Forma from when a conversation had one model only. */
+export function readModelState(saved: unknown): ModelState {
+  const { memories, provider, model, history } = (saved ?? {}) as Partial<ModelState> & Record<string, unknown>;
+  if (Array.isArray(memories)) return { memories };
+  if (typeof provider !== "string" || typeof model !== "string" || !Array.isArray(history) || !history.length) return { memories: [] };
+  const [name, variant = ""] = model.split("|");
+  // Before the Responses API, OpenAI's was in a format that isn't read anymore.
+  if (provider === "openai" && variant !== "responses") return { memories: [] };
+  return { memories: [{ kind: kindOf(provider as Provider, variant), model: name, history, asked: "", reply: "" }] };
+}
+
+/** The name of the model that would answer now, if it's known. */
+export async function modelNow({ ai }: Settings, lists?: ModelLists): Promise<string | undefined> {
+  const { provider } = ai;
+  const models = (await lists?.kept(provider)) ?? [];
+  const id = ai.models[provider] || (provider === "claude-code" ? "" : models[0]?.id || DEFAULT_MODELS[provider] || "");
+  return answeringModel(models, id, provider === "claude-code" || provider === "anthropic");
+}
 
 /**
  * Context for the model, before the message: where the person is and what's selected, and with a
@@ -129,8 +164,11 @@ export function contextLine(ctx: ToolContext, scope: string[]): string {
 export type TurnOptions = {
   /** Continued, and updated as the turn goes. */
   model: ModelState;
-  /** The conversation has replies already (so a model that starts over is worth a word). */
-  continues: boolean;
+  /** The conversation as people see it, right now: for a model that wasn't there. */
+  transcript: () => ChatItem[];
+  /** The message in it, and the reply this turn makes. */
+  userId: string;
+  replyId: string;
   message: string;
   images: ChatImage[];
   /** The person asked for this message again after discarding the previous reply ("Try again"); "undone": its changes were undone. */
@@ -150,6 +188,9 @@ export type TurnOptions = {
    */
   claudeCodeUrl?: string;
 };
+
+/** How often one reply may start over because its conversation got too long. */
+const MAX_RESTARTS = 5;
 
 /** Run one turn. Resolves with why it stopped. */
 export async function runTurn(opts: TurnOptions): Promise<string> {
@@ -177,49 +218,61 @@ export async function runTurn(opts: TurnOptions): Promise<string> {
       );
   }
 
-  // Claude Code's access changes its tools and working folder: that's a new conversation too. With OpenAI, one from
-  // before the Responses API is in a format that this one doesn't read.
-  const access = settings.ai.access;
-  const kind = provider === "claude-code" ? access : provider === "openai" ? "responses" : "";
-  const variant = kind ? `${model}|${kind}` : model;
-  if (state.provider !== provider || state.model !== variant) {
-    if (state.history.length) emit({ type: "notice", text: "Started a new conversation (the model or access changed)." });
-    else if (opts.continues && !state.provider)
-      emit({ type: "notice", text: "Started a new conversation: the AI doesn't have the earlier messages anymore." });
-    Object.assign(state, { provider, model: variant, history: [] });
-  }
+  const { access } = settings.ai;
+  const kind = kindOf(provider, access);
+  const memory: Memory = state.memories.find((m) => m.kind === kind) ?? { kind, model, history: [], asked: "", reply: "" };
 
   const ws = opts.ctx.ws;
   const { images } = opts;
   const again = opts.retry
-    ? `\n[The person discarded your previous reply to this message${opts.retry === "undone" ? " (its changes are undone)" : ""} and asks again. Take a fresh approach.]`
+    ? `\n[The person discarded the previous reply to this message${opts.retry === "undone" ? " (its changes are undone)" : ""} and asks again. Take a fresh approach.]`
     : "";
   // The selection when the message was sent is what the turn is about, whatever the person selects meanwhile.
   const scope = scopeOf(ws.doc, ws.sync.selection(opts.ctx.user?.id));
-  const userText = `${contextLine(opts.ctx, scope)}${again}${images.length ? `\n[${images.length} image${images.length === 1 ? "" : "s"} attached]` : ""}\n\n${opts.message}`;
+  const asked = `${contextLine(opts.ctx, scope)}${again}${images.length ? `\n[${images.length} image${images.length === 1 ? "" : "s"} attached]` : ""}\n\n${opts.message}`;
   const ctx: ToolContext = { ...opts.ctx, origin, scope, made: new Set() };
-  ws.agents.begin();
-  try {
+  // Whether the model said or did anything yet, since it was asked (again).
+  let answered = false;
+  const said: Emit = (e) => {
+    answered ||= e.type !== "notice";
+    emit(e);
+  };
+
+  /** Ask the model, with what it has of the conversation, and what it has to be told of it. */
+  const ask = async (): Promise<string> => {
+    const items = opts.transcript();
+    // The last of it that it was there for.
+    let since = memory.history.length ? items.findLastIndex((it) => it.id === memory.reply || it.id === memory.asked) : -1;
+    // That isn't in there anymore (or, from an earlier Forma, not known): if others were here since, it can't be told what it missed.
+    if (since < 0 && memory === state.memories[0]) since = memory.history.length ? items.length : -1;
+    if (since < 0) memory.history = [];
+    const max = provider === "local" ? LOCAL_HANDOFF_CHARS : HANDOFF_CHARS;
+    const userText = `${handoff(ws.doc, items, opts.userId, since, max)}${asked}`;
+    Object.assign(memory, { model, asked: opts.userId, reply: opts.replyId });
+    state.memories = [memory, ...state.memories.filter((m) => m !== memory)];
+    answered = false;
+
     if (provider === "claude-code") {
       // Claude Code keeps the conversation itself; we keep its session id.
-      const { sessionId, stop } = await claudeCodeTurn({
+      return claudeCodeTurn({
         model,
         effort,
         access,
         designDir: ws.dir,
-        sessionId: state.history[0] as string | undefined,
+        sessionId: memory.history[0] as string | undefined,
+        onSession: (id) => {
+          memory.history = [id];
+        },
         system: access === "design" ? CHAT_ROLE : `${CHAT_ROLE}\n\n${fullAccessRole(ws.dir)}`,
         userText,
         images,
         // The server listens on 127.0.0.1; "localhost" may resolve to ::1 first.
         mcpUrl: opts.claudeCodeUrl!.replace("//localhost:", "//127.0.0.1:"),
         ctx,
-        emit,
+        emit: said,
         signal: opts.signal,
         steering,
       });
-      if (sessionId) state.history = [sessionId];
-      return stop;
     }
     const input: TurnInput = {
       apiKey,
@@ -229,27 +282,61 @@ export async function runTurn(opts: TurnOptions): Promise<string> {
       baseUrl: provider === "openrouter" ? OPENROUTER_URL : settings.ai.localUrl,
       system: SYSTEM_PROMPT,
       tools: chatTools(),
-      history: state.history,
+      history: memory.history,
       userText,
       images,
       describe: (name, args) => describeStep(name, args, ws.doc),
       runTool: (name, args) => callTool(name, args, ctx),
-      emit,
+      emit: said,
       signal: opts.signal,
       steering,
     };
-    const mark = state.history.length;
-    try {
-      if (provider === "anthropic") return await anthropicTurn(input);
-      if (provider === "openai") return await responsesTurn(input);
-      return await completionsTurn(input, { images: provider !== "local" });
-    } catch (e) {
-      const err = images.length ? imageError(e, model) : e;
-      // Images the model can't read would fail every later turn too: forget this message.
-      if (err instanceof ChatError && err.code === "images") state.history.length = mark;
-      throw err;
+    if (provider === "anthropic") return anthropicTurn(input);
+    if (provider === "openai") return responsesTurn(input);
+    return completionsTurn(input, { images: provider !== "local" });
+  };
+
+  ws.agents.begin();
+  // What it had of the conversation before it was told about it instead, and how much of that is from before this turn.
+  let lost: { history: unknown[]; had: number } | undefined;
+  let shortened = false;
+  try {
+    // A model with room for little can fill it again and again: not forever.
+    for (let restarts = 0; ; restarts++) {
+      const had = memory.history.length;
+      try {
+        const stop = await ask();
+        if (shortened) emit({ type: "notice", text: "This chat got long, so the AI went on with a shorter version of it." });
+        return stop;
+      } catch (e) {
+        const err = images.length ? imageError(e, model) : e;
+        const full = tooLong(e);
+        // Gone, refused, or too long by now: it starts over, told what was said and done.
+        const over = full ? restarts < MAX_RESTARTS && (had || answered) : had && !answered && refused(e);
+        if (!(err instanceof ChatError) && !opts.signal.aborted && over) {
+          lost = { history: memory.history, had };
+          memory.history = [];
+          shortened ||= full;
+          continue;
+        }
+        // It wasn't that: what it had is worth more.
+        const back = lost && !answered ? lost : { history: memory.history, had };
+        memory.history = back.history;
+        // Images the model can't read would fail every later turn too: forget this message.
+        if (err instanceof ChatError && err.code === "images") memory.history.length = back.had;
+        throw err;
+      }
     }
   } finally {
     ws.agents.end();
   }
+}
+
+/**
+ * The provider didn't take the conversation as it is: a session Claude Code cleaned up (it does after 30 days) or that
+ * belongs to another account, or what one of its models doesn't read of another's.
+ */
+function refused(e: unknown): boolean {
+  const { status, message } = (e ?? {}) as { status?: unknown; message?: unknown };
+  return status === 400 || status === 404 || status === 422 || /No conversation found|This session was started with/i.test(String(message));
 }

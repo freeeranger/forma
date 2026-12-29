@@ -157,6 +157,16 @@ export function imageError(e: unknown, model: string): unknown {
   );
 }
 
+/** The conversation doesn't fit the model anymore, in the words (or the status, for too many pictures) of any provider. */
+export function tooLong(e: unknown): boolean {
+  const { status, message } = (e ?? {}) as { status?: unknown; message?: unknown };
+  if (status === 429) return false;
+  return (
+    status === 413 ||
+    /prompt is too long|context[ _-]?(length|window|size|limit)|maximum context|exceeds? the (available )?context/i.test(String(message))
+  );
+}
+
 /** A message the person sent while a reply was running, to steer it. */
 export type SteerMessage = { id: string; text: string };
 

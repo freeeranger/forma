@@ -172,6 +172,8 @@ export type ClaudeCodeTurn = {
   designDir: string;
   /** Claude Code's session id from the previous turn, to continue the conversation. */
   sessionId?: string;
+  /** The session it's in, as soon as there is one: a turn that fails is still part of it. */
+  onSession: (id: string) => void;
   system: string;
   userText: string;
   /** Images the person attached: sent as image blocks in a stream-json user message. */
@@ -241,12 +243,12 @@ function accessArgs(access: Access): string[] {
 /** Claude Code's own wording for "not signed in" varies by version; match the usual ones. */
 const looksSignedOut = (s: string) => /log ?in|sign ?in|not authenticated|invalid api key|oauth|credentials/i.test(s);
 
-/** Run one turn. Resolves with Claude Code's session id and why it stopped. */
-export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: string; stop: string }> {
+/** Run one turn. Resolves with why it stopped. */
+export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<string> {
   if (updating) t.emit({ type: "notice", text: "Claude Code is updating. The reply starts when it's done." });
   while (updating && !t.signal.aborted)
     await Promise.race([updating.catch(() => {}), new Promise((resolve) => t.signal.addEventListener("abort", resolve, { once: true }))]);
-  if (t.signal.aborted) return { sessionId: t.sessionId ?? "", stop: "stopped" };
+  if (t.signal.aborted) return "stopped";
   const token = randomUUID();
   const full = t.access !== "design";
   // This turn's questions, answered "no" if the turn ends first.
@@ -299,7 +301,6 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
     return await new Promise((resolve, reject) => {
       const cmd = claudeCommand();
       const child = spawn(cmd.file, [...cmd.args, ...args], { cwd, env: childEnv(), stdio: ["pipe", "pipe", "pipe"] });
-      let sessionId = t.sessionId ?? "";
       let stderr = "";
       let buf = "";
       let limited: { resetsAt?: number } | null = null;
@@ -336,12 +337,11 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
       };
       const onAbort = () => {
         child.kill("SIGTERM");
-        finish(() => resolve({ sessionId, stop: "stopped" }));
+        finish(() => resolve("stopped"));
       };
       t.signal.addEventListener("abort", onAbort);
 
       const handle = (line: StreamLine) => {
-        if (line.session_id) sessionId = line.session_id;
         if (lingering) {
           clearTimeout(lingering);
           lingering = undefined;
@@ -351,6 +351,7 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
         switch (line.type) {
           case "system":
             if (line.subtype === "init") {
+              if (line.session_id) t.onSession(line.session_id);
               const design = line.mcp_servers?.find((s) => s.name === "forma");
               if (design && design.status !== "connected") {
                 child.kill("SIGTERM");
@@ -396,7 +397,7 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
           }
           case "result": {
             if (!line.is_error && line.subtype === "success") {
-              const done = () => finish(() => resolve({ sessionId, stop: line.stop_reason ?? "end_turn" }));
+              const done = () => finish(() => resolve(line.stop_reason ?? "end_turn"));
               if (!passed.size) return done();
               // A message it hasn't read yet: it goes on with it in a new turn. No more come in meanwhile.
               taking = false;
