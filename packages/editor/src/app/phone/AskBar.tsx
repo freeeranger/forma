@@ -6,6 +6,7 @@ import { Layers, MessageSquare, Mic, Sparkle, Square } from "@/ui/icons";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { app } from "../../lib/app";
+import { useDraft } from "../../panels/chat/draft";
 import { speak } from "../../panels/chat/incoming";
 import { useUnreadCount } from "../../panels/comments/unread";
 import { useChat } from "../../panels/chat/store";
@@ -24,10 +25,13 @@ export function openChat(typing: boolean) {
 function AskField() {
   const busy = useChat((s) => s.busy);
   const unseen = useEditor((s) => s.chatUnseen);
+  // What was typed and not sent yet.
+  const draft = useDraft((d) => d.text.trim());
   const doing = useEditor((s) => s.agentStatus.find((a) => a.working)?.label || s.agentStatus[0]?.label);
   useChanges(["structure"]);
   const empty = currentFrames().length === 0;
-  const text = busy ? doing || "Working…" : unseen ? "The AI has answered" : empty ? "Describe a design" : "Ask for a change";
+  const news = unseen && "The AI has answered";
+  const text = busy ? doing || "Working…" : news || draft || (empty ? "Describe a design" : "Ask for a change");
   const dictate = app && !busy && app.can("dictate");
   return (
     <div className="flex h-10 min-w-0 flex-1 items-center rounded-xl bg-muted">
@@ -38,7 +42,9 @@ function AskField() {
         onClick={() => openChat(!busy && !unseen)}
       >
         <Sparkle className={cn("size-4 flex-none text-ai", busy && "pulse animate-pulse motion-reduce:animate-none")} aria-hidden />
-        <span className={cn("min-w-0 truncate", unseen && !busy ? "font-medium text-foreground" : "text-muted-foreground")}>{text}</span>
+        <span className={cn("min-w-0 truncate", (busy || !(unseen || draft)) && "text-muted-foreground", unseen && !busy && "font-medium")}>
+          {text}
+        </span>
         {unseen && !busy && <span className="size-2 flex-none rounded-full bg-ai" aria-hidden />}
       </button>
       {busy && (

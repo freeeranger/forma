@@ -290,6 +290,29 @@ test("the editor on a phone", async ({ call, server, browser, out }) => {
     await page.locator(".ask-bar").waitFor();
   });
 
+  await test.step("a message that isn't sent yet", async () => {
+    const chat = page.locator(".chat-panel");
+    const box = chat.locator(".chat-input textarea");
+    const ask = page.locator(".ask-field");
+    const later = "Make the price larger, and the button green";
+    await ask.tap();
+    await box.fill(later);
+    await page.getByRole("button", { name: "Close chat" }).tap();
+    await eventually(async () => (await ask.innerText()) === later, "closing the chat leaves it on the bar");
+    await page.waitForTimeout(400);
+    await shot("chat-unsent");
+    // As when the phone dropped the page in the meantime.
+    await page.reload();
+    await eventually(async () => (await ask.innerText()) === later, "…also after a reload");
+    await ask.tap();
+    await eventually(async () => (await box.inputValue()) === later, "…and in the chat again");
+    await box.fill("");
+    await page.waitForTimeout(600);
+    await page.getByRole("button", { name: "Close chat" }).tap();
+    await eventually(async () => (await sheet(page).count()) === 0, "the chat closes");
+    check((await ask.innerText()) === "Ask for a change", "with nothing written it asks for something");
+  });
+
   await test.step("held sideways, the sheet is a column", async () => {
     // The design up under the top bar, out of the middle.
     const bottom = async () => {

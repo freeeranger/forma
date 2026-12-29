@@ -45,7 +45,8 @@ import {
 import { modelItems } from "./ModelPicker";
 import { SetupCard } from "./SetupCard";
 import { useChat, type Item, type Queued } from "./store";
-import { MAX_IMAGES, pickImages, prepareImage, type Attachment } from "./images";
+import { setImages, setText, useDraft } from "./draft";
+import { MAX_IMAGES, pickImages, prepareImage } from "./images";
 import { followUps, starters, type FollowUp } from "./turn";
 import { ChatHistory } from "./elements/history";
 import { Conversation, type ConversationHandle } from "./elements/conversation";
@@ -449,7 +450,7 @@ export function ChatPanel() {
   const team = useEditor(onTeamServer);
   const hasSelection = useEditor((s) => s.selection.length > 0);
   const focusRequest = useEditor((s) => s.chatFocusRequest);
-  const [text, setText] = useState("");
+  const { text, images: attachments } = useDraft();
   const [fixing, setFixing] = useState(false);
   const [status, setStatus] = useState("");
   const conversation = useRef<ConversationHandle>(null);
@@ -458,13 +459,11 @@ export function ChatPanel() {
   const keyboard = useKeyboard();
 
   // Images for the next message: checked and downscaled as they come in (paste, drop, the button).
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [attachError, setAttachError] = useState("");
   const [dragging, setDragging] = useState(false);
   // A new or different conversation starts with an empty message box: no leftover text or images.
   const clearComposer = () => {
-    setText("");
-    setAttachments([]);
+    useDraft.setState({ text: "", images: [] });
     setAttachError("");
   };
   const attach = async (files: File[]) => {
@@ -473,7 +472,7 @@ export function ChatPanel() {
     for (const f of ok) {
       try {
         const a = await prepareImage(f);
-        setAttachments((list) => (list.length < MAX_IMAGES ? [...list, a] : list));
+        setImages((list) => (list.length < MAX_IMAGES ? [...list, a] : list));
       } catch (e) {
         setAttachError((e as Error).message);
       }
@@ -528,8 +527,12 @@ export function ChatPanel() {
       if (focusRequest === focusedFor) return;
       if (composer) focusedFor = focusRequest;
     }
-    if (composer) input.current?.focus();
-    else if (setup)
+    if (composer) {
+      const box = input.current;
+      box?.focus();
+      // After what was left in it, when the chat was opened again.
+      if (box && !box.selectionEnd) box.setSelectionRange(box.value.length, box.value.length);
+    } else if (setup)
       document.querySelector<HTMLElement>(".chat-setup [data-autofocus], .chat-setup :is(.chat-setup-provider, input)")?.focus();
   }, [composer, setup, focusRequest]);
 
@@ -584,7 +587,7 @@ export function ChatPanel() {
   const editQueued = (q: Queued) => {
     if (!unqueue(q.id)) return;
     setText((t) => (t.trim() ? `${t.trimEnd()}\n\n${q.text}` : q.text));
-    if (q.images?.length) setAttachments((list) => [...list, ...q.images!].slice(0, MAX_IMAGES));
+    if (q.images?.length) setImages((list) => [...list, ...q.images!].slice(0, MAX_IMAGES));
     input.current?.focus();
   };
 
@@ -805,7 +808,7 @@ export function ChatPanel() {
             attachments={attachments}
             onAttach={(files) => void attach(files)}
             onRemove={(id) => {
-              setAttachments((list) => list.filter((a) => a.id !== id));
+              setImages((list) => list.filter((a) => a.id !== id));
               setAttachError("");
             }}
             maxAttachments={MAX_IMAGES}
