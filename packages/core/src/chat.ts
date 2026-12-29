@@ -6,6 +6,7 @@
  */
 import type * as Y from "yjs";
 import { attrsOf, frameOf, getNode, isFrame, layerName, nodesOf, parentOf, textContent } from "./doc";
+import { FIRST_PROFILE, type ProfileName } from "./profiles";
 
 export type ChatPart =
   | { kind: "text"; text: string }
@@ -34,15 +35,17 @@ export type ChatPart =
 /** "auth": the key was rejected; "setup": no key or model yet; "images": the model can't read images. */
 export type ChatErrorCode = "auth" | "setup" | "images";
 
+/** Who a reply is from: the model ("Opus 5.5"), where that's known, and the profile it was asked with, by someone who has several. */
+export type AnsweredBy = { model?: string; profile?: ProfileName };
+
 export type ChatItem =
   /** `images`: thumbnails of the images attached to it. */
   | { id: string; role: "user"; text: string; images?: string[] }
   /**
    * `changed`: layers this turn's edits touched (for "Show" and "Undo" under the reply); `made`: which of
-   * them are new; `removed`: names of layers it deleted; `summary`: "Made Landing"; `undone`: undone from here;
-   * `model`: which one it's from ("Opus 5.5"), where that's known.
+   * them are new; `removed`: names of layers it deleted; `summary`: "Made Landing"; `undone`: undone from here.
    */
-  | {
+  | ({
       id: string;
       role: "assistant";
       parts: ChatPart[];
@@ -51,11 +54,10 @@ export type ChatItem =
       removed?: string[];
       summary?: string;
       undone?: boolean;
-      model?: string;
-    }
+    } & AnsweredBy)
   | { id: string; role: "notice"; text: string }
-  /** `model`: the one that failed. */
-  | { id: string; role: "error"; text: string; code?: ChatErrorCode; model?: string };
+  /** From the model that failed. */
+  | ({ id: string; role: "error"; text: string; code?: ChatErrorCode } & AnsweredBy);
 
 /** A tool call in plain words (server/src/chat/steps.ts). */
 export type ChatStep = { title: string; doing?: string; failed?: string; look?: boolean };
@@ -112,19 +114,29 @@ export function messageLine(message: string): string {
   return (said === message ? said : said.replace(/^\s*@ai\b[\s,:]*/i, "") || said).replace(/\s+/g, " ").trim();
 }
 
+const sameProfile = (a: AnsweredBy, b: AnsweredBy) => (a.profile?.id ?? FIRST_PROFILE) === (b.profile?.id ?? FIRST_PROFILE);
+
+/** What to call who goes on, when that isn't who answered last: another model, or the same one of another profile. */
+export function takeover(last: AnsweredBy, next: AnsweredBy): string | null {
+  if (sameProfile(last, next)) return last.model && next.model && last.model !== next.model ? next.model : null;
+  return [next.profile?.name, next.model].filter(Boolean).join(" · ") || null;
+}
+
 /**
- * Where another model took over the conversation: its name, by the id of the message it was first asked (or of its
- * reply, when it went on with a message another one had started on). `last`: the one the conversation is with now.
+ * Where someone else took over the conversation: their name, by the id of the message they were first asked (or of
+ * their reply, when they went on with a message another one had started on). `last`: who the conversation is with now.
  */
-export function takeovers(items: ChatItem[]): { at: Map<string, string>; last?: string } {
+export function takeovers(items: ChatItem[]): { at: Map<string, string>; last?: AnsweredBy } {
   const at = new Map<string, string>();
-  let last: string | undefined;
+  let last: AnsweredBy | undefined;
   let asked: string | undefined;
   for (const it of items) {
     if (it.role === "user") asked = it.id;
-    else if ((it.role === "assistant" || it.role === "error") && it.model) {
-      if (last && it.model !== last) at.set(asked ?? it.id, it.model);
-      last = it.model;
+    else if (it.role === "assistant" || it.role === "error") {
+      const name = last && takeover(last, it);
+      if (name) at.set(asked ?? it.id, name);
+      // (One whose model wasn't known counts as the one before it.)
+      last = { model: it.model ?? (last && sameProfile(last, it) ? last.model : undefined), profile: it.profile };
       asked = undefined;
     }
   }
@@ -191,11 +203,10 @@ export function applyChatEvent(items: ChatItem[], e: ChatEvent, now = Date.now()
       return patchReply(items, (it) => ({ ...it, changed: [...new Set([...(it.changed ?? []), ...e.ids])] }));
     case "notice":
       return [...items, { id: e.id, role: "notice", text: e.text }];
-    case "error":
-      return [
-        ...items,
-        { id: e.id, role: "error", text: e.message, code: e.code, model: items.findLast((it) => it.role === "assistant")?.model },
-      ];
+    case "error": {
+      const { model, profile } = items.findLast((it) => it.role === "assistant") ?? {};
+      return [...items, { id: e.id, role: "error", text: e.message, code: e.code, model, ...(profile ? { profile } : {}) }];
+    }
     case "end":
       return settleItems(
         patchReply(items, (it) => ({ ...it, ...(e.summary ? { made: e.made, removed: e.removed, summary: e.summary } : {}) })),

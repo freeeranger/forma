@@ -1,22 +1,26 @@
 /**
- * The AI half of the person's settings (GET/PUT /api/settings), shared by the
- * chat panel and the Settings dialog so a save in one shows in the other.
- * Keys stay on the server; the editor only learns which providers have one (and which environment variables hold one).
+ * The person's settings (server/src/settingsRoutes.ts), shared by the chat panel and the Settings dialog so a save in
+ * one shows in the other. Keys stay on the server; the editor only learns which providers have one (and which
+ * environment variables hold one). They're of one of the person's profiles: the one this design is used with, or with
+ * no design open, the one that new designs start with.
  */
 import {
+  type AnsweredBy,
   answeringModel,
   type ClaudeUpdate,
   defaultModelName,
   type Effort,
   effortOf,
   type EnvVar,
+  FIRST_PROFILE,
   modelById,
   type ModelList,
   modelName,
   type ModelOption,
+  type ProfileName,
 } from "@forma/core";
 import { create } from "zustand";
-import { api } from "../../lib/api";
+import { api, ApiError } from "../../lib/api";
 
 export type Provider = "anthropic" | "openai" | "openrouter" | "local" | "claude-code";
 /** What Claude Code may do in the chat (server/src/settings.ts): the design only, or everything, asking first or not. */
@@ -32,6 +36,11 @@ export type ClaudeCodeStatus = {
   hosted?: boolean;
 };
 export type Settings = {
+  /** The profile these are of, and all of the person's. */
+  profile: string;
+  profiles: ProfileName[];
+  /** An earlier profile whose Claude Code this one's is: the same folder, so the same sign-in. */
+  sameClaude?: string;
   ai: {
     provider: Provider;
     models: Partial<Record<Provider, string>>;
@@ -166,6 +175,9 @@ export function isReady(s: Settings, team: boolean, p: Provider = s.ai.provider)
   return hasKey(s, p) && (!!providerInfo(p).lists || !!modelOf(s, p));
 }
 
+/** The name of the profile that's shown, for someone who has several. */
+export const profileOf = (s: Settings) => (s.profiles.length > 1 ? s.profiles.find((p) => p.id === s.profile)?.name : undefined);
+
 /** What the chat's model button shows: just the model ("Opus 5.5"). */
 export function currentLabel(s: Settings): string {
   const p = s.ai.provider;
@@ -174,12 +186,13 @@ export function currentLabel(s: Settings): string {
   return p === "claude-code" ? (defaultName() ?? "Claude Code") : "Default model";
 }
 
-/** The full story, for the button's tooltip: "Claude Code · Opus 5.5 (opus)". */
+/** The full story, for the button's tooltip: "Work · Claude Code · Opus 5.5 (opus)". */
 export function fullLabel(s: Settings): string {
   const p = s.ai.provider;
   const m = modelOf(s);
   const name = m ? modelLabel(m, p) : (defaultName() ?? "");
-  return [providerInfo(p).short, m ? `${name}${name !== m ? ` (${m})` : ""}` : `default model${name && ` (${name})`}`].join(" · ");
+  const model = m ? `${name}${name !== m ? ` (${m})` : ""}` : `default model${name && ` (${name})`}`;
+  return [profileOf(s), providerInfo(p).short, model].filter(Boolean).join(" · ");
 }
 
 /** The option a saved model is. */
@@ -191,10 +204,13 @@ export const defaultName = () => defaultModelName(modelsOf("claude-code"));
 const isClaude = (p: Provider) => p === "claude-code" || p === "anthropic";
 export const modelLabel = (id: string, p: Provider) => modelName(modelsOf(p), id, isClaude(p));
 
-/** The model that answers the next message, as its reply will name it; undefined while that isn't known. */
-export function nextModel(s: Settings | null): string | undefined {
-  const p = s?.ai.provider;
-  return p && useAiSettings.getState().models[p] ? answeringModel(modelsOf(p), modelOf(s), isClaude(p)) : undefined;
+/** Who answers the next message, as its reply will say; without a model while that isn't known. */
+export function nextAnswer(s: Settings | null): AnsweredBy {
+  if (!s) return {};
+  const p = s.ai.provider;
+  const model = useAiSettings.getState().models[p] && answeringModel(modelsOf(p), modelOf(s), isClaude(p));
+  const profile = (s.profiles.length > 1 || s.profile !== FIRST_PROFILE) && s.profiles.find((x) => x.id === s.profile);
+  return { ...(model ? { model } : {}), ...(profile ? { profile } : {}) };
 }
 
 type AiSettingsState = {
@@ -217,10 +233,30 @@ type AiSettingsState = {
   /** Set when loading failed; the chat then works as before and shows server errors. */
   error: string | null;
   load: () => Promise<void>;
-  save: (patch: SettingsPatch) => Promise<Settings>;
-  /** For the Settings dialog: publish what a PUT returned. */
-  set: (settings: Settings) => void;
+  save: (patch: SettingsPatch) => Promise<void>;
+  /** Use another profile here, and for new designs. */
+  switchProfile: (id: string) => Promise<void>;
+  /** Make one that starts like the one that's shown, and use it. */
+  addProfile: (name: string) => Promise<void>;
+  renameProfile: (id: string, name: string) => Promise<void>;
+  deleteProfile: (id: string) => Promise<void>;
 };
+
+/** A path that says which profile it's about: the one that's shown, whatever another device has done since. */
+const about = (path: string): string => {
+  const id = useAiSettings.getState().settings?.profile;
+  return id ? `${path}${path.includes("?") ? "&" : "?"}profile=${id}` : path;
+};
+/** Ask about the profile that's shown; undefined when that's another one by the time there's an answer. */
+async function ask<T>(path: string, init?: { method: string }): Promise<T | undefined> {
+  const shown = useAiSettings.getState().settings?.profile;
+  const answer = await api<T>(about(path), init);
+  return !shown || shown === useAiSettings.getState().settings?.profile ? answer : undefined;
+}
+/** The last request to use another profile: only its answer counts. */
+let switches = 0;
+/** The last question about Claude Code: an earlier one can be about what its variables were. */
+let checks = 0;
 
 /** Follow an update to its end; then it's another Claude Code, with other models. */
 let following = false;
@@ -237,73 +273,126 @@ async function followUpdate() {
   await loadModels("claude-code");
 }
 
-export const useAiSettings = create<AiSettingsState>((set, get) => ({
-  settings: null,
-  claudeCode: null,
-  claudeCodeChanged: false,
-  models: {},
-  claudeUpdate: null,
-  error: null,
-  async load() {
+export const useAiSettings = create<AiSettingsState>((set, get) => {
+  /** The lists of the providers that can be asked. */
+  const loadLists = () => {
+    const { settings, claudeCode, loadModels } = get();
+    if (!settings) return;
+    for (const { id, lists } of PROVIDERS)
+      if (id === "claude-code" ? claudeCodeReady(claudeCode) : lists ? hasKey(settings, id) : id === settings.ai.provider)
+        void loadModels(id);
+  };
+  /** What a profile had when it was last shown: it's there until there's an answer to what it has now. */
+  const seen = new Map<string, Pick<AiSettingsState, "claudeCode" | "models">>();
+  /** Show settings. Another profile's come with another Claude Code and other models. */
+  const show = async (settings: Settings) => {
+    const { settings: was, claudeCode, claudeCodeChanged, models } = get();
+    const other = !!was && was.profile !== settings.profile;
+    if (other) {
+      seen.set(was.profile, { claudeCode: claudeCodeChanged ? null : claudeCode, models });
+      const same = settings.sameClaude === was.profiles.find((p) => p.id === was.profile)?.name;
+      const had = seen.get(settings.profile) ?? {
+        claudeCode: same ? claudeCode : null,
+        models: same && models["claude-code"] ? { "claude-code": models["claude-code"] } : {},
+      };
+      set({ settings, error: null, claudeCodeChanged: false, claudeUpdate: null, ...had });
+      await get().checkClaudeCode();
+    } else set({ settings, error: null });
+    if (get().settings?.profile === settings.profile) loadLists();
+  };
+  /** Do something that can end with another profile shown. */
+  const turnTo = async (request: Promise<Settings>) => {
+    const turn = ++switches;
     try {
-      const [settings] = await Promise.all([api<Settings>("/api/settings", { global: true }), get().checkClaudeCode()]);
+      const settings = await request;
+      if (turn === switches) void show(settings);
+    } catch (e) {
+      // It may be gone, deleted on another device.
+      void get().load();
+      throw e;
+    }
+  };
+
+  return {
+    settings: null,
+    claudeCode: null,
+    claudeCodeChanged: false,
+    models: {},
+    claudeUpdate: null,
+    error: null,
+    async load() {
+      try {
+        const turn = switches;
+        const [settings] = await Promise.all([api<Settings>("/api/settings"), get().checkClaudeCode()]);
+        if (turn === switches) await show(settings);
+      } catch (e) {
+        set({ error: (e as Error).message });
+      }
+    },
+    async checkClaudeCode(fresh = false) {
+      const check = ++checks;
+      try {
+        const claudeCode = await ask<ClaudeCodeStatus>(`/api/chat/claude-code${fresh ? "?fresh=1" : ""}`);
+        if (claudeCode && check === checks) set({ claudeCode, claudeCodeChanged: false });
+      } catch {
+        // No answer says nothing about it.
+        if (check === checks) set((s) => ({ claudeCode: s.claudeCode ?? { installed: false }, claudeCodeChanged: false }));
+      }
+    },
+    async loadModels(p, { fresh, url } = {}) {
+      const query = new URLSearchParams({ provider: p, ...(fresh ? { fresh: "1" } : {}), ...(url ? { url } : {}) });
+      try {
+        const list = await ask<ModelList>(`/api/models?${query}`);
+        if (list) set({ models: { ...get().models, [p]: list } });
+      } catch {
+        // The last list stays.
+      }
+    },
+    async checkClaudeUpdate(fresh = false) {
+      try {
+        const claudeUpdate = await ask<ClaudeUpdate>(`/api/claude-code/update${fresh ? "?fresh=1" : ""}`);
+        if (!claudeUpdate) return;
+        set({ claudeUpdate });
+        if (claudeUpdate.state) void followUpdate();
+      } catch {
+        // The connection dropped: an update goes on without it.
+      }
+    },
+    async updateClaudeCode() {
+      try {
+        const claudeUpdate = await ask<ClaudeUpdate>("/api/claude-code/update", { method: "POST" });
+        if (!claudeUpdate) return;
+        set({ claudeUpdate });
+        void followUpdate();
+      } catch (e) {
+        set({ claudeUpdate: { ...get().claudeUpdate, error: (e as Error).message } });
+      }
+    },
+    async save(patch) {
+      const shown = get().settings?.profile;
+      let settings: Settings;
+      try {
+        settings = await api<Settings>(about("/api/settings"), { method: "PUT", body: patch });
+      } catch (e) {
+        // It was deleted on another device: show what the design is used with now.
+        if (e instanceof ApiError && e.status === 404) void get().load();
+        throw e;
+      }
+      if (shown && shown !== get().settings?.profile) return;
       set({ settings, error: null });
-      const { provider } = settings.ai;
-      for (const { id, lists } of PROVIDERS)
-        if (id === "claude-code" ? claudeCodeReady(get().claudeCode) : lists ? hasKey(settings, id) : id === provider)
-          void get().loadModels(id);
-    } catch (e) {
-      set({ error: (e as Error).message });
-    }
-  },
-  async checkClaudeCode(fresh = false) {
-    try {
-      set({ claudeCode: await api<ClaudeCodeStatus>(`/api/chat/claude-code${fresh ? "?fresh=1" : ""}`) });
-    } catch {
-      set({ claudeCode: { installed: false } });
-    }
-  },
-  async loadModels(p, { fresh, url } = {}) {
-    const query = new URLSearchParams({ provider: p, ...(fresh ? { fresh: "1" } : {}), ...(url ? { url } : {}) });
-    try {
-      const list = await api<ModelList>(`/api/models?${query}`, { global: true });
-      set({ models: { ...get().models, [p]: list } });
-    } catch {
-      // The last list stays.
-    }
-  },
-  async checkClaudeUpdate(fresh = false) {
-    try {
-      const claudeUpdate = await api<ClaudeUpdate>(`/api/claude-code/update${fresh ? "?fresh=1" : ""}`, { global: true });
-      set({ claudeUpdate });
-      if (claudeUpdate.state) void followUpdate();
-    } catch {
-      // The connection dropped: an update goes on without it.
-    }
-  },
-  async updateClaudeCode() {
-    try {
-      set({ claudeUpdate: await api<ClaudeUpdate>("/api/claude-code/update", { method: "POST", global: true }) });
-      void followUpdate();
-    } catch (e) {
-      set({ claudeUpdate: { ...get().claudeUpdate, error: (e as Error).message } });
-    }
-  },
-  async save(patch) {
-    const settings = await api<Settings>("/api/settings", { method: "PUT", global: true, body: patch });
-    set({ settings, error: null });
-    const { keys = {}, env = {}, localUrl } = patch.ai ?? {};
-    if (env["claude-code"]) {
-      set({ claudeCodeChanged: true, claudeUpdate: null });
-      void get()
-        .checkClaudeCode()
-        .then(() => set({ claudeCodeChanged: false }));
-      void get().checkClaudeUpdate();
-    }
-    // Another key or server has other models.
-    for (const p of new Set([...Object.keys(keys), ...Object.keys(env), ...(localUrl ? ["local"] : [])] as Provider[]))
-      void get().loadModels(p);
-    return settings;
-  },
-  set: (settings) => set({ settings, error: null }),
-}));
+      const { keys = {}, env = {}, localUrl } = patch.ai ?? {};
+      if (env["claude-code"]) {
+        set({ claudeCodeChanged: true, claudeUpdate: null });
+        void get().checkClaudeCode();
+        void get().checkClaudeUpdate();
+      }
+      // Another key or server has other models.
+      for (const p of new Set([...Object.keys(keys), ...Object.keys(env), ...(localUrl ? ["local"] : [])] as Provider[]))
+        void get().loadModels(p);
+    },
+    switchProfile: (id) => turnTo(api("/api/settings/profile", { method: "PUT", body: { id } })),
+    addProfile: (name) => turnTo(api(about("/api/profiles"), { body: { name } })),
+    renameProfile: (id, name) => turnTo(api(about(`/api/profiles/${id}`), { method: "PUT", body: { name } })),
+    deleteProfile: (id) => turnTo(api(`/api/profiles/${id}`, { method: "DELETE" })),
+  };
+});

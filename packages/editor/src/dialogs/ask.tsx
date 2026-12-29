@@ -24,6 +24,7 @@ type PromptOptions = {
   value?: string;
   placeholder?: string;
   confirm?: string;
+  maxLength?: number;
   /** Return an error message to keep the dialog open. */
   validate?: (value: string) => string | null;
 };
@@ -85,6 +86,7 @@ function PromptView({ a }: { a: Extract<Ask, { kind: "prompt" }> }) {
           <Input
             value={value}
             placeholder={a.placeholder}
+            maxLength={a.maxLength}
             data-autofocus
             onFocus={(e) => e.currentTarget.select()}
             aria-invalid={!!error}

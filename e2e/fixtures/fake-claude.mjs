@@ -5,6 +5,7 @@
  * it calls the design's MCP server from --mcp-config (with its headers, like
  * the real one) and streams text, a tool call and a result.
  *   FAKE_CLAUDE_SIGNED_OUT=1   auth status says signed out; -p fails to authenticate
+ *   FAKE_CLAUDE_ACCOUNTS=<file>  the config folders that are signed in, one per line (the others are signed out)
  * A prompt containing "LIMIT" ends in a usage-limit error. With --input-format stream-json it reads the
  * first user message (text and image blocks) and says how many images it got; a retried message says so too.
  * The input stays open after it (as the design server keeps it): "STEER" waits for a second user message
@@ -29,7 +30,9 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 const args = process.argv.slice(2);
 const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-const signedOut = process.env.FAKE_CLAUDE_SIGNED_OUT === "1";
+const accounts = process.env.FAKE_CLAUDE_ACCOUNTS && readFileSync(process.env.FAKE_CLAUDE_ACCOUNTS, "utf8").split("\n");
+const signedOut =
+  process.env.FAKE_CLAUDE_SIGNED_OUT === "1" || (accounts && !accounts.includes(process.env.CLAUDE_CONFIG_DIR ?? ""));
 const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
 
 const stateFile = process.env.FAKE_CLAUDE_STATE;

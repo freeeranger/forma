@@ -64,6 +64,7 @@ let ws: InstanceType<typeof Workspace>;
 let chats: InstanceType<typeof Chats>;
 let dir: string;
 let ai: Record<string, unknown>;
+let profile: { id: string; name: string } | undefined;
 let n = 0;
 const use = (provider: string, model: string, access = "design") => {
   ai = { ...ai, provider, access, models: { ...(ai.models as object), [provider]: model } };
@@ -74,6 +75,7 @@ beforeEach(async () => {
   n = 0;
   dir = tmp();
   ai = { keys: { openai: "sk-test" }, models: {}, efforts: {}, env: {}, localUrl: base };
+  profile = undefined;
   use("local", "llama-4");
   ws = new Workspace(join(dir, "a.forma"), { mcpUrl: "http://localhost:1/mcp", features: { chat: true, hosted: false, figma: false } });
   await ws.open();
@@ -94,7 +96,7 @@ async function say(message: string, again?: Again): Promise<ChatItem[]> {
   await chats.send(
     "me",
     { chatId: "chat-1", userId: `user-${n}`, replyId: `reply-${n}`, message, images: [], thumbs: [], again },
-    { settings: { ai } as never, ctx: { ws, allowPrivateUrls: true } as never, claudeCodeUrl: "http://127.0.0.1:9/mcp" },
+    { settings: { ai, profile } as never, ctx: { ws, allowPrivateUrls: true } as never, claudeCodeUrl: "http://127.0.0.1:9/mcp" },
     (m: ChatMessage) => m.type === "end" && ended(),
   );
   await end;
@@ -130,7 +132,7 @@ test("another provider's model is told what was said and done, once; the first o
   assert.match(told, /\[Context: [^\n]*\]\n\nMake it bolder$/, "the message itself comes last");
   assert.equal(kinds(items), "user assistant user assistant", "nothing says it started over");
   const { at, last } = takeovers(items);
-  assert.deepEqual([[...at], last], [[["user-2", "gpt-9-sol"]], "gpt-9-sol"], "the chat shows who took over, and where");
+  assert.deepEqual([[...at], last?.model], [[["user-2", "gpt-9-sol"]], "gpt-9-sol"], "the chat shows who took over, and where");
 
   await say("And the footer?");
   assert.equal(asked.at(-1)!.messages.length, 3, "from then on it has the conversation itself");
@@ -317,6 +319,29 @@ test("a session Claude Code cleaned up, and chats from before models could be sw
   await say("Hi");
   assert.equal(asked.at(-1)!.messages[0], "mine", "one that is, goes on");
   assert.equal(asked.at(-1)!.messages.length, 3);
+});
+
+test("another profile is another account: it has none of the first one's messages or sessions, and is told", async () => {
+  answers = ["Hello from home.", "Hello from work.", "Home again."];
+  use("openai", "gpt-9-sol");
+  await say("Hi");
+  profile = { id: "w1", name: "Work" };
+  await say("Go on");
+  assert.equal(asked.at(-1)!.messages.length, 1);
+  assert.match(asked.at(-1)!.messages[0], /Hello from home\./);
+  profile = { id: "default", name: "Personal" };
+  const items = await say("And on");
+  assert.equal(asked.at(-1)!.messages.length, 3, "the first goes on with its own");
+  assert.match(asked.at(-1)!.messages[2], /Hello from work\./);
+  assert.deepEqual([...takeovers(items).at.values()], ["Work · gpt-9-sol", "Personal · gpt-9-sol"]);
+  // The very first reply can be from before the models were known. Whose it was is known.
+  const early = items.map((it) => (it === items[1] ? { ...it, model: undefined } : it));
+  assert.deepEqual([...takeovers(early).at.values()], ["Work · gpt-9-sol", "Personal · gpt-9-sol"]);
+
+  use("claude-code", "opus");
+  await say("SHOW-ARGS");
+  profile = { id: "w1", name: "Work" };
+  assert.match(lastWords(await say("WHAT-BEFORE")), /resumed=false told: \[Earlier in this conversation/);
 });
 
 test("an answer another model finished goes back without the first one's thoughts and calls", () => {

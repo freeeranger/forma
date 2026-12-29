@@ -27,7 +27,7 @@ import {
 } from "@forma/core";
 import { AgentOrigin } from "../agent";
 import type { Workspace } from "../workspace";
-import { modelNow, type ModelState, readModelState, runTurn, type TurnOptions } from "./agent";
+import { answererNow, type ModelState, readModelState, runTurn, type TurnOptions } from "./agent";
 import { answerPermission } from "./claudeCode";
 import { type ChatImage, describeError, Steering } from "./shared";
 
@@ -236,7 +236,7 @@ export class Chats {
     listener: Listener,
   ): Promise<() => void> {
     const chats = await this.chats(owner);
-    const by = await modelNow(turn.settings, turn.lists);
+    const by = await answererNow(turn.settings, turn.lists);
     let chat = chats.get(req.chatId);
     if (chat?.deleted) this.undelete(chat);
     // Sent already, but the device didn't hear back: this is about the reply it got.
@@ -268,9 +268,7 @@ export class Chats {
       chat.items = [...chat.items, { id: req.userId, role: "user", text: message, ...(req.thumbs.length ? { images: req.thumbs } : {}) }];
       chat.images = images.length ? { userId: req.userId, images } : null;
     }
-    chat.items = [...chat.items, { id: req.replyId, role: "assistant" as const, parts: [], ...(by ? { model: by } : {}) }].slice(
-      -MAX_ITEMS,
-    );
+    chat.items = [...chat.items, { id: req.replyId, role: "assistant" as const, parts: [], ...by }].slice(-MAX_ITEMS);
     chat.at = Date.now();
     chat.replyId = req.replyId;
     this.start(chat, {

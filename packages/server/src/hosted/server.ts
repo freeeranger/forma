@@ -24,8 +24,7 @@ import { rateLimit } from "express-rate-limit";
 import { renderSVG, renderUnicodeCompact } from "uqr";
 import { mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js";
-import { chatTurnContext, claudeCodeStatus } from "../chat/claudeCode";
-import { mountAi } from "../chat/aiRoutes";
+import { chatTurnContext } from "../chat/claudeCode";
 import { mountChat } from "../chat/routes";
 import { acquireLock } from "../lock";
 import { mountImports } from "../imports";
@@ -33,7 +32,8 @@ import { agentName, serveMcp } from "../mcp";
 import { closeRenderer } from "../render";
 import { jsonErrors, workspaceRouter, type Access } from "../routes";
 import { localSettings } from "../local";
-import { envOf, SettingsStore, type SettingsPatch } from "../settings";
+import { SettingsStore } from "../settings";
+import { mountSettings, type SettingsMount } from "../settingsRoutes";
 import { serveEditor } from "../static";
 import { colorFor, guestUser, type User } from "../sync";
 import type { FileAccess, ToolContext } from "../tools";
@@ -197,6 +197,36 @@ export async function startHosted(opts: HostedOptions) {
   };
 
   const sessionUser = (req: IncomingMessage) => db.sessionUser(cookies(req.headers.cookie)[SESSION]);
+  const requireUser = (req: Request, res: Response, next: NextFunction) => {
+    const user = sessionUser(req);
+    if (!user) return void res.status(401).json({ error: "Sign in first." });
+    res.locals.user = user;
+    next();
+  };
+  const userOf = (req: Request) => {
+    const u = sessionUser(req);
+    if (!u) throw new Error("Sign in first.");
+    return u;
+  };
+
+  /** The Figma token a person's profile for a file has. */
+  const figmaToken = (userId: string, fileId: string) => () => settingsFor(userId).of(db.chatsDir(userId, fileId)).get().figmaToken;
+  const settingsMount: SettingsMount = {
+    person: (req) => settingsFor(userOf(req).id),
+    own: !!owner,
+    refuse(patch) {
+      const env = patch.ai?.env;
+      // They'd say where this server sends requests, and what it runs.
+      if (!owner) return env && "Environment variables aren't available on a shared server.";
+      // With the right variable Claude Code runs anything: only removing them needs no more than this.
+      const runs = Object.values(env?.["claude-code"] ?? {}).some((value) => value !== null);
+      if (!opts.fullAccess && (runs || (patch.ai?.access && patch.ai.access !== "design")))
+        return "Start the server with --full-access to allow this.";
+    },
+    async saved(req, patch, settings) {
+      if (owner && patch.name !== undefined) await db.rename(userOf(req), settings.name ?? osUserName());
+    },
+  };
 
   /** What a request may do with a file: membership first, then a share-link cookie. */
   const accessTo = (req: IncomingMessage, file: FileRecord): Access | null => {
@@ -253,13 +283,13 @@ export async function startHosted(opts: HostedOptions) {
     for (const [id, ws] of await pool.loaded()) if (id === fileId) ws.sync.revalidate();
   };
 
-  const toolContext = (ws: Workspace, user: UserRecord, agent: string, files?: FileAccess): ToolContext => ({
+  const toolContext = (ws: Workspace, fileId: string, user: UserRecord, agent: string, files?: FileAccess): ToolContext => ({
     ws,
     agent,
     user: toUser(user),
     allowPrivateUrls: false,
     files,
-    figmaToken: () => settingsFor(user.id).get().figmaToken,
+    figmaToken: figmaToken(user.id, fileId),
     reportGap: (line) => void appendFile(join(opts.dataDir, "agent-gaps.log"), `${line.replace(/\n/g, " ")}\n`).catch(() => {}),
   });
 
@@ -275,17 +305,12 @@ export async function startHosted(opts: HostedOptions) {
         return null;
       },
       extend: (router, need) => {
-        const userOf = (req: Request) => {
-          const u = sessionUser(req);
-          if (!u) throw new Error("Sign in first.");
-          return u;
-        };
         // On a personal server the person asking owns the machine: its local models and private addresses are theirs.
         const own = { allowPrivateUrls: !!owner };
         mountChat(router, need, {
           ws,
-          settings: (req) => settingsFor(userOf(req).id),
-          context: (req) => ({ ...toolContext(ws, userOf(req), "Chat"), ...own }),
+          person: (req) => settingsFor(userOf(req).id),
+          context: (req) => ({ ...toolContext(ws, file.id, userOf(req), "Chat"), ...own }),
           owner: (req) => userOf(req).id,
           chatsDir: (userId) => db.chatsDir(userId, file.id),
           claudeCodeUrl: owner ? `${loopback}/d/${file.id}/mcp` : undefined,
@@ -293,8 +318,12 @@ export async function startHosted(opts: HostedOptions) {
         });
         mountImports(router, need, {
           ws,
-          context: (req) => ({ ...toolContext(ws, userOf(req), "Import"), ...own }),
-          figmaToken: (req) => settingsFor(userOf(req).id).get().figmaToken,
+          context: (req) => ({ ...toolContext(ws, file.id, userOf(req), "Import"), ...own }),
+          figmaToken: (req) => figmaToken(userOf(req).id, file.id)(),
+        });
+        mountSettings(router, "/api", [need("view"), requireUser], {
+          ...settingsMount,
+          dir: (req) => db.chatsDir(userOf(req).id, file.id),
         });
       },
     }),
@@ -347,7 +376,7 @@ export async function startHosted(opts: HostedOptions) {
     if (!user) return void res.status(401).json({ error: "invalid_token" });
     const active = await activeFile(user.id);
     const ws = await pool.get(active);
-    const ctx = toolContext(ws, user, agentName(req.headers["user-agent"]), fileAccess(user, active));
+    const ctx = toolContext(ws, active, user, agentName(req.headers["user-agent"]), fileAccess(user, active));
     await serveMcp({ ...ctx, readOnly: db.roleOf(db.file(active)!, user.id) === "view" }, req, res);
   });
   app.all(
@@ -365,7 +394,7 @@ export async function startHosted(opts: HostedOptions) {
       if (!user || !file || !db.roleOf(file, user.id)) return void res.status(404).json({ error: "No such file." });
       const ws = await pool.get(file.id);
       // A view-only member's agent can read but not edit.
-      const ctx = toolContext(ws, user, agentName(req.headers["user-agent"]));
+      const ctx = toolContext(ws, file.id, user, agentName(req.headers["user-agent"]));
       await serveMcp(db.roleOf(file, user.id) === "view" ? { ...ctx, readOnly: true } : ctx, req, res);
     },
   );
@@ -498,12 +527,6 @@ export async function startHosted(opts: HostedOptions) {
 
   const api = express.Router();
   api.use(express.json({ limit: "256kb" }));
-  const requireUser = (req: Request, res: Response, next: NextFunction) => {
-    const user = sessionUser(req);
-    if (!user) return void res.status(401).json({ error: "Sign in first." });
-    res.locals.user = user;
-    next();
-  };
   const owned = (req: Request, res: Response): FileRecord | null => {
     const f = db.file(String(req.params.id));
     const user = res.locals.user as UserRecord;
@@ -644,34 +667,8 @@ export async function startHosted(opts: HostedOptions) {
     res.json(sharingView(f, (res.locals.user as UserRecord).id));
   });
 
-  api.get("/settings", requireUser, (_req, res) => void res.json(settingsFor((res.locals.user as UserRecord).id).view()));
-  api.put("/settings", requireUser, async (req, res) => {
-    try {
-      const user = res.locals.user as UserRecord;
-      const patch = req.body as SettingsPatch;
-      // A team's accounts have their name.
-      if (!owner) delete patch.name;
-      const env = patch.ai?.env;
-      // They'd say where this server sends requests, and what it runs.
-      if (!owner && env) return void res.status(403).json({ error: "Environment variables aren't available on a shared server." });
-      // With the right variable Claude Code runs anything: only removing them needs no more than this.
-      const runs = Object.values(env?.["claude-code"] ?? {}).some((value) => value !== null);
-      if (owner && !opts.fullAccess && (runs || (patch.ai?.access && patch.ai.access !== "design")))
-        return void res.status(403).json({ error: "Start the server with --full-access to allow this." });
-      const settings = await settingsFor(user.id).update(patch);
-      if (owner && patch.name !== undefined) await db.rename(user, settings.name ?? osUserName());
-      res.json(settings);
-    } catch (e) {
-      res.status(400).json({ error: (e as Error).message });
-    }
-  });
-  mountAi(api, "", requireUser, { settings: (_req, res) => settingsFor((res.locals.user as UserRecord).id), own: !!owner });
+  mountSettings(api, "", [requireUser], settingsMount);
   if (owner) {
-    // Settings can be open with no design open (the dashboard).
-    api.get("/chat/claude-code", requireUser, async (req, res) => {
-      const vars = envOf(settingsFor((res.locals.user as UserRecord).id).get(), "claude-code");
-      res.json(await claudeCodeStatus(vars, req.query.fresh === "1"));
-    });
     api.get("/devices", requireUser, (req, res) => void res.json({ devices: db.devices(cookies(req.headers.cookie)[SESSION]) }));
     api.post("/devices/code", requireUser, (req, res) => {
       const code = pairing.create();

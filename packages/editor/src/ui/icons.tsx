@@ -174,6 +174,7 @@ import {
   Unlink02Icon,
   UnlinkIcon,
   UploadIcon,
+  UserCircleIcon,
   VideoIcon,
   WandSparklesIcon,
   WavesIcon,
@@ -281,6 +282,7 @@ export const Hand = make(HandIcon, "Hand");
 export const Heading = make(HeadingIcon, "Heading");
 export const Hexagon = make(HexagonIcon, "Hexagon");
 export const History = make(HistoryIcon, "History");
+export const CircleUser = make(UserCircleIcon, "CircleUser");
 export const Clock = make(Clock01Icon, "Clock");
 export const Image = make(ImageIcon, "Image");
 export const ImageDown = make(ImageDownIcon, "ImageDown");

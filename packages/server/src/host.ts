@@ -89,7 +89,7 @@ export class DesignHost {
     app.get("/api/info", (_req, res) => {
       res.json({ mode: "local", name: "", mcpUrl: "", user: localUser(this.settings), features: LOCAL_FEATURES });
     });
-    // The editor's settings (the chat's model and keys, the Figma token) are global, asked for at the root.
+    // For the start window; a design has its own, about the profile it's used with.
     app.use(settingsRouter(this.settings));
     this.mountThumbnails(app);
     app.use("/d/:id", (req, res, next) => {

@@ -21,6 +21,7 @@ import {
   hasEnv,
   providerInfo,
   onTeamServer,
+  profileOf,
   providersFor,
   thinkingOf,
   useAiSettings,
@@ -65,6 +66,7 @@ import { Segmented } from "@/ui/segmented";
 import { DevicesPage } from "./DevicesPage";
 import { Dialog, FormError } from "./Dialog";
 import { EnvSection } from "./EnvSection";
+import { ProfileRow } from "./ProfileRow";
 import { CopyField, Dot, Row, SaveField, Section, SecretField } from "./settingsLayout";
 
 type Page = {
@@ -111,7 +113,7 @@ export function SettingsDialog() {
             id: "general" as const,
             label: "General",
             icon: SlidersHorizontal,
-            keywords: "name you profile comments",
+            keywords: "name you comments",
           },
         ]
       : []),
@@ -126,7 +128,7 @@ export function SettingsDialog() {
       label: "AI chat",
       icon: Sparkle,
       keywords:
-        "model thinking effort reasoning provider claude code api key anthropic openai gpt openrouter local ollama lm studio environment variables env config folder base url gateway proxy headers bedrock vertex",
+        "profile profiles account accounts work personal model thinking effort reasoning provider claude code api key anthropic openai gpt openrouter local ollama lm studio environment variables env config folder base url gateway proxy headers bedrock vertex",
     },
     ...(personal
       ? [
@@ -149,7 +151,7 @@ export function SettingsDialog() {
           },
         ]
       : []),
-    { id: "figma", label: "Figma import", icon: Import, keywords: "token" },
+    { id: "figma", label: "Figma import", icon: Import, keywords: "token profile account" },
     ...(updater
       ? [
           {
@@ -195,19 +197,16 @@ export function SettingsDialog() {
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
-  const [s, setS] = useState<Settings | null>(null);
-  const [error, setError] = useState("");
+  const s = useAiSettings((a) => a.settings);
+  const [failed, setError] = useState("");
+  // Not getting them at all, or a change that wasn't saved.
+  const loading = useAiSettings((a) => a.error);
+  const error = failed || (!s && loading);
   const [saved, setSaved] = useState(0);
   const close = () => st.set({ dialog: null, settingsSection: null });
 
-  useEffect(() => {
-    api<Settings>("/api/settings", { global: true })
-      .then((r) => {
-        useAiSettings.getState().set(r);
-        setS(r);
-      })
-      .catch((e: Error) => setError(e.message));
-  }, []);
+  // What another tab or device changed since.
+  useEffect(() => void useAiSettings.getState().load(), []);
 
   // "Saved" shows for a moment after each change.
   useEffect(() => {
@@ -220,13 +219,19 @@ export function SettingsDialog() {
   const save = async (patch: SettingsPatch) => {
     setError("");
     try {
-      setS(await useAiSettings.getState().save(patch));
+      await useAiSettings.getState().save(patch);
       setSaved(Date.now());
       return true;
     } catch (e) {
       setError((e as Error).message);
       return false;
     }
+  };
+
+  /** Do something with the profiles. */
+  const act = (done: Promise<void>) => {
+    setError("");
+    done.catch((e: Error) => setError(e.message));
   };
 
   return (
@@ -310,13 +315,25 @@ export function SettingsDialog() {
               ) : current.id === "general" ? (
                 <GeneralPage s={s} save={save} />
               ) : current.id === "ai" ? (
-                <AiPage s={s} save={save} />
+                <>
+                  <Section>
+                    <ProfileRow s={s} act={act} />
+                  </Section>
+                  <AiPage key={s.profile} s={s} save={save} />
+                </>
               ) : current.id === "devices" ? (
                 <DevicesPage />
               ) : current.id === "agents" ? (
                 <AgentsPage hosted={hosted} />
               ) : (
-                <FigmaPage s={s} save={save} />
+                <>
+                  {s.profiles.length > 1 && (
+                    <Section>
+                      <ProfileRow s={s} act={act} />
+                    </Section>
+                  )}
+                  <FigmaPage key={s.profile} s={s} save={save} />
+                </>
               )}
             </Screen>
           )}
@@ -401,7 +418,7 @@ function PageList({ pages, s, onOpen }: { pages: Page[]; s: Settings | null; onO
   const updates = useUpdates();
   const now: Partial<Record<SettingsSection, string>> = {
     appearance: THEMES.find((t) => t.value === theme)?.label,
-    ai: s ? providerInfo(s.ai.provider).short : undefined,
+    ai: s ? [profileOf(s), providerInfo(s.ai.provider).short].filter(Boolean).join(" · ") : undefined,
     updates: updates?.update ? "Update available" : updates?.current,
   };
   return (
@@ -603,6 +620,18 @@ const ACCESS: Record<Access, string> = {
   all: "Full, never ask",
 };
 
+/** A folder for a profile's own Claude Code, next to the usual one: signing in there leaves the others signed in. */
+function ownFolder(s: Settings) {
+  const name = s.profiles.find((p) => p.id === s.profile)?.name ?? "";
+  const plain = name
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return `~/.claude-${plain || s.profile}`;
+}
+
 function AiPage({ s, save }: { s: Settings; save: Save }) {
   const hosted = useEditor((x) => x.hosted);
   const team = onTeamServer({ hosted });
@@ -638,6 +667,17 @@ function AiPage({ s, save }: { s: Settings; save: Save }) {
           />
         </Row>
         {provider === "claude-code" && !team && <ClaudeCodeStatus />}
+        {provider === "claude-code" && s.sameClaude && fullAccess && (
+          <Row action title="Claude account" description={`The same one as in ${s.sameClaude}.`}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void save({ ai: { env: { [provider]: { CLAUDE_CONFIG_DIR: ownFolder(s) } } } })}
+            >
+              Use another
+            </Button>
+          </Row>
+        )}
         {provider === "local" && (
           <Row title="Server URL" htmlFor="settings-local-url" description={trouble}>
             <SaveField
@@ -676,7 +716,7 @@ function AiPage({ s, save }: { s: Settings; save: Save }) {
           </Row>
         )}
         {/* The list comes with the key. */}
-        {(!p.lists || !!list?.models.length || !!model || gateway) && (
+        {(!p.lists || provider === "claude-code" || !!list?.models.length || !!model || gateway) && (
           <Row title="Model" htmlFor="settings-model" pick description={(provider === "openrouter" || gateway || !trouble) && list?.error}>
             <ModelPicker
               key={provider}

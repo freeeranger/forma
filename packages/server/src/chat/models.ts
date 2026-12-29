@@ -3,16 +3,15 @@
  * Models API, OpenAI, OpenRouter, or the server on this machine. So a new model is there the day it's out, and
  * nothing here names one, but for what to use when a provider doesn't answer.
  *
- * The last list is kept beside the person's settings. It's what they see at once, and all they see when the
+ * The last list is kept beside the person's settings, one for each of their profiles. It's what they see at once, and all they see when the
  * provider can't be reached; behind it a new one is asked for a few times a day, and whenever Claude Code has
  * another version or the key changes.
  */
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import { EFFORTS, type EnvVars, type ModelOption } from "@forma/core";
-import { envOf, type Provider, type Settings, type SettingsStore } from "../settings";
+import { envOf, type Profile, type Provider, type Settings } from "../settings";
 import { anthropicClient, FALLBACK_BETA } from "./anthropic";
 import { claudeCodeStatus } from "./claudeCode";
 import { askClaudeModels, CLAUDE_NAMES } from "./claudeModels";
@@ -209,8 +208,8 @@ export class ModelLists {
   private asking = new Map<string, Promise<KnownModel[]>>();
   private readonly file: string;
 
-  constructor(private readonly settings: SettingsStore) {
-    this.file = join(dirname(settings.file), "models.json");
+  constructor(private readonly profile: Profile) {
+    this.file = profile.modelsFile;
   }
 
   private load() {
@@ -247,7 +246,7 @@ export class ModelLists {
     provider: Provider,
     { fresh = false, localUrl }: { fresh?: boolean; localUrl?: string } = {},
   ): Promise<{ models: KnownModel[]; error?: string }> {
-    const settings = this.settings.get();
+    const settings = this.profile.get();
     const names = provider === "claude-code" ? CLAUDE_NAMES : [];
     const source = await sourceOf(provider, settings, localUrl);
     const kept = (await this.load())[provider];
@@ -279,10 +278,10 @@ export class ModelLists {
   }
 }
 
-const lists = new WeakMap<SettingsStore, ModelLists>();
-/** The lists that go with a person's settings. */
-export function modelLists(settings: SettingsStore): ModelLists {
-  const known = lists.get(settings) ?? new ModelLists(settings);
-  lists.set(settings, known);
+const lists = new WeakMap<Profile, ModelLists>();
+/** The lists that go with a profile's settings. */
+export function modelLists(profile: Profile): ModelLists {
+  const known = lists.get(profile) ?? new ModelLists(profile);
+  lists.set(profile, known);
   return known;
 }

@@ -79,12 +79,9 @@ export function AssistantMessage({ children }: { children: ReactNode }) {
 }
 
 /** A quiet line between turns ("Stopped.", "Sonnet 5.5 continues from here"). */
-export function Notice({ title, children }: { title?: string; children: ReactNode }) {
+export function Notice({ children }: { children: ReactNode }) {
   return (
-    <div
-      title={title}
-      className="chat-msg is-notice flex items-center gap-2 text-center text-xs text-muted-foreground animate-in fade-in-0 before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border"
-    >
+    <div className="chat-msg is-notice flex items-center gap-2 text-center text-xs text-muted-foreground animate-in fade-in-0 before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
       <span className="max-w-[80%] text-balance wrap-anywhere">{children}</span>
     </div>
   );

@@ -133,7 +133,7 @@ test("Claude Code: updates go by the settings in its folder", async () => {
 
 test("Claude Code: other variables ask for its models again", async () => {
   const s = store();
-  const lists = new ModelLists(s);
+  const lists = new ModelLists(s.of());
   const names = async () => (await lists.get("claude-code")).models.map((m) => m.name);
   assert.ok((await names()).includes("Opus 9.1"));
   const state = join(dir, "claude.json");
@@ -161,7 +161,7 @@ test("Anthropic: another address, a token instead of the key, and headers", asyn
   });
   // A gateway may say only this much about its models.
   list({ id: "claude-opus-9-1", type: "model" }, { id: "work/claude" });
-  const { models, error } = await new ModelLists(s).get("anthropic");
+  const { models, error } = await new ModelLists(s.of()).get("anthropic");
   assert.equal(error, undefined);
   assert.deepEqual(models, [
     { id: "claude-opus-9-1", name: "claude-opus-9-1", fallbacks: false },
@@ -175,7 +175,7 @@ test("Anthropic: another address, a token instead of the key, and headers", asyn
 test("OpenAI: another address with all it has, and whose usage it is", async () => {
   const s = store();
   await s.update({ ai: { keys: { openai: "sk-1" } } });
-  const lists = new ModelLists(s);
+  const lists = new ModelLists(s.of());
   assert.equal((await lists.get("openai")).error, "Couldn't get the list of models from OpenAI.");
   const env = {
     OPENAI_BASE_URL: `${base}/v1/`,

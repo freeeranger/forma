@@ -123,7 +123,25 @@ test("personal server: pairing, Claude Code, devices", async ({ browser, out }) 
       await eventually(() => guest.getByText("View only", { exact: true }).isVisible(), "a view link opens without a code, read-only");
       const chat = await guest.request.post(`${base}/d/${id}/api/chat`, { data: { message: "hi" }, headers: { origin: base } });
       check(chat.status() === 403, "a guest can't use the owner's Claude Code");
-      check((await guest.request.get(`${base}/d/${id}/api/chat/claude-code`)).status() === 403, "…or ask about it");
+      // Neither the design's nor the owner's settings, and nothing that goes with them.
+      const answers: string[] = [];
+      for (const at of [`${base}/d/${id}/api`, `${base}/api`]) {
+        for (const path of ["settings", "models?provider=anthropic", "chat/claude-code", "claude-code/update"])
+          answers.push(`${path} ${(await guest.request.get(`${at}/${path}`)).status()}`);
+        for (const [method, path, data] of [
+          ["PUT", "settings", { ai: { provider: "local" } }],
+          ["PUT", "settings/profile", { id: "default" }],
+          ["POST", "profiles", { name: "Theirs" }],
+          ["PUT", "profiles/default", { name: "Theirs" }],
+          ["DELETE", "profiles/default", undefined],
+          ["POST", "claude-code/update", undefined],
+        ] as const)
+          answers.push(
+            `${method} ${path} ${(await guest.request.fetch(`${at}/${path}`, { method, data, headers: { origin: base } })).status()}`,
+          );
+      }
+      const answered = answers.filter((a) => !a.endsWith(" 401"));
+      check(answers.length === 20 && !answered.length, `…or see or change any settings: ${answered.join(", ")}`);
     });
 
     /** Settings › Devices, on the files page. */

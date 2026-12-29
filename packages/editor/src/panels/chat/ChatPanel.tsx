@@ -5,6 +5,7 @@ import {
   Brain,
   ChevronDown,
   CircleAlert,
+  CircleUser,
   Clock,
   CornerDownRight,
   FileText,
@@ -22,7 +23,7 @@ import {
   SquarePen,
   X,
 } from "@/ui/icons";
-import { commentAsked, getNode, layerName, listPages, messageLine, takeovers } from "@forma/core";
+import { type AnsweredBy, commentAsked, getNode, layerName, listPages, messageLine, takeover, takeovers } from "@forma/core";
 import { Button } from "@/ui/button";
 import { cn } from "@/lib/utils";
 import { FollowToggle } from "../../canvas/FollowAI";
@@ -38,8 +39,9 @@ import {
   isReady,
   modelLabel,
   modelOf,
-  nextModel,
+  nextAnswer,
   onTeamServer,
+  profileOf,
   providersFor,
   thinkingOf,
   useAiSettings,
@@ -292,24 +294,23 @@ function ErrorView({
 }
 
 /**
- * The model in use, and a quick switch between models of providers that are set up. The conversation goes on with
- * another one. `input`: the message box, where the focus goes after a choice.
+ * The model in use, and a quick switch between models of providers that are set up, and between profiles. The
+ * conversation goes on with another one. `input`: the message box, where the focus goes after a choice.
  */
 function ModelMenu({ settings, team, input }: { settings: AiSettings; team: boolean; input: RefObject<HTMLElement | null> }) {
   // The names come with the providers' lists.
   useAiSettings((s) => s.models);
   const current = settings.ai.provider;
   const name = currentLabel(settings);
+  const profile = profileOf(settings);
   const openSettings = () => useEditor.getState().set({ dialog: "settings", settingsSection: "ai" });
 
   const picked = useRef(false);
-  const save = (ai: SettingsPatch["ai"]) => {
+  const change = (done: Promise<void>) => {
     picked.current = true;
-    void useAiSettings
-      .getState()
-      .save({ ai })
-      .catch((e: Error) => useEditor.getState().notify(e.message));
+    done.catch((e: Error) => useEditor.getState().notify(e.message));
   };
+  const save = (ai: SettingsPatch["ai"]) => change(useAiSettings.getState().save({ ai }));
 
   /** How hard the model in use thinks, if it can be told. */
   const thinking = (): MenuEntry[] => {
@@ -321,6 +322,15 @@ function ModelMenu({ settings, team, input }: { settings: AiSettings; team: bool
       run: () => save({ efforts: { [current]: l.id } }),
     }));
     return [{ label: "Thinking", icon: Brain, hint: t.name, submenu }];
+  };
+  const profiles = (): MenuEntry[] => {
+    if (!profile) return [];
+    const submenu = settings.profiles.map((p) => ({
+      label: p.name,
+      checked: p.id === settings.profile,
+      run: () => change(useAiSettings.getState().switchProfile(p.id)),
+    }));
+    return [{ label: "Profile", icon: CircleUser, hint: profile, submenu }];
   };
 
   const items = (): MenuEntry[] => [
@@ -341,13 +351,18 @@ function ModelMenu({ settings, team, input }: { settings: AiSettings; team: bool
       }),
     "separator",
     ...thinking(),
+    ...profiles(),
     { label: "Providers and keys…", icon: Settings, run: openSettings },
   ];
 
   return (
     <MenuButton
-      className="chat-model-btn inline-flex h-6 phone:h-8 max-w-[45%] min-w-0 flex-none items-center gap-0.5 rounded-md pr-1 pl-1.5 text-xs text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring aria-expanded:bg-foreground/5 aria-expanded:text-foreground"
-      label={`Model: ${name}`}
+      className={cn(
+        "chat-model-btn inline-flex h-6 phone:h-8 min-w-0 items-center gap-0.5 rounded-md pr-1 pl-1.5 text-xs text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-ring aria-expanded:bg-foreground/5 aria-expanded:text-foreground",
+        // What it works on makes room for whose account it is, up to a point.
+        profile ? "max-w-[60%] shrink-[0.1]" : "max-w-[45%] flex-none",
+      )}
+      label={`Model: ${profile ? `${profile} · ` : ""}${name}`}
       heading="Model"
       title={fullLabel(settings)}
       items={() => {
@@ -356,7 +371,13 @@ function ModelMenu({ settings, team, input }: { settings: AiSettings; team: bool
       }}
       finalFocus={() => (picked.current && !isPhone() ? input.current : true)}
     >
-      <span className="chat-model-name truncate">{name}</span>
+      {profile && <span className="chat-model-profile min-w-0 truncate">{profile}</span>}
+      {profile && (
+        <span className="mx-0.5" aria-hidden>
+          ·
+        </span>
+      )}
+      <span className={cn("chat-model-name truncate", profile && "max-w-[70%] flex-none")}>{name}</span>
       <ChevronDown className="size-3 flex-none" aria-hidden />
     </MenuButton>
   );
@@ -366,7 +387,7 @@ function ModelMenu({ settings, team, input }: { settings: AiSettings; team: bool
  * What the AI will see with the next message: the selection, or the page when nothing is selected.
  * The server adds this as a [Context: …] line to each message (server/src/chat/agent.ts); the chip only shows it.
  */
-function ContextChip() {
+function ContextChip({ tight }: { /** On a phone there's room for a selection only. */ tight?: boolean }) {
   const selection = useEditor((s) => s.selection);
   const pageId = useEditor((s) => s.page);
   useChanges(["structure"]); // layer and page names can change
@@ -379,7 +400,10 @@ function ContextChip() {
     : `The AI sees the page “${page}”. Select layers to point it at them.`;
   return (
     <span
-      className="chat-context inline-flex h-6 max-w-[50%] min-w-0 items-center gap-1 rounded-md bg-muted px-1.5 text-xs text-muted-foreground"
+      className={cn(
+        "chat-context inline-flex h-6 max-w-[50%] min-w-0 items-center gap-1 rounded-md bg-muted px-1.5 text-xs text-muted-foreground",
+        tight && !names.length && "phone-tall:hidden",
+      )}
       title={title}
     >
       <Icon className="size-3 flex-none" aria-hidden />
@@ -500,7 +524,7 @@ const WORKED = "forma-chat-ready";
 export function ChatPanel() {
   const phone = usePhone();
   const { items, chatId, busy, loading, send, steer, enqueue, unqueue, stop, reset, retry, regenerate, canResend } = useChat();
-  const { settings, error: settingsError } = useAiSettings();
+  const { settings, claudeCode, error: settingsError } = useAiSettings();
   const team = useEditor(onTeamServer);
   const hasSelection = useEditor((s) => s.selection.length > 0);
   const focusRequest = useEditor((s) => s.chatFocusRequest);
@@ -564,13 +588,12 @@ export function ChatPanel() {
 
   // null while settings load, unless the chat worked the last time: then you can write right away, and if it's no
   // longer set up that shows in a moment. A failed load falls back to the plain chat (the server will say what's wrong).
-  const [worked] = useState(() => localStorage.getItem(WORKED) !== null);
-  const known = fresh && settings ? isReady(settings, team) : null;
+  const known = fresh && settings && !(settings.ai.provider === "claude-code" && !claudeCode && !team) ? isReady(settings, team) : null;
   useEffect(() => {
     if (known) localStorage.setItem(WORKED, "1");
     else if (known === false) localStorage.removeItem(WORKED);
   }, [known]);
-  const ready = settingsError ? true : (known ?? (worked || null));
+  const ready = settingsError ? true : (known ?? (localStorage.getItem(WORKED) !== null || null));
   const setup = !!settings && (fixing || ready === false);
   const composer = ready !== null && !setup;
 
@@ -582,6 +605,8 @@ export function ChatPanel() {
       if (focusRequest === focusedFor) return;
       if (composer) focusedFor = focusRequest;
     }
+    // Set up in Settings, or another profile chosen there: the focus stays in it.
+    if (useEditor.getState().dialog) return;
     if (composer) {
       const box = input.current;
       box?.focus();
@@ -649,8 +674,11 @@ export function ChatPanel() {
   const last = items[items.length - 1];
   // Who answered so far, and who answers next.
   const { at: switched, last: current } = takeovers(items);
-  const next = nextModel(settings);
-  const againWith = (model?: string) => (model && next && model !== next ? `Try with ${next}` : AGAIN);
+  const next = nextAnswer(settings);
+  const againWith = (by: AnsweredBy) => {
+    const name = takeover(by, next);
+    return name ? `Try with ${name}` : AGAIN;
+  };
   const lastUser = items.findLastIndex((it) => it.role === "user");
   const lastAssistant = items.findLastIndex((it) => it.role === "assistant");
   // The latest reply, once finished (or stopped), can be tried again (with its images, while they're still here).
@@ -683,7 +711,7 @@ export function ChatPanel() {
           item={item}
           live={busy && item === last}
           latest={isLatest}
-          again={againWith(item.model)}
+          again={againWith(item)}
           onRetry={
             isLatest && canRegenerate
               ? () => {
@@ -705,7 +733,7 @@ export function ChatPanel() {
         key={item.id}
         item={item}
         busy={busy}
-        again={againWith(item.model)}
+        again={againWith(item)}
         onFixKey={() => setFixing(true)}
         onRetry={
           canRetry
@@ -719,25 +747,21 @@ export function ChatPanel() {
     );
   };
   /**
-   * The conversation, with a line where another model took over. After a switch that line is at the end already, and
+   * The conversation, with a line where another model (or profile) took over. After a switch that line is at the end already, and
    * stays where it is when the next message is sent (its key is the same).
    */
   const transcript = () => {
     const rows: ReactNode[] = [];
-    let takeover = 0;
-    const line = (model: string) =>
-      rows.push(
-        <Notice key={`takeover-${takeover++}`} title="It knows what was said and done so far">
-          {model} continues from here
-        </Notice>,
-      );
+    let lines = 0;
+    const line = (name: string) => rows.push(<Notice key={`takeover-${lines++}`}>{name} continues from here</Notice>);
     for (const [i, item] of items.entries()) {
-      const model = switched.get(item.id);
-      if (model) line(model);
+      const name = switched.get(item.id);
+      if (name) line(name);
       rows.push(row(item, i));
     }
     // (After an error, its button says so.)
-    if (!busy && composer && last?.role !== "error" && current && next && next !== current) line(next);
+    const name = !busy && composer && last?.role !== "error" && current && takeover(current, next);
+    if (name) line(name);
     return rows;
   };
 
@@ -846,7 +870,7 @@ export function ChatPanel() {
             )}
             {setup && settings && (
               <SetupCard
-                key={settings.ai.provider}
+                key={`${settings.profile} ${settings.ai.provider}`}
                 settings={settings}
                 team={team}
                 fix={fixing && ready !== false}
@@ -888,7 +912,7 @@ export function ChatPanel() {
             tray={queue.length > 0 && <QueueTray queue={queue} busy={busy} paused={queuePaused} onSend={sendQueued} onEdit={editQueued} />}
             toolbar={
               <>
-                <ContextChip />
+                <ContextChip tight={!!settings && !!profileOf(settings)} />
                 {settings && <ModelMenu settings={settings} team={team} input={input} />}
               </>
             }

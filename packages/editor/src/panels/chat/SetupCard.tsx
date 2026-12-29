@@ -15,6 +15,7 @@ import { Picker } from "@/ui/picker";
 import {
   claudeCodeReady,
   modelOf,
+  profileOf,
   providerInfo,
   providersFor,
   signedInWith,
@@ -50,12 +51,42 @@ function Field({ id, label, extra, children }: { id: string; label: ReactNode; e
   );
 }
 
+/** For someone who has several profiles: which one isn't set up, and the way to another. */
+function ProfileField({ settings }: { settings: Settings }) {
+  const id = useId();
+  const name = profileOf(settings);
+  if (!name) return null;
+  return (
+    <Field id={id} label="Profile">
+      <Picker
+        id={id}
+        label="Profile"
+        value={name}
+        items={() =>
+          settings.profiles.map((p) => ({
+            label: p.name,
+            checked: p.id === settings.profile,
+            run: () =>
+              void useAiSettings
+                .getState()
+                .switchProfile(p.id)
+                .catch((e: Error) => useEditor.getState().notify(e.message)),
+          }))
+        }
+      />
+    </Field>
+  );
+}
+
 /** Where the person's Claude Code stands, and what to do next. */
 function ClaudeCodeState({ status, id }: { status: ClaudeCodeStatus | null; id: string }) {
   const [checking, setChecking] = useState(false);
   const check = async () => {
     setChecking(true);
-    await useAiSettings.getState().checkClaudeCode(true);
+    const { checkClaudeCode, loadModels } = useAiSettings.getState();
+    await checkClaudeCode(true);
+    // Its models come with the sign-in.
+    if (claudeCodeReady(useAiSettings.getState().claudeCode)) void loadModels("claude-code");
     setChecking(false);
   };
   const again = (
@@ -108,7 +139,17 @@ function ClaudeCodeState({ status, id }: { status: ClaudeCodeStatus | null; id: 
 }
 
 /** Claude Code is ready: one click uses it. */
-function QuickStart({ status, onOthers, onDone }: { status: ClaudeCodeStatus; onOthers: () => void; onDone?: () => void }) {
+function QuickStart({
+  settings,
+  status,
+  onOthers,
+  onDone,
+}: {
+  settings: Settings;
+  status: ClaudeCodeStatus;
+  onOthers: () => void;
+  onDone?: () => void;
+}) {
   const id = useId();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -137,6 +178,7 @@ function QuickStart({ status, onOthers, onDone }: { status: ClaudeCodeStatus; on
           </span>
         </p>
       </div>
+      <ProfileField settings={settings} />
       {error && (
         <p className="m-0 flex gap-1.5 text-xs" role="alert">
           <CircleAlert className="mt-0.5 size-3.5 flex-none text-destructive-text" aria-hidden />
@@ -232,6 +274,7 @@ export function SetupCard({
   if (quick) {
     return (
       <QuickStart
+        settings={settings}
         status={claudeCode!}
         onDone={onDone}
         onOthers={() => {
@@ -265,6 +308,7 @@ export function SetupCard({
               : "Use Claude Code with your Claude plan, or your own API key. Keys stay on the server and are never saved in designs."}
         </p>
       </div>
+      <ProfileField settings={settings} />
       <Field id={`${id}-provider`} label="Provider">
         <div ref={providerField} className="contents">
           <Picker

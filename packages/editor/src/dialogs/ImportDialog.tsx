@@ -7,6 +7,7 @@ import { Input } from "@/ui/input";
 import { Select } from "@/ui/select";
 import { api } from "../lib/api";
 import { usePhone } from "../lib/phone";
+import { useAiSettings } from "../panels/chat/settings";
 import { useEditor } from "../state/store";
 import { Dialog, DialogActions, Field, FormError, Hint } from "./Dialog";
 
@@ -125,7 +126,7 @@ export function ImportDialog() {
             onSubmit={(e) => {
               e.preventDefault();
               void run(async () => {
-                if (token && saveToken) await api("/api/settings", { method: "PUT", body: { figmaToken: token }, global: true });
+                if (token && saveToken) await useAiSettings.getState().save({ figmaToken: token });
                 const r = await api<{ pages: string[]; frames: string[]; warnings: string[] }>("/api/figma", {
                   body: { url: figmaUrl, token: token || undefined },
                 });

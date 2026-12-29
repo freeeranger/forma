@@ -26,4 +26,5 @@ export * from "./geometry";
 export * from "./designName";
 export * from "./chat";
 export * from "./env";
+export * from "./profiles";
 export * from "./models";

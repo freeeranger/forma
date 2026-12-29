@@ -12,7 +12,6 @@ import { existsSync } from "node:fs";
 import { appendFile, mkdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import express, { type Request, type Response, type NextFunction, type Router } from "express";
-import { mountAi } from "./chat/aiRoutes";
 import { chatTurnContext } from "./chat/claudeCode";
 import { mountChat } from "./chat/routes";
 import { mountImports } from "./imports";
@@ -20,7 +19,8 @@ import { agentName } from "./mcp";
 import { designId } from "./paths";
 import { closeRenderer } from "./render";
 import { jsonErrors, workspaceRouter } from "./routes";
-import { configDir, SettingsStore, type SettingsPatch } from "./settings";
+import { configDir, SettingsStore } from "./settings";
+import { mountSettings } from "./settingsRoutes";
 import { serveEditor } from "./static";
 import { colorFor, type Features, type User } from "./sync";
 import type { ToolContext } from "./tools";
@@ -39,10 +39,10 @@ export const localHosts = (port: number) => [`127.0.0.1:${port}`, `localhost:${p
 /** Settings shared by every local design (the name people see, keys for the chat and Figma). */
 export const localSettings = () => new SettingsStore(join(configDir(), "settings.json"));
 
-/** Where the chats on a local design are kept: beside the settings, by the design's folder. */
+/** Where the chats on a local design are kept, and which profile it's used with: beside the settings, by the design's folder. */
 export const localChatsDir = (dir: string) => join(configDir(), "chats", designId(dir));
 
-/** A design's folder was renamed: its chats move along. */
+/** A design's folder was renamed: its chats and its profile move along. */
 export async function moveLocalChats(from: string, to: string) {
   const [old, next] = [localChatsDir(from), localChatsDir(to)];
   if (old === next || !existsSync(old)) return;
@@ -84,35 +84,24 @@ function reportGap(line: string) {
     .catch(() => {});
 }
 
+/** The AI and import settings, for a design (`ws`), or for a host's own pages. */
+export function settingsRouter(settings: SettingsStore, ws?: Workspace): Router {
+  const router = express.Router();
+  mountSettings(router, "/api", [], { person: () => settings, own: true, dir: ws && (() => localChatsDir(ws.dir)) });
+  return router;
+}
+
 /**
  * One local design's routes (settings, assets, MCP, chat, imports, …), relative to where they're
  * mounted: "/" for the CLI, "/d/<id>" in the desktop app.
  */
-/**
- * The AI and import settings: one set for the computer, not per design. The editor asks for them at
- * `/api/settings` on the origin (whichever design it has open), so a host of many designs serves them there too,
- * with what they're about: the providers' models, and updating Claude Code.
- */
-export function settingsRouter(settings: SettingsStore): Router {
-  const router = express.Router();
-  router.get("/api/settings", (_req, res) => res.json(settings.view()));
-  router.put("/api/settings", express.json(), async (req, res) => {
-    try {
-      res.json(await settings.update(req.body as SettingsPatch));
-    } catch (e) {
-      res.status(400).json({ error: (e as Error).message });
-    }
-  });
-  mountAi(router, "/api", (_req, _res, next) => next(), { settings: () => settings, own: true });
-  return router;
-}
-
 export function localDesignRouter(ws: Workspace, settings: SettingsStore, allowedHosts: () => string[]): Router {
+  const figmaToken = () => settings.of(localChatsDir(ws.dir)).get().figmaToken;
   const toolContext = (req: Request, agent?: string): ToolContext => ({
     ws,
     agent: agent ?? agentName(req.headers["user-agent"]),
     allowPrivateUrls: true,
-    figmaToken: () => settings.get().figmaToken,
+    figmaToken,
     reportGap: (line) => reportGap(line),
   });
 
@@ -121,7 +110,7 @@ export function localDesignRouter(ws: Workspace, settings: SettingsStore, allowe
   const agents = new Map<string, number>();
 
   const router = express.Router();
-  router.use(settingsRouter(settings));
+  router.use(settingsRouter(settings, ws));
   router.get("/api/agents", (_req, res) => {
     const list = [...agents].map(([name, lastSeen]) => ({ name, lastSeen })).sort((a, b) => b.lastSeen - a.lastSeen);
     res.json({ agents: list });
@@ -141,13 +130,13 @@ export function localDesignRouter(ws: Workspace, settings: SettingsStore, allowe
       extend: (r, need) => {
         mountChat(r, need, {
           ws,
-          settings: () => settings,
+          person: () => settings,
           context: (req) => toolContext(req, "Chat"),
           owner: () => "local",
           chatsDir: () => localChatsDir(ws.dir),
           claudeCodeUrl: ws.opts.mcpUrl,
         });
-        mountImports(r, need, { ws, context: (req) => toolContext(req, "Import"), figmaToken: () => settings.get().figmaToken });
+        mountImports(r, need, { ws, context: (req) => toolContext(req, "Import"), figmaToken });
       },
     }),
   );

@@ -11,6 +11,7 @@
  *
  *   POST   <base>/api/chat             { chatId, userId, replyId, message, images?: [{ mediaType, data, thumb }] }
  *                                      or { chatId, userId, replyId, again: { how, withoutImages?, undone? } }
+ *                                      Either with `profile`: whose settings to use, here and from now on.
  *                                      Answers like /live. The reply goes on when the connection doesn't.
  *   POST   <base>/api/chat/permission  { id, allow }  answers a "permission" event (Claude Code with full access)
  *   POST   <base>/api/chat/steer       { chatId, id, message }  passes a message to the reply under way
@@ -19,17 +20,16 @@ import express, { type Request, type RequestHandler, type Response, type Router 
 import { z } from "zod";
 import type { ChatMessage } from "@forma/core";
 import type { Role } from "../sync";
-import { envOf, type SettingsStore } from "../settings";
+import type { SettingsStore } from "../settings";
 import type { ToolContext } from "../tools";
 import type { Workspace } from "../workspace";
 import { CHAT_ID, ChatConflict, Chats } from "./chats";
-import { claudeCodeStatus } from "./claudeCode";
 import { modelLists } from "./models";
 import { MAX_IMAGES, parseImages, type ChatImage } from "./shared";
 
 export type ChatMount = {
   ws: Workspace;
-  settings: (req: Request) => SettingsStore;
+  person: (req: Request) => SettingsStore;
   context: (req: Request) => ToolContext;
   /** Whose chats these are. */
   owner: (req: Request) => string;
@@ -94,6 +94,7 @@ const sent = z.object({
   userId: id,
   replyId: id,
   message: z.string().optional(),
+  profile: z.string().optional(),
   again: z.object({ how: z.enum(["retry", "fresh"]), withoutImages: z.boolean().optional(), undone: z.boolean().optional() }).optional(),
 });
 
@@ -172,8 +173,13 @@ export function mountChat(router: Router, need: (role: Role) => RequestHandler, 
     } catch (e) {
       return void res.status(400).json({ error: e instanceof z.ZodError ? "An image has no thumbnail." : (e as Error).message });
     }
-    const store = opts.settings(req);
-    const settings = store.get();
+    const person = opts.person(req);
+    const dir = opts.chatsDir(opts.owner(req));
+    // The one the person saw as they sent it, should another device have switched.
+    const profile = body.data.profile ? person.profile(body.data.profile) : person.of(dir);
+    if (!profile) return void res.status(400).json({ error: "That profile was deleted. Choose another one." });
+    person.use(profile.id, dir);
+    const settings = profile.get();
     let send: ((m: ChatMessage) => void) | undefined;
     try {
       const detach = await chats.send(
@@ -181,7 +187,7 @@ export function mountChat(router: Router, need: (role: Role) => RequestHandler, 
         { ...body.data, message, images, thumbs },
         {
           settings: opts.fullAccess === false ? { ...settings, ai: { ...settings.ai, access: "design" } } : settings,
-          lists: modelLists(store),
+          lists: modelLists(profile),
           ctx: opts.context(req),
           claudeCodeUrl: opts.claudeCodeUrl,
         },
@@ -207,12 +213,6 @@ export function mountChat(router: Router, need: (role: Role) => RequestHandler, 
     if (!(await chats.steer(opts.owner(req), chatId, { id, text: message })))
       return void res.status(409).json({ error: "No reply is running." });
     res.json({ ok: true });
-  });
-
-  // Is the person's Claude Code installed and signed in? Never asked on a team's server.
-  router.get("/api/chat/claude-code", edit, async (req, res) => {
-    if (!opts.claudeCodeUrl) return void res.json({ installed: false, hosted: true });
-    res.json(await claudeCodeStatus(envOf(opts.settings(req).get(), "claude-code"), req.query.fresh === "1"));
   });
 
   // The person's answer to Claude Code's question (full access): { id, allow }.

@@ -21,7 +21,7 @@ import { agentUndo } from "../../state/doc";
 import { canEdit, useEditor } from "../../state/store";
 import { switchDraft } from "./draft";
 import type { Attachment } from "./images";
-import { nextModel, useAiSettings } from "./settings";
+import { nextAnswer, useAiSettings } from "./settings";
 
 export type Part = ChatPart;
 export type Item = ChatItem;
@@ -291,7 +291,7 @@ export const useChat = create<ChatState>((set, get) => {
     const { chatId } = get();
     const [userId, replyId] = [uid(), uid()];
     const images = opts.images ?? [];
-    const model = nextModel(useAiSettings.getState().settings);
+    const { settings } = useAiSettings.getState();
     saveCurrent(chatId);
     // On screen at once; the server's transcript (with the same ids) takes over when it answers.
     set((s) => ({
@@ -301,7 +301,7 @@ export const useChat = create<ChatState>((set, get) => {
         ...(opts.again
           ? []
           : [{ id: userId, role: "user" as const, text: message, ...(images.length ? { images: images.map((i) => i.thumb) } : {}) }]),
-        { id: replyId, role: "assistant" as const, parts: [], ...(model ? { model } : {}) },
+        { id: replyId, role: "assistant" as const, parts: [], ...nextAnswer(settings) },
       ],
     }));
     const got = await follow(
@@ -310,6 +310,7 @@ export const useChat = create<ChatState>((set, get) => {
         chatId,
         userId,
         replyId,
+        profile: settings?.profile,
         ...(opts.again ? { again: opts.again } : { message }),
         ...(images.length ? { images: images.map(({ mediaType, data, thumb }) => ({ mediaType, data, thumb })) } : {}),
       }),

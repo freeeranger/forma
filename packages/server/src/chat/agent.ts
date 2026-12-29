@@ -10,7 +10,18 @@
  * what was said and done (handoff.ts). A whole turn is one step on the agent undo stack.
  */
 import { z } from "zod";
-import { AGENT_GUIDE, answeringModel, type ChatItem, type Effort, type EnvVars, getNode, layerName, listPages } from "@forma/core";
+import {
+  AGENT_GUIDE,
+  type AnsweredBy,
+  answeringModel,
+  type ChatItem,
+  type Effort,
+  type EnvVars,
+  FIRST_PROFILE,
+  getNode,
+  layerName,
+  listPages,
+} from "@forma/core";
 import type { AgentOrigin } from "../agent";
 import { envOf, type Provider, type Settings } from "../settings";
 import { allTools, callTool, type ToolContext, type ToolOutput } from "../tools";
@@ -121,9 +132,13 @@ export type Memory = {
 /** Everyone's who took part, the latest first. */
 export type ModelState = { memories: Memory[] };
 
-/** Claude Code keeps its instructions for a whole session, and full access has its own. */
-const kindOf = (provider: Provider, access: string) =>
-  provider === "claude-code" ? `claude-code:${access === "design" ? "design" : "files"}` : provider;
+/**
+ * Claude Code keeps its instructions for a whole session, and full access has its own. Another profile's is another
+ * account, which has none of the first one's sessions, and can't read all of its messages.
+ */
+const kindOf = (provider: Provider, access: string, profile = FIRST_PROFILE) =>
+  (provider === "claude-code" ? `claude-code:${access === "design" ? "design" : "files"}` : provider) +
+  (profile === FIRST_PROFILE ? "" : `@${profile}`);
 
 /** What was kept, also by a Forma from when a conversation had one model only. */
 export function readModelState(saved: unknown): ModelState {
@@ -136,12 +151,13 @@ export function readModelState(saved: unknown): ModelState {
   return { memories: [{ kind: kindOf(provider as Provider, variant), model: name, history, asked: "", reply: "" }] };
 }
 
-/** The name of the model that would answer now, if it's known. */
-export async function modelNow({ ai }: Settings, lists?: ModelLists): Promise<string | undefined> {
+/** Who would answer now: the model, if it's known, and the profile. */
+export async function answererNow({ ai, profile }: Settings, lists?: ModelLists): Promise<AnsweredBy> {
   const { provider } = ai;
   const models = (await lists?.kept(provider)) ?? [];
   const id = ai.models[provider] || (provider === "claude-code" ? "" : models[0]?.id || DEFAULT_MODELS[provider] || "");
-  return answeringModel(models, id, provider === "claude-code" || provider === "anthropic");
+  const model = answeringModel(models, id, provider === "claude-code" || provider === "anthropic");
+  return { ...(model ? { model } : {}), ...(profile ? { profile } : {}) };
 }
 
 /**
@@ -222,7 +238,7 @@ export async function runTurn(opts: TurnOptions): Promise<string> {
   }
 
   const { access } = settings.ai;
-  const kind = kindOf(provider, access);
+  const kind = kindOf(provider, access, settings.profile?.id);
   const memory: Memory = state.memories.find((m) => m.kind === kind) ?? { kind, model, history: [], asked: "", reply: "" };
 
   const ws = opts.ctx.ws;

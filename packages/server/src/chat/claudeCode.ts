@@ -52,6 +52,7 @@ export async function betweenTurns(start: () => void, update: () => Promise<void
   start();
   updating = update().finally(() => {
     updating = null;
+    statuses.clear();
   });
   await updating;
 }
@@ -98,36 +99,49 @@ export function runClaude(args: string[], vars: EnvVars, timeout = 15_000): Prom
   });
 }
 
-let cached: { for: string; at: number; status: ClaudeCodeStatus } | null = null;
+/** By the variables it's started with, as each profile can have its own. */
+const statuses = new Map<string, { at: number; status: Promise<ClaudeCodeStatus> }>();
 
 /**
  * Is Claude Code installed and signed in, with the variables the person set for it? Cached briefly; `fresh` re-checks
  * (after the person signs in).
  */
-export async function claudeCodeStatus(vars: EnvVars, fresh = false): Promise<ClaudeCodeStatus> {
+export function claudeCodeStatus(vars: EnvVars, fresh = false): Promise<ClaudeCodeStatus> {
   const set = JSON.stringify(vars);
+  const known = statuses.get(set);
   // While it's being replaced it may not run: that doesn't mean it's gone.
-  if (cached?.for === set && (updating || (!fresh && Date.now() - cached.at < 30_000))) return cached.status;
-  let status: ClaudeCodeStatus;
-  try {
-    const version = (await runClaude(["--version"], vars)).trim().split(/\s/)[0];
-    status = { installed: true, version };
-    try {
-      // Only the status flags are kept (never the account details it also prints).
-      const auth = JSON.parse(await runClaude(["auth", "status", "--json"], vars)) as { loggedIn?: boolean; authMethod?: string };
-      status.loggedIn = auth.loggedIn === true;
-      status.authMethod = typeof auth.authMethod === "string" ? auth.authMethod : undefined;
-    } catch (e) {
-      // `auth status` exits non-zero when signed out.
-      const out = (e as { stdout?: string }).stdout ?? "";
-      status.loggedIn = /"loggedIn"\s*:\s*true/.test(out);
-    }
-    if (!status.loggedIn) status.signIn = signInCommand(vars);
-  } catch {
-    status = { installed: false };
-  }
-  cached = { for: set, at: Date.now(), status };
+  if (known && (updating || (!fresh && Date.now() - known.at < 30_000))) return known.status;
+  if (statuses.size > 20) statuses.clear();
+  const status = askStatus(vars);
+  statuses.set(set, { at: Date.now(), status });
   return status;
+}
+
+async function askStatus(vars: EnvVars): Promise<ClaudeCodeStatus> {
+  // (`auth status` exits non-zero when signed out.)
+  const auth = runClaude(["auth", "status", "--json"], vars).catch((e: { stdout?: string }) => e.stdout ?? "");
+  let version: string;
+  try {
+    version = (await runClaude(["--version"], vars)).trim().split(/\s/)[0];
+  } catch {
+    return { installed: false };
+  }
+  const said = await auth;
+  // Only the status flags are kept (never the account details it also prints).
+  let flags: { loggedIn?: unknown; authMethod?: unknown };
+  try {
+    flags = JSON.parse(said);
+  } catch {
+    flags = { loggedIn: /"loggedIn"\s*:\s*true/.test(said) };
+  }
+  const loggedIn = flags.loggedIn === true;
+  return {
+    installed: true,
+    version,
+    loggedIn,
+    authMethod: typeof flags.authMethod === "string" ? flags.authMethod : undefined,
+    ...(loggedIn ? {} : { signIn: signInCommand(vars) }),
+  };
 }
 
 /** No shell reads what's typed in Settings, so a "~" at the start is turned into the home folder here. */

@@ -43,7 +43,7 @@ const { Steering } = await import("./chat/shared");
 type Turn = Parameters<typeof claudeCodeTurn>[0];
 
 let n = 0;
-const settings = () => new SettingsStore(join(dir, `person-${++n}`, "settings.json"));
+const settings = () => new SettingsStore(join(dir, `person-${++n}`, "settings.json")).of();
 const ids = (list: { models: { id: string }[] }) => list.models.map((m) => m.id);
 
 test("Claude Code's models: its own names first, older ones apart, what's too new for it marked", async () => {
@@ -194,7 +194,7 @@ test("a list is kept, asked for again with another key, and stays when the provi
   assert.deepEqual(ids(await lists.get("openai")), ["gpt-6.2-sol"]);
   assert.deepEqual(ids(await new ModelLists(store).get("openai")), ["gpt-6.2-sol"], "also after a restart");
   assert.deepEqual(asked, ["/openai/models"], "asked once");
-  assert.doesNotMatch(readFileSync(join(store.file, "../models.json"), "utf8"), /good/, "without the key");
+  assert.doesNotMatch(readFileSync(store.modelsFile, "utf8"), /good/, "without the key");
   assert.equal((await lists.find("openai", undefined))?.id, "gpt-6.2-sol", "the first is the default");
 
   await store.update({ ai: { keys: { openai: "bad" } } });
@@ -229,7 +229,7 @@ test("Claude Code's last list stays when it can't be asked", async () => {
 test("a list an earlier Forma kept is asked for again", async () => {
   const store = settings();
   await store.update({ ai: { keys: { openai: "good" } } });
-  const file = join(store.file, "../models.json");
+  const file = store.modelsFile;
   answer = (_req, res) => json(res, { data: [{ id: "gpt-6.2-sol" }] });
   await new ModelLists(store).get("openai");
   const { format, ...lists } = JSON.parse(readFileSync(file, "utf8"));
