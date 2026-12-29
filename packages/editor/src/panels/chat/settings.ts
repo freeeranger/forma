@@ -78,48 +78,36 @@ export type SettingsPatch = {
 export const PROVIDERS: {
   id: Provider;
   label: string;
-  short: string;
   lists?: boolean;
-  keyHint: string;
   keyUrl?: string;
   localOnly?: boolean;
 }[] = [
   {
     id: "claude-code",
-    label: "Claude Code (your Claude plan)",
-    short: "Claude Code",
+    label: "Claude Code",
     lists: true,
     localOnly: true,
-    keyHint: "Runs your own Claude Code, with its own sign-in. Uses your Claude plan; Forma never sees your credentials.",
   },
   {
     id: "anthropic",
-    label: "Anthropic (Claude)",
-    short: "Anthropic",
+    label: "Anthropic",
     lists: true,
-    keyHint: "console.anthropic.com → API keys",
     keyUrl: "https://console.anthropic.com/settings/keys",
   },
   {
     id: "openai",
     label: "OpenAI",
-    short: "OpenAI",
     lists: true,
-    keyHint: "platform.openai.com → API keys",
     keyUrl: "https://platform.openai.com/api-keys",
   },
   {
     id: "openrouter",
     label: "OpenRouter",
-    short: "OpenRouter",
-    keyHint: "openrouter.ai → Keys. Model ids look like vendor/model.",
     keyUrl: "https://openrouter.ai/keys",
   },
   {
     id: "local",
-    label: "Local model (Ollama, LM Studio…)",
-    short: "Local",
-    keyHint: "Optional: most local servers need no key.",
+    label: "Local model",
     localOnly: true,
   },
 ];
@@ -192,7 +180,7 @@ export function fullLabel(s: Settings): string {
   const m = modelOf(s);
   const name = m ? modelLabel(m, p) : (defaultName() ?? "");
   const model = m ? `${name}${name !== m ? ` (${m})` : ""}` : `default model${name && ` (${name})`}`;
-  return [profileOf(s), providerInfo(p).short, model].filter(Boolean).join(" · ");
+  return [profileOf(s), providerInfo(p).label, model].filter(Boolean).join(" · ");
 }
 
 /** The option a saved model is. */

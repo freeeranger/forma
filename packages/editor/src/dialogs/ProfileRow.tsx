@@ -54,13 +54,7 @@ export function ProfileRow({ s, act }: { s: Settings /** Do it, and show what we
       title="Profile"
       htmlFor="settings-profile"
       pick
-      description={
-        !others.length
-          ? "Add one for another account, such as work."
-          : design
-            ? "Each design remembers its own."
-            : "New designs start with it."
-      }
+      description={others.length > 0 && (design ? "Each design remembers its own." : "New designs start with it.")}
     >
       <Picker
         id="settings-profile"

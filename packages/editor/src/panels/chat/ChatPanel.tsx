@@ -344,10 +344,10 @@ function ModelMenu({ settings, team, input }: { settings: AiSettings; team: bool
         // One of hundreds is picked in Settings; here it's the one in use.
         if (!p.lists)
           return [
-            { heading: p.short },
+            { heading: p.label },
             { label: modelLabel(saved, p.id), title: saved, checked: p.id === current, run: () => pick(saved) },
           ];
-        return [{ heading: p.short }, ...modelItems(p.id, saved, pick, { inUse: p.id === current, onUpdate: openSettings })];
+        return [{ heading: p.label }, ...modelItems(p.id, saved, pick, { inUse: p.id === current, onUpdate: openSettings })];
       }),
     "separator",
     ...thinking(),

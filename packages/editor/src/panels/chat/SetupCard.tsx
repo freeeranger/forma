@@ -173,7 +173,7 @@ function QuickStart({
         </h3>
         <p className="m-0 flex gap-1.5 text-xs/normal text-muted-foreground" role="status">
           <span className="mt-1.5 size-1.5 flex-none rounded-full bg-ok" aria-hidden />
-          <span title="It signs in by itself; Forma never sees your credentials.">
+          <span>
             Claude Code {status.version}, signed in{signedInWith(status)}
           </span>
         </p>
@@ -300,13 +300,9 @@ export function SetupCard({
         <h3 id={`${id}-title`} className="m-0 text-sm font-semibold">
           {fix && !cc ? "Update your API key" : "Connect a model"}
         </h3>
-        <p className="m-0 text-xs/normal text-muted-foreground">
-          {cc
-            ? info.keyHint
-            : fix
-              ? "The provider didn't accept the saved key. Paste a new one."
-              : "Use Claude Code with your Claude plan, or your own API key. Keys stay on the server and are never saved in designs."}
-        </p>
+        {fix && !cc && (
+          <p className="m-0 text-xs/normal text-muted-foreground">The provider didn't accept the saved key. Paste a new one.</p>
+        )}
       </div>
       <ProfileField settings={settings} />
       <Field id={`${id}-provider`} label="Provider">
@@ -354,24 +350,15 @@ export function SetupCard({
             spellCheck={false}
             value={key}
             placeholder={saved && !fix ? "Leave empty to keep the saved key" : "Paste your key"}
-            aria-describedby={`${id}-hint`}
+            aria-describedby={info.keyUrl && `${id}-hint`}
             onChange={(e) => setKey(e.target.value)}
           />
-          <p className="chat-setup-hint m-0 text-2xs text-muted-foreground" id={`${id}-hint`}>
-            {info.keyUrl ? (
-              <>
-                Get one at <ExtLink href={info.keyUrl}>{new URL(info.keyUrl).host}</ExtLink>
-              </>
-            ) : (
-              "An OpenAI-compatible server such as Ollama or LM Studio."
-            )}
-          </p>
+          {info.keyUrl && (
+            <p className="chat-setup-hint m-0 text-2xs text-muted-foreground" id={`${id}-hint`}>
+              Get one at <ExtLink href={info.keyUrl}>{new URL(info.keyUrl).host}</ExtLink>
+            </p>
+          )}
         </Field>
-      )}
-      {!cc && local && !fix && (
-        <p className="chat-setup-hint -mt-1.5 text-2xs text-muted-foreground" id={`${id}-hint`}>
-          An OpenAI-compatible server such as Ollama or LM Studio.
-        </p>
       )}
       {picksModel && (
         <Field id={`${id}-model`} label="Model">

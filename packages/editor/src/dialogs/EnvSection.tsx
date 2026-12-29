@@ -13,14 +13,6 @@ import { Row, SaveField, Section } from "./settingsLayout";
 
 type Save = (patch: SettingsPatch) => Promise<boolean>;
 
-const ABOUT: Partial<Record<Provider, string>> = {
-  "claude-code": "Set each time Claude Code starts, such as CLAUDE_CONFIG_DIR to use another config folder.",
-  anthropic: "Such as ANTHROPIC_BASE_URL, to go through a gateway.",
-  openai: "Such as OPENAI_BASE_URL, to go through a gateway.",
-};
-
-const about = (provider: Provider, name: string) => ENV_HINTS[provider]?.find((h) => h.name === name)?.about;
-
 export function EnvSection({ s, provider, save, canAdd }: { s: Settings; provider: Provider; save: Save; canAdd: boolean }) {
   const vars = s.ai.env[provider] ?? [];
   const [adding, setAdding] = useState(false);
@@ -60,7 +52,6 @@ export function EnvSection({ s, provider, save, canAdd }: { s: Settings; provide
           }}
         />
       )}
-      {!vars.length && !adding && <p className="m-0 py-3 text-xs text-muted-foreground">{ABOUT[provider]}</p>}
     </Section>
   );
 }
@@ -96,7 +87,7 @@ function Variable({
   const id = `settings-env-${v.name}`;
   const hidden = v.value === undefined;
   return (
-    <Row title={<EnvName name={v.name} />} htmlFor={id} description={about(provider, v.name)}>
+    <Row title={<EnvName name={v.name} />} htmlFor={id}>
       <SaveField
         id={id}
         className="font-mono text-xs"
@@ -153,7 +144,6 @@ function NewVariable({
     if (await set(name, value)) onDone(byKey);
     saving.current = false;
   };
-  const note = left && problem ? <span className="text-destructive-text">{problem}</span> : about(provider, name);
   return (
     <div
       ref={row}
@@ -168,7 +158,7 @@ function NewVariable({
         <div ref={nameBox}>
           <Suggest
             items={(ENV_HINTS[provider] ?? []).map((h) => h.name).filter((n) => !taken.includes(n))}
-            note={(n) => about(provider, n)}
+            note={(n) => ENV_HINTS[provider]?.find((h) => h.name === n)?.about}
             value={name}
             unchanged=""
             anchor={nameBox}
@@ -201,9 +191,9 @@ function NewVariable({
             />
           </Suggest>
         </div>
-        {note && (
-          <p className="m-0 text-xs text-muted-foreground" role={left && problem ? "alert" : undefined}>
-            {note}
+        {left && problem && (
+          <p className="m-0 text-xs text-destructive-text" role="alert">
+            {problem}
           </p>
         )}
       </div>

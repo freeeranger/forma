@@ -418,7 +418,7 @@ function PageList({ pages, s, onOpen }: { pages: Page[]; s: Settings | null; onO
   const updates = useUpdates();
   const now: Partial<Record<SettingsSection, string>> = {
     appearance: THEMES.find((t) => t.value === theme)?.label,
-    ai: s ? [profileOf(s), providerInfo(s.ai.provider).short].filter(Boolean).join(" · ") : undefined,
+    ai: s ? [profileOf(s), providerInfo(s.ai.provider).label].filter(Boolean).join(" · ") : undefined,
     updates: updates?.update ? "Update available" : updates?.current,
   };
   return (
@@ -591,11 +591,7 @@ function GeneralPage({ s, save }: { s: Settings; save: Save }) {
   const hosted = useEditor((x) => x.hosted);
   return (
     <Section>
-      <Row
-        title="Your name"
-        description={hosted ? "What people you share a design with see." : "Shown on your comments."}
-        htmlFor="settings-name"
-      >
+      <Row title="Your name" htmlFor="settings-name">
         <SaveField
           id="settings-name"
           value={s.name ?? ""}
@@ -728,7 +724,7 @@ function AiPage({ s, save }: { s: Settings; save: Save }) {
           </Row>
         )}
         {thinking && (
-          <Row title="Thinking" htmlFor="settings-thinking" pick description="Higher takes longer and uses more tokens.">
+          <Row title="Thinking" htmlFor="settings-thinking" pick>
             <Picker
               id="settings-thinking"
               label="Thinking"
@@ -744,12 +740,7 @@ function AiPage({ s, save }: { s: Settings; save: Save }) {
           </Row>
         )}
         {provider === "claude-code" && fullAccess && (
-          <Row
-            title="Access"
-            htmlFor="settings-access"
-            pick
-            description={s.ai.access !== "design" && "Uses the design's folder, your CLAUDE.md, skills and MCP servers."}
-          >
+          <Row title="Access" htmlFor="settings-access" pick>
             <Picker
               id="settings-access"
               label="Access"
@@ -777,6 +768,7 @@ const SIGNED_IN: Record<string, string> = { "claude.ai": "Claude plan", api_key:
 function ClaudeCodeStatus() {
   const claudeCode = useAiSettings((a) => a.claudeCode);
   const update = useAiSettings((a) => a.claudeUpdate);
+  const hosted = useEditor((x) => !!x.hosted);
   const [checking, setChecking] = useState(false);
   const recheck = async () => {
     const { checkClaudeCode, checkClaudeUpdate, loadModels } = useAiSettings.getState();
@@ -802,18 +794,9 @@ function ClaudeCodeStatus() {
         : [SIGNED_IN[claudeCode.authMethod ?? ""] ?? "Signed in", claudeCode.version && `v${claudeCode.version}`]
             .filter(Boolean)
             .join(" · ");
-  const note =
-    !busy && !ready ? (
-      <>
-        {claudeCode.installed ? "Run" : "Install Claude Code, then run"}{" "}
-        <code className="wrap-anywhere">{claudeCode.signIn ?? "claude auth login"}</code> in a terminal to sign in.
-      </>
-    ) : (
-      !update?.latest && update?.error
-    );
   return (
     <>
-      <Row title="Status" description={note}>
+      <Row title="Status" description={(busy || ready) && !update?.latest && update?.error}>
         <span className="flex min-w-0 flex-1 items-center gap-2 px-0.5 text-sm">
           <Dot tone={busy ? "busy" : ready ? "ok" : "off"} />
           <span className="truncate">{state}</span>
@@ -830,6 +813,15 @@ function ClaudeCodeStatus() {
           <RefreshCw className={cn(checking && "animate-spin motion-reduce:animate-none")} />
         </Button>
       </Row>
+      {!busy && !ready && (
+        <Row
+          below
+          title={claudeCode.installed ? "Sign in" : "Install it, then sign in"}
+          description={`Run this in a terminal${hosted ? " on your server" : ""}, then check again.`}
+        >
+          <CopyField code={claudeCode.signIn ?? "claude auth login"} lang="shell" label="the command" />
+        </Row>
+      )}
       {update?.latest && <ClaudeCodeUpdate update={update} latest={update.latest} />}
     </>
   );

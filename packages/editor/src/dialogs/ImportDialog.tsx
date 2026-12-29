@@ -89,7 +89,6 @@ export function ImportDialog() {
               });
             }}
           >
-            <Hint className="phone-wide:hidden">Turns a live page into layers you can edit, with its text, images and fonts.</Hint>
             <Field label="Address">
               <Input
                 inputMode="url"
@@ -135,12 +134,10 @@ export function ImportDialog() {
               });
             }}
           >
-            <Hint>
-              Brings in pages, frames, auto layout, text, images, vectors and components. Add ?node-id=… to the link to import one frame.
-            </Hint>
             <Field label="Figma file link">
               <Input required placeholder="https://www.figma.com/design/…" value={figmaUrl} onChange={(e) => setFigmaUrl(e.target.value)} />
             </Field>
+            <Hint small>A link with ?node-id=… imports that frame only.</Hint>
             <Field label="Personal access token">
               <Input
                 type="password"
@@ -153,7 +150,7 @@ export function ImportDialog() {
             <Hint small>Create one in Figma under Settings → Security → Personal access tokens (file read access).</Hint>
             <label className="flex cursor-pointer items-center gap-2 select-none">
               <Checkbox checked={saveToken} onCheckedChange={setSaveToken} />
-              Remember this token (stored on the server, never in the design)
+              Remember this token
             </label>
             {error && <FormError>{error}</FormError>}
             <DialogActions>
