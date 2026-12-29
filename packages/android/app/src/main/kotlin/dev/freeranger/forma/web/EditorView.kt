@@ -174,14 +174,7 @@ class EditorView(private val activity: MainActivity, val server: Server, dark: B
     /** The Back gesture while it's held: `start`, `move` and `cancel`. The page says whether there's something to close in it. */
     fun hold(phase: String, at: BackEventCompat? = null) {
         val body = JSONObject().put("phase", phase)
-        if (at != null) {
-            val edge = when (at.swipeEdge) {
-                BackEventCompat.EDGE_LEFT -> "left"
-                BackEventCompat.EDGE_RIGHT -> "right"
-                else -> "none"
-            }
-            body.put("progress", at.progress.toDouble()).put("edge", edge)
-        }
+        if (at != null) body.put("progress", at.progress.toDouble())
         bridge.send("back", body)
     }
 

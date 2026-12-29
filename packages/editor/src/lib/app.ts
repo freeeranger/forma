@@ -31,7 +31,7 @@ type Events = {
   /** The app became dark or light. */
   scheme: { dark: boolean };
   /** The Back gesture, while the finger is down (lib/back.ts). How it ends otherwise is `formaBack()`. */
-  back: { phase: "start" | "move" | "cancel"; progress?: number; edge?: string };
+  back: { phase: "start" | "move" | "cancel"; progress?: number };
 };
 
 const w = window as unknown as AppWindow;

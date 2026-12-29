@@ -68,13 +68,13 @@ class BackTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
-    private fun event(progress: Float) = BackEventCompat(0f, 900f, progress, BackEventCompat.EDGE_LEFT)
+    private fun event(progress: Float, edge: Int = BackEventCompat.EDGE_LEFT) = BackEventCompat(0f, 900f, progress, edge)
 
-    private fun hold(vararg progress: Float) {
-        back.dispatchOnBackStarted(event(0f))
+    private fun hold(vararg progress: Float, edge: Int = BackEventCompat.EDGE_LEFT) {
+        back.dispatchOnBackStarted(event(0f, edge))
         settle()
         for (p in progress) {
-            back.dispatchOnBackProgressed(event(p))
+            back.dispatchOnBackProgressed(event(p, edge))
             settle()
         }
     }
@@ -193,7 +193,11 @@ class BackTest {
         settle(400)
         assertEquals("the page is in its place behind them", 0f, holder.translationX, 0f)
         hold(0.2f, 1f)
-        assertTrue("it shows, on its way back from the side: $along", along in -0.25f..-0.15f)
+        val held = along
+        assertTrue("it shows, on its way back from the side: $held", held in -0.25f..-0.15f)
+        giveUp()
+        hold(0.2f, 1f, edge = BackEventCompat.EDGE_RIGHT)
+        assertEquals("the same way with the finger from the right", held, along, 0f)
         giveUp()
         assertEquals(0f, holder.translationX, 0f)
         compose.onNodeWithText("Servers").assertExists()
@@ -259,6 +263,9 @@ class BackTest {
         assertTrue("it slides a part of the way, and no more: $along", along in 0.2f..0.25f)
         assertEquals("as big as it is", 1f, holder.scaleX, 0f)
         assertEquals(View.VISIBLE, behind.visibility)
+        back.dispatchOnBackProgressed(event(1f, BackEventCompat.EDGE_RIGHT))
+        settle()
+        assertTrue("to the right from either edge: $along", along in 0.2f..0.25f)
         giveUp()
         assertEquals(0f, holder.translationX, 0f)
         assertEquals(View.GONE, behind.visibility)

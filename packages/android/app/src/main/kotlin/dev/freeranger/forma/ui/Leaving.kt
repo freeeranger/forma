@@ -15,7 +15,8 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.pow
 
 /**
- * What Back leaves: it slides off to the side, uncovering what's behind it, which comes along from the other side.
+ * What Back leaves: it slides off to the right, from whichever edge the finger comes, uncovering what's behind it,
+ * which comes along from the left.
  * While the gesture is held it goes a part of the way and never more; when the finger lifts it goes the rest, or back
  * to where it was. Going somewhere is the same the other way around. (What's in the page does this too:
  * packages/editor/src/lib/leaving.ts.)
@@ -24,8 +25,6 @@ class Leaving(private val changed: (Leaving) -> Unit = {}) {
     /** 0: it's there. 1: it's gone. */
     private var at by mutableFloatStateOf(0f)
 
-    /** With the finger; a button's goes back to where it came from, the right. */
-    private var side = 1
     private var running: ValueAnimator? = null
 
     /** It's on its way out. */
@@ -37,10 +36,10 @@ class Leaving(private val changed: (Leaving) -> Unit = {}) {
     /** How dark it is behind it. */
     val dim get() = DIM * (1 - at)
 
-    fun shift(width: Float) = side * width * at
+    fun shift(width: Float) = width * at
 
     /** Where that leaves what's behind it. */
-    fun behind(width: Float) = if (moving) -side * width * BEHIND * (1 - at) else 0f
+    fun behind(width: Float) = if (moving) -width * BEHIND * (1 - at) else 0f
 
     /** The corners round off at once. */
     fun radius(density: Float) = RADIUS * density * (at / PART * 4).coerceAtMost(1f)
@@ -53,7 +52,6 @@ class Leaving(private val changed: (Leaving) -> Unit = {}) {
         // Animations are off on this phone.
         if (!ValueAnimator.areAnimatorsEnabled()) return
         finish()
-        side = if (event.swipeEdge == BackEventCompat.EDGE_RIGHT) -1 else 1
         // Close under the finger at first, and less and less of it after that.
         at = PART * (1 - (1 - event.progress.coerceIn(0f, 1f)).pow(3))
         changed(this)
@@ -62,15 +60,11 @@ class Leaving(private val changed: (Leaving) -> Unit = {}) {
     /** The gesture was given up. */
     fun stay(then: () -> Unit = {}) = run(0f, 220, then)
 
-    fun leave(then: () -> Unit) {
-        if (!moving) side = 1
-        run(1f, 260, then)
-    }
+    fun leave(then: () -> Unit) = run(1f, 260, then)
 
     /** The other way around: it comes in. */
     fun enter(then: () -> Unit) {
         finish()
-        side = 1
         at = 1f
         changed(this)
         run(0f, 300, then)

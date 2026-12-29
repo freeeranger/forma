@@ -8,7 +8,7 @@
 import { flushSync } from "react-dom";
 import { closeMenu, openMenus } from "../ui/Menu";
 import { app } from "./app";
-import { type Edge, type Leaving, surface } from "./leaving";
+import { type Leaving, surface } from "./leaving";
 
 export type Back = {
   go: () => void;
@@ -67,14 +67,14 @@ let end: (() => void) | null = null;
 /** Close under the finger at first, and less and less of it after that. */
 const eased = (progress: number) => 1 - (1 - Math.min(1, Math.max(0, progress))) ** 3;
 
-app?.on("back", ({ phase, progress = 0, edge = "none" }) => {
+app?.on("back", ({ phase, progress = 0 }) => {
   if (phase === "start") {
     end?.();
     held?.leaving?.stay();
     held = next();
     // On a design the app moves the page itself, if there's nothing in it to close.
     app?.back(held !== null);
-  } else if (phase === "move") held?.leaving?.hint(eased(progress), edge as Edge);
+  } else if (phase === "move") held?.leaving?.hint(eased(progress));
   else {
     held?.leaving?.stay();
     held = null;
@@ -91,7 +91,7 @@ export function goBack() {
   if (!step) return false;
   if (step.slides && step.leaving && from !== step.leaving) {
     from = step.leaving;
-    from.hint(0, "none");
+    from.hint(0);
   }
   if (!from || from !== step.leaving) go(step);
   else {

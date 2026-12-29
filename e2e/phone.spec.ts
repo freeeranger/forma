@@ -373,7 +373,8 @@ async function inApp(ctx: BrowserContext) {
   /** The gesture, held: how far the finger is. */
   const hold = async (...progress: number[]) => {
     await tell({ event: "back", phase: "start" });
-    for (const p of progress) await tell({ event: "back", phase: "move", progress: p, edge: "left" });
+    // An earlier app says which edge the finger came from: whichever it is, things go the way they came.
+    for (const p of progress) await tell({ event: "back", phase: "move", progress: p, edge: "right" });
   };
   const giveUp = () => tell({ event: "back", phase: "cancel" });
   return { page, sent, tell, back, hold, giveUp };
