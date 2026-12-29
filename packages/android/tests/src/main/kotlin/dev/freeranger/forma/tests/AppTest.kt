@@ -264,11 +264,13 @@ class AppTest : OnPhone() {
         see("Untitled").click()
         see(Pattern.compile("Ask .*|Describe .*"), 30_000)
         speak()
-        seeInChat(Pattern.compile(Pattern.quote(Listener.SAID)), ::speak)
+        seeInChat(said)
         pause(800)
         shot("26-spoken")
         phone.pressBack()
-        see(Pattern.compile("Ask .*|Describe .*"))
+        // It isn't sent yet, so it's on the bar.
+        see("Pages and layers")
+        see(said)
     }
 
     @Test
@@ -284,7 +286,7 @@ class AppTest : OnPhone() {
         pause(1_500)
         shot("28-share-sheet")
         phone.pressBack()
-        see(Pattern.compile("Ask .*|Describe .*"))
+        see("Pages and layers")
     }
 
     /** A tablet has the whole editor, which exports to files. */
@@ -323,22 +325,23 @@ class AppTest : OnPhone() {
 
     /**
      * Now and then the emulator's old web view doesn't tell Android what's in the chat, though it's on the screen: it's
-     * opened again, and the keyboard that comes with it put away, as it leaves the messages no room. What wasn't sent is
-     * gone by then: [again] puts it back.
+     * opened again, and the keyboard that comes with it put away, as it leaves the messages no room.
      */
-    private fun seeInChat(text: Pattern, again: () -> Unit = {}) {
+    private fun seeInChat(text: Pattern) {
         for (i in 1..3) {
             if (phone.wait(Until.hasObject(By.text(text)), 10_000)) return
             shot("chat-reopened-$i")
             phone.pressBack()
-            tap("Ask for a change")
+            see("Pages and layers")
+            tap(Pattern.compile("Ask for a change|${said.pattern()}"))
             pause(1_500)
             phone.pressBack()
             pause(600)
-            again()
         }
         see(text)
     }
+
+    private val said = Pattern.compile(Pattern.quote(Listener.SAID))
 
     private fun speak() {
         tap("Speak")
