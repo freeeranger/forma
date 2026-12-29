@@ -435,8 +435,17 @@ test("a personal server in the Android app", async ({ browser, out }) => {
     await page.screenshot({ path: join(out, "updates.png") });
     const inside = async () => (await sent("back")).at(-1)?.inside;
     check((await inside()) === true, "with Settings open, Back is the page's");
-    check((await back()) === true && (await pages.isVisible()), "from a page it goes to the list of them");
-    check((await back()) === true && (await page.getByRole("dialog").count()) === 0, "…and then closes them");
+    const title = page.getByRole("heading", { name: "Updates", exact: true });
+    const was = (await title.boundingBox())!.x;
+    await hold(0.4, 1);
+    const along = ((await title.boundingBox())!.x - was) / page.viewportSize()!.width;
+    check(along > 0.2 && along < 0.25, `a page slides a part of the way under the gesture (${along.toFixed(2)})`);
+    check(await pages.isVisible(), "…with the list of them behind it");
+    await page.screenshot({ path: join(out, "back-page.png") });
+    check((await back()) === true, "let go, it goes the rest");
+    await eventually(async () => (await title.count()) === 0, "from a page it goes to the list of them");
+    check((await back()) === true, "without the gesture they slide away too");
+    await eventually(async () => (await page.getByRole("dialog").count()) === 0, "…and are closed");
     await eventually(async () => (await inside()) === false, "…and then is Android's");
     check((await back()) === false, "there's nothing left to go back from");
     // The app was replaced, and opened again.
@@ -616,7 +625,7 @@ test("the Back gesture in the Android app", async ({ call, server, browser, out 
     const left = (await picker.boundingBox())!.x;
     await hold(1);
     const moved = (await picker.boundingBox())!.x - left;
-    check(moved > 5 && moved <= 20 && (await top()) === at, `the picker moves aside in its sheet (${moved})`);
+    check(moved > 5 && moved <= 32 && (await top()) === at, `the picker moves aside in its sheet (${moved})`);
     await shot("picker");
     await back();
     await eventually(async () => (await picker.count()) === 0, "it's back to what's selected");
@@ -664,11 +673,16 @@ test("the Back gesture in the Android app", async ({ call, server, browser, out 
     await settings.waitFor();
     await rested();
     await hold(0.2, 1);
-    const r = (await settings.boundingBox())!;
     const { width: w, height: h } = page.viewportSize()!;
-    check(r.width / w > 0.9 && r.width / w < 0.95 && r.x > 0 && r.x + r.width < w, "Settings draw back from the edges");
-    check(r.height / h > 0.9, "…and still fill most of the screen");
+    const r = (await settings.boundingBox())!;
+    check(r.x / w > 0.2 && r.x / w < 0.25, `Settings slide a part of the way (${(r.x / w).toFixed(2)})`);
+    check(Math.round(r.width) === w && Math.round(r.height) === h, "…and stay as big as they are");
+    const under = (await page.locator("#root").boundingBox())!.x;
+    check(under < 0 && under > -w / 4, `the design comes along behind them (${under})`);
     await shot("settings");
+    await giveUp();
+    await eventually(async () => (await settings.boundingBox())!.x === 0, "given up, they slide back");
+    await hold(1);
     check((await back()) === true, "they close");
     await eventually(async () => (await settings.count()) === 0, "…when the finger lifts");
     await page.getByRole("button", { name: "Preview" }).tap();
@@ -679,6 +693,7 @@ test("the Back gesture in the Android app", async ({ call, server, browser, out 
     // Twice in a row: the second one doesn't wait for the first to be gone.
     check((await back()) === true && (await back()) === false, "Back twice closes the preview, then leaves the design");
     await eventually(async () => (await page.getByRole("dialog").count()) === 0, "nothing stays behind");
+    await eventually(async () => (await page.locator("#root").boundingBox())!.x === 0, "the design is back in its place");
   });
 
   await test.step("without motion", async () => {
@@ -700,7 +715,8 @@ test("the Back gesture in the Android app", async ({ call, server, browser, out 
     const x = (await sheet(page).boundingBox())!.x;
     await hold(1);
     const moved = (await sheet(page).boundingBox())!.x - x;
-    check(moved > 5 && moved <= 20, `the column moves aside (${moved})`);
+    const wide = (await sheet(page).boundingBox())!.width;
+    check(moved / wide > 0.2 && moved / wide < 0.25, `the column slides a part of the way (${moved})`);
     await shot("sideways");
     await back();
     await eventually(async () => (await sheet(page).count()) === 0, "…and goes");

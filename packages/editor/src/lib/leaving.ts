@@ -1,7 +1,7 @@
 /**
- * How things close under the phone's Back gesture (lib/back.ts). While it's held they show the beginning of their
- * closing and never more than that: a sheet comes down a little, a full screen draws back from its edges, a dialog or
- * a menu shrinks slightly. Android's own do the same.
+ * How things close under the phone's Back gesture (lib/back.ts). They slide out the way they came in: a full screen
+ * to the side, uncovering what's behind it, and what stands at the bottom edge down. While the gesture is held they go
+ * a part of that way and never more. (The Android app's own screens do the same: packages/android, ui/Leaving.kt.)
  */
 
 /** The side of the screen the finger came from (none: a button). */
@@ -24,8 +24,15 @@ export const dropOf = (height: number) => Math.min(56, Math.round(height * 0.14)
 const OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
 const REST: Keyframe = { transform: "none", opacity: 1 };
 
-/** How one element goes: where a held gesture takes it, and where it ends up. */
-type Way = { rest?: Keyframe; hint: Keyframe; gone: Keyframe };
+/** How one element goes: where a held gesture takes it, and where it ends up. `ms`: how long the rest of the way takes. */
+type Way = { rest?: Keyframe; hint: Keyframe; gone: Keyframe; ms?: number };
+
+/** How much of the screen's width a held gesture slides a full screen by. */
+const PART = 24;
+/** What it uncovers comes along from the other side, from this far. */
+const BEHIND = 25;
+/** With the finger; a button's goes back to where it came from. */
+const sideOf = (edge: Edge) => (edge === "right" ? -1 : 1);
 
 /** By what it is: the whole screen, something at the bottom edge, or something in the middle; or what dims the page. */
 function wayOf(el: HTMLElement, edge: Edge): Way {
@@ -33,23 +40,36 @@ function wayOf(el: HTMLElement, edge: Edge): Way {
   const r = el.getBoundingClientRect();
   const wide = r.width >= innerWidth - 1;
   if (wide && r.height >= innerHeight - 1) {
-    // Toward where the finger is going, and still clear of the screen's edge.
-    const x = Math.max(0, innerWidth * 0.04 - 8) * (edge === "left" ? 1 : edge === "right" ? -1 : 0);
+    const side = sideOf(edge);
     return {
       rest: { ...REST, borderRadius: "0px" },
-      hint: { transform: `translateX(${x}px) scale(0.92)`, opacity: 1, borderRadius: "28px" },
-      gone: { transform: `translateX(${x * 2}px) scale(0.86)`, opacity: 0, borderRadius: "28px" },
+      hint: { transform: `translateX(${side * PART}%)`, opacity: 1, borderRadius: "28px" },
+      gone: { transform: `translateX(${side * 100}%)`, opacity: 1, borderRadius: "28px" },
+      ms: 260,
     };
   }
   if (r.bottom >= innerHeight - 1)
     return { hint: { transform: `translateY(${dropOf(r.height)}px)`, opacity: 1 }, gone: { transform: "translateY(100%)", opacity: 1 } };
-  return { hint: { transform: "scale(0.95)", opacity: 1 }, gone: { transform: "scale(0.9)", opacity: 0 } };
+  return { hint: { transform: "translateY(24px)", opacity: 1 }, gone: { transform: "translateY(56px)", opacity: 0 } };
 }
 
 /** What dims the page behind a dialog. */
 export const BACKDROP: Way = { hint: { opacity: 0.7 }, gone: { opacity: 0 }, rest: { opacity: 1 } };
-/** Something that came in from the right. */
-export const ASIDE: Way = { hint: { transform: "translateX(16px)", opacity: 0.7 }, gone: { transform: "translateX(40px)", opacity: 0 } };
+/** What's under a full screen that slides away. */
+export const UNDER = (edge: Edge): Way => ({
+  rest: { transform: `translateX(${-sideOf(edge) * BEHIND}%)`, opacity: 1 },
+  hint: { transform: `translateX(${-sideOf(edge) * BEHIND * (1 - PART / 100)}%)`, opacity: 1 },
+  gone: REST,
+  ms: 260,
+});
+/** A column at the right. */
+export const COLUMN: Way = {
+  hint: { transform: `translateX(${PART}%)`, opacity: 1 },
+  gone: { transform: "translateX(105%)", opacity: 1 },
+  ms: 220,
+};
+/** Something in a sheet that came in from the right, with nothing of its own behind it. */
+export const ASIDE: Way = { hint: { transform: "translateX(24px)", opacity: 0.7 }, gone: { transform: "translateX(56px)", opacity: 0 } };
 
 /**
  * Elements that leave together. `ways`: how each goes, where that isn't clear from what it is.
@@ -57,7 +77,7 @@ export const ASIDE: Way = { hint: { transform: "translateX(16px)", opacity: 0.7 
  */
 export function surface(
   elements: () => (HTMLElement | null)[],
-  { ways = [], closesFirst }: { ways?: (Way | undefined)[]; closesFirst?: boolean } = {},
+  { ways = [], closesFirst }: { ways?: (Way | ((edge: Edge) => Way) | undefined)[]; closesFirst?: boolean } = {},
 ): Leaving {
   type Part = { el: HTMLElement; way: Way; now: Animation };
   let parts: Part[] | null = null;
@@ -70,8 +90,9 @@ export function surface(
     if (of === parts) parts = null;
   };
   /** From wherever they are. */
-  const go = (to: (way: Way) => Keyframe, ms: number) => {
+  const go = (to: (way: Way) => Keyframe, least: number) => {
     const moving = parts ?? [];
+    const ms = Math.max(least, ...moving.map((p) => p.way.ms ?? 0));
     loose = true;
     for (const p of moving) {
       const { transform, opacity, borderRadius } = getComputedStyle(p.el);
@@ -90,7 +111,8 @@ export function surface(
       loose = false;
       parts ??= elements().flatMap((el, i) => {
         if (!el) return [];
-        const way = ways[i] ?? wayOf(el, edge);
+        const given = ways[i];
+        const way = (typeof given === "function" ? given(edge) : given) ?? wayOf(el, edge);
         // Held by the finger: a stopped animation, moved to where the gesture is.
         const now = el.animate([way.rest ?? REST, way.hint], { duration: 1000, fill: "both" });
         now.pause();

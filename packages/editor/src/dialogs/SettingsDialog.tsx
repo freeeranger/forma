@@ -2,7 +2,7 @@
  * Settings: a window with a sidebar of pages (general, appearance, the AI chat, your own agents over MCP, Figma
  * import) and a search over them, each page a list of rows: the setting on the left, its control on the right. Changes
  * save as you make them (a choice at once, a typed value when you leave the field or press Enter).
- * With no room for the sidebar the pages are a list of their own, and each opens over it.
+ * With no room for the sidebar the pages are a list of their own, and each slides in over it.
  * The AI chat page says whether the chat can run, the Agents page which agents have connected, and an app's
  * Updates page what it's getting and how.
  */
@@ -13,8 +13,8 @@ import { useEditor, type SettingsSection } from "../state/store";
 import { app } from "../lib/app";
 import type { UpdateChannel, UpdateMode } from "../lib/desktop";
 import { installUpdate, updater, updateView, useUpdates } from "../lib/updates";
-import { onBack } from "../lib/back";
-import { ASIDE, surface } from "../lib/leaving";
+import { goBack, onBack } from "../lib/back";
+import { BACKDROP, surface, UNDER } from "../lib/leaving";
 import { usePhone } from "../lib/phone";
 import {
   claudeCodeReady,
@@ -166,16 +166,16 @@ export function SettingsDialog() {
   // Searching moves to the first page that matches, unless the open one does.
   const current = shown.find((p) => p.id === page) ?? shown[0] ?? pages.find((p) => p.id === page) ?? pages[0];
   const search = useRef<HTMLInputElement>(null);
-  const list = listed && page === null;
-  const pane = useRef<HTMLDivElement>(null);
+  const under = useRef<HTMLDivElement>(null);
+  const dim = useRef<HTMLDivElement>(null);
+  const over = useRef<HTMLDivElement>(null);
+  /** A page over the list of them. */
   const inside = listed && page !== null && !only;
-  /** The arrow before the title. */
-  const back = inside || (phone && listed);
-  // From a page to the list, with a phone's Back too.
+  // From a page to the list: the arrow, and a phone's Back.
   useEffect(() => {
     if (!inside) return;
-    const leaving = surface(() => [pane.current], { ways: [ASIDE] });
-    return onBack(() => ({ go: () => setPage(null), leaving }));
+    const leaving = surface(() => [over.current, dim.current, under.current], { ways: [undefined, BACKDROP, UNDER] });
+    return onBack(() => ({ go: () => setPage(null), leaving, slides: true }));
   }, [inside]);
   // "/" goes to the search, unless you're typing somewhere. (Capture: the dialog keeps its keys from the page.)
   useEffect(() => {
@@ -260,55 +260,43 @@ export function SettingsDialog() {
             {shown.length === 0 && <p className="m-0 px-2.5 py-1.5 text-sm text-muted-foreground">No matches</p>}
           </nav>
         </div>
-        <div className="flex min-w-0 flex-1 flex-col phone:pt-(--safe-top) phone:pr-(--safe-right) phone-tall:pl-(--safe-left)">
-          <header className="flex h-12 flex-none items-center gap-3 pr-2.5 pl-8 max-sm:pl-2.5 pointer-coarse:h-14">
-            {back && (
-              <Button
-                variant="ghost"
-                size="icon-lg"
-                className="settings-back -mr-1.5 pointer-coarse:size-10 [&_svg:not([class*='size-'])]:size-4.5"
-                aria-label={inside ? "All settings" : "Close"}
-                onClick={inside ? () => setPage(null) : close}
+        <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+          {listed && !only && (
+            <>
+              <Screen
+                ref={under}
+                title="Settings"
+                // A narrow window has the other way out, at the end.
+                onBack={phone ? goBack : undefined}
+                onClose={close}
+                inert={inside}
+                className="flex-1"
               >
-                <ArrowLeft />
-              </Button>
-            )}
-            <h2 className={cn("m-0 min-w-0 flex-1 truncate text-base font-semibold max-sm:text-lg", !back && "max-sm:pl-2.5")}>
-              {list ? "Settings" : current.label}
-            </h2>
-            <span role="status" className="flex items-center gap-1 text-xs text-muted-foreground">
-              {saved > 0 && (
-                <>
-                  <Check className="size-3.5" aria-hidden /> Saved
-                </>
+                {error && <FormError>{error}</FormError>}
+                <PageList pages={pages} s={s} onOpen={setPage} />
+              </Screen>
+              {inside && (
+                <div ref={dim} data-dim className="absolute inset-0 bg-black/35 duration-300 animate-in fade-in-0 dark:bg-black/55" />
               )}
-            </span>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              // On a phone the arrow is the way out.
-              className="dialog-close pointer-coarse:size-10 phone-tall:hidden"
-              aria-label="Close"
-              title="Close"
-              onClick={close}
-            >
-              <X className="size-4" />
-            </Button>
-          </header>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            <div
-              ref={pane}
-              // Each its own: it comes in from the side it's on.
-              key={list ? "" : current.id}
-              className={cn(
-                "flex flex-col gap-6 px-8 pt-1 pb-8 max-sm:px-5 phone:**:data-[slot=button]:min-h-8 phone:pb-[calc(var(--safe-bottom)+(--spacing(8)))]",
-                inside && "animate-in fade-in-0 slide-in-from-right-4 duration-200 ease-out motion-reduce:slide-in-from-right-0",
-              )}
+            </>
+          )}
+          {(!listed || page !== null) && (
+            <Screen
+              ref={over}
+              key={current.id}
+              title={current.label}
+              onBack={inside || (phone && listed) ? goBack : undefined}
+              backTo={inside ? "All settings" : undefined}
+              onClose={close}
+              saved={saved > 0}
+              className={
+                inside
+                  ? "absolute inset-0 animate-in duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] slide-in-from-right motion-reduce:animate-none"
+                  : "flex-1"
+              }
             >
               {error && <FormError>{error}</FormError>}
-              {list ? (
-                <PageList pages={pages} s={s} onOpen={setPage} />
-              ) : current.id === "appearance" ? (
+              {current.id === "appearance" ? (
                 <AppearancePage />
               ) : current.id === "updates" ? (
                 <UpdatesPage />
@@ -325,11 +313,80 @@ export function SettingsDialog() {
               ) : (
                 <FigmaPage s={s} save={save} />
               )}
-            </div>
-          </div>
+            </Screen>
+          )}
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/** A page, or the list of them: its bar, and what scrolls under it. */
+function Screen({
+  title,
+  onBack,
+  backTo = "Close",
+  onClose,
+  saved,
+  className,
+  children,
+  ...props
+}: {
+  title: string;
+  /** The arrow before the title. */
+  onBack?: () => void;
+  backTo?: string;
+  onClose: () => void;
+  /** A change was saved just now. */
+  saved?: boolean;
+  children: ReactNode;
+} & ComponentProps<"div">) {
+  return (
+    <div
+      className={cn(
+        "flex min-h-0 min-w-0 flex-col bg-background phone:pt-(--safe-top) phone:pr-(--safe-right) phone-tall:pl-(--safe-left)",
+        className,
+      )}
+      {...props}
+    >
+      <header className="flex h-12 flex-none items-center gap-3 pr-2.5 pl-8 max-sm:pl-2.5 pointer-coarse:h-14">
+        {onBack && (
+          <Button
+            variant="ghost"
+            size="icon-lg"
+            className="settings-back -mr-1.5 pointer-coarse:size-10 [&_svg:not([class*='size-'])]:size-4.5"
+            aria-label={backTo}
+            onClick={onBack}
+          >
+            <ArrowLeft />
+          </Button>
+        )}
+        <h2 className={cn("m-0 min-w-0 flex-1 truncate text-base font-semibold max-sm:text-lg", !onBack && "max-sm:pl-2.5")}>{title}</h2>
+        <span role="status" className="flex items-center gap-1 text-xs text-muted-foreground">
+          {saved && (
+            <>
+              <Check className="size-3.5" aria-hidden /> Saved
+            </>
+          )}
+        </span>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          // On a phone the arrow is the way out.
+          className="dialog-close pointer-coarse:size-10 phone-tall:hidden"
+          aria-label="Close"
+          title="Close"
+          onClick={onClose}
+        >
+          <X className="size-4" />
+        </Button>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div className="flex flex-col gap-6 px-8 pt-1 pb-8 max-sm:px-5 phone:**:data-[slot=button]:min-h-8 phone:pb-[calc(var(--safe-bottom)+(--spacing(8)))]">
+          {children}
+        </div>
+      </div>
+    </div>
   );
 }
 

@@ -14,6 +14,8 @@ export type Back = {
   go: () => void;
   /** How it leaves; null: there's nothing to see of it. */
   leaving?: Leaving | null;
+  /** A full screen: without a gesture it slides out as well (what's smaller has its own way to close). */
+  slides?: boolean;
 };
 
 const w = window as unknown as { formaBack?: () => boolean };
@@ -62,8 +64,8 @@ let held: Back | null = null;
 /** Closes what's still on its way out. */
 let end: (() => void) | null = null;
 
-/** The first bit of the finger's way counts most: something answers right away, and hardly moves after that. */
-const eased = (progress: number) => 1 - (1 - Math.min(1, Math.max(0, progress))) ** 4;
+/** Close under the finger at first, and less and less of it after that. */
+const eased = (progress: number) => 1 - (1 - Math.min(1, Math.max(0, progress))) ** 3;
 
 app?.on("back", ({ phase, progress = 0, edge = "none" }) => {
   if (phase === "start") {
@@ -79,14 +81,18 @@ app?.on("back", ({ phase, progress = 0, edge = "none" }) => {
   }
 });
 
-/** Back, for good. False: there's nothing here to go back from. */
-w.formaBack = () => {
+/** Back, for good: the end of the gesture, the button, or the arrow at the top of a screen. False: there's nothing here to go back from. */
+export function goBack() {
   end?.();
-  const from = held?.leaving;
+  let from = held?.leaving;
   held = null;
   const step = next();
   if (from && from !== step?.leaving) from.stay();
   if (!step) return false;
+  if (step.slides && step.leaving && from !== step.leaving) {
+    from = step.leaving;
+    from.hint(0, "none");
+  }
   if (!from || from !== step.leaving) go(step);
   else {
     let over = false;
@@ -100,7 +106,8 @@ w.formaBack = () => {
     from.leave(done);
   }
   return true;
-};
+}
+w.formaBack = goBack;
 
 let watching = false;
 let told: boolean | null = null;

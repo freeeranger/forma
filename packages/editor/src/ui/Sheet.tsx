@@ -13,7 +13,7 @@
 import { createContext, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { onBack } from "@/lib/back";
 import { isField, keyboardUp, onKeyboard, useKeyboard } from "@/lib/keyboard";
-import { ASIDE, calm, dropOf, type Leaving, surface } from "@/lib/leaving";
+import { ASIDE, COLUMN, calm, dropOf, type Leaving, surface } from "@/lib/leaving";
 import { KEEPS_FINGER, scrollerOf } from "@/lib/pull";
 import { cn } from "@/lib/utils";
 
@@ -261,7 +261,7 @@ export function Sheet({
         done();
       },
     };
-    const away = surface(() => [box.current], { ways: [ASIDE] });
+    const away = surface(() => [box.current], { ways: [COLUMN] });
     const back = surface(() => [scroller.current], { ways: [ASIDE] });
     return onBack(() => {
       const { view, side } = live.current;
@@ -452,7 +452,7 @@ export function Sheet({
       className={cn(
         "sheet pointer-events-auto absolute flex flex-col overflow-hidden bg-background text-xs shadow-overlay",
         side
-          ? "right-0 bottom-0 w-[min(24rem,52%)] pr-(--safe-right) animate-in fade-in-0 slide-in-from-right-4 duration-200 motion-reduce:slide-in-from-right-0"
+          ? "right-0 bottom-0 w-[min(24rem,52%)] pr-(--safe-right) animate-in duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] slide-in-from-right motion-reduce:animate-none"
           : "inset-x-0 bottom-0 rounded-t-2xl pb-(--safe-bottom) will-change-transform",
         // Never shorter than what doesn't scroll in it: a message box that grows.
         v.fill && !side && !fits && "min-h-min",

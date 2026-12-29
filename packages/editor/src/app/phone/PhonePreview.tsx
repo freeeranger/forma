@@ -12,6 +12,7 @@ import { showLayer } from "../../commands/editing";
 import { cssToHex } from "../../commands/eyedropper";
 import { Dialog } from "../../dialogs/Dialog";
 import { useStatusBar } from "../../lib/appearance";
+import { goBack } from "../../lib/back";
 import { closePreview, pageHtml, usePlayer } from "../../panels/preview/PreviewDialog";
 import { doc } from "../../state/doc";
 import { goToPage } from "../../state/page";
@@ -80,7 +81,7 @@ export function PhonePreview() {
               <ArrowLeft />
             </Button>
           )}
-          <Button variant="ghost" className={ICON} aria-label="Close preview" data-autofocus onClick={closePreview}>
+          <Button variant="ghost" className={ICON} aria-label="Close preview" data-autofocus onClick={goBack}>
             <X />
           </Button>
           {wide && (

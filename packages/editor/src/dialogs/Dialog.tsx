@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { Dialog as Base } from "@base-ui/react/dialog";
 import { X } from "@/ui/icons";
 import { onBack } from "@/lib/back";
-import { BACKDROP, slideAway, surface } from "@/lib/leaving";
+import { BACKDROP, slideAway, surface, UNDER } from "@/lib/leaving";
 import { isPhone, usePhoneLayout } from "@/lib/phone";
 import { pullDown } from "@/lib/pull";
 import { cn } from "@/lib/utils";
@@ -42,6 +42,10 @@ function returnTarget() {
  */
 const FROM_BOTTOM =
   "phone-tall:top-auto phone-tall:bottom-0 phone-tall:left-0 phone-tall:w-full phone-tall:max-h-[calc(100dvh-var(--safe-top)-1rem)] phone-tall:translate-none phone-tall:rounded-t-2xl phone-tall:rounded-b-none phone-tall:pb-(--safe-bottom) phone-tall:duration-250 phone-tall:ease-[cubic-bezier(0.22,1,0.36,1)] phone-tall:data-open:zoom-in-100 phone-tall:data-open:slide-in-from-bottom";
+
+/** On a phone the whole screen is another place: it comes in from the right, and goes back there. */
+const FROM_RIGHT =
+  "phone:duration-300 phone:ease-[cubic-bezier(0.22,1,0.36,1)] phone:data-open:fade-in-100 phone:data-open:zoom-in-100 phone:data-open:slide-in-from-right";
 
 const POPUP = {
   default: "top-1/2 left-1/2 w-[min(480px,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] -translate-1/2 rounded-xl shadow-overlay",
@@ -111,6 +115,7 @@ export function Dialog({
     };
   }, []);
   const [me] = useState(() => ({}));
+  const full = variant === "fullscreen" || variant === "pages";
   // Where focus goes back to: read during the first render, before focus moves into the dialog.
   const [previous] = useState(returnTarget);
   const isTop = () => stack[stack.length - 1] === me;
@@ -133,9 +138,10 @@ export function Dialog({
       }
     };
     window.addEventListener("keydown", onKey, true);
-    // The Android app's Back.
-    const leaving = surface(() => [box.current, backdrop.current], { ways: [undefined, BACKDROP] });
-    const offBack = onBack(() => ({ go: () => close.current(), leaving }));
+    // The Android app's Back. Under a full screen, the page comes back from the side.
+    const page = full ? document.getElementById("root") : null;
+    const leaving = surface(() => [box.current, backdrop.current, isPhone() ? page : null], { ways: [undefined, BACKDROP, UNDER] });
+    const offBack = onBack(() => ({ go: () => close.current(), leaving, slides: full && isPhone() }));
     return () => {
       offBack();
       stack.splice(stack.indexOf(me), 1);
@@ -146,7 +152,9 @@ export function Dialog({
   }, []);
 
   // At the bottom edge of a phone: a finger pulls it down, and it slides away however it's closed.
-  const low = usePhoneLayout() === "portrait" && (variant === "default" || variant === "wide");
+  const layout = usePhoneLayout();
+  const phone = layout !== null;
+  const low = layout === "portrait" && (variant === "default" || variant === "wide");
   useLayoutEffect(() => {
     if (!low || !shown) return;
     const behind = backdrop.current;
@@ -194,6 +202,7 @@ export function Dialog({
           className={cn(
             "fixed inset-0 z-80 bg-black/35 dark:bg-black/55",
             "duration-100 data-open:animate-in data-open:fade-in-0 motion-reduce:animate-none",
+            full && "phone:duration-300",
           )}
         />
         <Base.Popup
@@ -210,8 +219,9 @@ export function Dialog({
           className={cn(
             // .dialog / .is-wide: hooks for tests, no styles.
             "dialog group/dialog fixed z-80 flex flex-col overflow-hidden bg-background text-xs text-foreground outline-none",
-            variant !== "fullscreen" &&
+            (variant !== "fullscreen" || phone) &&
               "duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.98] motion-reduce:animate-none",
+            full && FROM_RIGHT,
             variant === "wide" && "is-wide",
             POPUP[variant],
             (variant === "default" || variant === "wide") && FROM_BOTTOM,
