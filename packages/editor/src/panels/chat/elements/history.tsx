@@ -3,7 +3,7 @@
  * by its first message with when it was last used; open one to carry on, or
  * delete it. "New chat" keeps the previous conversation here.
  */
-import { useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import { History, Trash2 } from "@/ui/icons";
 import { relativeDate } from "@/lib/dates";
 import { usePhone } from "@/lib/phone";
@@ -16,13 +16,20 @@ import { useChat } from "../store";
 const rowFocus =
   "outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
-/** `onOpen`: after switching to a past chat (the message box starts empty). */
-export function ChatHistory({ onOpen }: { onOpen?: () => void }) {
+/** `input`: the message box, where the focus goes once a chat is open. */
+export function ChatHistory({ input }: { input: RefObject<HTMLElement | null> }) {
   const history = useChat((s) => s.history);
   const [open, setOpen] = useState(false);
   const phone = usePhone();
+  const picked = useRef(false);
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) picked.current = false;
+        setOpen(next);
+      }}
+    >
       <PopoverTrigger
         className={cn(buttonVariants({ variant: "ghost", size: "icon-sm" }), "chat-history-btn")}
         aria-label="Chat history"
@@ -30,7 +37,12 @@ export function ChatHistory({ onOpen }: { onOpen?: () => void }) {
       >
         <History className="size-3.5" aria-hidden />
       </PopoverTrigger>
-      <PopoverContent align="end" sideOffset={6} className="chat-history w-72 gap-1.5 p-1.5">
+      <PopoverContent
+        align="end"
+        sideOffset={6}
+        className="chat-history w-72 gap-1.5 p-1.5"
+        finalFocus={() => (picked.current && !phone ? input.current : true)}
+      >
         {phone ? (
           <BottomHead>
             <PopoverTitle className="text-sm font-semibold">Past chats</PopoverTitle>
@@ -57,8 +69,8 @@ export function ChatHistory({ onOpen }: { onOpen?: () => void }) {
                   )}
                   aria-current={c.current || undefined}
                   onClick={() => {
+                    picked.current = true;
                     useChat.getState().open(c.id);
-                    onOpen?.();
                     setOpen(false);
                   }}
                 >

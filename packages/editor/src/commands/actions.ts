@@ -39,6 +39,7 @@ import {
   SendToBack,
   Settings,
   Sparkle,
+  SquarePen,
   Square,
   Trash2,
   Type,
@@ -182,6 +183,7 @@ import { toggleGuides } from "../canvas/guides";
 import { align, distribute, planAlign, planDistribute } from "../canvas/align";
 import { doc, undoManager } from "../state/doc";
 import { canTryVariations, tryVariations } from "../canvas/Variations";
+import { useChat } from "../panels/chat/store";
 import { revealExport } from "../panels/properties/export";
 import { currentFrames } from "../state/page";
 import { openPreview } from "../panels/preview/PreviewDialog";
@@ -1059,6 +1061,19 @@ export const ACTIONS: Action[] = [
     edit: true,
     when: () => st().features.chat,
     aliases: "assistant claude ask",
+  },
+  {
+    id: "ai.newChat",
+    label: "New chat",
+    group: "View",
+    icon: SquarePen,
+    run: () => {
+      useChat.getState().reset();
+      focusChat();
+    },
+    edit: true,
+    when: () => st().features.chat && useChat.getState().items.length > 0,
+    aliases: "ai clear conversation start over fresh reset",
   },
   {
     id: "ai.variations",

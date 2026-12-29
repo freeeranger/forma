@@ -19,6 +19,7 @@ import {
 import { api, ApiError, apiUrl } from "../../lib/api";
 import { agentUndo } from "../../state/doc";
 import { canEdit, useEditor } from "../../state/store";
+import { switchDraft } from "./draft";
 import type { Attachment } from "./images";
 import { nextModel, useAiSettings } from "./settings";
 
@@ -166,6 +167,8 @@ async function readStream(res: Response, abort: () => void, onMessage: (m: ChatM
 }
 
 let link: AbortController | null = null;
+/** The queues of conversations that aren't on screen: a message waits for the one it was written in. */
+const queues = new Map<string, Pick<ChatState, "queue" | "queuePaused">>();
 /** Messages this editor steered replies with: ones the model didn't read come back to its queue (and no other device's). */
 const steers = new Set<string>();
 
@@ -261,10 +264,17 @@ export const useChat = create<ChatState>((set, get) => {
     return chats;
   };
 
-  /** Show another conversation (its reply, if one runs there, streams in). */
+  /** Show another conversation (its reply, if one runs there, streams in), with what's written and waiting in it. */
   const go = (id: string) => {
+    const { chatId, queue, queuePaused } = get();
     saveCurrent(id);
-    set((s) => ({ chatId: id, history: s.history.map((c) => ({ ...c, current: c.id === id })) }));
+    switchDraft(chatId, id);
+    queues.set(chatId, { queue, queuePaused });
+    set((s) => ({
+      chatId: id,
+      history: s.history.map((c) => ({ ...c, current: c.id === id })),
+      ...(queues.get(id) ?? { queue: [], queuePaused: false }),
+    }));
   };
 
   const run = async (

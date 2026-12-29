@@ -499,7 +499,7 @@ const WORKED = "forma-chat-ready";
 
 export function ChatPanel() {
   const phone = usePhone();
-  const { items, busy, loading, send, steer, enqueue, unqueue, stop, reset, retry, regenerate, canResend } = useChat();
+  const { items, chatId, busy, loading, send, steer, enqueue, unqueue, stop, reset, retry, regenerate, canResend } = useChat();
   const { settings, error: settingsError } = useAiSettings();
   const team = useEditor(onTeamServer);
   const hasSelection = useEditor((s) => s.selection.length > 0);
@@ -515,11 +515,12 @@ export function ChatPanel() {
   // Images for the next message: checked and downscaled as they come in (paste, drop, the button).
   const [attachError, setAttachError] = useState("");
   const [dragging, setDragging] = useState(false);
-  // A new or different conversation starts with an empty message box: no leftover text or images.
   const clearComposer = () => {
     useDraft.setState({ text: "", images: [] });
     setAttachError("");
   };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what was wrong with an image goes with its conversation
+  useEffect(() => setAttachError(""), [chatId]);
   const attach = async (files: File[]) => {
     const { files: ok, errors } = pickImages(files, MAX_IMAGES - attachments.length);
     setAttachError(errors.join(" "));
@@ -625,12 +626,12 @@ export function ChatPanel() {
   const queuePaused = useChat((s) => s.queuePaused);
   // biome-ignore lint/correctness/useExhaustiveDependencies: sends the next queued message when the chat is free
   useEffect(() => {
-    if (!composer || busy || queuePaused || !queue.length) return;
+    if (!composer || busy || loading || queuePaused || !queue.length) return;
     const next = unqueue(queue[0].id);
     if (!next) return;
     conversation.current?.toBottom();
     void send(next.text, next.images);
-  }, [composer, busy, queue, queuePaused]);
+  }, [composer, busy, loading, queue, queuePaused]);
   /** A queued message now: steer it into the reply under way, or send it. */
   const sendQueued = (q: Queued) => {
     if (!unqueue(q.id)) return;
@@ -797,7 +798,7 @@ export function ChatPanel() {
               <FollowToggle className="size-6 [&_svg]:size-3.5" />
             </>
           )}
-          <ChatHistory onOpen={clearComposer} />
+          <ChatHistory input={input} />
           {!bare && (
             <Button
               variant="ghost"
@@ -807,7 +808,8 @@ export function ChatPanel() {
               disabled={!items.length && !busy}
               onClick={() => {
                 reset();
-                clearComposer();
+                // On a phone the keyboard would cover the design it's about.
+                if (!phone) input.current?.focus();
               }}
             >
               <SquarePen className="size-3.5" />
