@@ -1,14 +1,15 @@
 /**
- * Where the chat's models come from: the lists in the model menu and in Settings are
- * the ones Claude Code (the fake one), Anthropic, OpenAI and OpenRouter (stand-ins) give.
+ * Where the chat's models come from, and keeping Claude Code up to date: the lists in the model menu and in Settings are
+ * the ones Claude Code (the fake one), Anthropic, OpenAI and OpenRouter (stand-ins) give, and Settings says when a
+ * newer Claude Code is out and updates it, once the reply that's running is done.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { check, eventually, openEditor, test } from "./support/fixtures";
-import { startServer, type DesignServer } from "./support/server";
+import { scratchDir, startServer, type DesignServer } from "./support/server";
 
 /** A server for a test, and its address. */
 async function listen(handler: (req: IncomingMessage, res: ServerResponse) => void) {
@@ -41,8 +42,12 @@ const openSettings = async (page: Page) => {
   return page.locator(".dialog");
 };
 
-test("Claude Code: its models", async ({ page, out }) => {
-  const server = await startServer({ fromSource: true });
+test("Claude Code: its models, and updating it", async ({ page, out }) => {
+  const releases = await listen((req, res) => void res.writeHead(req.url === "/latest" ? 200 : 404).end("9.9.10\n"));
+  const state = join(scratchDir(), "claude.json");
+  const claude = (o: object) => writeFileSync(state, JSON.stringify({ version: "9.9.9", newest: "9.9.10", ...o }));
+  claude({ fail: "The disk is full." });
+  const server = await startServer({ fromSource: true, env: { FAKE_CLAUDE_STATE: state, FORMA_CLAUDE_RELEASES: releases.url } });
   try {
     await page.request.put(`${server.url}/api/settings`, { data: { ai: { provider: "claude-code" } } });
     await openEditor(page, server.url);
@@ -80,6 +85,7 @@ test("Claude Code: its models", async ({ page, out }) => {
     });
 
     const dialog = await openSettings(page);
+    const says = (text: string, what: string) => eventually(() => dialog.getByText(text, { exact: true }).isVisible(), what, 15_000);
 
     await test.step("Settings picks from the same list, or any id", async () => {
       await dialog.locator("#settings-model").click();
@@ -95,8 +101,49 @@ test("Claude Code: its models", async ({ page, out }) => {
       await page.getByRole("menuitemcheckbox", { name: "Opus 9.1", exact: true }).click();
       await eventually(() => savedIn(server).models["claude-code"] === "opus", "back to the newest Opus");
     });
+
+    await test.step("an update that fails says why", async () => {
+      await says("Claude plan · v9.9.9", "the status has the installed version");
+      await says("Version 9.9.10 is out", "…and a newer one is out");
+      await dialog.screenshot({ path: join(out, "models-update.png") });
+      await dialog.getByRole("button", { name: "Update" }).click();
+      await eventually(
+        () => dialog.getByText("Claude Code couldn't update: The disk is full.").isVisible(),
+        "what Claude Code said is shown",
+        15_000,
+      );
+      await says("Claude plan · v9.9.9", "the installed one stays");
+      await dialog.screenshot({ path: join(out, "models-update-failed.png") });
+    });
+
+    await test.step("an update waits for the reply that's running", async () => {
+      claude({ slow: 2500 });
+      const chat = page.locator(".chat-panel");
+      const settings = dialog.getByRole("button", { name: "Close" });
+      await settings.click();
+      await chat.getByLabel("Message").fill("STEER");
+      await chat.getByLabel("Message").press("Enter");
+      await chat.getByRole("button", { name: "Stop" }).waitFor();
+      await openSettings(page);
+      await dialog.getByRole("button", { name: "Try again" }).click();
+      await eventually(() => dialog.getByRole("button", { name: "Waiting…" }).isDisabled(), "it waits, and says so");
+      await dialog.screenshot({ path: join(out, "models-update-waiting.png") });
+      await settings.click();
+      await chat.getByRole("button", { name: "Stop" }).click();
+      await openSettings(page);
+      await says("Updating…", "then it updates");
+      await dialog.screenshot({ path: join(out, "models-updating.png") });
+      await says("Claude plan · v9.9.10", "the new version is there");
+      check((await dialog.getByRole("button", { name: "Update" }).count()) === 0, "…with nothing left to update");
+      await settings.click();
+      await shows("Opus 9.5"); // the newest Opus moved on by itself
+      await button.click();
+      check(!(await menu(page)).some((m) => m.includes("Needs an update")), "every model works now");
+      await page.keyboard.press("Escape");
+    });
   } finally {
     await server.stop();
+    releases.close();
   }
 });
 

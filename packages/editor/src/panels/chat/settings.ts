@@ -3,7 +3,7 @@
  * chat panel and the Settings dialog so a save in one shows in the other.
  * Keys stay on the server; the editor only learns which providers have one.
  */
-import type { ModelList, ModelOption } from "@forma/core";
+import type { ClaudeUpdate, ModelList, ModelOption } from "@forma/core";
 import { create } from "zustand";
 import { api } from "../../lib/api";
 
@@ -161,6 +161,11 @@ type AiSettingsState = {
   models: Partial<Record<Provider, ModelList>>;
   /** Get a provider's models. The server answers with its last list; `url`: a local server that isn't saved yet. */
   loadModels: (p: Provider, opts?: { fresh?: boolean; url?: string }) => Promise<void>;
+  /** Whether a newer Claude Code is out, and an update under way; null until checked. */
+  claudeUpdate: ClaudeUpdate | null;
+  checkClaudeUpdate: (fresh?: boolean) => Promise<void>;
+  /** Update it on the server's machine. The state follows it to the end. */
+  updateClaudeCode: () => Promise<void>;
   /** Set when loading failed; the chat then works as before and shows server errors. */
   error: string | null;
   load: () => Promise<void>;
@@ -169,10 +174,26 @@ type AiSettingsState = {
   set: (settings: Settings) => void;
 };
 
+/** Follow an update to its end; then it's another Claude Code, with other models. */
+let following = false;
+async function followUpdate() {
+  if (following) return;
+  following = true;
+  const { checkClaudeUpdate, checkClaudeCode, loadModels } = useAiSettings.getState();
+  while (useAiSettings.getState().claudeUpdate?.state) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await checkClaudeUpdate();
+  }
+  following = false;
+  await checkClaudeCode(true);
+  await loadModels("claude-code");
+}
+
 export const useAiSettings = create<AiSettingsState>((set, get) => ({
   settings: null,
   claudeCode: null,
   models: {},
+  claudeUpdate: null,
   error: null,
   async load() {
     try {
@@ -199,6 +220,23 @@ export const useAiSettings = create<AiSettingsState>((set, get) => ({
       set({ models: { ...get().models, [p]: list } });
     } catch {
       // The last list stays.
+    }
+  },
+  async checkClaudeUpdate(fresh = false) {
+    try {
+      const claudeUpdate = await api<ClaudeUpdate>(`/api/claude-code/update${fresh ? "?fresh=1" : ""}`, { global: true });
+      set({ claudeUpdate });
+      if (claudeUpdate.state) void followUpdate();
+    } catch {
+      // The connection dropped: an update goes on without it.
+    }
+  },
+  async updateClaudeCode() {
+    try {
+      set({ claudeUpdate: await api<ClaudeUpdate>("/api/claude-code/update", { method: "POST", global: true }) });
+      void followUpdate();
+    } catch (e) {
+      set({ claudeUpdate: { ...get().claudeUpdate, error: (e as Error).message } });
     }
   },
   async save(patch) {

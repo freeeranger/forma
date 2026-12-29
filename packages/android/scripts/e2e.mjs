@@ -58,6 +58,8 @@ const options = {
     ...process.env,
     FORMA_CONFIG_DIR: join(folder, "config"),
     FORMA_CLAUDE_BIN: join(root, "e2e/fixtures/fake-claude.mjs"),
+    // Nothing answers there: whether a newer Claude Code is out isn't asked.
+    FORMA_CLAUDE_RELEASES: "http://127.0.0.1:9",
   },
 };
 let server;

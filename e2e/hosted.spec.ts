@@ -130,8 +130,9 @@ test("hosted mode: accounts, sharing, presence, OAuth MCP, dashboard", async ({ 
       });
       check(login.status === 401, "a wrong password is refused");
       check((await fetch(`${base}/api/files`)).status === 401, "the API needs a session");
+      const update = await a.request.post(`${base}/api/claude-code/update`, { headers: { origin: base } });
       const models = await a.request.get(`${base}/api/models?provider=claude-code`);
-      check(!(await models.text()).includes("Opus"), "the server's Claude Code is nobody's here");
+      check(update.status() === 404 && !(await models.text()).includes("Opus"), "the server's Claude Code is nobody's here");
       const cross = await a.request.post(`${base}/api/files`, { data: { name: "x" }, headers: { origin: "https://evil.example" } });
       check(cross.status() === 403, "cross-site writes are refused");
       return { fileId, fileDir };

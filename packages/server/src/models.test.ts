@@ -1,4 +1,4 @@
-/** The providers' lists of models (chat/models.ts, chat/claudeModels.ts). */
+/** The providers' lists of models (chat/models.ts, chat/claudeModels.ts) and updating Claude Code (chat/claudeUpdate.ts). */
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -11,7 +11,7 @@ const dir = mkdtempSync(join(tmpdir(), "forma-models-"));
 const state = join(dir, "claude.json");
 const setState = (s: object) => writeFileSync(state, JSON.stringify(s));
 
-/** Stands in for the providers. */
+/** Stands in for the providers, and for where Claude Code's versions are. */
 let answer: (req: IncomingMessage, res: ServerResponse) => void = (_req, res) => void res.writeHead(500).end();
 const asked: string[] = [];
 const web = createServer((req, res) => {
@@ -28,6 +28,7 @@ process.env.FORMA_CONFIG_DIR = join(dir, "config");
 process.env.CLAUDE_CONFIG_DIR = join(dir, "claude");
 process.env.FORMA_CLAUDE_BIN = join(import.meta.dirname, "../../../e2e/fixtures/fake-claude.mjs");
 process.env.FAKE_CLAUDE_STATE = state;
+process.env.FORMA_CLAUDE_RELEASES = `${base}/claude`;
 process.env.FORMA_OPENAI_URL = `${base}/openai`;
 process.env.FORMA_OPENROUTER_URL = `${base}/openrouter`;
 process.env.ANTHROPIC_BASE_URL = `${base}/anthropic`;
@@ -35,6 +36,10 @@ const { SettingsStore } = await import("./settings");
 const { anthropicModels, ModelLists, openaiModels } = await import("./chat/models");
 const { claudeModels } = await import("./chat/claudeModels");
 const { modelParams } = await import("./chat/anthropic");
+const { claudeUpdate, newer, reason, startClaudeUpdate, updateCommand } = await import("./chat/claudeUpdate");
+const { claudeCodeStatus, claudeCodeTurn } = await import("./chat/claudeCode");
+const { Steering } = await import("./chat/shared");
+type Turn = Parameters<typeof claudeCodeTurn>[0];
 
 let n = 0;
 const settings = () => new SettingsStore(join(dir, `person-${++n}`, "settings.json"));
@@ -171,4 +176,99 @@ test("OpenRouter's models with tools, and the ones of a server on this machine",
   assert.deepEqual(ids(await lists.get("local", { localUrl: `${base}/v1` })), ["qwen3:32b"]);
   const nothing = await lists.get("local", { localUrl: "http://127.0.0.1:9/v1" });
   assert.deepEqual(nothing, { models: [], error: "Nothing answers at http://127.0.0.1:9/v1." });
+});
+
+test("how each kind of Claude Code is updated", () => {
+  const of = (path: string, has: string[] = [], writable = true) =>
+    updateCommand(
+      path,
+      (p) => has.includes(p),
+      () => writable,
+    );
+  assert.equal(of("/home/me/.local/share/claude/versions/2.1.0"), undefined);
+  assert.equal(of("/opt/homebrew/Caskroom/claude-code/2.1.0/claude"), "brew upgrade claude-code");
+  assert.equal(of("/opt/homebrew/Caskroom/claude-code@latest/2.1.0/claude"), "brew upgrade claude-code@latest");
+  assert.equal(
+    of("C:\\Users\\me\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Anthropic.ClaudeCode_x\\claude.exe"),
+    "winget upgrade Anthropic.ClaudeCode",
+  );
+  assert.equal(of("/home/me/.npm/lib/node_modules/@anthropic-ai/claude-code/cli.js"), undefined);
+  assert.equal(
+    of("/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js", [], false),
+    "sudo npm install -g @anthropic-ai/claude-code@latest",
+  );
+  assert.equal(of("/usr/bin/claude", ["/usr/bin/apt"]), "sudo apt update && sudo apt upgrade claude-code");
+  assert.equal(of("/usr/bin/claude", ["/usr/bin/dnf"]), "sudo dnf upgrade claude-code");
+  assert.equal(of("/usr/local/bin/claude", ["/usr/bin/apt"]), undefined);
+  assert.deepEqual(
+    [newer("2.1.358", "2.1.346"), newer("2.1.9", "2.1.10"), newer("3.0.0", "2.9.9"), newer("2.1.0", "2.1.0")],
+    [true, false, true, false],
+  );
+});
+
+test("an update waits for replies, new ones wait for it, and the models are the new version's", async () => {
+  setState({ newest: "9.9.10", slow: 400 });
+  answer = (_req, res) => void res.end("9.9.10\n");
+  await claudeCodeStatus(true);
+  assert.deepEqual(await claudeUpdate(true), { version: "9.9.9", latest: "9.9.10" });
+
+  const said: string[] = [];
+  const turn = (userText: string, steering = new Steering()) => ({
+    steering,
+    done: claudeCodeTurn({
+      model: "",
+      access: "design",
+      designDir: join(dir, "a.forma"),
+      system: "",
+      userText,
+      mcpUrl: "http://127.0.0.1:9/mcp",
+      ctx: {} as Turn["ctx"],
+      emit: (e) => "text" in e && said.push(e.text),
+      signal: new AbortController().signal,
+      steering,
+    }),
+  });
+  // It answers once it's told something.
+  const first = turn("STEER");
+  await startClaudeUpdate();
+  assert.equal((await claudeUpdate()).state, "waiting");
+  assert.equal((await claudeCodeStatus(true)).version, "9.9.9");
+  first.steering.add({ id: "s1", text: "go on" });
+  await first.done;
+  while ((await claudeUpdate()).state !== "updating") await new Promise((r) => setTimeout(r, 10));
+  await turn("SHOW-ARGS").done;
+  assert.deepEqual(said, ["Claude Code is updating. The reply starts when it's done."]);
+  while ((await claudeUpdate()).state) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(await claudeUpdate(), { version: "9.9.10" });
+  const { models } = await new ModelLists(settings()).get("claude-code");
+  assert.equal(models[1].name, "Opus 9.5");
+});
+
+test("an update that doesn't work says why", async () => {
+  setState({ version: "9.9.10", newest: "9.9.11", fail: "EACCES: permission denied" });
+  answer = (_req, res) => void res.end("9.9.11");
+  const settle = async () => {
+    await startClaudeUpdate();
+    while ((await claudeUpdate()).state) await new Promise((r) => setTimeout(r, 10));
+    return claudeUpdate();
+  };
+  assert.equal((await claudeUpdate(true)).latest, "9.9.11");
+  assert.deepEqual(await settle(), {
+    version: "9.9.10",
+    latest: "9.9.11",
+    error: "Claude Code couldn't update: EACCES: permission denied",
+  });
+  // It says it's up to date (its own settings hold it back): not offered again.
+  setState({ version: "9.9.10" });
+  assert.deepEqual(await settle(), { version: "9.9.10", error: "Claude Code found nothing newer to install." });
+});
+
+test("the reason is in Claude Code's own words", () => {
+  const tried = "Current version: 9.9.9\nChecking for updates...";
+  const says = (stderr: string) => reason({ stdout: tried, stderr });
+  assert.equal(says("Error: Failed to install native update\nError: No space left\nTry running claude doctor"), "No space left");
+  assert.equal(says("Error: Insufficient permissions\nTry updating with:\n  sudo npm i"), "Insufficient permissions");
+  assert.equal(says(""), "Checking for updates...");
+  assert.equal(reason({ message: "spawn ENOENT" }), "spawn ENOENT");
+  assert.equal(reason({ killed: true, stdout: tried }), "It took too long.");
 });

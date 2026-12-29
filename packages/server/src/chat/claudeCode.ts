@@ -38,6 +38,21 @@ const PREFIX = "mcp__forma__";
 
 const turns = new Map<string, ToolContext>();
 
+/** Called when the last turn under way ends. */
+const idle = new Set<() => void>();
+/** While Claude Code updates itself: new turns wait for it (an npm install is replaced where it is). */
+let updating: Promise<void> | null = null;
+
+/** Run `update` once no reply is running; replies asked for meanwhile wait until it's done. */
+export async function betweenTurns(start: () => void, update: () => Promise<void>): Promise<void> {
+  while (turns.size) await new Promise<void>((resolve) => idle.add(resolve));
+  start();
+  updating = update().finally(() => {
+    updating = null;
+  });
+  await updating;
+}
+
 /** The chat turn an MCP request belongs to (a Claude Code turn started by the chat), if any. */
 export function chatTurnContext(req: IncomingMessage): ToolContext | undefined {
   const token = req.headers[TURN_HEADER];
@@ -66,12 +81,14 @@ export type ClaudeCodeStatus = {
   authMethod?: string;
 };
 
-function run(args: string[], timeout = 15_000): Promise<string> {
+/** Run it to its end, without anything to read. A failure has what it said (`stdout`, `stderr`). */
+export function runClaude(args: string[], timeout = 15_000): Promise<string> {
   return new Promise((resolve, reject) => {
     const cmd = claudeCommand();
-    execFile(cmd.file, [...cmd.args, ...args], { timeout, env: childEnv(), maxBuffer: 1 << 20 }, (err, stdout) =>
-      err ? reject(err) : resolve(stdout),
+    const child = execFile(cmd.file, [...cmd.args, ...args], { timeout, env: childEnv(), maxBuffer: 1 << 20 }, (err, stdout, stderr) =>
+      err ? reject(Object.assign(err, { stdout, stderr })) : resolve(stdout),
     );
+    child.stdin?.end();
   });
 }
 
@@ -79,14 +96,15 @@ let cached: { at: number; status: ClaudeCodeStatus } | null = null;
 
 /** Is Claude Code installed and signed in? Cached briefly; `fresh` re-checks (after the person signs in). */
 export async function claudeCodeStatus(fresh = false): Promise<ClaudeCodeStatus> {
-  if (!fresh && cached && Date.now() - cached.at < 30_000) return cached.status;
+  // While it's being replaced it may not run: that doesn't mean it's gone.
+  if (cached && (updating || (!fresh && Date.now() - cached.at < 30_000))) return cached.status;
   let status: ClaudeCodeStatus;
   try {
-    const version = (await run(["--version"])).trim().split(/\s/)[0];
+    const version = (await runClaude(["--version"])).trim().split(/\s/)[0];
     status = { installed: true, version };
     try {
       // Only the status flags are kept (never the account details it also prints).
-      const auth = JSON.parse(await run(["auth", "status", "--json"])) as { loggedIn?: boolean; authMethod?: string };
+      const auth = JSON.parse(await runClaude(["auth", "status", "--json"])) as { loggedIn?: boolean; authMethod?: string };
       status.loggedIn = auth.loggedIn === true;
       status.authMethod = typeof auth.authMethod === "string" ? auth.authMethod : undefined;
     } catch (e) {
@@ -222,6 +240,10 @@ const looksSignedOut = (s: string) => /log ?in|sign ?in|not authenticated|invali
 
 /** Run one turn. Resolves with Claude Code's session id and why it stopped. */
 export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: string; stop: string }> {
+  if (updating) t.emit({ type: "notice", text: "Claude Code is updating. The reply starts when it's done." });
+  while (updating && !t.signal.aborted)
+    await Promise.race([updating.catch(() => {}), new Promise((resolve) => t.signal.addEventListener("abort", resolve, { once: true }))]);
+  if (t.signal.aborted) return { sessionId: t.sessionId ?? "", stop: "stopped" };
   const token = randomUUID();
   const full = t.access !== "design";
   // This turn's questions, answered "no" if the turn ends first.
@@ -446,6 +468,10 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
     });
   } finally {
     turns.delete(token);
+    if (!turns.size) {
+      for (const wake of idle) wake();
+      idle.clear();
+    }
     for (const id of asked) questions.get(id)?.(false);
   }
 }

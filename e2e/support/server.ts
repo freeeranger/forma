@@ -20,12 +20,13 @@ export const FAKE_CLAUDE = join(ROOT, "e2e/fixtures/fake-claude.mjs");
 /** Nothing answers there. */
 const NOWHERE = "http://127.0.0.1:9";
 /**
- * What every server in a test gets: the fake Claude Code, with settings of its own, and no way out to the
- * providers' lists of models (a test that's about those gives its own addresses).
+ * What every server in a test gets: the fake Claude Code, with settings of its own, and no way out to where it's
+ * released or to the providers' lists of models (a test that's about those gives its own addresses).
  */
 export const TEST_ENV = {
   FORMA_CLAUDE_BIN: FAKE_CLAUDE,
   CLAUDE_CONFIG_DIR: join(tmpdir(), "forma-e2e-no-claude-settings"),
+  FORMA_CLAUDE_RELEASES: NOWHERE,
   ANTHROPIC_BASE_URL: NOWHERE,
   FORMA_OPENAI_URL: NOWHERE,
   FORMA_OPENROUTER_URL: NOWHERE,

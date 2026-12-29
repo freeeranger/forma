@@ -16,10 +16,11 @@
  * working folder). "RUN-COMMAND" runs a Bash command, asking first through --permission-prompt-tool
  * (the design server's permission tool) like the real one, and says whether it was allowed.
  * Asked for its models (a control request instead of a message) it has a few made-up ones, one of them too new for it.
- *   FAKE_CLAUDE_STATE=<file>   JSON { version }: a newer version has a newer model
+ *   FAKE_CLAUDE_STATE=<file>   JSON { version, newest, slow, fail }: `update` installs `newest` (after `slow` ms, or
+ *                              fails with `fail`), and the newer version has the newer model
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -34,6 +35,19 @@ const state = { version: "9.9.9", ...(stateFile && existsSync(stateFile) ? JSON.
 
 if (args[0] === "--version") {
   console.log(`${state.version} (Claude Code)`);
+  process.exit(0);
+}
+if (args[0] === "update") {
+  console.log(`Current version: ${state.version}\nChecking for updates...`);
+  await new Promise((resolve) => setTimeout(resolve, state.slow ?? 0));
+  if (state.fail) {
+    console.error(`Error: Failed to install native update\n${state.fail}`);
+    process.exit(1);
+  }
+  if (state.newest && state.newest !== state.version) {
+    writeFileSync(stateFile, JSON.stringify({ ...state, version: state.newest }));
+    console.log(`Successfully updated from ${state.version} to version ${state.newest}`);
+  } else console.log(`Claude Code is up to date (${state.version})`);
   process.exit(0);
 }
 if (args[0] === "auth" && args[1] === "status") {

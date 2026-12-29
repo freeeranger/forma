@@ -28,6 +28,7 @@ import {
 } from "../panels/chat/settings";
 import { relativeDate } from "../lib/dates";
 import { refreshMe } from "../state/me";
+import type { ClaudeUpdate } from "@forma/core";
 import { ModelPicker } from "../panels/chat/ModelPicker";
 import { SCALES, setScale, setTheme, type Theme, useAppearance } from "../lib/appearance";
 import { CODE_SIZES, DEFAULT_FONTS, setFonts, UI_SIZES, useFonts } from "../lib/fonts";
@@ -43,6 +44,7 @@ import {
   Contrast,
   ExternalLink,
   Import,
+  LoaderCircle,
   Minus,
   Plus,
   RefreshCw,
@@ -782,19 +784,22 @@ function AiPage({ s, save }: { s: Settings; save: Save }) {
   );
 }
 
-/** Whether Claude Code can run here, and what to do if not. */
+/** Whether Claude Code can run here, what to do if not, and its update when a newer one is out. */
 function ClaudeCodeStatus() {
   const claudeCode = useAiSettings((a) => a.claudeCode);
+  const update = useAiSettings((a) => a.claudeUpdate);
   const [checking, setChecking] = useState(false);
   const recheck = async () => {
-    const { checkClaudeCode, loadModels } = useAiSettings.getState();
+    const { checkClaudeCode, checkClaudeUpdate, loadModels } = useAiSettings.getState();
     setChecking(true);
-    await Promise.all([checkClaudeCode(true), loadModels("claude-code", { fresh: true })]);
+    await Promise.all([checkClaudeCode(true), checkClaudeUpdate(true), loadModels("claude-code", { fresh: true })]);
     setChecking(false);
   };
   useEffect(() => {
+    const { claudeCode: known, checkClaudeCode, checkClaudeUpdate } = useAiSettings.getState();
     // The chat panel checks when it opens; Settings may open first.
-    if (!useAiSettings.getState().claudeCode) void useAiSettings.getState().checkClaudeCode();
+    if (!known) void checkClaudeCode();
+    void checkClaudeUpdate();
   }, []);
   const busy = !claudeCode || checking;
   const ready = !busy && claudeCodeReady(claudeCode);
@@ -812,23 +817,66 @@ function ClaudeCodeStatus() {
       <>
         {claudeCode.installed ? "Run" : "Install Claude Code, then run"} <code>claude</code> in a terminal to sign in.
       </>
-    ) : null;
+    ) : (
+      !update?.latest && update?.error
+    );
   return (
-    <Row title="Status" description={note}>
-      <span className="flex min-w-0 flex-1 items-center gap-2 px-0.5 text-sm">
-        <Dot tone={busy ? "busy" : ready ? "ok" : "off"} />
-        <span className="truncate">{state}</span>
-      </span>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="text-muted-foreground"
-        aria-label="Check again"
-        title="Check again"
-        disabled={checking}
-        onClick={() => void recheck()}
+    <>
+      <Row title="Status" description={note}>
+        <span className="flex min-w-0 flex-1 items-center gap-2 px-0.5 text-sm">
+          <Dot tone={busy ? "busy" : ready ? "ok" : "off"} />
+          <span className="truncate">{state}</span>
+        </span>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="text-muted-foreground"
+          aria-label="Check again"
+          title="Check again"
+          disabled={checking || !!update?.state}
+          onClick={() => void recheck()}
+        >
+          <RefreshCw className={cn(checking && "animate-spin motion-reduce:animate-none")} />
+        </Button>
+      </Row>
+      {update?.latest && <ClaudeCodeUpdate update={update} latest={update.latest} />}
+    </>
+  );
+}
+
+/** A newer Claude Code: a button that installs it, or the command that does when it came from a package manager. */
+function ClaudeCodeUpdate({ update, latest }: { update: ClaudeUpdate; latest: string }) {
+  const hosted = useEditor((x) => !!x.hosted);
+  if (update.command)
+    return (
+      <Row
+        below
+        title={`Version ${latest} is out`}
+        description={`Update it in a terminal${hosted ? " on your server" : ""}, then check again.`}
       >
-        <RefreshCw className={cn(checking && "animate-spin motion-reduce:animate-none")} />
+        <CopyField code={update.command} lang="shell" label="the command" />
+      </Row>
+    );
+  const { state, error } = update;
+  return (
+    <Row
+      action
+      title={`Version ${latest} is out`}
+      description={
+        state === "waiting"
+          ? "It starts when the reply that's running is done."
+          : !state && error && <span className="wrap-anywhere text-destructive-text">{error}</span>
+      }
+    >
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={!!state}
+        aria-live="polite"
+        onClick={() => void useAiSettings.getState().updateClaudeCode()}
+      >
+        {state === "updating" && <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden />}
+        {state === "updating" ? "Updating…" : state ? "Waiting…" : error ? "Try again" : "Update"}
       </Button>
     </Row>
   );

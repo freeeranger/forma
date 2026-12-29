@@ -52,6 +52,8 @@ test("personal server: pairing, Claude Code, devices", async ({ browser, out }) 
       check(again.status === 401, "a code works once");
       check(!readFileSync(join(data, "pairing.json"), "utf8").includes(first.replace("-", "")), "codes aren't stored as they are");
       check((await fetch(`${base}/api/files`)).status === 401, "other visitors get nothing");
+      const update = await fetch(`${base}/api/claude-code/update`, { method: "POST", headers: { origin: base } });
+      check(update.status === 401, "…and can't update Claude Code");
       check((await fetch(`${base}/login`, { method: "POST", redirect: "manual" })).status === 404, "there's no password sign-in");
     });
 

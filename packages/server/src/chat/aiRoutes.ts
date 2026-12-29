@@ -2,9 +2,12 @@
  * What the chat's settings show about the AI, beside the settings themselves (so once for a person, not per design):
  *
  *   GET  /models?provider=…[&fresh=1][&url=…]   the models a provider has (ModelList); `url`: a local server to try
+ *   GET  /claude-code/update[?fresh=1]          whether a newer Claude Code is out, and an update under way (ClaudeUpdate)
+ *   POST /claude-code/update                    starts updating it
  */
 import type { Request, RequestHandler, Response, Router } from "express";
 import { PROVIDERS, type Provider, type SettingsStore } from "../settings";
+import { claudeUpdate, startClaudeUpdate } from "./claudeUpdate";
 import { modelLists } from "./models";
 
 export function mountAi(
@@ -28,5 +31,11 @@ export function mountAi(
       models: models.map(({ id, name, about, exact, older, needsUpdate }) => ({ id, name, about, exact, older, needsUpdate })),
       error,
     });
+  });
+  if (!opts.own) return;
+  router.get(`${base}/claude-code/update`, guard, async (req, res) => void res.json(await claudeUpdate(req.query.fresh === "1")));
+  router.post(`${base}/claude-code/update`, guard, async (_req, res) => {
+    await startClaudeUpdate();
+    res.json(await claudeUpdate());
   });
 }

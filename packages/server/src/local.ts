@@ -91,7 +91,7 @@ function reportGap(line: string) {
 /**
  * The AI and import settings: one set for the computer, not per design. The editor asks for them at
  * `/api/settings` on the origin (whichever design it has open), so a host of many designs serves them there too,
- * with what they're about: the providers' models.
+ * with what they're about: the providers' models, and updating Claude Code.
  */
 export function settingsRouter(settings: SettingsStore): Router {
   const router = express.Router();
