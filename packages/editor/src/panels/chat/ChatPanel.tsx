@@ -132,8 +132,10 @@ function AssistantView({
     }
   }
   const tail = parts[parts.length - 1];
-  // Before the first token, and between a finished tool call and the model's next step, nothing else moves.
-  const waiting = live && (!tail || tail.kind === "steer" || (tail.kind === "tool" && tail.status !== "running"));
+  // Before the first token, between a finished tool call and the model's next step, and while it puts together what it
+  // just said it would do, nothing else moves.
+  const quiet = useQuiet(live && tail?.kind === "text" ? `${parts.length} ${tail.text.length}` : null);
+  const waiting = live && (!tail || quiet || tail.kind === "steer" || (tail.kind === "tool" && tail.status !== "running"));
   const text = parts
     .filter((p) => p.kind === "text")
     .map((p) => p.text)
@@ -179,6 +181,17 @@ function AssistantView({
       )}
     </AssistantMessage>
   );
+}
+
+/** Whether something that was coming in (null: nothing is) stopped a moment ago, without being over. */
+function useQuiet(sofar: string | null) {
+  const [seen, setSeen] = useState<string | null>(null);
+  useEffect(() => {
+    if (sofar === null) return;
+    const timer = setTimeout(() => setSeen(sofar), 1500);
+    return () => clearTimeout(timer);
+  }, [sofar]);
+  return sofar !== null && seen === sofar;
 }
 
 /** What went wrong, in plain words, with the next step. */
