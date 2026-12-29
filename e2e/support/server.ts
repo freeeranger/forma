@@ -17,6 +17,19 @@ import { join, resolve } from "node:path";
 export const ROOT = resolve(import.meta.dirname, "../..");
 export const SERVER_PKG = join(ROOT, "packages/server");
 export const FAKE_CLAUDE = join(ROOT, "e2e/fixtures/fake-claude.mjs");
+/** Nothing answers there. */
+const NOWHERE = "http://127.0.0.1:9";
+/**
+ * What every server in a test gets: the fake Claude Code, with settings of its own, and no way out to the
+ * providers' lists of models (a test that's about those gives its own addresses).
+ */
+export const TEST_ENV = {
+  FORMA_CLAUDE_BIN: FAKE_CLAUDE,
+  CLAUDE_CONFIG_DIR: join(tmpdir(), "forma-e2e-no-claude-settings"),
+  ANTHROPIC_BASE_URL: NOWHERE,
+  FORMA_OPENAI_URL: NOWHERE,
+  FORMA_OPENROUTER_URL: NOWHERE,
+};
 const tsx = createRequire(join(SERVER_PKG, "package.json")).resolve("tsx/cli");
 
 /** A free TCP port (the OS picks one; it's released before the server takes it). */
@@ -80,7 +93,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<DesignServe
   const args = opts.args ?? [design];
   let output = "";
   const child: ChildProcess = spawn(process.execPath, [...cli, ...args, "--port", String(port)], {
-    env: { ...process.env, FORMA_CONFIG_DIR: config, FORMA_CLAUDE_BIN: FAKE_CLAUDE, ...opts.env },
+    env: { ...process.env, ...TEST_ENV, FORMA_CONFIG_DIR: config, ...opts.env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   child.stdout?.on("data", (d) => (output += String(d)));

@@ -16,7 +16,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { WebSocket as WsClient } from "ws";
 import { check, eventually, settle, test } from "./support/fixtures";
-import { FAKE_CLAUDE, freePort, scratchDir, SERVER_PKG } from "./support/server";
+import { freePort, scratchDir, SERVER_PKG, TEST_ENV } from "./support/server";
 
 /** A hosted server doesn't answer /api/info (that's per file, behind sign-in): ready once /login answers. */
 async function startHosted(data: string) {
@@ -28,7 +28,7 @@ async function startHosted(data: string) {
   const child = spawn(
     process.execPath,
     [tsx, join(SERVER_PKG, "src/cli.ts"), "serve", "--data", data, "--port", String(port), "--host", "127.0.0.1"],
-    { env: { ...process.env, FORMA_CONFIG_DIR: config, FORMA_CLAUDE_BIN: FAKE_CLAUDE }, stdio: ["ignore", "pipe", "pipe"] },
+    { env: { ...process.env, ...TEST_ENV, FORMA_CONFIG_DIR: config }, stdio: ["ignore", "pipe", "pipe"] },
   );
   let output = "";
   child.stdout.on("data", (d) => (output += String(d)));
@@ -130,6 +130,8 @@ test("hosted mode: accounts, sharing, presence, OAuth MCP, dashboard", async ({ 
       });
       check(login.status === 401, "a wrong password is refused");
       check((await fetch(`${base}/api/files`)).status === 401, "the API needs a session");
+      const models = await a.request.get(`${base}/api/models?provider=claude-code`);
+      check(!(await models.text()).includes("Opus"), "the server's Claude Code is nobody's here");
       const cross = await a.request.post(`${base}/api/files`, { data: { name: "x" }, headers: { origin: "https://evil.example" } });
       check(cross.status() === 403, "cross-site writes are refused");
       return { fileId, fileDir };

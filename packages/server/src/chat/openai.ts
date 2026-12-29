@@ -7,6 +7,10 @@ import type { ToolOutput } from "../tools";
 import type { TurnInput } from "./agent";
 import { ProviderError, steerText, summarize } from "./shared";
 
+/** Where OpenAI and OpenRouter are (tests have their own). */
+export const OPENAI_URL = process.env.FORMA_OPENAI_URL ?? "https://api.openai.com/v1";
+export const OPENROUTER_URL = process.env.FORMA_OPENROUTER_URL ?? "https://openrouter.ai/api/v1";
+
 type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 type Message =
   | { role: "system" | "user"; content: string | ContentPart[] }

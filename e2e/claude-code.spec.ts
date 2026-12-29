@@ -86,7 +86,10 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
       );
       await setup.getByRole("button", { name: "Use Claude Code" }).click();
       await soon(async () => (await chat.getByLabel("Message").count()) === 1, "saving switches to the chat");
-      check(/Claude Code/.test((await chat.locator(".chat-model-name").textContent()) ?? ""), "the header shows Claude Code");
+      await soon(
+        async () => (await chat.locator(".chat-model-name").textContent()) === "Opus 9.1",
+        "the model button shows its default model",
+      );
       const settingsFile = join(a.config, "settings.json");
       await until(() => existsSync(settingsFile));
       check(JSON.parse(readFileSync(settingsFile, "utf8")).ai.keys["claude-code"] === undefined, "no key is stored for Claude Code");

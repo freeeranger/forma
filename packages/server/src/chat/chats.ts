@@ -232,7 +232,7 @@ export class Chats {
   async send(
     owner: string,
     req: SendRequest,
-    turn: Pick<TurnOptions, "settings" | "ctx" | "claudeCodeUrl">,
+    turn: Pick<TurnOptions, "settings" | "lists" | "ctx" | "claudeCodeUrl">,
     listener: Listener,
   ): Promise<() => void> {
     const chats = await this.chats(owner);

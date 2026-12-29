@@ -42,6 +42,7 @@ import {
   useAiSettings,
   type Settings as AiSettings,
 } from "./settings";
+import { modelItems } from "./ModelPicker";
 import { SetupCard } from "./SetupCard";
 import { useChat, type Item, type Queued } from "./store";
 import { MAX_IMAGES, pickImages, prepareImage, type Attachment } from "./images";
@@ -266,34 +267,32 @@ function ErrorView({
 
 /** The model in use, and a quick switch between models of providers that are set up. */
 function ModelMenu({ settings, team }: { settings: AiSettings; team: boolean }) {
+  // The names come with the providers' lists.
+  useAiSettings((s) => s.models);
   const current = settings.ai.provider;
-  const model = modelOf(settings);
   const name = currentLabel(settings);
+  const openSettings = () => useEditor.getState().set({ dialog: "settings", settingsSection: "ai" });
 
   const items = (): MenuEntry[] => [
     ...providersFor(team)
       .filter((p) => isReady(settings, team, p.id))
       .flatMap((p): MenuEntry[] => {
-        const pick = (m: string): MenuEntry => ({
-          label: m ? modelLabel(m) : "Default model",
-          title: m || "Claude Code's default",
-          checked: p.id === current && m === model,
-          run: () =>
-            void useAiSettings
-              .getState()
-              .save({ ai: { provider: p.id, models: { [p.id]: m } } })
-              .catch((e: Error) => useEditor.getState().notify(e.message)),
-        });
-        const more = p.more ?? [];
+        const { save, loadModels } = useAiSettings.getState();
+        // For the next time it opens: the server looks for new ones now and then.
+        void loadModels(p.id);
+        const pick = (m: string) =>
+          void save({ ai: { provider: p.id, models: { [p.id]: m } } }).catch((e: Error) => useEditor.getState().notify(e.message));
         const saved = modelOf(settings, p.id);
-        // Claude Code can also be left on its own default model (""); a custom id stays listed.
-        const top = [
-          ...new Set([...(p.id === "claude-code" ? [""] : []), ...p.models, ...(saved && !more.includes(saved) ? [saved] : [])]),
-        ];
-        return [{ heading: p.short }, ...top.map(pick), ...(more.length ? [{ label: "More models", submenu: more.map(pick) }] : [])];
+        // One of hundreds is picked in Settings; here it's the one in use.
+        if (!p.lists)
+          return [
+            { heading: p.short },
+            { label: modelLabel(saved, p.id), title: saved, checked: p.id === current, run: () => pick(saved) },
+          ];
+        return [{ heading: p.short }, ...modelItems(p.id, saved, pick, { inUse: p.id === current, onUpdate: openSettings })];
       }),
     "separator",
-    { label: "Providers and keys…", icon: Settings, run: () => useEditor.getState().set({ dialog: "settings", settingsSection: "ai" }) },
+    { label: "Providers and keys…", icon: Settings, run: openSettings },
   ];
 
   return (

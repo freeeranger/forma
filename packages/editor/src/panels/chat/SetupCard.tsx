@@ -201,10 +201,12 @@ export function SetupCard({
   const cc = provider === "claude-code";
   const saved = !!settings.ai.keys[provider];
   // OpenRouter and local servers have no default model, so one must be given once.
-  const fallback = modelOf(settings, provider);
+  const needsModel = !info.lists && !modelOf(settings, provider);
+  // The others' lists come with the key (or Claude Code's sign-in): then it's in the chat's menu, with a good default.
+  const picksModel = !info.lists || (cc && claudeCodeReady(claudeCode));
   const canSave =
     !saving &&
-    (cc ? claudeCodeReady(claudeCode) : (local ? !!localUrl.trim() : !!key.trim() || (saved && !fix)) && (!!model.trim() || !!fallback));
+    (cc ? claudeCodeReady(claudeCode) : (local ? !!localUrl.trim() : !!key.trim() || (saved && !fix)) && (!!model.trim() || !needsModel));
 
   const save = async () => {
     setError("");
@@ -326,9 +328,19 @@ export function SetupCard({
           An OpenAI-compatible server such as Ollama or LM Studio.
         </p>
       )}
-      <Field id={`${id}-model`} label="Model">
-        <ModelPicker key={provider} id={`${id}-model`} provider={provider} value={model} onChange={setModel} live />
-      </Field>
+      {picksModel && (
+        <Field id={`${id}-model`} label="Model">
+          <ModelPicker
+            key={provider}
+            id={`${id}-model`}
+            provider={provider}
+            value={model}
+            onChange={setModel}
+            localUrl={local ? localUrl.trim() : undefined}
+            live
+          />
+        </Field>
+      )}
       {error && (
         <p className="m-0 flex gap-1.5 text-xs" role="alert">
           <CircleAlert className="mt-0.5 size-3.5 flex-none text-destructive-text" aria-hidden />

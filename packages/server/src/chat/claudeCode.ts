@@ -102,12 +102,15 @@ export async function claudeCodeStatus(fresh = false): Promise<ClaudeCodeStatus>
 }
 
 /** The child's environment: ours, minus the marker that makes Claude Code think it's nested in another session. */
-function childEnv(): NodeJS.ProcessEnv {
+export function childEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
   return env;
 }
+
+/** Where Claude Code works when it only has the design's tools: a folder of its own, empty. */
+export const designOnlyDir = () => join(configDir(), "claude-code");
 
 // ---------- one turn ----------
 
@@ -239,7 +242,7 @@ export async function claudeCodeTurn(t: ClaudeCodeTurn): Promise<{ sessionId: st
   // Design only: a fixed, empty working folder, so no project files or CLAUDE.md of some random
   // directory leak in. Full access: the folder the design is in, as if Claude Code were started there.
   // Either way Claude Code finds its sessions there again for --resume.
-  const cwd = full ? dirname(t.designDir) : join(configDir(), "claude-code");
+  const cwd = full ? dirname(t.designDir) : designOnlyDir();
   await mkdir(cwd, { recursive: true });
 
   const mcpConfig = { mcpServers: { forma: { type: "http", url: t.mcpUrl, headers: { [TURN_HEADER]: token } } } };

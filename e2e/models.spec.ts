@@ -1,0 +1,202 @@
+/**
+ * Where the chat's models come from: the lists in the model menu and in Settings are
+ * the ones Claude Code (the fake one), Anthropic, OpenAI and OpenRouter (stand-ins) give.
+ */
+import { existsSync, readFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import type { Page } from "@playwright/test";
+import { check, eventually, openEditor, test } from "./support/fixtures";
+import { startServer, type DesignServer } from "./support/server";
+
+/** A server for a test, and its address. */
+async function listen(handler: (req: IncomingMessage, res: ServerResponse) => void) {
+  const server = createServer(handler);
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, close: () => server.close() };
+}
+
+const savedIn = (server: DesignServer) => {
+  const file = join(server.config, "settings.json");
+  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).ai : {};
+};
+/** What an open menu offers, in order. */
+const menu = async (page: Page) => {
+  const items = page.locator('[role^="menuitem"]');
+  await items.first().waitFor();
+  return items.evaluateAll((all) =>
+    all.map((i) =>
+      [...i.childNodes]
+        .map((n) => n.textContent)
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim(),
+    ),
+  );
+};
+const openSettings = async (page: Page) => {
+  await page.locator(".chat-model-btn").click();
+  await page.getByRole("menuitem", { name: /^Providers and keys/ }).click();
+  return page.locator(".dialog");
+};
+
+test("Claude Code: its models", async ({ page, out }) => {
+  const server = await startServer({ fromSource: true });
+  try {
+    await page.request.put(`${server.url}/api/settings`, { data: { ai: { provider: "claude-code" } } });
+    await openEditor(page, server.url);
+    await page.getByRole("button", { name: "AI chat" }).click();
+    const button = page.locator(".chat-model-btn");
+    const shows = (name: string) =>
+      eventually(async () => (await button.textContent())?.trim() === name, `the chat's model button says “${name}”`, 15_000);
+
+    await test.step("the model menu is Claude Code's own list", async () => {
+      await shows("Opus 9.1"); // the default, by its name
+      await button.click();
+      await eventually(
+        async () =>
+          JSON.stringify(await menu(page)) ===
+          JSON.stringify([
+            "Default Opus 9.1",
+            "Opus 9.1",
+            "Sonnet 9.1",
+            "Haiku 9",
+            "Opus 9.5 Needs an update",
+            "More models",
+            "Providers and keys…",
+          ]),
+        "the menu has the newest of each family, one that needs an update, and the older ones apart",
+      );
+      await page.screenshot({ path: join(out, "models-menu.png") });
+      await page.getByRole("menuitemcheckbox", { name: "Sonnet 9.1" }).click();
+      await shows("Sonnet 9.1");
+      check(savedIn(server).models["claude-code"] === "sonnet", "picking one saves its family, so it moves to newer ones by itself");
+      await button.click();
+      await page.getByRole("menuitem", { name: "More models" }).hover();
+      await page.getByRole("menuitemcheckbox", { name: "Opus 9", exact: true }).click();
+      await shows("Opus 9");
+      check(savedIn(server).models["claude-code"] === "claude-opus-9", "an older version is saved as exactly that one");
+    });
+
+    const dialog = await openSettings(page);
+
+    await test.step("Settings picks from the same list, or any id", async () => {
+      await dialog.locator("#settings-model").click();
+      check(
+        (await menu(page)).slice(0, 5).join("|") === "Default Opus 9.1|Opus 9.1|Sonnet 9.1|Haiku 9|Opus 9.5 Needs an update",
+        "the same models",
+      );
+      await page.getByRole("menuitemcheckbox", { name: "Custom…" }).click();
+      await dialog.getByLabel("Model id").fill("claude-opus-8-2");
+      await dialog.getByLabel("Model id").press("Enter");
+      await eventually(() => savedIn(server).models["claude-code"] === "claude-opus-8-2", "a typed id is saved as it is");
+      await dialog.locator("#settings-model").click();
+      await page.getByRole("menuitemcheckbox", { name: "Opus 9.1", exact: true }).click();
+      await eventually(() => savedIn(server).models["claude-code"] === "opus", "back to the newest Opus");
+    });
+  } finally {
+    await server.stop();
+  }
+});
+
+test("the models of Anthropic, OpenAI and OpenRouter", async ({ page, out }) => {
+  const capabilities = { thinking: { types: { adaptive: { supported: true } } }, effort: { high: { supported: true } } };
+  const claude = (id: string, display_name: string, line: string) => ({
+    type: "model",
+    id,
+    display_name,
+    line,
+    lifecycle: "active",
+    max_tokens: 128_000,
+    allowed_fallback_models: null,
+    capabilities,
+  });
+  const lists: Record<string, object[]> = {
+    // One stand-in for all: told apart by what they're asked with.
+    "sk-ant": [
+      claude("claude-sonnet-9-1", "Claude Sonnet 9.1", "sonnet"),
+      claude("claude-opus-9-1", "Claude Opus 9.1", "opus"),
+      claude("claude-opus-9", "Claude Opus 9", "opus"),
+    ],
+    "sk-openai": ["gpt-5.2", "gpt-5", "gpt-5-mini", "gpt-image-2", "text-embedding-3-small"].map((id) => ({ id })),
+    "": [
+      { id: "qwen/qwen9-32b", name: "Qwen: Qwen9 32B", supported_parameters: ["tools"] },
+      { id: "mistral/large-9", name: "Mistral: Large 9", supported_parameters: ["tools"] },
+      { id: "draws/pictures", name: "Draws: Pictures", supported_parameters: [] },
+    ],
+  };
+  const api = await listen((req, res) => {
+    const key = String(req.headers["x-api-key"] ?? req.headers.authorization?.replace("Bearer ", "") ?? "");
+    const data = lists[key];
+    res.writeHead(data ? 200 : 401, { "content-type": "application/json" });
+    res.end(JSON.stringify(data ? { data, has_more: false } : { error: { message: "no" } }));
+  });
+  const env = { ANTHROPIC_BASE_URL: api.url, FORMA_OPENAI_URL: api.url, FORMA_OPENROUTER_URL: api.url };
+  const server = await startServer({ fromSource: true, env });
+  try {
+    await page.request.put(`${server.url}/api/settings`, { data: { ai: { provider: "claude-code" } } });
+    await openEditor(page, server.url);
+    await page.getByRole("button", { name: "AI chat" }).click();
+    const dialog = await openSettings(page);
+    const model = dialog.locator("#settings-model");
+    const provider = async (name: RegExp) => {
+      await dialog.getByLabel("Provider").click();
+      await page.getByRole("menuitemcheckbox", { name }).click();
+    };
+    const key = async (value: string) => {
+      await dialog.locator("#settings-key").fill(value);
+      await dialog.locator("#settings-key").press("Enter");
+    };
+
+    await test.step("a key brings the provider's models", async () => {
+      await provider(/^Anthropic/);
+      await dialog.locator("#settings-key").waitFor();
+      check((await model.count()) === 0, "without a key there's nothing to choose from");
+      await key("sk-wrong");
+      await eventually(() => dialog.getByText("Anthropic doesn't accept this API key.").isVisible(), "a key that doesn't work says so");
+      await dialog.screenshot({ path: join(out, "models-wrong-key.png") });
+      await key("sk-ant");
+      await eventually(async () => (await model.textContent())?.includes("Opus 9.1") === true, "the newest Opus is chosen to begin with");
+      await model.click();
+      check((await menu(page)).join("|") === "Opus 9.1|Sonnet 9.1|More models|Custom…", "Anthropic's own list, the older ones apart");
+      await page.getByRole("menuitemcheckbox", { name: "Sonnet 9.1" }).click();
+      await eventually(() => savedIn(server).models.anthropic === "claude-sonnet-9-1", "a model that's paid for is saved exactly");
+    });
+
+    await test.step("OpenAI: the ones that can design", async () => {
+      await provider(/^OpenAI/);
+      await key("sk-openai");
+      await eventually(async () => (await model.textContent())?.includes("GPT-5.2") === true, "the newest GPT to begin with");
+      await model.click();
+      check((await menu(page)).join("|") === "GPT-5.2|GPT-5 mini|More models|Custom…", "pictures and embeddings aren't offered");
+      await page.keyboard.press("Escape");
+    });
+
+    await test.step("OpenRouter: hundreds, found by typing", async () => {
+      await provider(/^OpenRouter/);
+      await model.click();
+      await eventually(async () => (await page.getByRole("option").count()) === 2, "it suggests the models that work with tools");
+      await model.fill("large mis");
+      await eventually(async () => (await page.getByRole("option").count()) === 1, "words of the name find it, in any order");
+      await dialog.screenshot({ path: join(out, "models-openrouter.png") });
+      await page.getByRole("option").click();
+      await eventually(() => savedIn(server).models.openrouter === "mistral/large-9", "picking one saves it");
+      check(await dialog.isVisible(), "…and Settings stays open");
+      await key("sk-router");
+      await eventually(() => !!savedIn(server).keys.openrouter, "its key is saved");
+    });
+
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await page.locator(".chat-model-btn").click();
+    const all = await menu(page);
+    check(
+      ["Sonnet 9.1", "GPT-5.2"].every((m) => all.includes(m)),
+      `the chat's menu has the models of each provider with a key (${all.join("|")})`,
+    );
+    await page.screenshot({ path: join(out, "models-providers.png") });
+  } finally {
+    await server.stop();
+    api.close();
+  }
+});

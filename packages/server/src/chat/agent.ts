@@ -15,7 +15,8 @@ import type { Provider, Settings } from "../settings";
 import { allTools, callTool, type ToolContext, type ToolOutput } from "../tools";
 import { anthropicTurn } from "./anthropic";
 import { claudeCodeTurn } from "./claudeCode";
-import { openaiTurn } from "./openai";
+import type { KnownModel, ModelLists } from "./models";
+import { OPENAI_URL, OPENROUTER_URL, openaiTurn } from "./openai";
 import { ChatError, imageError, type ChatImage, type Steering } from "./shared";
 import { scopeContext, scopeOf } from "./scope";
 import { describeStep, type Step } from "./steps";
@@ -41,6 +42,8 @@ export type ChatTool = { name: string; description: string; schema: Record<strin
 export type TurnInput = {
   apiKey: string;
   model: string;
+  /** What the provider says about it, when it has. */
+  known?: KnownModel;
   baseUrl?: string;
   system: string;
   tools: ChatTool[];
@@ -58,7 +61,8 @@ export type TurnInput = {
   steering: Steering;
 };
 
-export const DEFAULT_MODELS: Partial<Record<Provider, string>> = {
+/** Used when none is chosen and the provider doesn't say what it has (otherwise it's the first of its list, models.ts). */
+const DEFAULT_MODELS: Partial<Record<Provider, string>> = {
   anthropic: "claude-opus-5-5",
   openai: "gpt-5",
 };
@@ -128,6 +132,8 @@ export type TurnOptions = {
   /** The person asked for this message again after discarding the previous reply ("Try again"); "undone": its changes were undone. */
   retry?: "undone" | "again";
   settings: Settings;
+  /** The models of the person's providers. */
+  lists?: ModelLists;
   ctx: ToolContext;
   /** Every change the turn makes carries it: one step on the agent undo stack. */
   origin: AgentOrigin;
@@ -145,7 +151,9 @@ export type TurnOptions = {
 export async function runTurn(opts: TurnOptions): Promise<string> {
   const { settings, emit, steering, origin, model: state } = opts;
   const provider = settings.ai.provider;
-  const model = settings.ai.models[provider] || DEFAULT_MODELS[provider] || "";
+  const chosen = settings.ai.models[provider];
+  const known = provider in DEFAULT_MODELS ? await opts.lists?.find(provider, chosen) : undefined;
+  const model = chosen || known?.id || DEFAULT_MODELS[provider] || "";
   const apiKey = settings.ai.keys[provider] ?? (provider === "local" ? "local" : "");
   // A local model or Claude Code means "a program on this machine": fine on your own. On a team's server the
   // first would let people make the server call into its own network, the second would run Claude for others.
@@ -206,12 +214,8 @@ export async function runTurn(opts: TurnOptions): Promise<string> {
     const input: TurnInput = {
       apiKey,
       model,
-      baseUrl:
-        provider === "openrouter"
-          ? "https://openrouter.ai/api/v1"
-          : provider === "openai"
-            ? "https://api.openai.com/v1"
-            : settings.ai.localUrl,
+      known,
+      baseUrl: provider === "openrouter" ? OPENROUTER_URL : provider === "openai" ? OPENAI_URL : settings.ai.localUrl,
       system: SYSTEM_PROMPT,
       tools: chatTools(),
       history: state.history,

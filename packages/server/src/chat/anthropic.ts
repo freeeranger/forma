@@ -6,23 +6,28 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { ToolOutput } from "../tools";
 import type { TurnInput } from "./agent";
+import type { KnownModel } from "./models";
 import { steerText, summarize } from "./shared";
 
 type Params = Anthropic.Beta.MessageCreateParamsStreaming;
 
-/** Models with adaptive thinking (and effort) and with server-side refusal fallbacks. */
-const ADAPTIVE = /^claude-(fable|mythos|opus|sonnet|haiku)-5|^claude-opus-4-[678]|^claude-sonnet-4-6/;
-const FALLBACKS = /^claude-(fable-5-[12]|opus-5-5|opus-5|sonnet-5-5)$/;
+/** If the model declines, the API reruns the request on a fallback model chosen by refusal category. */
+export const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 
-function modelParams(model: string): Partial<Params> {
-  const p: Partial<Params> = {};
-  if (ADAPTIVE.test(model)) {
-    p.thinking = { type: "adaptive", display: "summarized" };
-    p.output_config = { effort: "high" };
-  }
-  if (FALLBACKS.test(model)) {
-    // If the model declines, the API reruns the request on a fallback model chosen by refusal category.
-    p.betas = ["server-side-fallback-2026-07-01"];
+/**
+ * Models with adaptive thinking (and effort) and with server-side refusal fallbacks, for when Anthropic hasn't said
+ * (models.ts asks it).
+ */
+const ADAPTIVE = /^claude-(fable|mythos|opus|sonnet|haiku)-5|^claude-opus-4-[678]|^claude-sonnet-4-6/;
+const FALLBACKS = /^claude-(fable-5-[12]|opus-5(-[56])?|sonnet-5-[56])$/;
+
+export function modelParams(model: string, known?: KnownModel): Partial<Params> & { max_tokens: number } {
+  const p: Partial<Params> & { max_tokens: number } = { max_tokens: Math.min(64000, known?.maxTokens ?? 64000) };
+  const adaptive = known?.adaptive ?? ADAPTIVE.test(model);
+  if (adaptive) p.thinking = { type: "adaptive", display: "summarized" };
+  if (known?.effort ?? adaptive) p.output_config = { effort: "high" };
+  if (known?.fallbacks ?? FALLBACKS.test(model)) {
+    p.betas = [FALLBACK_BETA];
     p.fallbacks = "default";
   }
   return p;
@@ -72,12 +77,11 @@ export async function anthropicTurn(t: TurnInput): Promise<string> {
     const stream = client.beta.messages.stream(
       {
         model: t.model,
-        max_tokens: 64000,
         system: [{ type: "text", text: t.system }],
         tools,
         messages: history,
         cache_control: { type: "ephemeral" },
-        ...modelParams(t.model),
+        ...modelParams(t.model, t.known),
       },
       { signal: t.signal },
     );

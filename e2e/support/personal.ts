@@ -3,14 +3,14 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { FAKE_CLAUDE, freePort, scratchDir, SERVER_PKG } from "./server";
+import { freePort, scratchDir, SERVER_PKG, TEST_ENV } from "./server";
 
 const tsx = createRequire(join(SERVER_PKG, "package.json")).resolve("tsx/cli");
 const CLI = [tsx, join(SERVER_PKG, "src/cli.ts")];
 const environment = (config: string, more: Record<string, string> = {}) => ({
   ...process.env,
+  ...TEST_ENV,
   FORMA_CONFIG_DIR: config,
-  FORMA_CLAUDE_BIN: FAKE_CLAUDE,
   ...more,
 });
 

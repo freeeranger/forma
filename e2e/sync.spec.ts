@@ -12,7 +12,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { check, eventually, expect, mcpClient, settle, test } from "./support/fixtures";
-import { FAKE_CLAUDE, freePortPair, scratchDir, SERVER_PKG, startServer, type DesignServer } from "./support/server";
+import { freePortPair, scratchDir, SERVER_PKG, startServer, TEST_ENV, type DesignServer } from "./support/server";
 
 test("disk edits merge live, restarts keep unsent edits", async ({ browser, out }, testInfo) => {
   const port = await freePortPair();
@@ -52,7 +52,7 @@ test("disk edits merge live, restarts keep unsent edits", async ({ browser, out 
     await test.step("one server per folder", async () => {
       const tsx = createRequire(join(SERVER_PKG, "package.json")).resolve("tsx/cli");
       const second = spawnSync(process.execPath, [tsx, join(SERVER_PKG, "src/cli.ts"), dir, "--port", String(port + 1)], {
-        env: { ...process.env, FORMA_CONFIG_DIR: cfg, FORMA_CLAUDE_BIN: FAKE_CLAUDE },
+        env: { ...process.env, ...TEST_ENV, FORMA_CONFIG_DIR: cfg },
         encoding: "utf8",
         timeout: 30_000,
       });

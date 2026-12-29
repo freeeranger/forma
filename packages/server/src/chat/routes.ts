@@ -24,6 +24,7 @@ import type { ToolContext } from "../tools";
 import type { Workspace } from "../workspace";
 import { CHAT_ID, ChatConflict, Chats } from "./chats";
 import { claudeCodeStatus } from "./claudeCode";
+import { modelLists } from "./models";
 import { MAX_IMAGES, parseImages, type ChatImage } from "./shared";
 
 export type ChatMount = {
@@ -171,7 +172,8 @@ export function mountChat(router: Router, need: (role: Role) => RequestHandler, 
     } catch (e) {
       return void res.status(400).json({ error: e instanceof z.ZodError ? "An image has no thumbnail." : (e as Error).message });
     }
-    const settings = opts.settings(req).get();
+    const store = opts.settings(req);
+    const settings = store.get();
     let send: ((m: ChatMessage) => void) | undefined;
     try {
       const detach = await chats.send(
@@ -179,6 +181,7 @@ export function mountChat(router: Router, need: (role: Role) => RequestHandler, 
         { ...body.data, message, images, thumbs },
         {
           settings: opts.fullAccess === false ? { ...settings, ai: { ...settings.ai, access: "design" } } : settings,
+          lists: modelLists(store),
           ctx: opts.context(req),
           claudeCodeUrl: opts.claudeCodeUrl,
         },

@@ -25,6 +25,7 @@ import { renderSVG, renderUnicodeCompact } from "uqr";
 import { mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js";
 import { chatTurnContext, claudeCodeStatus } from "../chat/claudeCode";
+import { mountAi } from "../chat/aiRoutes";
 import { mountChat } from "../chat/routes";
 import { acquireLock } from "../lock";
 import { mountImports } from "../imports";
@@ -659,6 +660,7 @@ export async function startHosted(opts: HostedOptions) {
       res.status(400).json({ error: (e as Error).message });
     }
   });
+  mountAi(api, "", requireUser, { settings: (_req, res) => settingsFor((res.locals.user as UserRecord).id), own: !!owner });
   if (owner) {
     // Settings can be open with no design open (the dashboard).
     api.get("/chat/claude-code", requireUser, async (req, res) => void res.json(await claudeCodeStatus(req.query.fresh === "1")));

@@ -12,6 +12,7 @@ import { existsSync } from "node:fs";
 import { appendFile, mkdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import express, { type Request, type Response, type NextFunction, type Router } from "express";
+import { mountAi } from "./chat/aiRoutes";
 import { chatTurnContext } from "./chat/claudeCode";
 import { mountChat } from "./chat/routes";
 import { mountImports } from "./imports";
@@ -89,7 +90,8 @@ function reportGap(line: string) {
  */
 /**
  * The AI and import settings: one set for the computer, not per design. The editor asks for them at
- * `/api/settings` on the origin (whichever design it has open), so a host of many designs serves them there too.
+ * `/api/settings` on the origin (whichever design it has open), so a host of many designs serves them there too,
+ * with what they're about: the providers' models.
  */
 export function settingsRouter(settings: SettingsStore): Router {
   const router = express.Router();
@@ -101,6 +103,7 @@ export function settingsRouter(settings: SettingsStore): Router {
       res.status(400).json({ error: (e as Error).message });
     }
   });
+  mountAi(router, "/api", (_req, _res, next) => next(), { settings: () => settings, own: true });
   return router;
 }
 

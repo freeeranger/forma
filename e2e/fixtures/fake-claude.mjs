@@ -15,8 +15,11 @@
  * "SHOW-ARGS" replies with how it was started (access: permission mode, prompt tool, tools, turn limit,
  * working folder). "RUN-COMMAND" runs a Bash command, asking first through --permission-prompt-tool
  * (the design server's permission tool) like the real one, and says whether it was allowed.
+ * Asked for its models (a control request instead of a message) it has a few made-up ones, one of them too new for it.
+ *   FAKE_CLAUDE_STATE=<file>   JSON { version }: a newer version has a newer model
  */
 import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -26,8 +29,11 @@ const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : und
 const signedOut = process.env.FAKE_CLAUDE_SIGNED_OUT === "1";
 const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
 
+const stateFile = process.env.FAKE_CLAUDE_STATE;
+const state = { version: "9.9.9", ...(stateFile && existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, "utf8")) : {}) };
+
 if (args[0] === "--version") {
-  console.log("9.9.9 (Claude Code)");
+  console.log(`${state.version} (Claude Code)`);
   process.exit(0);
 }
 if (args[0] === "auth" && args[1] === "status") {
@@ -54,6 +60,35 @@ process.stdin.on("end", () => {
 });
 let prompt = await first;
 let images = 0;
+
+// Asked something about itself, instead of sent a message (chat/claudeModels.ts).
+if (/^\{"type":"control_request"/.test(prompt)) {
+  const current = state.version !== "9.9.9";
+  const newest = current ? ["claude-opus-9-5", "Opus 9.5"] : ["claude-opus-9-1", "Opus 9.1"];
+  const model = (value, resolvedModel, displayName, description, more = {}) => ({ value, resolvedModel, displayName, description, ...more });
+  const models = [
+    model("default", newest[0], "Default (recommended)", `${newest[1]} · For complex work`),
+    model("opus", ...newest, "For complex work"),
+    model("sonnet", "claude-sonnet-9-1", "Sonnet 9.1", "For simpler tasks"),
+    model("haiku", "claude-haiku-9", "Haiku 9", "For quick answers"),
+    ...(current ? [model("claude-opus-9-1", "claude-opus-9-1", "Opus 9.1", "For complex work", { overflow: true })] : []),
+    model("claude-opus-9", "claude-opus-9", "Opus 9", "For complex work", { overflow: true }),
+  ];
+  const tooNew = model("claude-opus-9-5", "claude-opus-9-5", "Opus 9.5", "Not supported in this version of Claude Code", { disabled: true });
+  const answer = (line) => {
+    const { request_id, request } = JSON.parse(line);
+    const all = request.subtype === "list_models" && !current ? [...models, tooNew] : models;
+    const response = { models: all, account: { email: "someone@example.com" } };
+    out({ type: "control_response", response: { subtype: "success", request_id, response } });
+  };
+  answer(prompt);
+  wake = () => {
+    for (const l of later.splice(0)) answer(l);
+  };
+  wake();
+  await new Promise((resolve) => process.stdin.on("end", resolve));
+  process.exit(0);
+}
 if (flag("--input-format") === "stream-json") {
   const msg = JSON.parse(prompt);
   const content = msg.message.content;

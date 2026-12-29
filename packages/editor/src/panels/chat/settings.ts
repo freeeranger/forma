@@ -3,6 +3,7 @@
  * chat panel and the Settings dialog so a save in one shows in the other.
  * Keys stay on the server; the editor only learns which providers have one.
  */
+import type { ModelList, ModelOption } from "@forma/core";
 import { create } from "zustand";
 import { api } from "../../lib/api";
 
@@ -35,29 +36,14 @@ export type SettingsPatch = {
 };
 
 /**
- * `models`: the newest of each family, offered first; the first is the server's default for
- * that provider (server/src/chat/agent.ts). `more`: older versions, behind "More models".
- * `localOnly`: runs on the server's own machine, so a team's server never offers it.
+ * `lists`: its models are few enough for a menu (the others' ids are typed, with suggestions), and the server uses the
+ * first of them when none is chosen. `localOnly`: runs on the server's own machine, so a team's server never offers it.
  */
-const CLAUDE = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"];
-const OLDER_CLAUDE = [
-  "claude-fable-5-1",
-  "claude-fable-5",
-  "claude-opus-5",
-  "claude-opus-4-8",
-  "claude-opus-4-7",
-  "claude-opus-4-6",
-  "claude-sonnet-5",
-  "claude-sonnet-4-6",
-  "claude-haiku-4-5",
-];
-
 export const PROVIDERS: {
   id: Provider;
   label: string;
   short: string;
-  models: string[];
-  more?: string[];
+  lists?: boolean;
   keyHint: string;
   keyUrl?: string;
   localOnly?: boolean;
@@ -66,8 +52,7 @@ export const PROVIDERS: {
     id: "claude-code",
     label: "Claude Code (your Claude plan)",
     short: "Claude Code",
-    models: CLAUDE,
-    more: OLDER_CLAUDE,
+    lists: true,
     localOnly: true,
     keyHint: "Runs your own Claude Code, with its own sign-in. Uses your Claude plan; Forma never sees your credentials.",
   },
@@ -75,8 +60,7 @@ export const PROVIDERS: {
     id: "anthropic",
     label: "Anthropic (Claude)",
     short: "Anthropic",
-    models: CLAUDE,
-    more: OLDER_CLAUDE,
+    lists: true,
     keyHint: "console.anthropic.com → API keys",
     keyUrl: "https://console.anthropic.com/settings/keys",
   },
@@ -84,7 +68,7 @@ export const PROVIDERS: {
     id: "openai",
     label: "OpenAI",
     short: "OpenAI",
-    models: ["gpt-5", "gpt-5-mini"],
+    lists: true,
     keyHint: "platform.openai.com → API keys",
     keyUrl: "https://platform.openai.com/api-keys",
   },
@@ -92,7 +76,6 @@ export const PROVIDERS: {
     id: "openrouter",
     label: "OpenRouter",
     short: "OpenRouter",
-    models: [],
     keyHint: "openrouter.ai → Keys. Model ids look like vendor/model.",
     keyUrl: "https://openrouter.ai/keys",
   },
@@ -100,7 +83,6 @@ export const PROVIDERS: {
     id: "local",
     label: "Local model (Ollama, LM Studio…)",
     short: "Local",
-    models: [],
     keyHint: "Optional: most local servers need no key.",
     localOnly: true,
   },
@@ -113,9 +95,12 @@ export const onTeamServer = (s: { hosted: { personal: unknown } | null }) => !!s
 /** Providers this server can offer. */
 export const providersFor = (team: boolean) => PROVIDERS.filter((p) => !team || !p.localOnly);
 
-/** The model the server will use: the saved one, else the provider's default ("" = Claude Code picks). */
+/** A provider's models as the server last got them from it. */
+export const modelsOf = (p: Provider): ModelOption[] => useAiSettings.getState().models[p]?.models ?? [];
+
+/** The model the server will use: the saved one, else the first of the provider's ("" = Claude Code picks, or it isn't known yet). */
 export const modelOf = (s: Settings, p: Provider = s.ai.provider) =>
-  s.ai.models[p] || (p === "anthropic" || p === "openai" ? providerInfo(p).models[0] : "");
+  s.ai.models[p] || (p !== "claude-code" && providerInfo(p).lists ? (modelsOf(p)[0]?.id ?? "") : "");
 
 /** Claude Code is usable: installed and signed in (in its own way; we only ask it). */
 export const claudeCodeReady = (st: ClaudeCodeStatus | null) => !!st?.installed && !!st.loggedIn;
@@ -124,38 +109,46 @@ export const claudeCodeReady = (st: ClaudeCodeStatus | null) => !!st?.installed 
 export function isReady(s: Settings, team: boolean, p: Provider = s.ai.provider) {
   if (p === "claude-code") return !team && claudeCodeReady(useAiSettings.getState().claudeCode);
   if (p === "local") return !team && !!modelOf(s, p);
-  return !!s.ai.keys[p] && !!modelOf(s, p);
+  return !!s.ai.keys[p] && (!!providerInfo(p).lists || !!modelOf(s, p));
 }
 
-const NAMES: Record<string, string> = {
-  "gpt-5": "GPT-5",
-  "gpt-5-mini": "GPT-5 mini",
-  opus: "Opus",
-  sonnet: "Sonnet",
-  haiku: "Haiku",
-  fable: "Fable",
+/** What the chat's model button shows: just the model ("Opus 5.5"). */
+export function currentLabel(s: Settings): string {
+  const p = s.ai.provider;
+  const m = modelOf(s);
+  if (m) return modelLabel(m, p);
+  return p === "claude-code" ? (defaultName() ?? "Claude Code") : "Default model";
+}
+
+/** The full story, for the button's tooltip: "Claude Code · Opus 5.5 (opus)". */
+export function fullLabel(s: Settings): string {
+  const p = s.ai.provider;
+  const m = modelOf(s);
+  const name = m ? modelLabel(m, p) : (defaultName() ?? "");
+  return [providerInfo(p).short, m ? `${name}${name !== m ? ` (${m})` : ""}` : `default model${name && ` (${name})`}`].join(" · ");
+}
+
+/** The option a saved model is: by its id, or as the exact version that one of Claude Code's own names stands for. */
+export const optionOf = (id: string, p: Provider) => {
+  const models = modelsOf(p);
+  return models.find((m) => m.id === id) ?? models.find((m) => m.id && m.exact === id);
 };
 
-/** What the chat's model button shows: just the model ("Opus 5.5"); Claude Code on its own default says so. */
-export function currentLabel(s: Settings): string {
-  const m = modelOf(s);
-  if (!m) return s.ai.provider === "claude-code" ? "Claude Code" : "Default model";
-  return modelLabel(m).replace(/^Claude /, "");
+/** What Claude Code's default is right now. */
+export function defaultName(): string | undefined {
+  const models = modelsOf("claude-code");
+  const exact = models.find((m) => !m.id)?.exact;
+  return exact && (models.find((m) => m.id && (m.exact ?? m.id) === exact)?.name ?? modelLabel(exact, "claude-code"));
 }
 
-/** The full story, for the button's tooltip: "Claude Code · Claude Opus 5.5 (claude-opus-5-5)". */
-export function fullLabel(s: Settings): string {
-  const m = modelOf(s);
-  const provider = providerInfo(s.ai.provider).short;
-  return m ? `${provider} · ${modelLabel(m)}${modelLabel(m) !== m ? ` (${m})` : ""}` : `${provider} · default model`;
-}
-
-/** "claude-opus-5-5" → "Claude Opus 5.5"; ids we don't know are shown as they are. */
-export function modelLabel(id: string): string {
-  if (NAMES[id]) return NAMES[id];
-  const m = /^claude-([a-z]+)-(\d+)(?:-(\d))?$/.exec(id);
-  if (m) return `Claude ${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ""}`;
-  return id;
+/** A model's name: the provider's, or read from the id ("claude-opus-5-5" → "Opus 5.5"). Others are shown as they are. */
+export function modelLabel(id: string, p: Provider): string {
+  const known = optionOf(id, p);
+  // OpenRouter's have the maker's in front ("Qwen: Qwen3 32B").
+  if (known) return known.name.replace(/^[^:]+: (?=.)/, "");
+  const m = /^(?:claude-)?([a-z]+)(?:-(\d+)(?:-(\d))?)?$/.exec(id);
+  if (!m || (p !== "claude-code" && p !== "anthropic")) return id;
+  return `${m[1][0].toUpperCase()}${m[1].slice(1)}${m[2] ? ` ${m[2]}${m[3] ? `.${m[3]}` : ""}` : ""}`;
 }
 
 type AiSettingsState = {
@@ -164,6 +157,10 @@ type AiSettingsState = {
   claudeCode: ClaudeCodeStatus | null;
   /** Ask the server whether Claude Code is installed and signed in (`fresh` skips its short cache). */
   checkClaudeCode: (fresh?: boolean) => Promise<void>;
+  /** The providers' models, once asked for. */
+  models: Partial<Record<Provider, ModelList>>;
+  /** Get a provider's models. The server answers with its last list; `url`: a local server that isn't saved yet. */
+  loadModels: (p: Provider, opts?: { fresh?: boolean; url?: string }) => Promise<void>;
   /** Set when loading failed; the chat then works as before and shows server errors. */
   error: string | null;
   load: () => Promise<void>;
@@ -175,11 +172,15 @@ type AiSettingsState = {
 export const useAiSettings = create<AiSettingsState>((set, get) => ({
   settings: null,
   claudeCode: null,
+  models: {},
   error: null,
   async load() {
     try {
       const [settings] = await Promise.all([api<Settings>("/api/settings", { global: true }), get().checkClaudeCode()]);
       set({ settings, error: null });
+      const { provider, keys } = settings.ai;
+      for (const { id, lists } of PROVIDERS)
+        if (id === "claude-code" ? claudeCodeReady(get().claudeCode) : lists ? keys[id] : id === provider) void get().loadModels(id);
     } catch (e) {
       set({ error: (e as Error).message });
     }
@@ -191,9 +192,21 @@ export const useAiSettings = create<AiSettingsState>((set, get) => ({
       set({ claudeCode: { installed: false } });
     }
   },
+  async loadModels(p, { fresh, url } = {}) {
+    const query = new URLSearchParams({ provider: p, ...(fresh ? { fresh: "1" } : {}), ...(url ? { url } : {}) });
+    try {
+      const list = await api<ModelList>(`/api/models?${query}`, { global: true });
+      set({ models: { ...get().models, [p]: list } });
+    } catch {
+      // The last list stays.
+    }
+  },
   async save(patch) {
     const settings = await api<Settings>("/api/settings", { method: "PUT", global: true, body: patch });
     set({ settings, error: null });
+    // Another key or server has other models.
+    for (const p of [...(Object.keys(patch.ai?.keys ?? {}) as Provider[]), ...(patch.ai?.localUrl ? ["local" as const] : [])])
+      void get().loadModels(p);
     return settings;
   },
   set: (settings) => set({ settings, error: null }),

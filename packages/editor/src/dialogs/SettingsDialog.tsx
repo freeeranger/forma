@@ -687,6 +687,11 @@ function AiPage({ s, save }: { s: Settings; save: Save }) {
   const fullAccess = !hosted || !!hosted.personal?.fullAccess;
   const provider = s.ai.provider;
   const p = providerInfo(provider);
+  const list = useAiSettings((a) => a.models[provider]);
+  const model = s.ai.models[provider] ?? "";
+  const kept = !!s.ai.keys[provider];
+  // Why there's no list goes with what it's about: the key, or the server's address.
+  const trouble = !list?.models.length && list?.error;
   return (
     <Section>
       <Row title="Provider" htmlFor="settings-provider" pick>
@@ -705,22 +710,50 @@ function AiPage({ s, save }: { s: Settings; save: Save }) {
         />
       </Row>
       {provider === "claude-code" && !team && <ClaudeCodeStatus />}
-      <Row title="Model" htmlFor="settings-model" pick>
-        <ModelPicker
-          key={provider}
-          id="settings-model"
-          provider={provider}
-          value={s.ai.models[provider] ?? ""}
-          onChange={(m) => void save({ ai: { models: { [provider]: m } } })}
-        />
-      </Row>
       {provider === "local" && (
-        <Row title="Server URL" htmlFor="settings-local-url">
+        <Row title="Server URL" htmlFor="settings-local-url" description={trouble}>
           <SaveField
             id="settings-local-url"
             value={s.ai.localUrl}
             placeholder="http://localhost:11434/v1"
             onSave={(localUrl) => save({ ai: { localUrl } })}
+          />
+        </Row>
+      )}
+      {provider !== "claude-code" && (
+        <Row
+          title="API key"
+          htmlFor="settings-key"
+          description={
+            kept && p.lists && trouble ? (
+              <span className="text-destructive-text">{trouble}</span>
+            ) : (
+              p.keyUrl && (
+                <a className={linkClass} href={p.keyUrl} target="_blank" rel="noreferrer">
+                  Get a key
+                </a>
+              )
+            )
+          }
+        >
+          <SecretField
+            key={provider}
+            id="settings-key"
+            kept={kept}
+            placeholder={provider === "local" ? "Optional" : "Paste your key"}
+            onSave={(key) => save({ ai: { keys: { [provider]: key } } })}
+          />
+        </Row>
+      )}
+      {/* The list comes with the key. */}
+      {(!p.lists || !!list?.models.length || !!model) && (
+        <Row title="Model" htmlFor="settings-model" pick description={(provider === "openrouter" || !trouble) && list?.error}>
+          <ModelPicker
+            key={provider}
+            id="settings-model"
+            provider={provider}
+            value={model}
+            onChange={(m) => void save({ ai: { models: { [provider]: m } } })}
           />
         </Row>
       )}
@@ -745,27 +778,6 @@ function AiPage({ s, save }: { s: Settings; save: Save }) {
           />
         </Row>
       )}
-      {provider !== "claude-code" && (
-        <Row
-          title="API key"
-          htmlFor="settings-key"
-          description={
-            p.keyUrl && (
-              <a className={linkClass} href={p.keyUrl} target="_blank" rel="noreferrer">
-                Get a key
-              </a>
-            )
-          }
-        >
-          <SecretField
-            key={provider}
-            id="settings-key"
-            kept={!!s.ai.keys[provider]}
-            placeholder={provider === "local" ? "Optional" : "Paste your key"}
-            onSave={(key) => save({ ai: { keys: { [provider]: key } } })}
-          />
-        </Row>
-      )}
     </Section>
   );
 }
@@ -775,12 +787,13 @@ function ClaudeCodeStatus() {
   const claudeCode = useAiSettings((a) => a.claudeCode);
   const [checking, setChecking] = useState(false);
   const recheck = async () => {
+    const { checkClaudeCode, loadModels } = useAiSettings.getState();
     setChecking(true);
-    await useAiSettings.getState().checkClaudeCode(true);
+    await Promise.all([checkClaudeCode(true), loadModels("claude-code", { fresh: true })]);
     setChecking(false);
   };
-  // The chat panel checks when it opens; Settings may open first.
   useEffect(() => {
+    // The chat panel checks when it opens; Settings may open first.
     if (!useAiSettings.getState().claudeCode) void useAiSettings.getState().checkClaudeCode();
   }, []);
   const busy = !claudeCode || checking;
@@ -794,18 +807,14 @@ function ClaudeCodeStatus() {
         : [claudeCode.authMethod === "claude.ai" ? "Claude plan" : "Signed in", claudeCode.version && `v${claudeCode.version}`]
             .filter(Boolean)
             .join(" · ");
+  const note =
+    !busy && !ready ? (
+      <>
+        {claudeCode.installed ? "Run" : "Install Claude Code, then run"} <code>claude</code> in a terminal to sign in.
+      </>
+    ) : null;
   return (
-    <Row
-      title="Status"
-      description={
-        !busy &&
-        !ready && (
-          <>
-            {claudeCode.installed ? "Run" : "Install Claude Code, then run"} <code>claude</code> in a terminal to sign in.
-          </>
-        )
-      }
-    >
+    <Row title="Status" description={note}>
       <span className="flex min-w-0 flex-1 items-center gap-2 px-0.5 text-sm">
         <Dot tone={busy ? "busy" : ready ? "ok" : "off"} />
         <span className="truncate">{state}</span>

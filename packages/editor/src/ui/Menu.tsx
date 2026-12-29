@@ -25,6 +25,8 @@ export type MenuItem = {
   icon?: ComponentType<{ size?: number }>;
   /** Shortcut in neutral form ("Mod+D"), shown formatted. */
   keys?: string;
+  /** A word or two about it, at the end of its row. */
+  hint?: string;
   run?: () => void;
   disabled?: boolean;
   danger?: boolean;
@@ -91,6 +93,7 @@ function Row({ entry }: { entry: MenuItem }) {
         )}
         {/* "…" says a window opens, which nobody expects a phone to say. */}
         <span className="min-w-0 flex-1 truncate">{entry.label.replace(/…$/, "")}</span>
+        {entry.hint && <span className="flex-none text-muted-foreground">{entry.hint}</span>}
         {entry.submenu ? (
           <ChevronDown
             size={16}
@@ -109,6 +112,7 @@ function Row({ entry }: { entry: MenuItem }) {
         {Icon ? <Icon size={14} /> : check && entry.checked && <Check size={14} />}
       </span>
       <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+      {entry.hint && <span className="ml-4 flex-none text-muted-foreground">{entry.hint}</span>}
       {entry.keys && <span className="ml-4 flex-none text-2xs text-muted-foreground tabular-nums">{formatKeys(entry.keys)}</span>}
       {(checks || entry.submenu) && (
         <span className="grid w-3.5 flex-none place-items-center text-muted-foreground" aria-hidden>

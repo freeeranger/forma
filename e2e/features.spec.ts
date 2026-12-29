@@ -31,6 +31,11 @@ async function fakeModel(): Promise<{ server: Server; port: number }> {
       res.writeHead(401, { "content-type": "application/json" });
       return void res.end(JSON.stringify({ error: { message: "Invalid API key" } }));
     }
+    // The models it has, for the settings to suggest.
+    if (req.method === "GET") {
+      res.writeHead(200, { "content-type": "application/json" });
+      return void res.end(JSON.stringify({ data: [{ id: "fake" }] }));
+    }
     const { messages } = JSON.parse(body) as { messages: { role: string; content?: unknown }[] };
     const last = messages[messages.length - 1];
     const parts =
@@ -353,8 +358,8 @@ test("pages, variables, components, comments, chat, preview, versions, plugins @
         "the setup card saves the key on the server",
       );
       await eventually(
-        async () => (await chat.locator(".chat-model-btn").textContent())?.includes("GPT-5") === true,
-        "the header shows the model by name",
+        async () => (await chat.locator(".chat-model-btn").textContent())?.includes("Default model") === true,
+        "the model button says it's the default one (OpenAI can't be asked for its models here)",
       );
       // Switch to the fake local model in Settings (each change saves itself): the header follows.
       // Settings › AI, from the model menu (the chat has no settings button of its own).
@@ -364,10 +369,10 @@ test("pages, variables, components, comments, chat, preview, versions, plugins @
       await dialog.getByLabel("Provider").click();
       await page.getByRole("menuitemcheckbox", { name: /^Local model/ }).click();
       await dialog.getByLabel(/Server URL/).waitFor(); // the local provider is saved: its fields show
-      await dialog.getByLabel("Model", { exact: true }).fill("fake");
-      await dialog.getByLabel("Model", { exact: true }).press("Enter");
       await dialog.getByLabel(/Server URL/).fill(`http://127.0.0.1:${fake.port}/v1`);
       await dialog.getByLabel(/Server URL/).press("Enter");
+      await dialog.getByLabel("Model", { exact: true }).fill("fake");
+      await dialog.getByLabel("Model", { exact: true }).press("Enter");
       await eventually(async () => {
         const saved = (await (await page.request.get(`${base}/api/settings`)).json()) as {
           ai: { provider: string; models: Record<string, string>; localUrl: string };
