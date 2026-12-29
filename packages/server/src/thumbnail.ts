@@ -1,6 +1,7 @@
 /**
  * File thumbnails (the hosted dashboard, the desktop start window): the first frame of the first page
- * as a standalone, script-free HTML page scaled to the card's size.
+ * as a standalone, script-free HTML page scaled to the card's size. A wide card can ask for the frames
+ * after it too, as many as fit (`several`), and a small tile for one that fills it (`fill`).
  *
  * Open files render from their live doc. Closed files are read straight from
  * disk into a throwaway doc (never through a Workspace), so a dashboard full
@@ -48,26 +49,35 @@ export const THUMBNAIL_CSP = [
   "frame-ancestors 'self'",
 ].join("; ");
 
-/** The first frame on the first page (a free layer only when there's no frame), or null when there is none. */
-export function firstFrame(doc: Y.Doc): string | null {
+/** A frame, and the doc it's in. */
+export type Shown = { doc: Y.Doc; frameId: string };
+/** How a thumbnail shows a design. */
+export type Fit = "one" | "several" | "fill";
+/** No card is so wide that it needs more. */
+const MOST = 4;
+export const fitOf = (v: unknown): Fit => (v === "several" || v === "fill" ? v : "one");
+
+/** The first frames on the first page (a free layer only when there's no frame). */
+export function firstFrames(doc: Y.Doc, fit: Fit = "one"): Shown[] {
   const page = pagesOf(doc).get(0)?.get("id");
   const roots = page ? framesOnPage(doc, page) : [];
-  return roots.find((id) => !isFree(getNode(doc, id))) ?? roots[0] ?? null;
+  const frames = roots.filter((id) => !isFree(getNode(doc, id)));
+  return (frames.length ? frames : roots.slice(0, 1)).slice(0, fit === "several" ? MOST : 1).map((frameId) => ({ doc, frameId }));
 }
 
 type FrameEntry = { file?: unknown; page?: unknown };
 
 /**
- * A doc holding just the first frame of a closed design (and its tokens).
- * Null when the design has no frames yet. Throws if the folder is gone.
+ * The first frames of a closed design, each in a doc of its own (with the design's tokens).
+ * None when it has no frames yet. Throws if the folder is gone.
  */
-export async function readFirstFrame(dir: string): Promise<{ doc: Y.Doc; frameId: string } | null> {
+export async function readFirstFrames(dir: string, fit: Fit = "one"): Promise<Shown[]> {
   let meta: { pages?: { id?: unknown }[]; frames?: FrameEntry[] };
   try {
     meta = JSON.parse(await readFile(join(dir, "forma.json"), "utf8"));
   } catch (e) {
     // A file nobody has opened yet has no folder: that's an empty file, not an error.
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw e;
   }
   const pages = Array.isArray(meta.pages) ? meta.pages.map((p) => p?.id).filter((id): id is string => typeof id === "string") : [];
@@ -78,10 +88,11 @@ export async function readFirstFrame(dir: string): Promise<{ doc: Y.Doc; frameId
     .filter((f) => !pages.length || f.page === pages[0] || !pages.includes(String(f.page)))
     .map((f) => (typeof f.file === "string" ? resolve(dir, f.file) : ""))
     .filter((path) => path && isInside(framesDir, path));
-  if (!files.length) return null;
+  if (!files.length) return [];
   const tokens = await readFile(join(dir, "tokens.css"), "utf8").catch(() => "");
-  // The first frame proper: free layers (a lone text or shape on the canvas) only when there's nothing else.
-  let fallback: { doc: Y.Doc; frameId: string } | null = null;
+  // Frames proper: free layers (a lone text or shape on the canvas) only when there's nothing else.
+  const found: Shown[] = [];
+  let fallback: Shown | null = null;
   for (const path of files) {
     const doc = new Y.Doc();
     setTokensCss(doc, tokens, READ);
@@ -89,10 +100,10 @@ export async function readFirstFrame(dir: string): Promise<{ doc: Y.Doc; frameId
     const {
       ids: [frameId],
     } = loadFrame(doc, await readFile(path, "utf8"), { x: 0, y: 0 }, READ);
-    if (!isFree(getNode(doc, frameId))) return { doc, frameId };
-    fallback ??= { doc, frameId };
+    if (isFree(getNode(doc, frameId))) fallback ??= { doc, frameId };
+    else if (found.push({ doc, frameId }) === (fit === "several" ? MOST : 1)) break;
   }
-  return fallback;
+  return found.length || !fallback ? found : [fallback];
 }
 
 /** A page with nothing to show; the dashboard draws its own placeholder for it. */
@@ -107,13 +118,66 @@ export const EMPTY_THUMBNAIL = `<!doctype html>
  * whole; long pages (and frames that hug their content) fill the width and
  * show their top.
  */
-export function thumbnailPage(doc: Y.Doc, frameId: string, opts: { width: number; height: number; base: string; inset?: number }): string {
-  const inset = opts.inset ?? INSET;
+export function thumbnailPage(shown: Shown[], opts: { width: number; height: number; base: string; inset?: number; fit?: Fit }): string {
+  const row = opts.fit === "several" ? rowOf(shown, opts) : [];
+  return row.length > 1 ? rowPage(row, opts) : framePage(shown[0], opts);
+}
+
+type Box = Shown & { width: number };
+/** Between frames in a row, and around the row, in card pixels. */
+const GAP = 12;
+const AROUND = 16;
+/** A phone's screen: no wider than this, and this much taller than it's wide. */
+const PHONE = 480;
+const TALLEST = 2.17;
+
+/** The first frames that fit the card side by side, each as tall as it (a longer one shows its top). */
+function rowOf(shown: Shown[], card: { width: number; height: number }): Box[] {
+  const row: Box[] = [];
+  let left = card.width - 2 * AROUND;
+  for (const it of shown) {
+    const { width: w, height: h } = frameInfo(it.doc, it.frameId);
+    // As tall as what's in it: on a phone's width that's a screen, or more than one.
+    const tall = h ?? (w && w <= PHONE ? w * TALLEST : 0);
+    if (!w || !tall) break;
+    const width = Math.round(((card.height - 2 * AROUND) * w) / Math.min(tall, w * TALLEST));
+    if (width > left) break;
+    row.push({ ...it, width });
+    left -= width + GAP;
+  }
+  return row;
+}
+
+/** Each frame is a page of its own in here: their styles can't meet. (`srcdoc`: the policy of this page is theirs too.) */
+function rowPage(row: Box[], opts: { height: number; base: string }): string {
+  const height = opts.height - 2 * AROUND;
+  const frames = row.map(({ width, ...it }) => {
+    const page = framePage(it, { width, height, base: opts.base, fit: "fill" });
+    return `<iframe srcdoc="${attr(page)}" width="${width}" height="${height}" tabindex="-1" title=""></iframe>`;
+  });
+  return `<!doctype html>
+<html lang="en"><head><base href="${attr(opts.base)}"><meta charset="utf-8"><meta name="forma-thumbnail" content="frame"><title>Frames</title>
+<style>
+html, body { height: 100%; margin: 0; overflow: hidden; background: transparent; }
+body { display: flex; align-items: center; justify-content: center; gap: ${GAP}px; }
+iframe { flex: none; border: 0; border-radius: 8px; box-shadow: 0 0 0 1px rgb(128 128 128 / 0.28); }
+</style></head><body>
+${frames.join("\n")}
+</body></html>
+`;
+}
+
+function framePage({ doc, frameId }: Shown, opts: { width: number; height: number; base: string; inset?: number; fit?: Fit }): string {
+  const fill = opts.fit === "fill";
+  const inset = fill ? 0 : (opts.inset ?? INSET);
   const info = frameInfo(doc, frameId);
   const w = info.width ?? FALLBACK_WIDTH;
   const h = info.height;
   const room = { w: opts.width - 2 * inset, h: opts.height - 2 * inset };
-  const scale = Number((h !== undefined && h / w <= LONG_PAGE ? Math.min(room.w / w, room.h / h) : room.w / w).toFixed(5));
+  const whole = h !== undefined && h / w <= LONG_PAGE;
+  const scale = Number(
+    (fill ? Math.max(room.w / w, h ? room.h / h : 0) : whole ? Math.min(room.w / w, room.h / h) : room.w / w).toFixed(5),
+  );
   // Centered, or from the top when taller than the card. Percentages are of the unscaled body (the frame),
   // so this also works for frames whose height is only known after layout.
   const half = `${round(scale * 50)}%`;
@@ -124,7 +188,7 @@ body {
   width: ${w}px; container: ${FRAME_CONTAINER} / inline-size; transform-origin: 0 0;
   transform: translate(calc(50vw - ${half}), max(${inset}px, calc(50vh - ${half}))) scale(${scale});
 }
-[data-frame] { box-shadow: 0 0 0 ${round(1 / scale)}px rgb(0 0 0 / 0.08), 0 ${round(2 / scale)}px ${round(8 / scale)}px rgb(0 0 0 / 0.08); }
+${fill ? "" : `[data-frame] { box-shadow: 0 0 0 ${round(1 / scale)}px rgb(0 0 0 / 0.08), 0 ${round(2 / scale)}px ${round(8 / scale)}px rgb(0 0 0 / 0.08); }`}
 </style>`;
   // <base> goes first so relative URLs in the design's CSS (../assets/…) resolve against it too.
   const page = exportFramePage(doc, frameId, { tokens: tokensCss(doc), title: info.name, head }).replace(

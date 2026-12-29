@@ -16,7 +16,7 @@ import express, { type Router } from "express";
 import { closeRenderer } from "./render";
 import { designId } from "./paths";
 import { jsonErrors } from "./routes";
-import { EMPTY_THUMBNAIL, firstFrame, readFirstFrame, THUMBNAIL_CSP, thumbnailPage } from "./thumbnail";
+import { EMPTY_THUMBNAIL, firstFrames, readFirstFrames, THUMBNAIL_CSP, thumbnailPage } from "./thumbnail";
 import {
   LOCAL_FEATURES,
   localDesignRouter,
@@ -126,12 +126,12 @@ export class DesignHost {
       const height = size(req.query.h, Math.round(width * 0.75));
       try {
         const open = this.open.get(designId(dir))?.ws.doc;
-        const found = open ? { doc: open, frameId: firstFrame(open) } : await readFirstFrame(dir);
+        const shown = open ? firstFrames(open) : await readFirstFrames(dir);
         res.set({ "content-security-policy": THUMBNAIL_CSP, "cache-control": "no-cache" }).type("html");
-        if (!found?.frameId) return void res.send(EMPTY_THUMBNAIL);
+        if (!shown.length) return void res.send(EMPTY_THUMBNAIL);
         // More canvas around the frame than the hosted dashboard's cards: these sit on their own.
         const inset = Math.round(Math.min(width, height) * 0.12);
-        res.send(thumbnailPage(found.doc, found.frameId, { width, height, inset, base: `/start/${key}/frames/` }));
+        res.send(thumbnailPage(shown, { width, height, inset, base: `/start/${key}/frames/` }));
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code === "ENOENT") return void res.status(404).type("text/plain").send("No such design.");
         next(e);

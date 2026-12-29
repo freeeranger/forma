@@ -43,7 +43,7 @@ import { authRouter } from "./oauthRouter";
 import { consentPage, joinPage, loginPage, messagePage, pairPage, safeNext, signupPage } from "./pages";
 import { CODE_MINUTES, deviceName, osUserName, PairingCodes, pairUrl, showCode } from "./pairing";
 import type { Tailnet } from "./tailscale";
-import { EMPTY_THUMBNAIL, firstFrame, readFirstFrame, THUMBNAIL_CSP, thumbnailPage } from "../thumbnail";
+import { EMPTY_THUMBNAIL, firstFrames, fitOf, readFirstFrames, THUMBNAIL_CSP, thumbnailPage } from "../thumbnail";
 
 export type HostedOptions = {
   dataDir: string;
@@ -733,14 +733,15 @@ export async function startHosted(opts: HostedOptions) {
     const size = (v: unknown, fallback: number) => Math.min(1600, Math.max(40, Math.round(Number(v)) || fallback));
     const width = size(req.query.w, 280);
     const height = size(req.query.h, Math.round(width * 0.625));
+    const fit = fitOf(req.query.fit);
     try {
       const ws = await pool.peek(file.id)?.catch(() => null);
-      const found = ws ? { doc: ws.doc, frameId: firstFrame(ws.doc) } : await readFirstFrame(db.fileDir(file.id));
+      const shown = ws ? firstFrames(ws.doc, fit) : await readFirstFrames(db.fileDir(file.id), fit);
       // Deleted while we were reading it.
       if (!db.file(file.id)) return void res.status(404).json({ error: "No such file." });
       res.set({ "content-security-policy": THUMBNAIL_CSP, "cache-control": "private, max-age=60" }).type("html");
-      if (!found?.frameId) return void res.send(EMPTY_THUMBNAIL);
-      res.send(thumbnailPage(found.doc, found.frameId, { width, height, base: `/d/${file.id}/frames/` }));
+      if (!shown.length) return void res.send(EMPTY_THUMBNAIL);
+      res.send(thumbnailPage(shown, { width, height, fit, base: `/d/${file.id}/frames/` }));
     } catch (e) {
       if (!db.file(file.id)) return void res.status(404).json({ error: "No such file." });
       next(e);

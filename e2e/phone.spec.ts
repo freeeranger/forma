@@ -546,6 +546,14 @@ test("a personal server in the Android app", async ({ browser, out }) => {
     );
     await page.goto(server.url);
     await page.getByText("More 0").waitFor();
+    check(
+      await page.evaluate(
+        () => document.querySelector("main")!.scrollWidth <= innerWidth && document.documentElement.scrollWidth <= innerWidth,
+      ),
+      "the list fits the screen",
+    );
+    check((await page.locator(".dash-card").count()) === 13, "…with every design in it");
+    await page.screenshot({ path: join(out, "list.png") });
     const search = page.getByRole("searchbox", { name: "Search designs" });
     await search.fill("pocket");
     await eventually(async () => (await page.getByText(/^More \d+$/).count()) === 0, "with many designs they can be searched");
