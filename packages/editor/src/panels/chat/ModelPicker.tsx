@@ -101,13 +101,16 @@ export function ModelPicker({
   );
 }
 
-/** A model id typed out, taken on Enter or when the field loses focus; `models` are suggested. */
+/**
+ * A model id typed out, taken on Enter or when the field loses focus. `models` are suggested; without any yet it's the
+ * same field, as the list can come while you type.
+ */
 function ModelText({
   id,
   label,
   value,
   placeholder,
-  models = [],
+  models,
   onChange,
   autoFocus,
   live,
@@ -124,7 +127,10 @@ function ModelText({
   const [draft, setDraft] = useState(value);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => setDraft(value), [value]);
-  const change = live ? onChange : setDraft;
+  const change = (text: string) => {
+    setDraft(text);
+    if (live) onChange(text);
+  };
   const commit = () => {
     if (draft.trim() !== value) onChange(draft.trim());
   };
@@ -132,13 +138,13 @@ function ModelText({
     <Input
       id={id}
       aria-label={label}
-      className={models.length ? "h-8 pr-7 text-sm" : "h-8 text-sm"}
+      className={models?.length ? "h-8 pr-7 text-sm" : "h-8 text-sm"}
       value={draft}
       placeholder={placeholder}
       spellCheck={false}
       autoCapitalize="none"
       autoFocus={autoFocus}
-      onChange={models.length ? undefined : (e) => change(e.target.value)}
+      onChange={models ? undefined : (e) => change(e.target.value)}
       onBlur={live ? undefined : commit}
       onKeyDown={(e) => {
         if (!live && e.key === "Enter") {
@@ -148,7 +154,7 @@ function ModelText({
       }}
     />
   );
-  if (!models.length) return input;
+  if (!models) return input;
   return (
     <div ref={box} className="relative w-full min-w-0">
       <Suggest
@@ -165,7 +171,12 @@ function ModelText({
       >
         {input}
       </Suggest>
-      <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+      {models.length > 0 && (
+        <ChevronDown
+          className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+          aria-hidden
+        />
+      )}
     </div>
   );
 }

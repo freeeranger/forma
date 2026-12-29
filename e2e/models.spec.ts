@@ -344,3 +344,38 @@ test("the models of Anthropic, OpenAI and OpenRouter", async ({ page, out }) => 
     api.close();
   }
 });
+
+test("a local model's name can be typed while the list of models comes", async ({ page }) => {
+  const api = await listen((_req, res) => {
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: [{ id: "qwen9:32b" }] }));
+  });
+  const server = await startServer({ fromSource: true });
+  let come = () => {};
+  const slow = new Promise<void>((resolve) => {
+    come = resolve;
+  });
+  try {
+    await page.request.put(`${server.url}/api/settings`, { data: { ai: { provider: "local", localUrl: `${api.url}/v1` } } });
+    await page.route("**/api/models?provider=local*", async (route) => {
+      await slow;
+      await route.continue();
+    });
+    await openEditor(page, server.url);
+    await page.getByRole("button", { name: "AI chat" }).click();
+    const model = page.locator(".chat-setup").getByLabel("Model", { exact: true });
+    await model.click();
+    await page.keyboard.type("qwen9");
+    const listed = page.waitForResponse(/models\?provider=local/);
+    come();
+    await listed;
+    await eventually(async () => (await page.getByRole("option").count()) === 1, "the list opens under what's typed so far");
+    await page.keyboard.type(":32b");
+    check((await model.inputValue()) === "qwen9:32b", "the rest is typed into the same field");
+    await page.keyboard.press("Enter");
+    await eventually(() => savedIn(server).models.local === "qwen9:32b", "…and saved");
+  } finally {
+    come();
+    await server.stop();
+    api.close();
+  }
+});
