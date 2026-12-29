@@ -166,14 +166,37 @@ test("the models of Anthropic, OpenAI and OpenRouter", async ({ page, out }) => 
       claude("claude-opus-9-1", "Claude Opus 9.1", "opus"),
       claude("claude-opus-9", "Claude Opus 9", "opus"),
     ],
-    "sk-openai": ["gpt-5.2", "gpt-5", "gpt-5-mini", "gpt-image-2", "text-embedding-3-small"].map((id) => ({ id })),
+    "sk-openai": ["gpt-5.5", "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna", "gpt-image-2", "text-embedding-3-small"].map((id) => ({ id })),
     "": [
       { id: "qwen/qwen9-32b", name: "Qwen: Qwen9 32B", supported_parameters: ["tools"] },
       { id: "mistral/large-9", name: "Mistral: Large 9", supported_parameters: ["tools"] },
       { id: "draws/pictures", name: "Draws: Pictures", supported_parameters: [] },
     ],
   };
-  const api = await listen((req, res) => {
+  /** What OpenAI's model answers: it draws a frame, and says so once it has seen it. */
+  const asked: { model: string; input: { type?: string; output?: { type: string; image_url?: string }[] }[] }[] = [];
+  const reply = (res: ServerResponse, body: string) => {
+    asked.push(JSON.parse(body));
+    const seen = asked.at(-1)!.input.some((i) => i.type === "function_call_output");
+    const html = `<div data-name="Hello" style="width: 320px; padding: 24px; background: #fff"><p>Hello</p></div>`;
+    const thought = "**Placing the card**\n\nA card of 320 pixels, with room around the text.";
+    const item = seen
+      ? { type: "message", id: "msg_1", role: "assistant", content: [{ type: "output_text", text: "The card is there.", annotations: [] }] }
+      : { type: "function_call", id: "fc_1", call_id: "call_1", name: "draw", arguments: JSON.stringify({ html }) };
+    const events = [
+      ...(seen ? [] : [{ type: "response.reasoning_summary_text.delta", delta: thought }]),
+      { type: "response.output_item.added", item },
+      ...(seen ? [{ type: "response.output_text.delta", delta: "The card is there." }] : []),
+      { type: "response.output_item.done", item },
+      { type: "response.completed", response: {} },
+    ];
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""));
+  };
+  const api = await listen(async (req, res) => {
+    let body = "";
+    for await (const c of req) body += c;
+    if (req.method === "POST" && req.url === "/responses") return reply(res, body);
     const key = String(req.headers["x-api-key"] ?? req.headers.authorization?.replace("Bearer ", "") ?? "");
     const data = lists[key];
     res.writeHead(data ? 200 : 401, { "content-type": "application/json" });
@@ -214,9 +237,12 @@ test("the models of Anthropic, OpenAI and OpenRouter", async ({ page, out }) => 
     await test.step("OpenAI: the ones that can design", async () => {
       await provider(/^OpenAI/);
       await key("sk-openai");
-      await eventually(async () => (await model.textContent())?.includes("GPT-5.2") === true, "the newest GPT to begin with");
+      await eventually(async () => (await model.textContent())?.includes("GPT-6.2 Sol") === true, "the newest Sol is chosen to begin with");
       await model.click();
-      check((await menu(page)).join("|") === "GPT-5.2|GPT-5 mini|More models|Custom…", "pictures and embeddings aren't offered");
+      check(
+        (await menu(page)).join("|") === "GPT-6.2 Sol|GPT-6.3 Astra|GPT-6 Luna|More models|Custom…",
+        "the newest of each line, and nothing for pictures or embeddings",
+      );
       await page.keyboard.press("Escape");
     });
 
@@ -238,10 +264,25 @@ test("the models of Anthropic, OpenAI and OpenRouter", async ({ page, out }) => 
     await page.locator(".chat-model-btn").click();
     const all = await menu(page);
     check(
-      ["Sonnet 9.1", "GPT-5.2"].every((m) => all.includes(m)),
+      ["Sonnet 9.1", "GPT-6.2 Sol"].every((m) => all.includes(m)),
       `the chat's menu has the models of each provider with a key (${all.join("|")})`,
     );
     await page.screenshot({ path: join(out, "models-providers.png") });
+
+    await test.step("OpenAI's model draws, and sees what it drew", async () => {
+      await page.getByRole("menuitemcheckbox", { name: "GPT-6.2 Sol" }).click();
+      const chat = page.locator(".chat-panel");
+      await chat.getByLabel("Message").fill("A card that says hello");
+      await chat.getByLabel("Message").press("Enter");
+      await eventually(() => chat.getByText("The card is there.").isVisible(), "the reply is in the chat", 30_000);
+      check(asked.length === 2 && asked[0].model === "gpt-6.2-sol", "the chosen model was asked, and again with the result");
+      const result = asked[1].input.find((i) => i.type === "function_call_output");
+      check(!!result?.output?.some((o) => o.image_url?.startsWith("data:image/png;base64,")), "the result has a picture of the frame");
+      check((await page.locator(".layer-row", { hasText: "Hello" }).count()) > 0, "the frame is in the design");
+      await chat.getByRole("button", { name: /^Thought for/ }).click();
+      await eventually(() => chat.getByText("Placing the card").isVisible(), "its thinking can be read");
+      await page.screenshot({ path: join(out, "models-openai-reply.png") });
+    });
   } finally {
     await server.stop();
     api.close();

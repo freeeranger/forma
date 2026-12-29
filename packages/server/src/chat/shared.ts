@@ -1,5 +1,6 @@
 /** Helpers shared by the chat provider adapters. */
 import type { ToolOutput } from "../tools";
+import type { TurnInput } from "./agent";
 
 /** Short, readable summary of a tool result for the chat transcript. */
 export function summarize(out: ToolOutput): string {
@@ -53,6 +54,80 @@ export class ProviderError extends Error {
   ) {
     super(message);
   }
+}
+
+/** POST to a provider at `base`, and the stream it answers with. */
+export async function post(base: string, path: string, t: TurnInput, body: object): Promise<ReadableStream<Uint8Array>> {
+  let res: Response;
+  try {
+    res = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${t.apiKey}`,
+        "x-title": "Forma", // OpenRouter shows this as the app name
+      },
+      body: JSON.stringify(body),
+      signal: t.signal,
+      redirect: "error",
+    });
+  } catch (e) {
+    if (t.signal.aborted) throw e;
+    throw new Error(`Couldn't reach ${base}: ${(e as Error).message}`);
+  }
+  if (!res.ok || !res.body) throw await providerError(res);
+  return res.body;
+}
+
+async function providerError(res: Response): Promise<ProviderError> {
+  const body = await res.text().catch(() => "");
+  try {
+    const j = JSON.parse(body) as { error?: { message?: string } | string; message?: string };
+    const m = typeof j.error === "string" ? j.error : (j.error?.message ?? j.message);
+    if (m) return new ProviderError(res.status, m);
+  } catch {
+    // not JSON
+  }
+  return new ProviderError(res.status, `${res.status} ${res.statusText}${body ? `: ${body.slice(0, 300)}` : ""}`);
+}
+
+/** The JSON of each server-sent event. */
+export async function* sse<T>(body: ReadableStream<Uint8Array>): AsyncGenerator<T> {
+  const decoder = new TextDecoder();
+  let buf = "";
+  for await (const part of body as unknown as AsyncIterable<Uint8Array>) {
+    buf += decoder.decode(part, { stream: true });
+    for (let nl = buf.indexOf("\n"); nl >= 0; nl = buf.indexOf("\n")) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line.startsWith("data:")) continue;
+      const data = line.slice(5).trim();
+      if (data === "[DONE]") return;
+      try {
+        yield JSON.parse(data) as T;
+      } catch {
+        // keep-alive comments and partial lines
+      }
+    }
+  }
+}
+
+/**
+ * Run a tool the model called, shown in the chat as it goes. `args` is the JSON as the model wrote it; `not`: why it
+ * isn't run after all.
+ */
+export async function runCall(t: TurnInput, call: { id: string; name: string; args: string }, not?: string): Promise<ToolOutput> {
+  let input: unknown;
+  try {
+    input = call.args.trim() ? JSON.parse(call.args) : {};
+  } catch {
+    not ??= "Invalid JSON arguments. Call the tool again with valid JSON.";
+  }
+  t.emit({ type: "tool", id: call.id, name: call.name, ...t.describe(call.name, input) });
+  if (t.signal.aborted) not ??= "Stopped by the person.";
+  const out: ToolOutput = not ? { isError: true, content: [{ type: "text", text: not }] } : await t.runTool(call.name, input);
+  t.emit({ type: "tool-result", id: call.id, ok: !out.isError, summary: summarize(out) });
+  return out;
 }
 
 /** Turn any failure into the chat's error event. Works for ProviderError and the Anthropic SDK's APIError alike. */

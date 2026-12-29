@@ -15,8 +15,9 @@ import type { Provider, Settings } from "../settings";
 import { allTools, callTool, type ToolContext, type ToolOutput } from "../tools";
 import { anthropicTurn } from "./anthropic";
 import { claudeCodeTurn } from "./claudeCode";
+import { completionsTurn, OPENROUTER_URL } from "./completions";
 import type { KnownModel, ModelLists } from "./models";
-import { OPENAI_URL, OPENROUTER_URL, openaiTurn } from "./openai";
+import { responsesTurn } from "./responses";
 import { ChatError, imageError, type ChatImage, type Steering } from "./shared";
 import { scopeContext, scopeOf } from "./scope";
 import { describeStep, type Step } from "./steps";
@@ -44,6 +45,7 @@ export type TurnInput = {
   model: string;
   /** What the provider says about it, when it has. */
   known?: KnownModel;
+  /** Where the Chat Completions API is (OpenRouter's, or the person's own server). */
   baseUrl?: string;
   system: string;
   tools: ChatTool[];
@@ -64,7 +66,7 @@ export type TurnInput = {
 /** Used when none is chosen and the provider doesn't say what it has (otherwise it's the first of its list, models.ts). */
 const DEFAULT_MODELS: Partial<Record<Provider, string>> = {
   anthropic: "claude-opus-5-5",
-  openai: "gpt-5",
+  openai: "gpt-6.2-sol",
 };
 
 /** The chat's own instructions on top of the agent guide (Claude Code gets the guide from MCP). */
@@ -170,9 +172,11 @@ export async function runTurn(opts: TurnOptions): Promise<string> {
       );
   }
 
-  // Claude Code's access changes its tools and working folder: that's a new conversation too.
+  // Claude Code's access changes its tools and working folder: that's a new conversation too. With OpenAI, one from
+  // before the Responses API is in a format that this one doesn't read.
   const access = settings.ai.access;
-  const variant = provider === "claude-code" ? `${model}|${access}` : model;
+  const kind = provider === "claude-code" ? access : provider === "openai" ? "responses" : "";
+  const variant = kind ? `${model}|${kind}` : model;
   if (state.provider !== provider || state.model !== variant) {
     if (state.history.length) emit({ type: "notice", text: "Started a new conversation (the model or access changed)." });
     else if (opts.continues && !state.provider)
@@ -215,7 +219,7 @@ export async function runTurn(opts: TurnOptions): Promise<string> {
       apiKey,
       model,
       known,
-      baseUrl: provider === "openrouter" ? OPENROUTER_URL : provider === "openai" ? OPENAI_URL : settings.ai.localUrl,
+      baseUrl: provider === "openrouter" ? OPENROUTER_URL : settings.ai.localUrl,
       system: SYSTEM_PROMPT,
       tools: chatTools(),
       history: state.history,
@@ -229,7 +233,9 @@ export async function runTurn(opts: TurnOptions): Promise<string> {
     };
     const mark = state.history.length;
     try {
-      return provider === "anthropic" ? await anthropicTurn(input) : await openaiTurn(input, { images: provider !== "local" });
+      if (provider === "anthropic") return await anthropicTurn(input);
+      if (provider === "openai") return await responsesTurn(input);
+      return await completionsTurn(input, { images: provider !== "local" });
     } catch (e) {
       const err = images.length ? imageError(e, model) : e;
       // Images the model can't read would fail every later turn too: forget this message.

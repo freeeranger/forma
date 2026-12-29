@@ -16,7 +16,8 @@ import type { Provider, Settings, SettingsStore } from "../settings";
 import { FALLBACK_BETA } from "./anthropic";
 import { claudeCodeStatus } from "./claudeCode";
 import { askClaudeModels, CLAUDE_NAMES } from "./claudeModels";
-import { OPENAI_URL, OPENROUTER_URL } from "./openai";
+import { OPENROUTER_URL } from "./completions";
+import { OPENAI_URL } from "./responses";
 
 /** A model, with what a request to it may have (Anthropic says). */
 export type KnownModel = ModelOption & { adaptive?: boolean; effort?: boolean; fallbacks?: boolean; maxTokens?: number };
@@ -69,22 +70,31 @@ async function askAnthropic(apiKey: string): Promise<KnownModel[]> {
   return anthropicModels(all);
 }
 
+/** What GPT-5 came in, before it had lines with names: older ones once there are. */
+const GPT_SIZES = ["", "mini", "nano"];
+/** The order OpenAI's are offered in, like Claude's: Sol is the one for most work, Astra the larger one. */
+const GPT_LINES = ["sol", "astra", "terra", "luna", ...GPT_SIZES];
+/** Made for something else, or priced for it. */
+const GPT_OTHER = ["chat", "codex", "cyber", "pro"];
+
 /**
- * OpenAI's list has everything it makes, by id only: the GPT models for text are picked out by their names.
- * Forma talks to it through Chat Completions, where models from GPT-5.4 on can't use tools (they need the
- * Responses API), so they'd fail on the first message: they're left out.
+ * OpenAI's list has everything it makes, by id only: the GPT models that can design are picked out by their names,
+ * from GPT-5 on. The newest of each line comes first, then the rest as older ones.
  */
 export function openaiModels(ids: string[]): KnownModel[] {
   const all = ids.flatMap((id) => {
-    const m = /^gpt-(\d+)(?:\.(\d+))?(?:-(mini|nano))?$/.exec(id);
-    if (!m) return [];
-    const version = Number(m[1]) + Number(m[2] ?? 0) / 100;
-    if (version < 5 || version > 5.03) return [];
-    return [{ id, version, kind: m[3] ?? "", name: `GPT-${m[1]}${m[2] ? `.${m[2]}` : ""}${m[3] ? ` ${m[3]}` : ""}` }];
+    const [, major, minor, line = ""] = /^gpt-(\d+)(?:\.(\d+))?(?:-([a-z]+))?$/.exec(id) ?? [];
+    if (!(Number(major) >= 5) || GPT_OTHER.includes(line)) return [];
+    const name = `GPT-${major}${minor ? `.${minor}` : ""}`;
+    const label = GPT_SIZES.includes(line) ? line : line[0].toUpperCase() + line.slice(1);
+    return [{ id, line, version: Number(major) + Number(minor ?? 0) / 100, name: label ? `${name} ${label}` : name }];
   });
-  const kinds = ["", "mini", "nano"];
-  all.sort((a, b) => b.version - a.version || kinds.indexOf(a.kind) - kinds.indexOf(b.kind));
-  const newest = kinds.flatMap((kind) => all.find((m) => m.kind === kind) ?? []);
+  const place = (line: string) => (GPT_LINES.includes(line) ? GPT_LINES.indexOf(line) : GPT_LINES.length);
+  all.sort((a, b) => b.version - a.version || place(a.line) - place(b.line));
+  const lines = all.filter((m) => !GPT_SIZES.includes(m.line));
+  const newest = (lines.length ? lines : all)
+    .filter((m, _, among) => among.find((x) => x.line === m.line) === m)
+    .sort((a, b) => place(a.line) - place(b.line));
   return [
     ...newest.map(({ id, name }) => ({ id, name })),
     ...all.filter((m) => !newest.includes(m)).map(({ id, name }) => ({ id, name, older: true })),
@@ -126,7 +136,8 @@ async function sourceOf(provider: Provider, { ai }: Settings, localUrl = ai.loca
     case "anthropic":
       return key ? { for: mark(key), ask: () => askAnthropic(key) } : null;
     case "openai":
-      return key ? { for: mark(key), ask: async () => openaiModels((await getList(OPENAI_URL, key)).map((m) => m.id)) } : null;
+      // "lines": a list kept by an earlier Forma has only the models it could use.
+      return key ? { for: mark(`lines ${key}`), ask: async () => openaiModels((await getList(OPENAI_URL, key)).map((m) => m.id)) } : null;
     case "openrouter":
       return { for: "", ask: askOpenRouter };
     case "local":

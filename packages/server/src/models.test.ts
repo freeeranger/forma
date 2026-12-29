@@ -114,23 +114,45 @@ test("Anthropic's models: the newest of each family, then the others, with what 
   assert.equal(modelParams("claude-haiku-4-5").thinking, undefined);
 });
 
-test("OpenAI's models: the ones the chat can use, by name", () => {
-  const models = openaiModels([
-    "gpt-5",
-    "text-embedding-3-large",
-    "gpt-5.2",
-    "gpt-5-mini",
-    "gpt-5.2-2025-12-11",
-    "gpt-5.3-codex",
-    "gpt-6-sol",
-    "gpt-5.4",
-    "gpt-4o",
-    "gpt-image-2",
-  ]);
-  assert.deepEqual(models, [
-    { id: "gpt-5.2", name: "GPT-5.2" },
-    { id: "gpt-5-mini", name: "GPT-5 mini" },
-    { id: "gpt-5", name: "GPT-5", older: true },
+test("OpenAI's models: the newest of each line, then the older ones, without what's for something else", () => {
+  const offered = (...ids: string[]) => openaiModels(ids).map((m) => `${m.id}: ${m.name}${m.older ? " (older)" : ""}`);
+  assert.deepEqual(
+    offered(
+      "gpt-5.4-mini",
+      "gpt-6-luna",
+      "text-embedding-3-large",
+      "gpt-6.2-astra",
+      "gpt-6.3-astra",
+      "gpt-6.2-sol-2026-11-05",
+      "gpt-5.4-pro",
+      "gpt-5.3-codex",
+      "gpt-5-chat-latest",
+      "gpt-6.10-terra",
+      "gpt-6.9-terra",
+      "gpt-6.2-sol",
+      "gpt-6.4-nova",
+      "gpt-5.5",
+      "gpt-4o",
+      "gpt-4.1",
+      "gpt-image-2",
+    ),
+    [
+      "gpt-6.2-sol: GPT-6.2 Sol",
+      "gpt-6.3-astra: GPT-6.3 Astra",
+      "gpt-6.10-terra: GPT-6.10 Terra",
+      "gpt-6-luna: GPT-6 Luna",
+      "gpt-6.4-nova: GPT-6.4 Nova",
+      "gpt-6.9-terra: GPT-6.9 Terra (older)",
+      "gpt-6.2-astra: GPT-6.2 Astra (older)",
+      "gpt-5.5: GPT-5.5 (older)",
+      "gpt-5.4-mini: GPT-5.4 mini (older)",
+    ],
+  );
+  // An account with nothing newer.
+  assert.deepEqual(offered("gpt-5.4-mini", "gpt-5.4", "gpt-5.5"), [
+    "gpt-5.5: GPT-5.5",
+    "gpt-5.4-mini: GPT-5.4 mini",
+    "gpt-5.4: GPT-5.4 (older)",
   ]);
 });
 
@@ -139,15 +161,17 @@ test("a list is kept, asked for again with another key, and stays when the provi
   const lists = new ModelLists(store);
   assert.deepEqual(await lists.get("openai"), { models: [] }, "no key, nothing to ask with");
   answer = (req, res) =>
-    req.headers.authorization === "Bearer good" ? json(res, { data: [{ id: "gpt-5" }] }) : json(res, { error: { message: "no" } }, 401);
+    req.headers.authorization === "Bearer good"
+      ? json(res, { data: [{ id: "gpt-6.2-sol" }] })
+      : json(res, { error: { message: "no" } }, 401);
   await store.update({ ai: { keys: { openai: "good" } } });
   asked.length = 0;
-  assert.deepEqual(ids(await lists.get("openai")), ["gpt-5"]);
-  assert.deepEqual(ids(await lists.get("openai")), ["gpt-5"]);
-  assert.deepEqual(ids(await new ModelLists(store).get("openai")), ["gpt-5"], "also after a restart");
+  assert.deepEqual(ids(await lists.get("openai")), ["gpt-6.2-sol"]);
+  assert.deepEqual(ids(await lists.get("openai")), ["gpt-6.2-sol"]);
+  assert.deepEqual(ids(await new ModelLists(store).get("openai")), ["gpt-6.2-sol"], "also after a restart");
   assert.deepEqual(asked, ["/openai/models"], "asked once");
   assert.doesNotMatch(readFileSync(join(store.file, "../models.json"), "utf8"), /good/, "without the key");
-  assert.equal((await lists.find("openai", undefined))?.id, "gpt-5", "the first is the default");
+  assert.equal((await lists.find("openai", undefined))?.id, "gpt-6.2-sol", "the first is the default");
 
   await store.update({ ai: { keys: { openai: "bad" } } });
   const refused = await lists.get("openai");
@@ -155,7 +179,7 @@ test("a list is kept, asked for again with another key, and stays when the provi
   await store.update({ ai: { keys: { openai: "good" } } });
   answer = (_req, res) => void res.destroy();
   assert.deepEqual(await lists.get("openai", { fresh: true }), {
-    models: [{ id: "gpt-5", name: "GPT-5" }],
+    models: [{ id: "gpt-6.2-sol", name: "GPT-6.2 Sol" }],
     error: "Couldn't get the list of models from OpenAI.",
   });
 });

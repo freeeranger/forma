@@ -1,14 +1,13 @@
 /**
- * Chat turns with OpenAI-compatible Chat Completions APIs: OpenAI,
- * OpenRouter, and local servers (Ollama, LM Studio, llama.cpp, vLLM).
- * Streams text and tool calls over server-sent events.
+ * Chat turns over the Chat Completions API: OpenRouter, and local servers
+ * (Ollama, LM Studio, llama.cpp, vLLM). Streams text and tool calls over
+ * server-sent events. OpenAI itself has a newer one (responses.ts).
  */
 import type { ToolOutput } from "../tools";
 import type { TurnInput } from "./agent";
-import { ProviderError, steerText, summarize } from "./shared";
+import { post, runCall, sse, steerText } from "./shared";
 
-/** Where OpenAI and OpenRouter are (tests have their own). */
-export const OPENAI_URL = process.env.FORMA_OPENAI_URL ?? "https://api.openai.com/v1";
+/** Where OpenRouter is (tests have their own). */
 export const OPENROUTER_URL = process.env.FORMA_OPENROUTER_URL ?? "https://openrouter.ai/api/v1";
 
 type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
@@ -26,41 +25,9 @@ type Delta = {
 };
 type Chunk = { choices?: { delta?: Delta; finish_reason?: string | null }[]; error?: { message?: string } };
 
-async function* sse(body: ReadableStream<Uint8Array>): AsyncGenerator<Chunk> {
-  const decoder = new TextDecoder();
-  let buf = "";
-  for await (const part of body as unknown as AsyncIterable<Uint8Array>) {
-    buf += decoder.decode(part, { stream: true });
-    for (let nl = buf.indexOf("\n"); nl >= 0; nl = buf.indexOf("\n")) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (!line.startsWith("data:")) continue;
-      const data = line.slice(5).trim();
-      if (data === "[DONE]") return;
-      try {
-        yield JSON.parse(data) as Chunk;
-      } catch {
-        // keep-alive comments and partial lines
-      }
-    }
-  }
-}
-
-async function providerError(res: Response): Promise<ProviderError> {
-  const body = await res.text().catch(() => "");
-  try {
-    const j = JSON.parse(body) as { error?: { message?: string } | string; message?: string };
-    const m = typeof j.error === "string" ? j.error : (j.error?.message ?? j.message);
-    if (m) return new ProviderError(res.status, m);
-  } catch {
-    // not JSON
-  }
-  return new ProviderError(res.status, `${res.status} ${res.statusText}${body ? `: ${body.slice(0, 300)}` : ""}`);
-}
-
 const textOf = (out: ToolOutput) => out.content.map((c) => (c.type === "text" ? c.text : "[image attached below]")).join("\n") || "(empty)";
 
-export async function openaiTurn(t: TurnInput, opts: { images: boolean }): Promise<string> {
+export async function completionsTurn(t: TurnInput, opts: { images: boolean }): Promise<string> {
   const history = t.history as Message[];
   history.push({
     role: "user",
@@ -78,29 +45,17 @@ export async function openaiTurn(t: TurnInput, opts: { images: boolean }): Promi
 
   // No step limit: the turn runs until the model is done, or the person stops it.
   for (let step = 0; ; step++) {
-    let res: Response;
-    try {
-      res = await fetch(`${t.baseUrl}/chat/completions`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${t.apiKey}`,
-          "x-title": "design", // OpenRouter shows this as the app name
-        },
-        body: JSON.stringify({ model: t.model, stream: true, messages: [{ role: "system", content: t.system }, ...history], tools }),
-        signal: t.signal,
-        redirect: "error",
-      });
-    } catch (e) {
-      if (t.signal.aborted) throw e;
-      throw new Error(`Couldn't reach ${t.baseUrl}: ${(e as Error).message}`);
-    }
-    if (!res.ok || !res.body) throw await providerError(res);
+    const body = await post(t.baseUrl!, "/chat/completions", t, {
+      model: t.model,
+      stream: true,
+      messages: [{ role: "system", content: t.system }, ...history],
+      tools,
+    });
 
     let text = "";
     let finish = "stop";
     const calls: ToolCall[] = [];
-    for await (const chunk of sse(res.body)) {
+    for await (const chunk of sse<Chunk>(body)) {
       if (chunk.error) throw new Error(chunk.error.message ?? "The model returned an error.");
       const choice = chunk.choices?.[0];
       if (!choice) continue;
@@ -135,15 +90,8 @@ export async function openaiTurn(t: TurnInput, opts: { images: boolean }): Promi
 
     const images: string[] = [];
     for (const call of toolCalls) {
-      t.emit({ type: "tool", id: call.id, name: call.function.name, ...t.describe(call.function.name, safeJson(call.function.arguments)) });
-      let out: ToolOutput;
-      const args = safeJson(call.function.arguments);
-      if (finish === "length") out = { isError: true, content: [{ type: "text", text: "Not run: the response was cut off." }] };
-      else if (args === undefined)
-        out = { isError: true, content: [{ type: "text", text: "Invalid JSON arguments. Call the tool again with valid JSON." }] };
-      else if (t.signal.aborted) out = { isError: true, content: [{ type: "text", text: "Stopped by the person." }] };
-      else out = await t.runTool(call.function.name, args);
-      t.emit({ type: "tool-result", id: call.id, ok: !out.isError, summary: summarize(out) });
+      const { name, arguments: args } = call.function;
+      const out = await runCall(t, { id: call.id, name, args }, finish === "length" ? "Not run: the response was cut off." : undefined);
       history.push({ role: "tool", tool_call_id: call.id, content: textOf(out) });
       for (const c of out.content) if (c.type === "image") images.push(c.data);
     }
@@ -164,14 +112,5 @@ export async function openaiTurn(t: TurnInput, opts: { images: boolean }): Promi
       history.push({ role: "user", content: steerText(steer) });
       t.emit({ type: "steered", ids: steer.map((m) => m.id) });
     }
-  }
-}
-
-function safeJson(s: string): unknown {
-  if (!s.trim()) return {};
-  try {
-    return JSON.parse(s);
-  } catch {
-    return undefined;
   }
 }
