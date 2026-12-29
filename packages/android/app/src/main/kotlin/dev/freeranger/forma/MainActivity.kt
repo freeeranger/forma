@@ -14,6 +14,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.view.HapticFeedbackConstants
@@ -76,6 +77,7 @@ import dev.freeranger.forma.ui.Help
 import dev.freeranger.forma.ui.Leaving
 import dev.freeranger.forma.ui.LocalUnder
 import dev.freeranger.forma.ui.OutdatedScreen
+import dev.freeranger.forma.ui.Reach
 import dev.freeranger.forma.ui.ScanScreen
 import dev.freeranger.forma.ui.ServersScreen
 import dev.freeranger.forma.ui.TroubleScreen
@@ -86,14 +88,15 @@ import dev.freeranger.forma.web.Bridge
 import dev.freeranger.forma.web.Designs
 import dev.freeranger.forma.web.EditorEvents
 import dev.freeranger.forma.web.EditorView
-import dev.freeranger.forma.web.Trouble
 import dev.freeranger.forma.web.Went
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -126,6 +129,16 @@ class MainActivity : ComponentActivity(), EditorEvents {
     /** What couldn't be reached with Tailscale off: tried again once it's on. */
     private var waiting by mutableStateOf<Target?>(null)
     private var tailscale by mutableStateOf(true)
+
+    /** This phone has no connection at all. */
+    private var offline by mutableStateOf(false)
+
+    /** Tailscale has been asked to turn on; and it didn't. */
+    private var turning by mutableStateOf<Job?>(null)
+    private var stuck by mutableStateOf(false)
+
+    /** The connection is back, and the server being looked for again. */
+    private var returning by mutableStateOf(false)
 
     /** A link from another app asks to connect to a server: you're asked first. */
     private var offered by mutableStateOf<Target?>(null)
@@ -182,6 +195,7 @@ class MainActivity : ComponentActivity(), EditorEvents {
         lifecycleScope.launch { snapshotFlow { goesBack }.collect { back.isEnabled = it } }
 
         tailscale = Tailscale.on(this)
+        offline = getSystemService(ConnectivityManager::class.java).activeNetwork == null
         path = state?.getString("path") ?: "/"
         val last = app.servers.all.value.firstOrNull()?.takeIf { !outdated }
         if (last != null) open(last, path) else screen = Screen.Servers
@@ -198,18 +212,18 @@ class MainActivity : ComponentActivity(), EditorEvents {
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(online)
     }
 
-    /** Android's opening screen stays until there's something to see (for a while: a slow server shouldn't look like a hang). */
+    /** Android's opening screen stays until there's something to see. Not for long: the app's own can say what it's waiting for. */
     private fun holdSplash() {
-        val until = System.currentTimeMillis() + 4_000
+        val until = SystemClock.elapsedRealtime() + SPLASH
         screens.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
-                val waiting = covered && screen == Screen.Editor && trouble == null && System.currentTimeMillis() < until
+                val waiting = covered && screen == Screen.Editor && trouble == null && SystemClock.elapsedRealtime() < until
                 if (!waiting) screens.viewTreeObserver.removeOnPreDrawListener(this)
                 return !waiting
             }
         })
         // Nothing else may draw in the meantime.
-        screens.postDelayed({ screens.invalidate() }, 4_050)
+        screens.postDelayed({ screens.invalidate() }, SPLASH + 50)
     }
 
     override fun onSaveInstanceState(state: Bundle) {
@@ -226,7 +240,7 @@ class MainActivity : ComponentActivity(), EditorEvents {
         super.onResume()
         editor?.onResume()
         showing()
-        if (trouble != null) retry()
+        if (trouble != null) returned() else look()
         again()
     }
 
@@ -281,8 +295,8 @@ class MainActivity : ComponentActivity(), EditorEvents {
             // The server may be on its way back: starting again, or the phone's connection is.
             while (trouble != null && screen == Screen.Editor) {
                 delay(5_000)
-                val on = editor?.server ?: break
-                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && Connect.check(on) != null && trouble != null) open(on, path)
+                val on = editor ?: break
+                if (connecting == null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) asked(on, ask(on.server))
             }
         }
         val under = under
@@ -314,13 +328,14 @@ class MainActivity : ComponentActivity(), EditorEvents {
         val on = editor?.server
         val failed = trouble
         val foot = @Composable { Foot(BuildConfig.VERSION_NAME, AppUpdates.now.collectAsStateWithLifecycle().value, ::update) }
-        val help = if (tailscale) null else Help(if (Tailscale.installed(this)) "Open Tailscale" else "Get Tailscale") { launch(Tailscale.open(this)) }
+        val help = if (tailscale) null else Help(if (!Tailscale.installed(this)) "Get Tailscale" else if (stuck) "Open Tailscale" else if (turning != null) "Turning on…" else "Turn on Tailscale", ::turnOn)
         val attempt = Attempt(busy, problem, help.takeIf { waiting != null })
         when (at) {
             Screen.Editor -> if (failed != null && on != null) {
-                TroubleScreen(on, failed, busy, help.takeIf { failed == Trouble.Unreachable && Tailscale.has(on.host) }, ::retry, { go(Screen.Servers) }, foot)
+                val reach = reach(on, failed)
+                TroubleScreen(on, reach, if (reach == Reach.TailscaleOff) turning != null else busy, stuck, { fix(reach) }, { go(Screen.Servers) }, foot)
             } else {
-                Cover()
+                Cover(on?.name)
             }
             Screen.Servers -> if (servers.isEmpty()) {
                 Welcome(notice, name, ::typing, attempt, ::typed, { go(Screen.Scan) }, foot)
@@ -350,8 +365,7 @@ class MainActivity : ComponentActivity(), EditorEvents {
     private fun go(to: Screen) {
         problem = null
         waiting = null
-        connecting?.cancel()
-        connecting = null
+        stop()
         if (to == Screen.Add || to == Screen.Editor) notice = null
         if (to != Screen.Editor) {
             WindowCompat.getInsetsController(window, holder).hide(WindowInsetsCompat.Type.ime())
@@ -467,12 +481,17 @@ class MainActivity : ComponentActivity(), EditorEvents {
             val leave = { designs.leave(darkPage, pageColor ?: getColor(R.color.background)) }
             if (moved) leave()
             on.back {
-                if (it == Went.ToDesigns) {
-                    if (!moved) leave()
-                } else if (moved) {
-                    designs.stay()
+                when (it) {
+                    Went.ToDesigns -> {
+                        if (!moved) leave()
+                        expect(on, "/")
+                    }
+                    Went.Inside -> if (moved) designs.stay()
+                    Went.Nowhere -> {
+                        if (moved) designs.stay()
+                        moveTaskToBack(true)
+                    }
                 }
-                if (it == Went.Nowhere) moveTaskToBack(true)
             }
         }
 
@@ -484,10 +503,11 @@ class MainActivity : ComponentActivity(), EditorEvents {
         }
     }
 
-    override fun onOpening() {
+    override fun onOpening(path: String) {
+        editor?.let { expect(it, path) }
         if (screens.isVisible) return
         // A menu or a dialog that did it is still closing.
-        if (inside == false) designs.remember(darkPage) else holder.postDelayed({ if (path == "/" && !screens.isVisible) designs.remember(darkPage) }, 120)
+        if (inside == false) designs.remember(darkPage) else holder.postDelayed({ if (this.path == "/" && !screens.isVisible) designs.remember(darkPage) }, 120)
     }
 
     /** The page is told where the bars are and draws under them; the keyboard makes it shorter. */
@@ -539,25 +559,137 @@ class MainActivity : ComponentActivity(), EditorEvents {
         designs.reset()
         go(Screen.Editor)
         here.open(at)
+        expect(here, at)
     }
 
     private fun drop() {
         val old = editor ?: return
+        watching?.cancel()
         editor = null
         designs.forget()
         holder.removeView(old)
         old.destroy()
     }
 
-    private fun retry() {
-        val on = editor ?: return
-        // It covers the page until there's an answer: "Connecting…" on the button, not a flash of the mark.
-        if (connecting?.isActive == true) return
-        connecting = lifecycleScope.launch {
-            val there = Connect.check(on.server)
-            connecting = null
-            if (there != null && editor === on && screen == Screen.Editor) open(on.server, path)
+    /** What [server] needs to be reached is off on this phone. */
+    private fun away(server: Server) = offline || !tailscale && Tailscale.has(server.host)
+
+    private fun reach(server: Server, failed: Trouble) = when {
+        failed == Trouble.NotRunning -> Reach.NotRunning
+        failed == Trouble.Insecure -> Reach.Insecure
+        offline -> Reach.Offline
+        away(server) -> if (Tailscale.installed(this)) Reach.TailscaleOff else Reach.TailscaleMissing
+        returning -> Reach.Connecting
+        else -> Reach.Silent
+    }
+
+    private fun fix(reach: Reach) = when (reach) {
+        Reach.Offline -> launch(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+        Reach.TailscaleOff, Reach.TailscaleMissing -> turnOn()
+        else -> retry()
+    }
+
+    /** Tailscale, without leaving the app if it can be helped. What's waiting for it goes on once it's on. */
+    private fun turnOn() {
+        if (turning != null) return
+        if (stuck || !Tailscale.installed(this) || !Tailscale.turnOn(this)) return launch(Tailscale.open(this))
+        turning = lifecycleScope.launch {
+            delay(10_000)
+            turning = null
+            stuck = true
         }
+    }
+
+    /** Looks after a page that was asked for: whether it can come at all. */
+    private var watching: Job? = null
+
+    /**
+     * What keeps [server] from answering, or null when it does. The web view itself takes minutes to say so, and with
+     * what it needs switched off there's no point in waiting (but for a moment: there may be another way).
+     */
+    private suspend fun ask(server: Server): Trouble? {
+        val answer = app.scope.async { Connect.trouble(server) }
+        suspend fun within(ms: Long) = withTimeoutOrNull(ms) { answer.join() } != null
+        if (away(server) && !within(800) && away(server)) return Trouble.Unreachable
+        return if (within(10_000)) answer.await() else Trouble.Unreachable
+    }
+
+    /** The page at [at] is on its way to [on], which is watched until it's there. */
+    private fun expect(on: EditorView, at: String) {
+        watching?.cancel()
+        watching = lifecycleScope.launch {
+            while (true) {
+                ask(on.server)?.let { return@launch missed(on, at, it) }
+                delay(10_000)
+            }
+        }
+    }
+
+    /**
+     * Back in the app, or a connection is gone: the list of designs is of no use without its server. (A design is: it
+     * keeps what you do until the server's back, and says so itself.)
+     */
+    private fun look() {
+        val on = editor ?: return
+        if (trouble != null || covered || path != "/" || screen != Screen.Editor || watching?.isActive == true) return
+        watching = lifecycleScope.launch {
+            var trouble: Trouble? = null
+            // A phone that just woke up needs a moment.
+            repeat(3) {
+                if (it > 0) delay(1_000)
+                trouble = ask(on.server) ?: return@launch
+            }
+            missed(on, "/", trouble!!)
+        }
+    }
+
+    private fun missed(on: EditorView, at: String, trouble: Trouble) {
+        if (editor !== on || this.trouble != null) return
+        on.giveUp()
+        onTrouble(trouble, at)
+    }
+
+    /** What was missing is back, or you are: the server is looked for. (After Tailscale is on it takes a moment to find it.) */
+    private fun returned() {
+        if (returning) stop()
+        if (trouble == null || screen != Screen.Editor || editor?.let { away(it.server) } != false) return
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        stop()
+        returning = true
+        retry(8_000)
+    }
+
+    /** It covers the page until there's an answer: "Connecting…" on the button, not a flash of the mark. */
+    private fun retry(ms: Long = 0) {
+        val on = editor ?: return
+        if (connecting != null) return
+        connecting = lifecycleScope.launch {
+            // An answer that comes at once would only flicker.
+            val seen = launch { delay(600) }
+            val until = SystemClock.elapsedRealtime() + ms
+            var still = ask(on.server)
+            while (still == Trouble.Unreachable && SystemClock.elapsedRealtime() < until) {
+                delay(1_000)
+                still = ask(on.server)
+            }
+            if (still != null) seen.join() else seen.cancel()
+            returning = false
+            connecting = null
+            asked(on, still)
+        }
+    }
+
+    /** What there is to say about [on] now: nothing any more, and its page comes. */
+    private fun asked(on: EditorView, still: Trouble?) {
+        if (editor !== on || trouble == null || screen != Screen.Editor) return
+        if (still == null) open(on.server, path) else trouble = still
+    }
+
+    /** What was being tried. */
+    private fun stop() {
+        connecting?.cancel()
+        connecting = null
+        returning = false
     }
 
     private fun forget(server: Server) {
@@ -635,18 +767,23 @@ class MainActivity : ComponentActivity(), EditorEvents {
         if (tailscale && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) connect(target, tries = 5)
     }
 
+    private fun online(on: Boolean, tailscale: Boolean) {
+        if (offline == !on && this.tailscale == tailscale) return
+        offline = !on
+        this.tailscale = tailscale
+        if (tailscale) {
+            turning?.cancel()
+            turning = null
+            stuck = false
+        }
+        if (trouble != null) returned() else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) look()
+        again()
+    }
+
     private val online = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = runOnUiThread {
-            if (trouble != null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) retry()
-        }
+        override fun onCapabilitiesChanged(network: Network, now: NetworkCapabilities) = runOnUiThread { online(true, Tailscale.on(now)) }
 
-        override fun onCapabilitiesChanged(network: Network, now: NetworkCapabilities) = runOnUiThread {
-            if (tailscale == Tailscale.on(now)) return@runOnUiThread
-            tailscale = !tailscale
-            again()
-        }
-
-        override fun onLost(network: Network) = runOnUiThread { tailscale = Tailscale.on(this@MainActivity) }
+        override fun onLost(network: Network) = runOnUiThread { online(false, false) }
     }
 
     // ---------- From other apps ----------
@@ -736,13 +873,16 @@ class MainActivity : ComponentActivity(), EditorEvents {
 
     private fun uncover() {
         if (trouble != null) return
+        watching?.cancel()
         covered = false
         if (path == "/") designs.arrived() else designs.opened()
         showing()
     }
 
-    override fun onTrouble(trouble: Trouble) {
+    override fun onTrouble(trouble: Trouble, path: String) {
+        watching?.cancel()
         this.trouble = trouble
+        this.path = path
         covered = false
         designs.arrived()
         designs.opened()
@@ -955,6 +1095,9 @@ class MainActivity : ComponentActivity(), EditorEvents {
 
     companion object {
         const val OPEN_CHAT = "dev.freeranger.forma.OPEN_CHAT"
+
+        /** How long Android's opening screen stays at most, in milliseconds. */
+        private const val SPLASH = 1_500L
         private val COLOR = Regex("#[0-9a-fA-F]{6}")
     }
 }

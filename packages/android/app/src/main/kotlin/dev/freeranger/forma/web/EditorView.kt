@@ -25,21 +25,10 @@ import androidx.webkit.WebViewFeature
 import dev.freeranger.forma.BuildConfig
 import dev.freeranger.forma.MainActivity
 import dev.freeranger.forma.Server
+import dev.freeranger.forma.Trouble
 import dev.freeranger.forma.origin
 import org.json.JSONArray
 import org.json.JSONObject
-
-/** Why a server's page isn't there. */
-enum class Trouble {
-    /** No answer at all. */
-    Unreachable,
-
-    /** A proxy in front of it answers, but not Forma. */
-    NotRunning,
-
-    /** Its certificate is no good. */
-    Insecure,
-}
 
 /** What Back did. */
 enum class Went {
@@ -54,8 +43,8 @@ enum class Went {
 }
 
 interface EditorEvents {
-    /** A design is opened from the list, which is still on screen. */
-    fun onOpening()
+    /** A design is opened from the list, which is still on screen: the page at [path] is asked for. */
+    fun onOpening(path: String)
 
     /** Another page is on its way, or came by itself (a design opened from the list). */
     fun onPage(url: String)
@@ -63,7 +52,8 @@ interface EditorEvents {
     /** The page is there. (The editor's says itself when it can be used: "ready".) */
     fun onLoaded()
 
-    fun onTrouble(trouble: Trouble)
+    /** The page at [path] didn't come. */
+    fun onTrouble(trouble: Trouble, path: String)
 
     /** This phone isn't connected to its server any more. */
     fun onSignedOut()
@@ -172,6 +162,12 @@ class EditorView(private val activity: MainActivity, val server: Server, dark: B
         loadUrl(server.url + path)
     }
 
+    /** The page that was asked for isn't coming: the web view would wait for it for minutes. */
+    fun giveUp() {
+        failed = true
+        stopLoading()
+    }
+
     /** The page the web view is on, if it's one of the server's. */
     val path: String? get() = url?.takeIf { !failed && origin(it) == server.url }?.let { Uri.parse(it).path }
 
@@ -211,7 +207,7 @@ class EditorView(private val activity: MainActivity, val server: Server, dark: B
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (ours(request.url)) {
-                if (request.isForMainFrame && path == "/" && request.url.path.orEmpty().startsWith("/d/")) events.onOpening()
+                if (request.isForMainFrame && path == "/" && request.url.path.orEmpty().startsWith("/d/")) events.onOpening(request.url.path.orEmpty())
                 return false
             }
             if (request.isForMainFrame) events.onLink(request.url)
@@ -240,13 +236,13 @@ class EditorView(private val activity: MainActivity, val server: Server, dark: B
             // Another page was asked for before this one came.
             if (error.errorCode == ERROR_UNKNOWN && error.description.contains("ERR_ABORTED")) return
             failed = true
-            events.onTrouble(if (error.errorCode == ERROR_FAILED_SSL_HANDSHAKE) Trouble.Insecure else Trouble.Unreachable)
+            events.onTrouble(if (error.errorCode == ERROR_FAILED_SSL_HANDSHAKE) Trouble.Insecure else Trouble.Unreachable, request.url.path.orEmpty())
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
             if (!request.isForMainFrame || response.statusCode !in 502..504) return
             failed = true
-            events.onTrouble(Trouble.NotRunning)
+            events.onTrouble(Trouble.NotRunning, request.url.path.orEmpty())
         }
 
         @SuppressLint("WebViewClientOnReceivedSslError")
@@ -254,7 +250,7 @@ class EditorView(private val activity: MainActivity, val server: Server, dark: B
             handler.cancel()
             if (origin(error.url) != server.url) return
             failed = true
-            events.onTrouble(Trouble.Insecure)
+            events.onTrouble(Trouble.Insecure, Uri.parse(error.url).path.orEmpty())
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {

@@ -41,7 +41,7 @@ It's the same editor, plus what a page in a browser can't do: it scans the serve
 
 Get the [nightly build](https://github.com/freeeranger/forma/releases/download/nightly/Forma-android.apk) and open it on the phone; Android asks once to allow installing it. After that the app updates itself (Settings › Updates).
 
-With `--tailscale`, the phone needs the Tailscale app, signed in as you and turned on. Forma says so when it's off, and connects once it's on.
+With `--tailscale`, the phone needs the Tailscale app, signed in as you and turned on. When it's off, Forma says so, offers to turn it on, and connects once it is.
 
 ### Keep it running
 

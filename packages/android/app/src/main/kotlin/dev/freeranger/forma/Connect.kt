@@ -26,6 +26,18 @@ class ConnectError(message: String, /** Turning on Tailscale may be all it takes
 /** [server] is there, but doesn't know whose phone this is: it wants a code. */
 class NeedsCode(val server: Server) : Exception()
 
+/** Why a server's page isn't there. */
+enum class Trouble {
+    /** No answer at all. */
+    Unreachable,
+
+    /** Something answers (a proxy in front of it), but not Forma. */
+    NotRunning,
+
+    /** Its certificate is no good. */
+    Insecure,
+}
+
 /** Finding a server and connecting this phone to it (packages/server/src/hosted/pairing.ts). */
 object Connect {
     /**
@@ -66,7 +78,7 @@ object Connect {
         if ((missing || first is IOException) && !Tailscale.on(context) && (Tailscale.has(host) || missing && '.' !in host)) {
             throw ConnectError(
                 when {
-                    Tailscale.installed(context) -> "Tailscale is off on this phone. Turn it on, and Forma connects to $host by itself."
+                    Tailscale.installed(context) -> "Tailscale is off on this phone. Turn it on, and Forma connects to $host."
                     Tailscale.has(host) -> "This phone needs Tailscale to reach $host."
                     else -> "Can't find $host. If that computer uses Tailscale, this phone needs it too."
                 },
@@ -140,6 +152,22 @@ object Connect {
             look(server.url)
         } catch (_: Exception) {
             null
+        }
+    }
+
+    /** What keeps [server] from answering, or null when it does. */
+    suspend fun trouble(server: Server): Trouble? = withContext(Dispatchers.IO) {
+        try {
+            look(server.url)
+            null
+        } catch (_: ConnectError) {
+            Trouble.NotRunning
+        } catch (_: JSONException) {
+            Trouble.NotRunning
+        } catch (_: SSLException) {
+            Trouble.Insecure
+        } catch (_: Exception) {
+            Trouble.Unreachable
         }
     }
 

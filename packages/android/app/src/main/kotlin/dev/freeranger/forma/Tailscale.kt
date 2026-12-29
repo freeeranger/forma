@@ -17,6 +17,28 @@ object Tailscale {
 
     fun installed(context: Context) = start(context) != null
 
+    /**
+     * Turns it on, as Tailscale lets other apps do (its IPNReceiver, and the AutomationActivity of newer versions, which
+     * wakes it for sure). False: this version of it can't. When it wants something from you first, like signing in, it
+     * says so in a notification.
+     */
+    fun turnOn(context: Context): Boolean {
+        val ask = Intent("$APP.CONNECT_VPN")
+        val screen = Intent(ask).setClassName(APP, "$APP.AutomationActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        try {
+            if (context.packageManager.resolveActivity(screen, 0) != null) {
+                context.startActivity(screen)
+                return true
+            }
+        } catch (_: RuntimeException) {
+            // Not there, or not for us: the older way.
+        }
+        val receiver = Intent(ask).setClassName(APP, "$APP.IPNReceiver").addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
+        if (context.packageManager.queryBroadcastReceivers(receiver, 0).isEmpty()) return false
+        context.sendBroadcast(receiver)
+        return true
+    }
+
     /** Opens it, or the store it's in. */
     fun open(context: Context): Intent = start(context) ?: Intent(Intent.ACTION_VIEW, "https://play.google.com/store/apps/details?id=$APP".toUri())
 

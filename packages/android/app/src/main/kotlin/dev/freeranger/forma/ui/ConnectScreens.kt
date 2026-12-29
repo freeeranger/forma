@@ -1,6 +1,8 @@
 package dev.freeranger.forma.ui
 
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -41,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -56,13 +59,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import dev.freeranger.forma.Server
-import dev.freeranger.forma.Tailscale
 import dev.freeranger.forma.Target
-import dev.freeranger.forma.web.Trouble
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.delay
 
 /** This screen shows behind another one that Back is leaving: nothing in it starts yet. */
 val LocalUnder = staticCompositionLocalOf { false }
@@ -78,16 +82,33 @@ private fun first(): FocusRequester {
 
 /** A screen of the app's own: the background, clear of the bars and the keyboard, no wider than it reads well. */
 @Composable
-fun Page(content: @Composable ColumnScope.() -> Unit) {
+fun Page(width: Dp = 480.dp, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize().background(LocalColors.current.background).windowInsetsPadding(WindowInsets.safeDrawing).imePadding(), Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 480.dp).fillMaxSize().padding(horizontal = 20.dp), content = content)
+        Column(Modifier.widthIn(max = width).fillMaxSize().padding(horizontal = 20.dp), content = content)
     }
 }
 
-/** The mark, where Android's own opening screen has it, until the page is there. */
+/** The mark, where Android's own opening screen has it, until the page is there. When that takes a while, it says what it's waiting for. */
 @Composable
-fun Cover() {
-    Box(Modifier.fillMaxSize().background(LocalColors.current.background), Alignment.Center) { Mark(72.dp) }
+fun Cover(server: String?) {
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(1_000)
+        slow = true
+    }
+    val shown by animateFloatAsState(if (slow && server != null) 1f else 0f, tween(200))
+    Box(Modifier.fillMaxSize().background(LocalColors.current.background).padding(horizontal = 32.dp), Alignment.Center) {
+        Mark(72.dp)
+        if (slow && server != null) {
+            Text(
+                "Connecting to $server…",
+                Modifier.padding(top = 144.dp).alpha(shown).semantics { liveRegion = LiveRegionMode.Polite },
+                color = LocalColors.current.muted,
+                align = TextAlign.Center,
+                maxLines = 1,
+            )
+        }
+    }
 }
 
 /** What to do about a problem, when it's something else than trying again. */
@@ -303,46 +324,6 @@ fun Bar(title: String, onBack: (() -> Unit)?) {
         }
         Title(title, if (onBack != null) Modifier.offset(x = (-9).dp) else Modifier)
     }
-}
-
-/** The server's page didn't come. */
-@Composable
-fun TroubleScreen(
-    server: Server,
-    trouble: Trouble,
-    busy: Boolean,
-    /** Tailscale is off on this phone, and the server is on it. */
-    tailscale: Help?,
-    onRetry: () -> Unit,
-    onServers: () -> Unit,
-    foot: @Composable () -> Unit,
-) = Page {
-    val (title, text) = when (trouble) {
-        Trouble.Unreachable -> "Can't reach ${server.name}" to
-            when {
-                tailscale != null -> "Tailscale is off on this phone. Forma connects by itself once it's on."
-                Tailscale.has(server.host) -> "Check that ${server.name} is on and connected to Tailscale, and that Forma is running there."
-                else -> "Check that the server is running, and that this phone is on the same network."
-            }
-        Trouble.NotRunning -> "Forma isn't running on ${server.name}" to "The computer answers, but Forma on it doesn't. Start it there."
-        Trouble.Insecure -> "The connection to ${server.name} isn't secure" to "The certificate it shows isn't valid, so the app won't open it."
-    }
-    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
-        Box(Modifier.size(48.dp).clip(Corners).background(LocalColors.current.fill), Alignment.Center) { Icon(Icons.Server, null, tint = LocalColors.current.muted) }
-        Spacer(Modifier.height(20.dp))
-        Title(title)
-        Spacer(Modifier.height(8.dp))
-        Text(text, color = LocalColors.current.muted)
-    }
-    if (tailscale != null) {
-        Button(tailscale.label, tailscale.go, Modifier.fillMaxWidth())
-    } else {
-        Button(if (busy) "Connecting…" else "Try again", onRetry, Modifier.fillMaxWidth(), enabled = !busy)
-    }
-    Spacer(Modifier.height(10.dp))
-    Button("Servers", onServers, Modifier.fillMaxWidth(), Look.Secondary)
-    Spacer(Modifier.height(12.dp))
-    foot()
 }
 
 /** Without a recent web view there's nothing to show the editor in. */

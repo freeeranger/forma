@@ -182,10 +182,31 @@ class AppTest : OnPhone() {
         ask("stop")
         phone.executeShellCommand("am force-stop $APP")
         launch()
-        see(Pattern.compile("Can't reach .*"), 40_000)
+        see(Pattern.compile(".* isn't answering"), 40_000)
         shot("19-unreachable")
         ask("start")
         // By itself, once the server is back.
+        see("Designs", 60_000)
+    }
+
+    @Test
+    fun i_offline() {
+        // (It's reached over the cable here, which stays.)
+        ask("stop")
+        phone.executeShellCommand("svc wifi disable")
+        phone.executeShellCommand("svc data disable")
+        try {
+            phone.executeShellCommand("am force-stop $APP")
+            pause(3_000)
+            launch()
+            see("You're offline", 15_000)
+            pause(600)
+            shot("19-offline")
+        } finally {
+            phone.executeShellCommand("svc wifi enable")
+            phone.executeShellCommand("svc data enable")
+            ask("start")
+        }
         see("Designs", 60_000)
     }
 
