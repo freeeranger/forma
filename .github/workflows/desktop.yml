@@ -2,8 +2,8 @@
 # Android app that goes out with them:
 #   - run it from the Actions tab to get them as artifacts
 #   - push a tag (v0.2.0, matching packages/desktop/package.json) to publish them as a GitHub release
-#   - push to main, and they're published as the `nightly` pre-release: always the latest build of main,
-#     versioned as the next patch (0.3.3-nightly.<run>)
+#   - push to main, and they're published as the `canary` pre-release: always the latest build of main,
+#     versioned as the next minor (0.4.0-canary.<run>)
 # Each release carries forma-update.json, which the apps' updaters read (packages/desktop/src/updates.ts, and
 # updates/Source.kt in packages/android).
 # The desktop app is unsigned on purpose (no paid certificates): see "Download" in the README for the first launch.
@@ -17,7 +17,7 @@ on:
     # Not in the apps, so there's nothing new to install. (Tags are built whatever changed.)
     paths-ignore: ["**.md", "docs/**", "e2e/**"]
 
-# One nightly at a time, and never cut off while it's published. Of the pushes meanwhile, the last one is next.
+# One canary build at a time, and never cut off while it's published. Of the pushes meanwhile, the last one is next.
 concurrency:
   group: desktop-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: false
@@ -31,7 +31,7 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-      - name: Release, nightly or a test build
+      - name: Release, canary or a test build
         id: plan
         run: |
           version=$(node -p 'require("./packages/desktop/package.json").version')
@@ -39,9 +39,9 @@ jobs:
             [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::Tag $GITHUB_REF_NAME, but packages/desktop/package.json says $version"; exit 1; }
             kind=release
           elif [ "$GITHUB_EVENT_NAME" = push ]; then
-            kind=nightly
-            IFS=. read -r major minor patch <<< "$version"
-            version="$major.$minor.$((patch + 1))-nightly.$GITHUB_RUN_NUMBER"
+            kind=canary
+            IFS=. read -r major minor _ <<< "$version"
+            version="$major.$((minor + 1)).0-canary.$GITHUB_RUN_NUMBER"
           else
             kind=test
           fi
@@ -86,7 +86,7 @@ jobs:
         if: runner.os == 'Linux'
         run: npx playwright install-deps chromium && sudo apt-get install -y xvfb xdotool xclip
       - name: Build the installers
-        # The version the app reports and the installers are named with (a nightly's isn't in package.json).
+        # The version the app reports and the installers are named with (a canary build's isn't in package.json).
         # Now and then macOS won't eject the disk image it just made ("Resource busy"): once more, then.
         run: |
           build() { npm run dist -w @forma/desktop -- -c.extraMetadata.version=${{ needs.plan.outputs.version }}; }
@@ -160,7 +160,7 @@ jobs:
 
   release:
     name: Publish
-    if: needs.plan.outputs.kind == 'release' || needs.plan.outputs.kind == 'nightly'
+    if: needs.plan.outputs.kind == 'release' || needs.plan.outputs.kind == 'canary'
     needs: [plan, build, android]
     runs-on: ubuntu-latest
     permissions:
@@ -180,17 +180,17 @@ jobs:
         env:
           ANDROID_VERSION_CODE: ${{ needs.android.outputs.code }}
         run: |
-          if [ "$KIND" = release ]; then tag="$GITHUB_REF_NAME" channel=stable; else tag=nightly channel=nightly; fi
+          if [ "$KIND" = release ]; then tag="$GITHUB_REF_NAME" channel=stable; else tag=canary channel=canary; fi
           node packages/desktop/scripts/update-manifest.mjs installers "$VERSION" "$tag" "$channel"
       - name: Publish the release
         if: needs.plan.outputs.kind == 'release'
         run: gh release create "$GITHUB_REF_NAME" installers/* --repo "$GITHUB_REPOSITORY" --title "Forma ${GITHUB_REF_NAME#v}" --generate-notes
-      # One nightly at a time: the last one goes, tag and all, and this one takes its place.
-      - name: Publish the nightly
-        if: needs.plan.outputs.kind == 'nightly'
+      # Only the latest is there: the last one goes, tag and all, and this one takes its place.
+      - name: Publish canary
+        if: needs.plan.outputs.kind == 'canary'
         run: |
           # "What's new" in the apps leads here: what changed since the last one, newest first.
-          last=$(gh api "repos/$GITHUB_REPOSITORY/commits/nightly" -q .sha 2>/dev/null || true)
+          last=$(gh api "repos/$GITHUB_REPOSITORY/commits/canary" -q .sha 2>/dev/null || true)
           changes=$(gh api "repos/$GITHUB_REPOSITORY/compare/${last:-$GITHUB_SHA}...$GITHUB_SHA" -q '
             [.commits[].commit.message | split("\n")[0] | select(test("^(Tests|Docs|README|[A-Za-z]+ CI): ") | not)]
             | reverse | .[] | "- " + .' || true)
@@ -199,11 +199,13 @@ jobs:
             echo
             echo "${changes:-Nothing you would see.}"
             echo
-            echo "Forma $VERSION, built from $GITHUB_SHA on $(date -u +%F). The nightly is always the latest build of main, and can break."
+            echo "Forma $VERSION, built from $GITHUB_SHA on $(date -u +%F). Canary is always the latest build of main, and can break."
           } > notes.md
-          gh release delete nightly --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
-          gh release create nightly installers/* --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
-            --title "Forma nightly" --notes-file notes.md
+          gh release delete canary --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
+          gh release create canary installers/* --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "Forma Canary" --notes-file notes.md
+          # Apps from before 0.5.0 look for it by its old name.
+          gh release upload nightly installers/forma-update.json --repo "$GITHUB_REPOSITORY" --clobber || true
       - name: Delete the build artifacts (the release has the files)
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" -q '.artifacts[].id' |

@@ -32,7 +32,7 @@ const folder = mkdtempSync(join(tmpdir(), "forma-update-"));
 const served = join(folder, "releases");
 mkdirSync(served);
 const server = createServer((req, res) => {
-  const name = /^\/download\/nightly\/([\w.-]+)$/.exec(req.url)?.[1];
+  const name = /^\/download\/canary\/([\w.-]+)$/.exec(req.url)?.[1];
   try {
     const file = readFileSync(join(served, name));
     console.log(`→ ${name}`);
@@ -59,18 +59,18 @@ const lineage = join(folder, "lineage");
 const by = ({ store }) => ["--ks", store, "--ks-pass", "env:KEY_PASSWORD"];
 apksigner("rotate", "--out", lineage, "--old-signer", ...by(before), "--new-signer", ...by(now));
 
-const versions = [1, 2, 3].map((n) => ({ code: 1000 + n, version: `0.0.1-nightly.${n}`, apk: join(folder, `${n}.apk`) }));
+const versions = [1, 2, 3].map((n) => ({ code: 1000 + n, version: `0.1.0-canary.${n}`, apk: join(folder, `${n}.apk`) }));
 for (const { code, version, apk } of versions) build(apk, version, { releases, code });
 const [first, second, third] = versions;
 apksigner("sign", ...by(before), "--v3-signing-enabled", "false", first.apk);
 for (const { apk } of [second, third]) sign(apk, { ...now, lineage });
 
-/** Puts it out as the nightly, described as a real one is. */
+/** Puts it out as the canary build, described as a real one is. */
 const publish = ({ code, version, apk }) => {
   copyFileSync(apk, join(served, "Forma-android.apk"));
   const describe = join(project, "../desktop/scripts/update-manifest.mjs");
   const options = { env: { ...process.env, GITHUB_REPOSITORY: "a/b", ANDROID_VERSION_CODE: String(code) } };
-  run(process.execPath, [describe, served, version, "nightly", "nightly"], options);
+  run(process.execPath, [describe, served, version, "canary", "canary"], options);
   const file = join(served, "forma-update.json");
   writeFileSync(file, readFileSync(file, "utf8").replaceAll("https://github.com/a/b/releases", releases));
 };

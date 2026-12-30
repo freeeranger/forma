@@ -61,7 +61,7 @@ object Updates {
     /** Where the releases are. */
     internal var releases = BuildConfig.RELEASES
 
-    private val address get() = releases + (if (_channel.value == Channel.Nightly) "/download/nightly" else "/latest/download") + "/forma-update.json"
+    private val address get() = releases + (if (_channel.value == Channel.Canary) "/download/canary" else "/latest/download") + "/forma-update.json"
     private val one = Mutex()
 
     @Volatile
@@ -96,8 +96,8 @@ object Updates {
         saved = app.getSharedPreferences("updates", Context.MODE_PRIVATE)
         _mode.value = Mode.entries.find { it.name == saved.getString("mode", null) } ?: Mode.Auto
         // Until one is picked: the channel this build came from.
-        _channel.value = Channel.entries.find { it.name == saved.getString("channel", null) }
-            ?: if ("-nightly" in version) Channel.Nightly else Channel.Stable
+        _channel.value = Channel.named(saved.getString("channel", null))
+            ?: if ("-canary" in version) Channel.Canary else Channel.Stable
         on = app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0 && releases.isNotEmpty()
         if (!on) return
         UpdateJob.daily(app, _mode.value == Mode.Auto)

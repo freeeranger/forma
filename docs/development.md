@@ -25,7 +25,7 @@ npm run desktop        # build and run the app from source
 npm run desktop:dist   # installers for this computer in packages/desktop/release/
 ```
 
-Installers for every system, and the Android app, come from the **Desktop** workflow: run it from the Actions tab for test builds, or push a tag matching `packages/desktop/package.json` (e.g. `v0.3.2`) to publish a release. Every push to `main` that changes the apps publishes the `nightly` pre-release, versioned as the next patch (`0.3.3-nightly.<run>`), so it's always the latest build. Each release carries `forma-update.json` (its files with their sizes and SHA-512), which the apps' updaters read: `packages/desktop/src/updates.ts` and, on Android, `updates/Source.kt`.
+Installers for every system, and the Android app, come from the **Desktop** workflow: run it from the Actions tab for test builds, or push a tag matching `packages/desktop/package.json` (e.g. `v0.3.2`) to publish a release. Every push to `main` that changes the apps publishes the `canary` pre-release, versioned as the next minor (`0.4.0-canary.<run>`), so it's always the latest build. Each release carries `forma-update.json` (its files with their sizes and SHA-512), which the apps' updaters read: `packages/desktop/src/updates.ts` and, on Android, `updates/Source.kt`.
 
 ## Android app
 

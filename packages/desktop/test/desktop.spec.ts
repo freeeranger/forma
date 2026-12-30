@@ -11,7 +11,7 @@
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { _electron as electron, type ElectronApplication, expect, type Page, test } from "@playwright/test";
@@ -381,10 +381,10 @@ test("updates: what each channel offers, how they install, kept after a restart"
   // A feed of our own: the app asks it instead of GitHub.
   const feeds: Record<string, object> = {
     stable: { version: "9.0.0", page: "https://example.com/stable", files: [] },
-    nightly: { version: "9.1.0-nightly.3", page: "https://example.com/nightly", files: [] },
+    canary: { version: "9.1.0-canary.3", page: "https://example.com/canary", files: [] },
   };
   const server = createServer((req, res) => {
-    const m = /^\/(stable|nightly)\.json$/.exec(req.url ?? "");
+    const m = /^\/(stable|canary)\.json$/.exec(req.url ?? "");
     if (!m) res.writeHead(404).end();
     else res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(feeds[m[1]]));
   });
@@ -406,23 +406,23 @@ test("updates: what each channel offers, how they install, kept after a restart"
   let page = await designWindow(app);
   let dialog = await updatesPage(page);
   await expect(dialog).toContainText(/Version \d+\.\d+\.\d+/);
-  // A nightly build starts on the nightly channel, a release on stable.
-  const nightlyBuild = (await app.evaluate(({ app }) => app.getVersion())).includes("-nightly");
-  await expect(dialog.getByRole("radio", { name: nightlyBuild ? "Nightly" : "Stable" })).toBeChecked();
+  // A canary build starts on the canary channel, a release on stable.
+  const canaryBuild = (await app.evaluate(({ app }) => app.getVersion())).includes("-canary");
+  await expect(dialog.getByRole("radio", { name: canaryBuild ? "Canary" : "Stable" })).toBeChecked();
   const mode = dialog.getByLabel("Install updates");
   await expect(mode).toHaveAccessibleName("Install updates: Automatically");
 
-  // Stable: its release. (Switching channel looks at once, so a nightly build just switches.)
-  if (nightlyBuild) await dialog.getByRole("radio", { name: "Stable" }).click();
+  // Stable: its release. (Switching channel looks at once, so a canary build just switches.)
+  if (canaryBuild) await dialog.getByRole("radio", { name: "Stable" }).click();
   else await dialog.getByRole("button", { name: "Check for updates" }).click();
   await expect(dialog).toContainText("Update available");
   await expect(dialog).toContainText("Version 9.0.0");
   await expect(dialog).toContainText("This is a test build.");
   await expect(dialog.getByRole("button", { name: "Download" })).toBeVisible();
 
-  // Nightly: looks at once, and offers the newest of both.
-  await dialog.getByRole("radio", { name: "Nightly" }).click();
-  await expect(dialog).toContainText("Version 9.1.0-nightly.3");
+  // Canary: looks at once, and offers the newest of both.
+  await dialog.getByRole("radio", { name: "Canary" }).click();
+  await expect(dialog).toContainText("Version 9.1.0-canary.3");
   // The app's menu says so too.
   const labels = () =>
     app.evaluate(({ Menu }) => {
@@ -436,7 +436,7 @@ test("updates: what each channel offers, how they install, kept after a restart"
       walk(Menu.getApplicationMenu()?.items ?? []);
       return all;
     });
-  await expect.poll(labels).toContain("Download Forma 9.1.0-nightly.3…");
+  await expect.poll(labels).toContain("Download Forma 9.1.0-canary.3…");
 
   // Ask first.
   await mode.click();
@@ -444,15 +444,19 @@ test("updates: what each channel offers, how they install, kept after a restart"
   await expect(mode).toHaveAccessibleName("Install updates: Ask first");
   await expect(dialog).toContainText("Lets you know when there's a new version.");
 
-  // Both are kept. Nothing newer now: up to date.
+  // Both are kept, also from before 0.5.0, when canary was called nightly. Nothing newer now: up to date.
   feeds.stable = { version: "0.0.1", files: [] };
-  feeds.nightly = { version: "0.0.1-nightly.1", files: [] };
+  feeds.canary = { version: "0.0.1-canary.1", files: [] };
   await app.evaluate(({ app }) => app.quit());
   await app.close();
+  const state = join(data, "state.json");
+  const saved = JSON.parse(readFileSync(state, "utf8"));
+  expect(saved.updates).toEqual({ channel: "canary", mode: "ask" });
+  writeFileSync(state, JSON.stringify({ ...saved, updates: { ...saved.updates, channel: "nightly" } }));
   app = await launch(data, [], env);
   page = await designWindow(app);
   dialog = await updatesPage(page);
-  await expect(dialog.getByRole("radio", { name: "Nightly" })).toBeChecked();
+  await expect(dialog.getByRole("radio", { name: "Canary" })).toBeChecked();
   await expect(dialog.getByLabel("Install updates")).toHaveAccessibleName("Install updates: Ask first");
   await dialog.getByRole("button", { name: "Check for updates" }).click();
   await expect(dialog).toContainText("Up to date");

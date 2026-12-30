@@ -373,9 +373,9 @@ test("the editor on a phone", async ({ call, server, browser, out }) => {
 /** What the app says about its updates (AppUpdates.kt). */
 const STATUS = {
   current: "1.2.0",
-  prefs: { channel: "nightly", mode: "auto" },
+  prefs: { channel: "canary", mode: "auto" },
   phase: "available",
-  update: { version: "1.3.0", channel: "nightly", page: "https://example.com/new" },
+  update: { version: "1.3.0", channel: "canary", page: "https://example.com/new" },
   progress: null,
   checkedAt: Date.now(),
   error: null,
@@ -483,6 +483,16 @@ test("a personal server in the Android app", async ({ browser, out }) => {
     await page.getByRole("radio", { name: "Stable" }).tap();
     check((await sent("updatePrefs"))[0]?.channel === "stable", "…where the channel is picked too");
     await page.screenshot({ path: join(out, "updates.png") });
+    // An app from before 0.5.0 calls it nightly, and knows no other name.
+    const earlier = (channel: string) =>
+      tell({ event: "updates", status: { ...STATUS, current: "0.5.1-nightly.13", prefs: { channel, mode: "auto" } } });
+    const canary = page.getByRole("radio", { name: "Canary" });
+    await earlier("nightly");
+    await expect.soft(canary).toBeChecked();
+    await earlier("stable");
+    await canary.tap();
+    check((await sent("updatePrefs")).at(-1)?.channel === "nightly", "an earlier app gets the name it knows");
+    await tell({ event: "updates", status: STATUS });
     const inside = async () => (await sent("back")).at(-1)?.inside;
     check((await inside()) === true, "with Settings open, Back is the page's");
     const title = page.getByRole("heading", { name: "Updates", exact: true });

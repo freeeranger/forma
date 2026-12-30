@@ -66,7 +66,7 @@ class UpdatesTest {
             asked += path
             val body = when (path) {
                 "/latest/download/forma-update.json" -> release("1.7.0", "v1.7.0", code)
-                "/download/nightly/forma-update.json" -> release("1.7.1-nightly.2", "nightly", installed + 2)
+                "/download/canary/forma-update.json" -> release("1.8.0-canary.2", "canary", installed + 2)
                 // Sent on to where the files are.
                 "/download/v1.7.0/Forma-android.apk" -> null.also { exchange.responseHeaders.add("Location", "/stored") }
                 "/stored" -> apk
@@ -137,17 +137,24 @@ class UpdatesTest {
     @Test fun eachChannelHasItsOwn() {
         Updates.setMode(Mode.Ask)
         until("the stable one") { Updates.status.value == ready() }
-        Updates.setChannel(Channel.Nightly)
-        until("the nightly") { Updates.status.value == ready("1.7.1-nightly.2", "nightly") }
+        Updates.setChannel(Channel.Canary)
+        until("the canary one") { Updates.status.value == ready("1.8.0-canary.2", "canary") }
         Updates.setChannel(Channel.Stable)
         until("the stable one") { Updates.status.value == ready() }
     }
 
     @Test fun staysOnTheChannelPicked() {
-        Updates.setChannel(Channel.Nightly)
+        Updates.setChannel(Channel.Canary)
         Updates.start(app)
-        assertEquals(Channel.Nightly, Updates.channel.value)
+        assertEquals(Channel.Canary, Updates.channel.value)
         assertTrue(asked.isEmpty())
+    }
+
+    /** Before 0.5.0 it was called Nightly. */
+    @Test fun whoFollowedNightlyFollowsCanary() {
+        app.getSharedPreferences("updates", Context.MODE_PRIVATE).edit().putString("channel", "Nightly").commit()
+        Updates.start(app)
+        assertEquals(Channel.Canary, Updates.channel.value)
     }
 
     @Test fun refusesAnythingTamperedWith() {

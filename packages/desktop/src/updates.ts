@@ -1,6 +1,6 @@
 /**
- * Updates. Two channels: stable (the GitHub releases) and nightly (always the latest build of main, made on
- * each push and published as the `nightly` pre-release). Each publishes forma-update.json: its version and
+ * Updates. Two channels: stable (the GitHub releases) and canary (always the latest build of main, made on
+ * each push and published as the `canary` pre-release). Each publishes forma-update.json: its version and
  * every installer with its size and SHA-512 (scripts/update-manifest.mjs).
  *
  * Three modes: install automatically (download in the background, install when the app quits), ask
@@ -40,11 +40,11 @@ const REPO = "freeeranger/forma";
 export const RELEASES_URL = `https://github.com/${REPO}/releases`;
 const FEED: Record<Channel, string> = {
   stable: `${RELEASES_URL}/latest/download/forma-update.json`,
-  nightly: `${RELEASES_URL}/download/nightly/forma-update.json`,
+  canary: `${RELEASES_URL}/download/canary/forma-update.json`,
 };
 const EVERY = 4 * 60 * 60 * 1000;
 
-export type Channel = "stable" | "nightly";
+export type Channel = "stable" | "canary";
 export type Mode = "auto" | "ask" | "off";
 export type Prefs = { channel: Channel; mode: Mode };
 
@@ -60,7 +60,7 @@ export type Status = {
   current: string;
   prefs: Prefs;
   phase: "idle" | "checking" | "available" | "downloading" | "ready" | "installing";
-  /** A newer version (or, on stable while running a nightly, the stable one). */
+  /** A newer version (or, on stable while running a canary build, the stable one). */
   update: Release | null;
   /** 0–1 while downloading. */
   progress: number | null;
@@ -103,7 +103,10 @@ export function compare(a: string, b: string): number | null {
 }
 
 export const newer = (candidate: string, current: string) => (compare(candidate, current) ?? 0) > 0;
-export const isNightly = (v: string) => /-nightly\b/.test(v);
+export const isCanary = (v: string) => /-canary\b/.test(v);
+
+/** Null when it isn't one. Canary was called nightly before 0.5.0, and saved as that. */
+const channelOf = (v: unknown): Channel | null => (v === "stable" || v === "canary" ? v : v === "nightly" ? "canary" : null);
 
 // ---------------------------------------------------------------------------------------------
 // How this copy installs one
@@ -171,7 +174,7 @@ type Found = { release: Release; files: File[] };
 async function fetchFeed(channel: Channel): Promise<Found | null> {
   const url = process.env.FORMA_UPDATE_FEED ? process.env.FORMA_UPDATE_FEED.replace("{channel}", channel) : FEED[channel];
   const res = await net.fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
-  // No release on that channel yet (or the nightly between builds).
+  // No release on that channel yet (or canary between builds).
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`The update server answered ${res.status}.`);
   const m = (await res.json()) as Manifest;
@@ -183,21 +186,21 @@ async function fetchFeed(channel: Channel): Promise<Found | null> {
       channel,
       commit: m.commit ?? null,
       date: m.date ?? null,
-      page: m.page ?? (channel === "nightly" ? `${RELEASES_URL}/tag/nightly` : `${RELEASES_URL}/tag/v${m.version}`),
+      page: m.page ?? (channel === "canary" ? `${RELEASES_URL}/tag/canary` : `${RELEASES_URL}/tag/v${m.version}`),
     },
     files: m.files.filter((f) => typeof f?.name === "string" && typeof f.url === "string" && typeof f.sha512 === "string"),
   };
 }
 
-/** What to offer on a channel. Nightly takes whichever is newest; stable offers its release to a nightly too (going back). */
+/** What to offer on a channel. Canary takes whichever is newest; stable offers its release to a canary build too (going back). */
 async function offer(channel: Channel, current: string): Promise<Found | null> {
   if (channel === "stable") {
     const s = await fetchFeed("stable");
     if (!s) return null;
-    return newer(s.release.version, current) || (isNightly(current) && s.release.version !== current) ? s : null;
+    return newer(s.release.version, current) || (isCanary(current) && s.release.version !== current) ? s : null;
   }
-  const [n, s] = await Promise.all([fetchFeed("nightly"), fetchFeed("stable").catch(() => null)]);
-  const best = [n, s].filter((f): f is Found => !!f).sort((a, b) => compare(b.release.version, a.release.version) ?? 0)[0];
+  const [c, s] = await Promise.all([fetchFeed("canary"), fetchFeed("stable").catch(() => null)]);
+  const best = [c, s].filter((f): f is Found => !!f).sort((a, b) => compare(b.release.version, a.release.version) ?? 0)[0];
   return best && newer(best.release.version, current) ? best : null;
 }
 
@@ -258,7 +261,7 @@ export class Updates {
     const current = app.getVersion();
     const saved = opts.prefs() ?? {};
     const prefs: Prefs = {
-      channel: saved.channel === "stable" || saved.channel === "nightly" ? saved.channel : isNightly(current) ? "nightly" : "stable",
+      channel: channelOf(saved.channel) ?? (isCanary(current) ? "canary" : "stable"),
       mode: saved.mode === "auto" || saved.mode === "ask" || saved.mode === "off" ? saved.mode : "auto",
     };
     this.status = {
@@ -305,7 +308,7 @@ export class Updates {
   setPrefs(patch: Partial<Prefs>) {
     const was = this.status.prefs;
     const prefs: Prefs = {
-      channel: patch.channel === "stable" || patch.channel === "nightly" ? patch.channel : was.channel,
+      channel: channelOf(patch.channel) ?? was.channel,
       mode: patch.mode === "auto" || patch.mode === "ask" || patch.mode === "off" ? patch.mode : was.mode,
     };
     this.opts.setPrefs(prefs);

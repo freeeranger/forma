@@ -11,7 +11,7 @@ import { api } from "../lib/api";
 import { cn } from "../lib/utils";
 import { useEditor, type SettingsSection } from "../state/store";
 import { app } from "../lib/app";
-import type { UpdateChannel, UpdateMode } from "../lib/desktop";
+import type { UpdateChannel, UpdateMode, UpdateStatus } from "../lib/desktop";
 import { installUpdate, updater, updateView, useUpdates } from "../lib/updates";
 import { goBack, onBack } from "../lib/back";
 import { BACKDROP, surface, UNDER } from "../lib/leaving";
@@ -158,7 +158,7 @@ export function SettingsDialog() {
             id: "updates" as const,
             label: "Updates",
             icon: CircleArrowUp,
-            keywords: "version upgrade nightly stable channel automatic install release",
+            keywords: "version upgrade canary nightly stable channel automatic install release",
           },
         ]
       : []),
@@ -1145,9 +1145,10 @@ function AgentsList({ clients, agents, mcpUrl, everything }: AgentsProps) {
   );
 }
 
-const CHANNELS: { value: UpdateChannel; label: string }[] = [
+/** Phone apps from before 0.5.0 only know canary by its old name. */
+const channels = (s: UpdateStatus): { value: UpdateChannel; label: string }[] => [
   { value: "stable", label: "Stable" },
-  { value: "nightly", label: "Nightly" },
+  { value: /^0\.[0-4]\.|-nightly\b/.test(s.current) ? "nightly" : "canary", label: "Canary" },
 ];
 
 const MODES: { value: UpdateMode; label: string; note: string }[] = [
@@ -1201,11 +1202,11 @@ function UpdatesPage() {
         </div>
       </div>
       {s.manual && <p className="m-0 py-3 text-xs text-muted-foreground">{s.manual}</p>}
-      <Row title="Channel" description="Nightly is always the latest build of main.">
+      <Row title="Channel" description="Canary is always the latest build of main.">
         <Segmented
           label="Channel"
           value={s.prefs.channel}
-          options={CHANNELS}
+          options={channels(s)}
           onChange={(channel) => updater?.setUpdatePrefs({ channel })}
           className="h-8 w-full text-sm"
         />

@@ -12,8 +12,8 @@ import { join } from "node:path";
 
 const [dir, version, tag, channel] = process.argv.slice(2);
 const repo = process.env.GITHUB_REPOSITORY;
-if (!dir || !version || !tag || !["stable", "nightly"].includes(channel) || !repo) {
-  console.error("usage: GITHUB_REPOSITORY=owner/name node update-manifest.mjs <dir> <version> <tag> <stable|nightly>");
+if (!dir || !version || !tag || !["stable", "canary"].includes(channel) || !repo) {
+  console.error("usage: GITHUB_REPOSITORY=owner/name node update-manifest.mjs <dir> <version> <tag> <stable|canary>");
   process.exit(1);
 }
 

@@ -44,7 +44,7 @@ On Linux, take the `.deb` if your system uses those. The `.AppImage` needs FUSE 
 
 The app isn't signed, so macOS and Windows stop it the first time you open it. On macOS, go to System Settings › Privacy & Security and click Open Anyway. On Windows, click More info, then Run anyway.
 
-The app keeps itself up to date. In Settings › Updates you can switch to nightly builds, or have it ask before it installs anything.
+The app keeps itself up to date. In Settings › Updates you can switch to Canary, always the latest build of `main`, or have it ask before it installs anything.
 
 ## Docs
 

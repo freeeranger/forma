@@ -54,7 +54,7 @@ object AppUpdates {
 
     fun set(channel: String?, mode: String?) {
         Mode.entries.find { it.name.lowercase() == mode }?.let(Updates::setMode)
-        Channel.entries.find { it.name.lowercase() == channel }?.let(Updates::setChannel)
+        Channel.named(channel)?.let(Updates::setChannel)
     }
 
     /** An update waits while this is true: it would cut the app off. */

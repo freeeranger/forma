@@ -13,7 +13,15 @@ enum class Mode {
 }
 
 /** Which builds it follows: the releases, or the latest of main. */
-enum class Channel { Stable, Nightly }
+enum class Channel {
+    Stable,
+    Canary;
+
+    companion object {
+        /** Canary was called Nightly before 0.5.0: it's saved as that, and a server's page can still say so. */
+        fun named(name: String?) = if (name.equals("nightly", ignoreCase = true)) Canary else entries.find { it.name.equals(name, ignoreCase = true) }
+    }
+}
 
 /** What an update didn't get past. */
 enum class Problem { Download, Install }

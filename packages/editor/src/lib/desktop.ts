@@ -25,7 +25,8 @@ export type LibraryItem = {
   pinned: boolean;
 };
 export type Library = { recent: LibraryItem[]; pinned: LibraryItem[]; examples: LibraryItem[] };
-export type UpdateChannel = "stable" | "nightly";
+/** "nightly" is what phone apps from before 0.5.0 call canary. */
+export type UpdateChannel = "stable" | "canary" | "nightly";
 export type UpdateMode = "auto" | "ask" | "off";
 export type UpdatePrefs = { channel: UpdateChannel; mode: UpdateMode };
 export type UpdateStatus = {
