@@ -444,14 +444,19 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
         await idle();
         return (await lastReply().textContent()) ?? "";
       };
-      const setAccess = async (label: string) => {
+      const setAccess = async (label: string, then?: () => Promise<unknown>) => {
         // Settings › AI, from the model menu (the chat has no settings button of its own).
         await chat.locator(".chat-model-btn").click();
         await page.getByRole("menuitem", { name: /^Providers and keys/ }).click();
         const dialog = page.locator(".dialog");
         await dialog.getByLabel("Access").click();
         await page.getByRole("menuitemcheckbox", { name: label }).click();
-        await soon(async () => new RegExp(label).test((await dialog.getByLabel("Access").textContent()) ?? ""), `access set to “${label}”`);
+        const isSet = async () => new RegExp(label).test((await dialog.getByLabel("Access").textContent()) ?? "");
+        await soon(isSet, `access set to “${label}”`);
+        if (then) {
+          await then();
+          check(await isSet(), "…and still is when what Settings asked for as it opened has come in");
+        }
         await dialog.getByRole("button", { name: "Close" }).click();
       };
 
@@ -461,7 +466,23 @@ test("the built-in chat on Claude Code", async ({ browser, out }, testInfo) => {
         `by default only the design's tools, and no turn limit (${args})`,
       );
 
-      await setAccess("Full, ask first");
+      // Settings waits to hear about Claude Code when it opens; this is saved before it does.
+      const status = "**/api/chat/claude-code*";
+      let hear = () => {};
+      const heard = new Promise<void>((done) => {
+        hear = done;
+      });
+      await page.route(status, async (route) => {
+        await heard;
+        await route.continue();
+      });
+      await setAccess("Full, ask first", async () => {
+        const answer = page.waitForResponse(status);
+        hear();
+        await answer;
+        await page.waitForTimeout(500);
+      });
+      await page.unroute(status);
       check(
         /resumed=false told: \[Earlier in this conversation/.test(await reply("WHAT-BEFORE")) &&
           (await chat.locator(".chat-msg.is-notice").count()) === 0,

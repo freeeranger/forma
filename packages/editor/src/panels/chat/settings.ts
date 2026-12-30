@@ -243,6 +243,8 @@ async function ask<T>(path: string, init?: { method: string }): Promise<T | unde
 }
 /** The last request to use another profile: only its answer counts. */
 let switches = 0;
+/** How many changes were saved: settings asked for before one of them are older than it. */
+let saves = 0;
 /** The last question about Claude Code: an earlier one can be about what its variables were. */
 let checks = 0;
 
@@ -310,9 +312,9 @@ export const useAiSettings = create<AiSettingsState>((set, get) => {
     error: null,
     async load() {
       try {
-        const turn = switches;
+        const [turn, saved] = [switches, saves];
         const [settings] = await Promise.all([api<Settings>("/api/settings"), get().checkClaudeCode()]);
-        if (turn === switches) await show(settings);
+        if (turn === switches) await show(saved === saves ? settings : (get().settings ?? settings));
       } catch (e) {
         set({ error: (e as Error).message });
       }
@@ -367,6 +369,7 @@ export const useAiSettings = create<AiSettingsState>((set, get) => {
         throw e;
       }
       if (shown && shown !== get().settings?.profile) return;
+      saves++;
       set({ settings, error: null });
       const { keys = {}, env = {}, localUrl } = patch.ai ?? {};
       if (env["claude-code"]) {
