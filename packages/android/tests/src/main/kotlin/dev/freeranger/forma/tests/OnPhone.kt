@@ -98,12 +98,16 @@ abstract class OnPhone {
         find().click()
     }
 
+    /** Where a page says something is can be a moment old: it has to say the same three times. */
     private fun resting(it: UiObject2): UiObject2 {
         var at = it.visibleBounds
-        repeat(10) { _ ->
+        var same = 0
+        repeat(15) { _ ->
             Thread.sleep(300)
+            look()
             val now = it.visibleBounds
-            if (now == at) return it
+            same = if (now == at) same + 1 else 0
+            if (same == 3) return it
             at = now
         }
         return it

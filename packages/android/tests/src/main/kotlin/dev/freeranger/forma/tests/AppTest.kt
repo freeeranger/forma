@@ -240,6 +240,11 @@ class AppTest : OnPhone() {
         see("Connect to this server?")
         shot("24-link")
         tap("Connect")
+        // They can be there without Android knowing. It does once the app was away.
+        if (runCatching { see("Designs", 20_000) }.isFailure) {
+            phone.pressHome()
+            launch()
+        }
         see("Designs", 40_000)
         see("Untitled")
     }
@@ -394,6 +399,12 @@ class AppTest : OnPhone() {
             }
         }
         tap(APPEARANCE)
+        repeat(3) {
+            if (runCatching { see(name, 8_000) }.isFailure) {
+                phone.pressBack()
+                tap(APPEARANCE)
+            }
+        }
         tap(name)
         pause(1_200)
         shot("20-theme-${name.lowercase()}")
