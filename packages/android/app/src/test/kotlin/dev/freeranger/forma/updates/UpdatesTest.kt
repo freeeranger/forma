@@ -268,6 +268,14 @@ class UpdatesTest {
         assertEquals(ready(), Updates.status.value)
     }
 
+    /** Robolectric's own news doesn't say which install it's about, and can come after the test that made it. */
+    @Test fun newsOfNoInstallIsNoMatter() {
+        Updates.check()
+        until("found") { Updates.status.value == ready() }
+        InstallResult().onReceive(app as Context, android.content.Intent())
+        assertEquals(ready(), Updates.status.value)
+    }
+
     @Test fun saysWhenAndroidWouldntInstallIt() {
         Updates.update()
         until("installing") { handedOver }

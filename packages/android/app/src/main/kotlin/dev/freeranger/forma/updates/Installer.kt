@@ -62,7 +62,8 @@ internal object Installer {
 /** Hears from Android how the install goes. When it worked there's nothing to do: the app has been replaced. */
 class InstallResult : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, 0) != Installer.current) return
+        val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, 0)
+        if (id == 0 || id != Installer.current) return
         when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_SUCCESS -> Unit
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
