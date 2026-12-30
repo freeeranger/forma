@@ -1,8 +1,8 @@
 # The desktop app's installers, built on each OS (and CPU) they're for, each tested before it's kept, and the
 # Android app that goes out with them:
-#   - run it from the Actions tab to get them as artifacts (tick "nightly" to publish them as the nightly)
+#   - run it from the Actions tab to get them as artifacts
 #   - push a tag (v0.2.0, matching packages/desktop/package.json) to publish them as a GitHub release
-#   - every night, if main changed since the last one, they're published as the `nightly` pre-release,
+#   - push to main, and they're published as the `nightly` pre-release: always the latest build of main,
 #     versioned as the next patch (0.3.3-nightly.<run>)
 # Each release carries forma-update.json, which the apps' updaters read (packages/desktop/src/updates.ts, and
 # updates/Source.kt in packages/android).
@@ -11,19 +11,16 @@ name: Desktop
 
 on:
   workflow_dispatch:
-    inputs:
-      nightly:
-        description: Publish this build as the nightly (main only)
-        type: boolean
-        default: false
   push:
+    branches: [main]
     tags: ["v*"]
-  schedule:
-    - cron: "0 3 * * *"
+    # Not in the apps, so there's nothing new to install. (Tags are built whatever changed.)
+    paths-ignore: ["**.md", "docs/**", "e2e/**"]
 
+# One nightly at a time, and never cut off while it's published. Of the pushes meanwhile, the last one is next.
 concurrency:
-  group: desktop-${{ github.ref }}
-  cancel-in-progress: true
+  group: desktop-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
 
 jobs:
   plan:
@@ -32,38 +29,28 @@ jobs:
     outputs:
       kind: ${{ steps.plan.outputs.kind }}
       version: ${{ steps.plan.outputs.version }}
-      build: ${{ steps.plan.outputs.build }}
     steps:
       - uses: actions/checkout@v7
       - name: Release, nightly or a test build
         id: plan
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NIGHTLY: ${{ github.event_name == 'schedule' || inputs.nightly == true }}
         run: |
           version=$(node -p 'require("./packages/desktop/package.json").version')
-          build=true
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::Tag $GITHUB_REF_NAME, but packages/desktop/package.json says $version"; exit 1; }
             kind=release
-          elif [ "$NIGHTLY" = true ]; then
-            [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Nightlies are built from main"; exit 1; }
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
             kind=nightly
             IFS=. read -r major minor patch <<< "$version"
             version="$major.$minor.$((patch + 1))-nightly.$GITHUB_RUN_NUMBER"
-            # Nothing new since the last nightly: skip the night (a run from the Actions tab builds anyway).
-            last=$(gh api "repos/$GITHUB_REPOSITORY/commits/nightly" -q .sha 2>/dev/null || true)
-            if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$last" = "$GITHUB_SHA" ]; then build=false; fi
           else
             kind=test
           fi
-          echo "$kind $version (build: $build)"
-          { echo "kind=$kind"; echo "version=$version"; echo "build=$build"; } >> "$GITHUB_OUTPUT"
+          echo "$kind $version"
+          { echo "kind=$kind"; echo "version=$version"; } >> "$GITHUB_OUTPUT"
 
   build:
     name: ${{ matrix.name }}
     needs: plan
-    if: needs.plan.outputs.build == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -135,7 +122,7 @@ jobs:
     name: Android
     needs: plan
     # Only these get the key (Settings > Environments).
-    if: needs.plan.outputs.build == 'true' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment:
@@ -212,7 +199,7 @@ jobs:
             echo
             echo "${changes:-Nothing you would see.}"
             echo
-            echo "Forma $VERSION, built from $GITHUB_SHA on $(date -u +%F). Nightly builds come from main every night it changed, and can break."
+            echo "Forma $VERSION, built from $GITHUB_SHA on $(date -u +%F). The nightly is always the latest build of main, and can break."
           } > notes.md
           gh release delete nightly --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
           gh release create nightly installers/* --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \

@@ -1201,7 +1201,7 @@ function UpdatesPage() {
         </div>
       </div>
       {s.manual && <p className="m-0 py-3 text-xs text-muted-foreground">{s.manual}</p>}
-      <Row title="Channel" description="Nightly is built every night from the latest changes. Expect rough edges.">
+      <Row title="Channel" description="Nightly is always the latest build of main.">
         <Segmented
           label="Channel"
           value={s.prefs.channel}

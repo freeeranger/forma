@@ -12,7 +12,7 @@ enum class Mode {
     Auto,
 }
 
-/** Which builds it follows: the releases, or main's of each night. */
+/** Which builds it follows: the releases, or the latest of main. */
 enum class Channel { Stable, Nightly }
 
 /** What an update didn't get past. */

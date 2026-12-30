@@ -1,7 +1,7 @@
 /**
- * Updates. Two channels: stable (the GitHub releases) and nightly (a build of main, made every night
- * there were changes, published as the `nightly` pre-release). Each publishes forma-update.json: its
- * version and every installer with its size and SHA-512 (scripts/update-manifest.mjs).
+ * Updates. Two channels: stable (the GitHub releases) and nightly (always the latest build of main, made on
+ * each push and published as the `nightly` pre-release). Each publishes forma-update.json: its version and
+ * every installer with its size and SHA-512 (scripts/update-manifest.mjs).
  *
  * Three modes: install automatically (download in the background, install when the app quits), ask
  * first (say so once, install when told to), or off (only when you check).
