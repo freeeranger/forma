@@ -44,7 +44,7 @@ class UpdateJob : JobService() {
                 jobs.cancel(LEFT)
             } else {
                 val daily = job(context, DAILY).setPeriodic(TimeUnit.DAYS.toMillis(1)).build()
-                // One from before 0.4.1 names a service that's gone.
+                // One from before 0.5.0 names a service that's gone.
                 if (jobs.getPendingJob(DAILY)?.service != daily.service) jobs.schedule(daily)
             }
         }

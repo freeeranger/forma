@@ -42,7 +42,7 @@ An emulator started with `-camera-back imagefile:<png>` can scan a code too: pas
 
 The editor and the app talk through `packages/editor/src/lib/app.ts` and `web/Bridge.kt`. The **Android** workflow runs all the tests on emulators and keeps the screenshots.
 
-The app is published with the desktop app, under the same version, and updates itself from those releases; a build made anywhere else doesn't. The number Android compares counts the commits. Phones only take updates signed with Forma's key: GitHub has it as a secret that only `main` and release tags can use (the `android-signing` environment), and `scripts/release.mjs` refuses to publish anything signed with another. `signing.lineage` lets that key update the app from before 0.4.1, which had a different one.
+The app is published with the desktop app, under the same version, and updates itself from those releases; a build made anywhere else doesn't. The number Android compares counts the commits. Phones only take updates signed with Forma's key: GitHub has it as a secret that only `main` and release tags can use (the `android-signing` environment), and `scripts/release.mjs` refuses to publish anything signed with another. `signing.lineage` lets that key update the app from before 0.5.0, which had a different one.
 
 ## Commands
 
