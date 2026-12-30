@@ -27,6 +27,13 @@
 @custom-variant phone-tall (html[data-phone="portrait"] &);
 @custom-variant phone-wide (html[data-phone="landscape"] &);
 
+/*
+ * The ring is for a keyboard: not after a finger (lib/touch.ts), except on what you type in. `keys:` is for what a
+ * `has-[…:focus-visible]` lights up.
+ */
+@custom-variant focus-visible (&:focus-visible:not(:where(html[data-touch] :not(:read-write))));
+@custom-variant keys (&:not(:where(html[data-touch] *)));
+
 :root {
   --of-bg: #ffffff;
   --of-canvas: #ececec;
@@ -213,6 +220,10 @@ html[data-phone] {
   :where(button, [role="button"], [role="tab"]) {
     -webkit-touch-callout: none;
     user-select: none;
+  }
+  /* The browser's own ring, on what has no other. */
+  html[data-touch] :focus-visible:not(:read-write) {
+    outline: none;
   }
   *,
   ::before,
@@ -443,7 +454,7 @@ html[data-phone] .react-colorful .react-colorful__pointer {
 .react-colorful .react-colorful__interactive:focus .react-colorful__pointer {
   transform: translate(-50%, -50%);
 }
-.react-colorful .react-colorful__interactive:focus-visible .react-colorful__pointer {
+html:not([data-touch]) .react-colorful .react-colorful__interactive:focus-visible .react-colorful__pointer {
   outline: 2px solid var(--of-accent);
   outline-offset: 1px;
 }

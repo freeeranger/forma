@@ -500,7 +500,7 @@ function Designs({ items, layout, examples }: { items: LibraryItem[]; layout: Pr
               className={cn(
                 row,
                 "start-item group/row relative h-14 rounded-md text-sm hover:bg-muted/60",
-                "has-[.start-open:focus-visible]:outline-2 has-[.start-open:focus-visible]:outline-solid has-[.start-open:focus-visible]:-outline-offset-2 has-[.start-open:focus-visible]:outline-ring",
+                "keys:has-[.start-open:focus-visible]:outline-2 keys:has-[.start-open:focus-visible]:outline-solid keys:has-[.start-open:focus-visible]:-outline-offset-2 keys:has-[.start-open:focus-visible]:outline-ring",
               )}
               onContextMenu={contextMenu(item)}
             >
@@ -537,7 +537,7 @@ function Designs({ items, layout, examples }: { items: LibraryItem[]; layout: Pr
             cn(
               "aspect-4/3 rounded-lg border transition-[border-color] duration-100",
               "group-hover/card:border-[color-mix(in_srgb,var(--of-text)_22%,var(--of-border))]",
-              "group-has-[.start-open:focus-visible]/card:outline-2 group-has-[.start-open:focus-visible]/card:outline-offset-2 group-has-[.start-open:focus-visible]/card:outline-ring",
+              "keys:group-has-[.start-open:focus-visible]/card:outline-2 keys:group-has-[.start-open:focus-visible]/card:outline-offset-2 keys:group-has-[.start-open:focus-visible]/card:outline-ring",
             ),
           )}
           <div className="flex min-w-0 flex-col gap-0.5 px-0.5">

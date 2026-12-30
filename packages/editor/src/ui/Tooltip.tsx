@@ -1,6 +1,7 @@
 /**
  * Tooltips in the editor's own style instead of the browser's: any element
- * with a title gets one (after a short delay on hover, or on keyboard focus).
+ * with a title gets one (after a short delay on hover, or on keyboard focus),
+ * except on a phone and for a finger.
  * The title moves to data-tip so the native tooltip never shows; when the
  * element has no other accessible name, it keeps the text as its aria-label.
  * A trailing "(Ctrl+K)" shows as a key cap.
@@ -8,6 +9,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { isPhone } from "@/lib/phone";
+import { byTouch } from "@/lib/touch";
 import { Kbd } from "./kbd";
 
 const LANDMARK = "header, main, nav, aside, section[aria-label], [role=region], [role=dialog]";
@@ -74,12 +77,13 @@ export function TooltipHost() {
     };
     const target = (e: Event) => (e.target instanceof Element ? e.target.closest("[title], [data-tip]") : null);
     const over = (e: PointerEvent) => {
-      if (e.pointerType === "touch") return;
+      if (e.pointerType === "touch" || isPhone()) return;
       const el = target(e);
       if (el) show(el, false);
       else if (current) hide();
     };
     const focusIn = (e: FocusEvent) => {
+      if (byTouch() || isPhone()) return;
       const el = target(e);
       if (el && el instanceof HTMLElement && el.matches(":focus-visible")) show(el, true);
     };

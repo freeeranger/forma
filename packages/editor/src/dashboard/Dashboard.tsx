@@ -562,7 +562,7 @@ function FileCard({ f, ...actions }: { f: FileView } & Actions) {
         className={cn(
           THUMB,
           "group-hover/card:border-[color-mix(in_srgb,var(--of-text)_22%,var(--of-border))]",
-          "group-has-[.dash-open:focus-visible]/card:outline-2 group-has-[.dash-open:focus-visible]/card:outline-offset-2 group-has-[.dash-open:focus-visible]/card:outline-ring",
+          "keys:group-has-[.dash-open:focus-visible]/card:outline-2 keys:group-has-[.dash-open:focus-visible]/card:outline-offset-2 keys:group-has-[.dash-open:focus-visible]/card:outline-ring",
         )}
         name={f.name}
         src={src("one")}
@@ -585,7 +585,7 @@ function FileCard({ f, ...actions }: { f: FileView } & Actions) {
 /** A small picture of a design, filled with the top of its first frame. */
 const TILE = "dash-thumb flex-none border bg-canvas";
 const PRESSED =
-  "transition-[scale] duration-150 ease-out not-has-[button:active]:active:scale-98 motion-reduce:transition-none has-[.dash-open:focus-visible]:outline-2 has-[.dash-open:focus-visible]:outline-offset-4 has-[.dash-open:focus-visible]:outline-ring";
+  "transition-[scale] duration-150 ease-out not-has-[button:active]:active:scale-98 motion-reduce:transition-none keys:has-[.dash-open:focus-visible]:outline-2 keys:has-[.dash-open:focus-visible]:outline-offset-4 keys:has-[.dash-open:focus-visible]:outline-ring";
 
 /**
  * On a phone: the design you worked on last as wide as the screen, with as many of its frames as fit side by side, and

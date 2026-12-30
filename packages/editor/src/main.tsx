@@ -5,6 +5,7 @@ import { installAppearance } from "./lib/appearance";
 import { installClipboard } from "./lib/clipboard";
 import { installFonts } from "./lib/fonts";
 import { desktop, installDesktop } from "./lib/desktop";
+import { installTouch } from "./lib/touch";
 import { App } from "./app/App";
 import { Dashboard } from "./dashboard/Dashboard";
 import { connect } from "./state/doc";
@@ -25,6 +26,7 @@ async function boot() {
   installClipboard();
   installAppearance();
   installFonts();
+  installTouch();
   // The desktop app's start window.
   if (desktop && !fileId && location.pathname === "/start") {
     const { Start } = await import("./start/Start");

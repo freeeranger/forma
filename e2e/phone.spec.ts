@@ -982,3 +982,115 @@ test("menus, lists and windows come from the bottom edge", async ({ browser, out
     await server.stop();
   }
 });
+
+test("a finger leaves no ring and no tooltip behind", async ({ browser, out }) => {
+  const server = await start(join(scratchDir("forma-e2e-phone-rings"), "data"));
+  const ctx = await browser.newContext(PHONE);
+  try {
+    const { page, back } = await inApp(ctx);
+    const { pull } = await finger(page);
+    const menu = page.getByRole("menu");
+    const tooltip = page.locator(".tooltip");
+    type Control = ReturnType<Page["locator"]>;
+    /** A ring around it, or around what's in it (a picker in Settings draws its own). */
+    const ring = (el: Control) =>
+      el.evaluate((e) => {
+        const after = getComputedStyle(e, "::after");
+        return getComputedStyle(e).outlineStyle !== "none" || (after.content !== "none" && after.borderTopWidth !== "0px");
+      });
+    const plain = async (el: Control, what: string) => {
+      await eventually(
+        async () => (await menu.count()) + (await page.getByRole("dialog", { name: /Rename/ }).count()) === 0,
+        `${what}: it closes`,
+      );
+      await page.waitForTimeout(300);
+      check(await el.evaluate((e) => e === document.activeElement), "…and the focus is back on its button");
+      check(!(await ring(el)), "…without a ring");
+      check((await tooltip.count()) === 0, "…or a tooltip");
+    };
+    await eventually(() => codeIn(server.log()), "the first start prints a code");
+    await page.goto(`${server.url}/pair/${codeIn(server.log())}`);
+    await page.getByRole("button", { name: "Connect" }).tap();
+    await page.getByRole("button", { name: "New design" }).tap();
+    await page.waitForURL(/\/d\/\w+/);
+    await page.goto(server.url);
+    const more = page.getByRole("button", { name: /^More actions for/ });
+
+    await test.step("a menu", async () => {
+      await more.tap();
+      await menu.waitFor();
+      await page.waitForTimeout(400);
+      await back();
+      await plain(more, "Back");
+      await page.screenshot({ path: join(out, "ring-back.png") });
+      await more.tap();
+      await page.waitForTimeout(400);
+      await pull(200, (await menu.boundingBox())!.y + 8, 60, true);
+      await plain(more, "pulled down");
+    });
+
+    await test.step("a window you typed in", async () => {
+      await more.tap();
+      await menu.getByRole("menuitem", { name: "Rename" }).tap();
+      const name = page.getByRole("dialog", { name: /Rename/ }).getByRole("textbox");
+      await name.tap();
+      await name.pressSequentially("Pocket app");
+      check(
+        (await name.evaluate((e) => getComputedStyle(e).borderTopColor)) !== "rgba(0, 0, 0, 0)",
+        "the field you type in is still marked",
+      );
+      await back();
+      await plain(more, "Back from a field");
+    });
+
+    await test.step("a list in Settings", async () => {
+      await page.getByRole("button", { name: "Settings" }).tap();
+      const settings = page.getByRole("dialog", { name: "Settings" });
+      await settings.getByRole("navigation", { name: "Settings pages" }).getByRole("button", { name: "AI chat" }).tap();
+      const provider = settings.getByRole("button", { name: /^Provider:/ });
+      await provider.tap();
+      await menu.waitFor();
+      await page.waitForTimeout(400);
+      await back();
+      await plain(provider, "Back");
+      await back();
+      await back();
+      await eventually(async () => (await settings.count()) === 0, "Settings close");
+    });
+
+    await test.step("a real keyboard still gets its ring", async () => {
+      await page.waitForTimeout(400);
+      await more.focus();
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Tab");
+      check(await ring(more), "Tab shows where it is");
+      check((await tooltip.count()) === 0, "…with no tooltip on a phone");
+      await more.tap();
+      await menu.waitFor();
+      await page.waitForTimeout(400);
+      await back();
+      await plain(more, "a finger again");
+    });
+
+    await test.step("a tablet: the same, and its keyboard gets tooltips", async () => {
+      const wide = await browser.newContext({ ...PHONE, viewport: { width: 1100, height: 800 }, screen: { width: 1100, height: 800 } });
+      await wide.addCookies(await ctx.cookies());
+      const tablet = await wide.newPage();
+      await tablet.goto(server.url);
+      const dots = tablet.getByRole("button", { name: /^More actions for/ });
+      await dots.tap();
+      await tablet.getByRole("menu").waitFor();
+      await tablet.evaluate(() => (window as unknown as { formaBack(): boolean }).formaBack());
+      await eventually(async () => (await tablet.getByRole("menu").count()) === 0, "the menu closes");
+      check(!(await ring(dots)) && (await tablet.locator(".tooltip").count()) === 0, "a finger leaves nothing behind there either");
+      await tablet.keyboard.press("Shift+Tab");
+      await tablet.keyboard.press("Tab");
+      check(await ring(dots), "Tab shows where it is");
+      await eventually(async () => (await tablet.locator(".tooltip").innerText()) === "More", "…and what it does");
+      await wide.close();
+    });
+  } finally {
+    await ctx.close();
+    await server.stop();
+  }
+});

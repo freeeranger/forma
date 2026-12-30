@@ -59,7 +59,7 @@ export function ChatHistory({ input }: { input: RefObject<HTMLElement | null> })
             {history.map((c) => (
               <li
                 key={c.id}
-                className="chat-history-row group/row flex min-w-0 items-center rounded-md hover:bg-muted has-[button:focus-visible]:bg-muted"
+                className="chat-history-row group/row flex min-w-0 items-center rounded-md hover:bg-muted keys:has-[button:focus-visible]:bg-muted"
               >
                 <button
                   type="button"
