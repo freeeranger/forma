@@ -50,7 +50,8 @@ const FROM_RIGHT =
 
 /**
  * Android's web view often tells TalkBack nothing about a screen that slid in, until its layout changes. So it changes
- * by a pixel for a moment: when the slide ends, and twice more in case that was too early.
+ * by a pixel for a moment: when the slide ends, and twice more in case that was too early. The same for a page that
+ * slides in over the first one (Settings).
  */
 function readOut(box: HTMLElement) {
   let timers: number[] = [];
@@ -59,7 +60,9 @@ function readOut(box: HTMLElement) {
     requestAnimationFrame(() => requestAnimationFrame(() => box.style.removeProperty("padding-right")));
   };
   const arrived = (e: AnimationEvent) => {
-    if (e.target === box) timers = [0, 400, 1200].map((ms) => window.setTimeout(nudge, ms));
+    if ((e.target as HTMLElement).offsetWidth < box.clientWidth) return;
+    timers.forEach(clearTimeout);
+    timers = [0, 400, 1200].map((ms) => window.setTimeout(nudge, ms));
   };
   box.addEventListener("animationend", arrived);
   return () => {
