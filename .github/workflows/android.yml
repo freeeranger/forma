@@ -47,7 +47,17 @@ jobs:
       # The server makes pictures with it.
       - run: npx playwright install --with-deps chromium
       - run: npm run build
-      - run: npm run test:unit -w @forma/android
+      - name: Unit tests
+        # Now and then Maven Central turns GitHub away when they fetch the Android they run on: again, then.
+        shell: bash
+        run: |
+          tests() { npm run test:unit -w @forma/android 2>&1 | tee tests.log; }
+          for wait in 30 90; do
+            tests && exit
+            grep -q MavenArtifactFetcher tests.log || exit 1
+            sleep $wait
+          done
+          tests
       - run: node packages/android/scripts/gradle.mjs :app:lintRelease :app:assembleRelease :tests:assembleDebug
       - name: Make room for the emulator, and let it use the processor's virtualization
         run: |
