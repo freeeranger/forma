@@ -241,7 +241,7 @@ class AppTest : OnPhone() {
         shot("24-link")
         tap("Connect")
         // They can be there without Android knowing. It does once the app was away.
-        if (runCatching { see("Designs", 20_000) }.isFailure) {
+        if (runCatching { see("Untitled", 20_000) }.isFailure) {
             phone.pressHome()
             launch()
         }
