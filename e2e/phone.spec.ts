@@ -48,7 +48,7 @@ test("the editor on a phone", async ({ call, server, browser, out }) => {
     await settle(page);
     check((await page.locator("html").getAttribute("data-phone")) === "portrait", "a phone gets its own layout");
     check(await page.locator(".ask-bar").isVisible(), "…with the bar to ask from");
-    check((await page.locator(".left-panel, .right-panel").count()) === 0, "…and no side panels");
+    check((await page.getByRole("region", { name: /^(Left|Right) panel$/ }).count()) === 0, "…and no side panels");
     check(!(await overflows(page)), "nothing sticks out sideways");
     const frame = (await inFrames(page, '[data-name="Pricing"]'))!;
     check(frame.x >= 0 && frame.x + frame.w <= 412, "the design fits the screen");
@@ -1103,4 +1103,57 @@ test("a finger leaves no ring and no tooltip behind", async ({ browser, out }) =
     await ctx.close();
     await server.stop();
   }
+});
+
+/** Opened while a tablet or a foldable still changes size: public/theme.js has measured by then, the editor hasn't. */
+test("the layout fits a window that changes size while the page loads", async ({ call, server, browser, out }) => {
+  await call("draw", { look: false, done: true, x: 0, y: 0, html: CARD });
+  const phone = { width: 412, height: 915 };
+  const tablet = { width: 800, height: 1280 };
+  /** Open the design in one size; it's in the other before the editor's own script runs. */
+  const opened = async (from: typeof phone, to: typeof phone) => {
+    const ctx = await browser.newContext({ ...PHONE, viewport: from, screen: from });
+    const page = await ctx.newPage();
+    let go = () => {};
+    const resized = new Promise<void>((done) => {
+      go = done;
+    });
+    await page.route(/\/assets\/.*\.js/, async (route) => {
+      await resized;
+      await route.continue();
+    });
+    await page.goto(server.url, { waitUntil: "commit" });
+    await page.locator("html[data-theme]").waitFor({ state: "attached" });
+    const first = await page.locator("html").getAttribute("data-phone");
+    await page.setViewportSize(to);
+    await page.waitForFunction((w) => innerWidth === w, to.width);
+    go();
+    await page.waitForSelector(".status.is-on");
+    await settle(page);
+    return { ctx, page, first };
+  };
+
+  await test.step("to a tablet's", async () => {
+    const { ctx, page, first } = await opened(phone, tablet);
+    check(first === "portrait", "it starts out as a phone");
+    const layers = page.getByRole("region", { name: "Left panel" });
+    check(await layers.isVisible(), "a tablet has the side panels");
+    check((await page.locator("html").getAttribute("data-phone")) === null, "…and none of a phone's styles");
+    await page.evaluate(() => document.documentElement.style.setProperty("--safe-top", "55px"));
+    const top = (await layers.boundingBox())!.y;
+    check(top === 55, `…clear of the status bar: ${top}`);
+    const actions = (await page.locator(".panel-actions").boundingBox())!;
+    const last = (await page.getByRole("button", { name: "Show right panel" }).boundingBox())!;
+    check(last.x + last.width <= actions.x + actions.width, "…with every action inside its bar");
+    await page.screenshot({ path: join(out, "grown.png") });
+    await ctx.close();
+  });
+
+  await test.step("to a phone's", async () => {
+    const { ctx, page, first } = await opened(tablet, phone);
+    check(first === null, "it starts out as a tablet");
+    check((await page.locator("html").getAttribute("data-phone")) === "portrait", "a phone's styles are on");
+    check(await page.locator(".ask-bar").isVisible(), "…with its layout");
+    await ctx.close();
+  });
 });

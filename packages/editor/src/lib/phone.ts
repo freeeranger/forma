@@ -23,15 +23,21 @@ function measure(): PhoneLayout {
 let current = measure();
 const listeners = new Set<() => void>();
 
+function tell() {
+  if (current) document.documentElement.dataset.phone = current;
+  else delete document.documentElement.dataset.phone;
+}
+
 function update() {
   const next = measure();
   if (next === current) return;
   current = next;
-  if (next) document.documentElement.dataset.phone = next;
-  else delete document.documentElement.dataset.phone;
+  tell();
   for (const fn of listeners) fn();
 }
 if (typeof window !== "undefined") {
+  // The window can have changed size since theme.js looked: an app that's still starting, a phone being unfolded.
+  tell();
   window.addEventListener("resize", update);
   coarse?.addEventListener("change", update);
 }
